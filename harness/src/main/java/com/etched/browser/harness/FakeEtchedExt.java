@@ -8,21 +8,28 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.widget.Toast;
 
-import com.etched.browser.apiext.ArchivedTab;
+import com.etched.browser.apiext.BookmarkItem;
+import com.etched.browser.apiext.BookmarksApi;
+import com.etched.browser.apiext.DownloadItem;
+import com.etched.browser.apiext.DownloadsApi;
 import com.etched.browser.apiext.EtchedExt;
 import com.etched.browser.apiext.FindApi;
 import com.etched.browser.apiext.ForceDarkApi;
+import com.etched.browser.apiext.HistoryApi;
+import com.etched.browser.apiext.HistoryEntry;
 import com.etched.browser.apiext.ShareApi;
-import com.etched.browser.apiext.TabArchiveApi;
+import com.etched.browser.apiext.TabThumbnailApi;
 import com.etched.browser.apiext.ZoomApi;
+import com.etched.browser.ui.data.TabArchiveDatabase;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * Registers fake implementations of Etched's additive api-ext interfaces for the harness.
+ * Registers real SQLite TabArchiveDatabase + fake implementations of api-ext for the harness.
  */
 public final class FakeEtchedExt {
     private FakeEtchedExt() {}
@@ -30,14 +37,38 @@ public final class FakeEtchedExt {
     public static void install(Context context) {
         final Map<Integer, Integer> zoomMap = new HashMap<>();
         final Map<Integer, Boolean> darkMap = new HashMap<>();
-        final List<ArchivedTab> archive = new ArrayList<>();
-        archive.add(
-                new ArchivedTab(
-                        "arch-1",
-                        "https://developer.android.com",
-                        "Android Developers",
-                        System.currentTimeMillis() - 86_400_000L));
-        final int[] archiveHours = {24};
+        TabArchiveDatabase archiveDb = new TabArchiveDatabase(context);
+        if (archiveDb.list().isEmpty()) {
+            archiveDb.archive(
+                    "https://developer.android.com",
+                    "Android Developers",
+                    null,
+                    0,
+                    null);
+        }
+
+        final List<BookmarkItem> bookmarksList = new ArrayList<>();
+        bookmarksList.add(
+                new BookmarkItem(
+                        "https://duckduckgo.com/?q=etched+browser",
+                        "Etched Search",
+                        System.currentTimeMillis()));
+
+        final List<HistoryEntry> historyList = new ArrayList<>();
+        historyList.add(
+                new HistoryEntry(
+                        "https://github.com/aerium-browser/aerium-browser-core",
+                        "aerium-browser-core",
+                        System.currentTimeMillis() - 3_600_000L));
+
+        final List<DownloadItem> downloadsList = new ArrayList<>();
+        downloadsList.add(
+                new DownloadItem(
+                        "dl-1",
+                        "uBlock0_1.61.2.chromium.zip",
+                        "https://github.com/gorhill/uBlock/releases",
+                        3_145_728L,
+                        true));
 
         ZoomApi zoom =
                 new ZoomApi() {
@@ -90,34 +121,82 @@ public final class FakeEtchedExt {
                     }
                 };
 
-        TabArchiveApi tabArchive =
-                new TabArchiveApi() {
+        BookmarksApi bookmarks =
+                new BookmarksApi() {
                     @Override
-                    public List<ArchivedTab> list() {
-                        return new ArrayList<>(archive);
+                    public List<BookmarkItem> list() {
+                        return new ArrayList<>(bookmarksList);
                     }
 
                     @Override
-                    public void restore(String archiveId) {
-                        archive.removeIf(a -> a.id.equals(archiveId));
+                    public void add(String url, String title) {
+                        if (!isBookmarked(url)) {
+                            bookmarksList.add(new BookmarkItem(url, title, System.currentTimeMillis()));
+                        }
                     }
 
                     @Override
-                    public void remove(String archiveId) {
-                        archive.removeIf(a -> a.id.equals(archiveId));
+                    public void remove(String url) {
+                        bookmarksList.removeIf(b -> b.url.equals(url));
                     }
 
                     @Override
-                    public int getArchiveAfterHours() {
-                        return archiveHours[0];
-                    }
-
-                    @Override
-                    public void setArchiveAfterHours(int hours) {
-                        archiveHours[0] = hours;
+                    public boolean isBookmarked(String url) {
+                        for (BookmarkItem b : bookmarksList) {
+                            if (b.url.equals(url)) return true;
+                        }
+                        return false;
                     }
                 };
 
-        EtchedExt.register(zoom, find, forceDark, share, tabArchive);
+        HistoryApi history =
+                new HistoryApi() {
+                    @Override
+                    public List<HistoryEntry> recent(int limit) {
+                        return new ArrayList<>(
+                                historyList.subList(0, Math.min(limit, historyList.size())));
+                    }
+
+                    @Override
+                    public List<HistoryEntry> search(String query) {
+                        String q = query.toLowerCase(Locale.ROOT);
+                        List<HistoryEntry> out = new ArrayList<>();
+                        for (HistoryEntry h : historyList) {
+                            if (h.title.toLowerCase(Locale.ROOT).contains(q)
+                                    || h.url.toLowerCase(Locale.ROOT).contains(q)) {
+                                out.add(h);
+                            }
+                        }
+                        return out;
+                    }
+
+                    @Override
+                    public void deleteEntry(String url) {
+                        historyList.removeIf(h -> h.url.equals(url));
+                    }
+                };
+
+        DownloadsApi downloads =
+                new DownloadsApi() {
+                    @Override
+                    public List<DownloadItem> list() {
+                        return new ArrayList<>(downloadsList);
+                    }
+
+                    @Override
+                    public void open(String id) {
+                        Toast.makeText(context, "Open download " + id, Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void remove(String id) {
+                        downloadsList.removeIf(d -> d.id.equals(id));
+                    }
+                };
+
+        TabThumbnailApi thumbnails = (tabId, callback) -> callback.accept(null);
+
+        EtchedExt.register(zoom, find, forceDark, share, archiveDb);
+        EtchedExt.registerCollections(bookmarks, history, downloads, thumbnails);
     }
 }

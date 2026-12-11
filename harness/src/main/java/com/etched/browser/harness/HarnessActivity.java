@@ -24,6 +24,7 @@ import com.aeriumbrowser.android.api.SurfaceFactory;
 import com.aeriumbrowser.android.api.SurfaceHost;
 import com.aeriumbrowser.android.api.TabInfo;
 import com.etched.browser.ui.EtchedUiProvider;
+import com.etched.browser.ui.core.EtchedAppearanceState;
 import com.etched.browser.ui.core.EtchedTheme;
 import com.etched.browser.ui.core.EtchedUiKit;
 import com.etched.browser.ui.core.FloatingPillBar;
@@ -56,7 +57,7 @@ public final class HarnessActivity extends Activity implements SurfaceHost {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        // Developer slot switcher bar
+        // Developer slot & theme switcher bar
         HorizontalScrollView devStrip = new HorizontalScrollView(this);
         devStrip.setHorizontalScrollBarEnabled(false);
         LinearLayout devRow = new LinearLayout(this);
@@ -69,6 +70,17 @@ public final class HarnessActivity extends Activity implements SurfaceHost {
         devRow.addView(devChip("Browser", () -> {
             mBackStack.clear();
             renderCurrent();
+        }));
+        devRow.addView(devChip("Dark", () -> {
+            EtchedAppearanceState st = mProvider.appearance();
+            st.setThemeMode(
+                    st.themeMode() == EtchedAppearanceState.ThemeMode.DARK
+                            ? EtchedAppearanceState.ThemeMode.LIGHT
+                            : EtchedAppearanceState.ThemeMode.DARK);
+        }));
+        devRow.addView(devChip("Glass", () -> {
+            EtchedAppearanceState st = mProvider.appearance();
+            st.setGlassEnabled(!st.glassEnabled());
         }));
         for (Slot slot : Slot.values()) {
             devRow.addView(devChip(slot.name(), () -> open(slot)));
@@ -169,6 +181,7 @@ public final class HarnessActivity extends Activity implements SurfaceHost {
                         });
         int count = mCore.tabs().list(false).size();
         pill.updateState(current != null ? current.url : "duckduckgo.com", count, true);
+        pill.updateProgress(current != null && current.loading, current != null ? current.progress : 1f);
 
         FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(
