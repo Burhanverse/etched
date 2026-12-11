@@ -1,7 +1,7 @@
 # Etched Architecture & Kickoff Decisions
 
 ## 1. Owner Decisions (Blueprint §11)
-1. **Core integration:** Fork `aerium-browser/aerium-browser-core` to `Burhanverse/aerium-browser-core` with a `etched-ci` branch for CI plumbing (`build.sh` package/label/provider parameterization + workflow), keeping `engine/core.pin` pinned to upstream commit `295b607ca14f74e02abff1947b2017429c02a9bb` (`160.0.8195.35`).
+1. **Core integration:** Fork `aerium-browser/aerium-browser-core` to `burhancodes/aerium-browser-core` with a `etched-ci` branch for CI plumbing (`build.sh` package/label/provider parameterization + workflow), keeping `engine/core.pin` pinned to upstream commit `295b607ca14f74e02abff1947b2017429c02a9bb` (`160.0.8195.35`).
 2. **License:** `GPL-3.0-only` for all Etched code.
 3. **Application ID:** `com.etched.browser` (harness uses `com.etched.browser.harness`).
 4. **Release gate:** Hold `v1.0` release until the **Tier B** floating glass pill is implemented.

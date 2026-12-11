@@ -2,7 +2,7 @@
 
 These rules are mandatory for all changes in the Etched repository.
 
-1. **RULE-01 Minimal diff against core.** Never edit files under `aerium-browser-core` directly except in a pinned fork (`Burhanverse/aerium-browser-core`) for CI plumbing. All Chromium changes live in `engine/patches/`, one feature per patch.
+1. **RULE-01 Minimal diff against core.** Never edit files under `aerium-browser-core` directly except in a pinned fork (`burhancodes/aerium-browser-core`) for CI plumbing. All Chromium changes live in `engine/patches/`, one feature per patch.
 2. **RULE-02 No APK patching.** No `apktool` or `smali`. Everything compiles through the Chromium GN build.
 3. **RULE-03 UI boundary.** `ui/` may import only Android framework classes, `androidx.annotation.*`, `com.aeriumbrowser.android.api.*`, and `com.etched.browser.apiext.*`. It must **never** import `org.chromium.*`. Chromium internals are touched only in `engine/patches/` and `engine/bridge/`.
 4. **RULE-04 Bloat stripping.** No sponsored content, promos, telemetry beyond opt-in crash reports, AI wrappers (*Browse for Me*, *Pinch to Summarize*, etc.), or crypto/wallet features.
