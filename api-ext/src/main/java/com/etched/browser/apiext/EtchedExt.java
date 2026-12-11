@@ -15,6 +15,11 @@ public final class EtchedExt {
     private static @Nullable ForceDarkApi sForceDark;
     private static @Nullable ShareApi sShare;
     private static @Nullable TabArchiveApi sTabArchive;
+    private static @Nullable BookmarksApi sBookmarks;
+    private static @Nullable HistoryApi sHistory;
+    private static @Nullable DownloadsApi sDownloads;
+    private static @Nullable TabThumbnailApi sThumbnails;
+    private static @Nullable PillSurfaceFactory sPillFactory;
 
     private EtchedExt() {}
 
@@ -29,6 +34,25 @@ public final class EtchedExt {
         sForceDark = forceDark;
         sShare = share;
         sTabArchive = tabArchive;
+    }
+
+    public static void registerCollections(
+            @Nullable BookmarksApi bookmarks,
+            @Nullable HistoryApi history,
+            @Nullable DownloadsApi downloads,
+            @Nullable TabThumbnailApi thumbnails) {
+        sBookmarks = bookmarks;
+        sHistory = history;
+        sDownloads = downloads;
+        sThumbnails = thumbnails;
+    }
+
+    public static void setTabArchive(@Nullable TabArchiveApi tabArchive) {
+        sTabArchive = tabArchive;
+    }
+
+    public static void setPillFactory(@Nullable PillSurfaceFactory pillFactory) {
+        sPillFactory = pillFactory;
     }
 
     public static @Nullable ZoomApi zoom() {
@@ -49,5 +73,25 @@ public final class EtchedExt {
 
     public static @Nullable TabArchiveApi tabArchive() {
         return sTabArchive;
+    }
+
+    public static @Nullable BookmarksApi bookmarks() {
+        return sBookmarks;
+    }
+
+    public static @Nullable HistoryApi history() {
+        return sHistory;
+    }
+
+    public static @Nullable DownloadsApi downloads() {
+        return sDownloads;
+    }
+
+    public static @Nullable TabThumbnailApi thumbnails() {
+        return sThumbnails;
+    }
+
+    public static @Nullable PillSurfaceFactory pillFactory() {
+        return sPillFactory;
     }
 }
