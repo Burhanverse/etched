@@ -73,7 +73,6 @@ public final class ClearDataSurfaceFactory implements SurfaceFactory {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
 
-        // Time Range
         LinearLayout rangeCard = EtchedUiKit.cardGroup(context, theme);
         rangeCard.addView(
                 EtchedUiKit.navigationRow(
@@ -90,38 +89,22 @@ public final class ClearDataSurfaceFactory implements SurfaceFactory {
                         }));
         content.addView(rangeCard);
 
-        // Clear toggles
         content.addView(EtchedUiKit.sectionLabel(context, theme, "Clear"));
         LinearLayout clearCard = EtchedUiKit.cardGroup(context, theme);
-        clearCard.addView(
-                EtchedUiKit.toggleRow(
-                        context,
-                        theme,
-                        null,
-                        0,
-                        "History",
-                        selected.contains(BrowsingDataApi.Kind.HISTORY),
-                        checked -> toggleKind(selected, BrowsingDataApi.Kind.HISTORY, checked)));
-        clearCard.addView(EtchedUiKit.divider(context, theme));
-        clearCard.addView(
-                EtchedUiKit.toggleRow(
-                        context,
-                        theme,
-                        null,
-                        0,
-                        "Cache",
-                        selected.contains(BrowsingDataApi.Kind.CACHE),
-                        checked -> toggleKind(selected, BrowsingDataApi.Kind.CACHE, checked)));
-        clearCard.addView(EtchedUiKit.divider(context, theme));
-        clearCard.addView(
-                EtchedUiKit.toggleRow(
-                        context,
-                        theme,
-                        null,
-                        0,
-                        "Cookies and Site Data",
-                        selected.contains(BrowsingDataApi.Kind.SITE_DATA),
-                        checked -> toggleKind(selected, BrowsingDataApi.Kind.SITE_DATA, checked)));
+        BrowsingDataApi.Kind[] kinds = BrowsingDataApi.Kind.values();
+        for (int i = 0; i < kinds.length; i++) {
+            final BrowsingDataApi.Kind kind = kinds[i];
+            clearCard.addView(
+                    EtchedUiKit.toggleRow(
+                            context,
+                            theme,
+                            null,
+                            0,
+                            labelForKind(kind),
+                            selected.contains(kind),
+                            checked -> toggleKind(selected, kind, checked)));
+            if (i < kinds.length - 1) clearCard.addView(EtchedUiKit.divider(context, theme));
+        }
         content.addView(clearCard);
 
         TextView note = new TextView(context);
@@ -136,7 +119,6 @@ public final class ClearDataSurfaceFactory implements SurfaceFactory {
                 EtchedUiKit.dp(context, 12));
         content.addView(note);
 
-        // Destructive action card
         LinearLayout actionCard = EtchedUiKit.cardGroup(context, theme);
         TextView clearBtn = new TextView(context);
         clearBtn.setText("Clear Data…");
@@ -173,6 +155,23 @@ public final class ClearDataSurfaceFactory implements SurfaceFactory {
             Set<BrowsingDataApi.Kind> selected, BrowsingDataApi.Kind kind, boolean checked) {
         if (checked) selected.add(kind);
         else selected.remove(kind);
+    }
+
+    private static String labelForKind(BrowsingDataApi.Kind kind) {
+        switch (kind) {
+            case HISTORY:
+                return "History";
+            case SITE_DATA:
+                return "Cookies and Site Data";
+            case CACHE:
+                return "Cache";
+            case FORM_DATA:
+                return "Autofill Form Data";
+            case SITE_SETTINGS:
+                return "Site Permissions";
+            default:
+                return kind.name();
+        }
     }
 
     private static String formatPeriod(BrowsingDataApi.Period period) {

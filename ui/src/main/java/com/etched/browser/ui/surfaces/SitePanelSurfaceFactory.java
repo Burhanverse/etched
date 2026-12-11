@@ -5,6 +5,7 @@ package com.etched.browser.ui.surfaces;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,14 +65,17 @@ public final class SitePanelSurfaceFactory implements SurfaceFactory {
         // Domain summary card
         LinearLayout siteCard = EtchedUiKit.cardGroup(context, theme);
         boolean secure = tabId != SurfaceHost.NO_TAB && core.sites().isSecure(tabId);
-        String urlText = current != null ? current.url : "about:blank";
+        String rawUrl = current != null ? current.url : "about:blank";
+        String hostName = Uri.parse(rawUrl).getHost();
+        String displayDomain = hostName != null ? core.sites().registrableDomain(hostName) : rawUrl;
+        if (displayDomain == null || displayDomain.isEmpty()) displayDomain = rawUrl;
         siteCard.addView(
                 EtchedUiKit.navigationRow(
                         context,
                         theme,
                         secure ? SolarIcons.LOCK : SolarIcons.GLOBE,
                         secure ? 0xFF3DA678 : 0xFFE05260,
-                        urlText,
+                        displayDomain,
                         secure ? "Secure" : "Not secure",
                         () -> {}));
         content.addView(siteCard);
@@ -122,6 +126,20 @@ public final class SitePanelSurfaceFactory implements SurfaceFactory {
             if (i < perms.length - 1) permsCard.addView(EtchedUiKit.divider(context, theme));
         }
         content.addView(permsCard);
+
+        if (tabId != SurfaceHost.NO_TAB) {
+            LinearLayout allCard = EtchedUiKit.cardGroup(context, theme);
+            allCard.addView(
+                    EtchedUiKit.navigationRow(
+                            context,
+                            theme,
+                            SolarIcons.SETTINGS,
+                            0xFF83898E,
+                            "All Site Settings",
+                            null,
+                            () -> core.sites().openSettings(tabId)));
+            content.addView(allCard);
+        }
 
         // Clear Site Data button
         LinearLayout clearCard = EtchedUiKit.cardGroup(context, theme);
