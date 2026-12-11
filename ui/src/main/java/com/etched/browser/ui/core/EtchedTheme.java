@@ -132,9 +132,9 @@ public final class EtchedTheme {
     }
 
     private static double relativeLuminance(@ColorInt int color) {
-        double r = linearize(Color.red(color) / 255.0);
-        double g = linearize(Color.green(color) / 255.0);
-        double b = linearize(Color.blue(color) / 255.0);
+        double r = linearize(((color >> 16) & 0xFF) / 255.0);
+        double g = linearize(((color >> 8) & 0xFF) / 255.0);
+        double b = linearize((color & 0xFF) / 255.0);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
 

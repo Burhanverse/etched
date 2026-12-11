@@ -6,6 +6,7 @@ package com.etched.browser.ui.surfaces;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -21,6 +22,7 @@ import com.aeriumbrowser.android.api.SurfaceFactory;
 import com.aeriumbrowser.android.api.SurfaceHost;
 import com.etched.browser.ui.R;
 import com.etched.browser.ui.core.EtchedAppearanceState;
+import com.etched.browser.ui.core.EtchedPalette;
 import com.etched.browser.ui.core.EtchedTheme;
 import com.etched.browser.ui.core.EtchedUiKit;
 import com.etched.browser.ui.core.SolarIcons;
@@ -80,18 +82,27 @@ public final class OnboardingSurfaceFactory implements SurfaceFactory {
                         EtchedUiKit.navigationRow(
                                 context,
                                 theme,
-                                SolarIcons.SHIELD,
-                                0xFF3DA678,
-                                "Core Privacy Presets Active",
-                                null,
-                                () -> {}));
+                                SolarIcons.SEARCH,
+                                0xFF2882E6,
+                                "Search Engine",
+                                mAppearance.searchEngine(),
+                                () -> {
+                                    String next =
+                                            "DuckDuckGo".equals(mAppearance.searchEngine())
+                                                    ? "Startpage"
+                                                    : ("Startpage".equals(mAppearance.searchEngine())
+                                                            ? "Google"
+                                                            : "DuckDuckGo");
+                                    mAppearance.setSearchEngine(next);
+                                    render(context, host, root, step);
+                                }));
                 card.addView(EtchedUiKit.divider(context, theme));
                 card.addView(
                         EtchedUiKit.navigationRow(
                                 context,
                                 theme,
                                 SolarIcons.EXTENSIONS,
-                                0xFF4F88B8,
+                                0xFF3DA678,
                                 "Extensions Ready (uBlock Origin)",
                                 null,
                                 () -> host.open(Slot.SETTINGS)));
@@ -101,7 +112,7 @@ public final class OnboardingSurfaceFactory implements SurfaceFactory {
                         subtitle(
                                 context,
                                 theme,
-                                "Install uBlock Origin or Chrome Web Store extensions directly."));
+                                "Core privacy presets are active. Install uBlock Origin from the Chrome Web Store."));
                 break;
             }
             case 2: {
@@ -131,6 +142,35 @@ public final class OnboardingSurfaceFactory implements SurfaceFactory {
                 break;
             }
             default: {
+                // Material You / Accent quick preview
+                LinearLayout swatches = new LinearLayout(context);
+                swatches.setOrientation(LinearLayout.HORIZONTAL);
+                swatches.setGravity(Gravity.CENTER);
+                swatches.setPadding(0, 0, 0, EtchedUiKit.dp(context, 16));
+                for (int i = 0; i < EtchedPalette.PRESETS.length; i++) {
+                    final int idx = i;
+                    View dot = new View(context);
+                    GradientDrawable d = new GradientDrawable();
+                    d.setShape(GradientDrawable.OVAL);
+                    d.setColor(EtchedPalette.PRESETS[i].accent);
+                    if (!mAppearance.useMaterialYou() && mAppearance.accentIndex() == i) {
+                        d.setStroke(EtchedUiKit.dp(context, 3), theme.onSurface);
+                    }
+                    dot.setBackground(d);
+                    LinearLayout.LayoutParams lp =
+                            new LinearLayout.LayoutParams(
+                                    EtchedUiKit.dp(context, 24), EtchedUiKit.dp(context, 24));
+                    lp.setMargins(EtchedUiKit.dp(context, 4), 0, EtchedUiKit.dp(context, 4), 0);
+                    dot.setOnClickListener(
+                            v -> {
+                                mAppearance.setUseMaterialYou(false);
+                                mAppearance.setAccentIndex(idx);
+                                render(context, host, root, step);
+                            });
+                    swatches.addView(dot, lp);
+                }
+                body.addView(swatches);
+
                 LinearLayout card = EtchedUiKit.cardGroup(context, theme);
                 String[] tips = {
                     "Tap + to open a new tab.",

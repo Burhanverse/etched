@@ -14,8 +14,12 @@ import com.aeriumbrowser.android.api.SurfaceFactory;
 import com.aeriumbrowser.android.api.ThemeTokens;
 import com.aeriumbrowser.android.api.ToolbarSpec;
 import com.aeriumbrowser.android.api.UiProvider;
+import com.etched.browser.apiext.EtchedExt;
+import com.etched.browser.apiext.PillSurfaceFactory;
 import com.etched.browser.ui.core.EtchedAppearanceState;
+import com.etched.browser.ui.core.EtchedPillSurfaceFactory;
 import com.etched.browser.ui.core.EtchedTheme;
+import com.etched.browser.ui.data.TabArchiveDatabase;
 import com.etched.browser.ui.surfaces.ClearDataSurfaceFactory;
 import com.etched.browser.ui.surfaces.MenuSurfaceFactory;
 import com.etched.browser.ui.surfaces.NewTabHeaderSurfaceFactory;
@@ -35,10 +39,12 @@ import java.util.Map;
 public class EtchedUiProvider implements UiProvider {
     private final EtchedAppearanceState mAppearance = new EtchedAppearanceState();
     private final Map<Slot, SurfaceFactory> mSurfaces = new EnumMap<>(Slot.class);
+    private final PillSurfaceFactory mPillFactory;
     private @Nullable AeriumCore mCore;
     private @Nullable Context mAppContext;
 
     public EtchedUiProvider() {
+        mPillFactory = new EtchedPillSurfaceFactory(mAppearance);
         mSurfaces.put(Slot.SETTINGS, new SettingsSurfaceFactory(mAppearance));
         mSurfaces.put(Slot.ONBOARDING, new OnboardingSurfaceFactory(mAppearance));
         mSurfaces.put(Slot.MENU, new MenuSurfaceFactory(mAppearance));
@@ -52,13 +58,22 @@ public class EtchedUiProvider implements UiProvider {
         return mAppearance;
     }
 
+    public PillSurfaceFactory pillFactory() {
+        return mPillFactory;
+    }
+
     public void attachContext(Context context) {
         mAppContext = context.getApplicationContext();
+        if (EtchedExt.tabArchive() == null) {
+            EtchedExt.setTabArchive(new TabArchiveDatabase(mAppContext));
+        }
     }
 
     @Override
     public void attach(AeriumCore core) {
         mCore = core;
+        mAppearance.bind(core.prefs());
+        EtchedExt.setPillFactory(mPillFactory);
     }
 
     public @Nullable AeriumCore core() {

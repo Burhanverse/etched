@@ -4,11 +4,13 @@
 package com.etched.browser.ui.surfaces;
 
 import android.content.Context;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.aeriumbrowser.android.api.OpenMode;
 import com.aeriumbrowser.android.api.Slot;
@@ -40,6 +42,7 @@ public final class NewTabHeaderSurfaceFactory implements SurfaceFactory {
         root.setBackgroundColor(theme.background);
 
         LinearLayout center = new LinearLayout(context);
+        center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.ic_etched_logo);
@@ -48,6 +51,37 @@ public final class NewTabHeaderSurfaceFactory implements SurfaceFactory {
                 logo,
                 new LinearLayout.LayoutParams(
                         EtchedUiKit.dp(context, 76), EtchedUiKit.dp(context, 76)));
+
+        // Quick Chrome Web Store chip
+        LinearLayout storeChip = new LinearLayout(context);
+        storeChip.setOrientation(LinearLayout.HORIZONTAL);
+        storeChip.setGravity(Gravity.CENTER_VERTICAL);
+        storeChip.setBackground(EtchedUiKit.roundedRect(context, theme.cardSurface, 18));
+        storeChip.setPadding(
+                EtchedUiKit.dp(context, 14),
+                EtchedUiKit.dp(context, 10),
+                EtchedUiKit.dp(context, 14),
+                EtchedUiKit.dp(context, 10));
+        ImageView extIv = new ImageView(context);
+        extIv.setImageDrawable(SolarIcons.EXTENSIONS.tinted(context, theme.accent));
+        storeChip.addView(
+                extIv,
+                new LinearLayout.LayoutParams(
+                        EtchedUiKit.dp(context, 16), EtchedUiKit.dp(context, 16)));
+        TextView extTv = new TextView(context);
+        extTv.setText("Extensions & Web Store");
+        extTv.setTextColor(theme.onSurface);
+        extTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        extTv.setPadding(EtchedUiKit.dp(context, 8), 0, 0, 0);
+        storeChip.addView(extTv);
+        LinearLayout.LayoutParams chipLp =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.setMargins(0, EtchedUiKit.dp(context, 20), 0, 0);
+        storeChip.setOnClickListener(
+                v -> host.core().tabs().open("https://chromewebstore.google.com/", OpenMode.FOREGROUND));
+        center.addView(storeChip, chipLp);
+
         root.addView(
                 center,
                 new LinearLayout.LayoutParams(

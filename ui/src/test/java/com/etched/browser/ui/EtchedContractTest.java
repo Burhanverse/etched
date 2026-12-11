@@ -21,11 +21,12 @@ import java.util.stream.Stream;
 
 public class EtchedContractTest {
     @Test
-    public void providesAllSevenSlotSurfaces() {
+    public void providesAllSevenSlotSurfacesAndPillFactory() {
         EtchedUiProvider provider = new EtchedUiProvider();
         for (Slot slot : Slot.values()) {
             assertNotNull("Missing SurfaceFactory for " + slot, provider.surface(slot));
         }
+        assertNotNull("Missing PillSurfaceFactory", provider.pillFactory());
     }
 
     @Test
@@ -49,6 +50,22 @@ public class EtchedContractTest {
                 assertFalse(
                         "RULE-03 violation in " + file,
                         content.contains("import org.chromium."));
+            }
+        }
+    }
+
+    @Test
+    public void surfacesNeverExposeAerogelInUiStrings() throws IOException {
+        Path surfacesDir = Paths.get("src/main/java/com/etched/browser/ui/surfaces");
+        if (!Files.exists(surfacesDir)) {
+            surfacesDir = Paths.get("ui/src/main/java/com/etched/browser/ui/surfaces");
+        }
+        try (Stream<Path> walk = Files.walk(surfacesDir)) {
+            for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                String content = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                assertFalse(
+                        "RULE-08 violation (Aerogel string literal) in " + file,
+                        content.contains("\"Aerogel\"") || content.contains("\"aerogel\""));
             }
         }
     }

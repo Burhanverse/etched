@@ -5,10 +5,13 @@ package com.etched.browser.ui.core;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -34,6 +37,8 @@ public final class FloatingPillBar extends LinearLayout {
     private final TextView mTabCountBadge;
     private final TextView mDomainView;
     private final ImageView mShieldIcon;
+    private final View mProgressBar;
+    private final FrameLayout mPillFrame;
     private float mDownX;
     private float mDownY;
 
@@ -62,12 +67,20 @@ public final class FloatingPillBar extends LinearLayout {
         tabsBtn.addView(mTabCountBadge);
         addView(tabsBtn);
 
-        // Center: Floating glass pill
+        // Center: Floating glass pill with top progress indicator
         GlassSurface pill = new GlassSurface(context, theme, 24);
         LinearLayout.LayoutParams pillLp =
                 new LinearLayout.LayoutParams(0, EtchedUiKit.dp(context, 48), 1f);
         pillLp.setMargins(EtchedUiKit.dp(context, 10), 0, EtchedUiKit.dp(context, 10), 0);
         pill.setLayoutParams(pillLp);
+        mPillFrame = pill;
+
+        mProgressBar = new View(context);
+        mProgressBar.setBackgroundColor(theme.accent);
+        mProgressBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams progLp =
+                new FrameLayout.LayoutParams(0, EtchedUiKit.dp(context, 2), Gravity.TOP | Gravity.START);
+        pill.addView(mProgressBar, progLp);
 
         LinearLayout pillInner = new LinearLayout(context);
         pillInner.setOrientation(HORIZONTAL);
@@ -114,10 +127,39 @@ public final class FloatingPillBar extends LinearLayout {
         addView(addBtn);
     }
 
-    public void updateState(String domain, int tabCount, boolean secure) {
-        mDomainView.setText(domain == null || domain.isEmpty() ? "Search or enter URL" : domain);
+    public void updateState(String urlOrDomain, int tabCount, boolean secure) {
+        mDomainView.setText(extractDisplayDomain(urlOrDomain));
         mTabCountBadge.setText(String.valueOf(Math.max(1, tabCount)));
         mShieldIcon.setAlpha(secure ? 1.0f : 0.45f);
+    }
+
+    public void updateProgress(boolean loading, float progress) {
+        if (!loading || progress >= 1.0f) {
+            mProgressBar.setVisibility(View.GONE);
+            return;
+        }
+        mProgressBar.setVisibility(View.VISIBLE);
+        int width = mPillFrame.getWidth();
+        if (width > 0) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mProgressBar.getLayoutParams();
+            lp.width = Math.max(EtchedUiKit.dp(getContext(), 16), Math.round(width * Math.max(0.05f, progress)));
+            mProgressBar.setLayoutParams(lp);
+        }
+    }
+
+    public static String extractDisplayDomain(String raw) {
+        if (raw == null || raw.isEmpty() || "about:blank".equals(raw)) {
+            return "Search or enter URL";
+        }
+        try {
+            Uri uri = Uri.parse(raw);
+            String host = uri.getHost();
+            if (host != null && !host.isEmpty()) {
+                return host.startsWith("www.") ? host.substring(4) : host;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return raw;
     }
 
     private boolean handlePillTouch(MotionEvent event, Listener listener) {
