@@ -6,11 +6,20 @@ import("//build/config/android/rules.gni")
 android_library("api_ext_java") {
   sources = [
     "src/main/java/com/etched/browser/apiext/ArchivedTab.java",
+    "src/main/java/com/etched/browser/apiext/BookmarkItem.java",
+    "src/main/java/com/etched/browser/apiext/BookmarksApi.java",
+    "src/main/java/com/etched/browser/apiext/DownloadItem.java",
+    "src/main/java/com/etched/browser/apiext/DownloadsApi.java",
     "src/main/java/com/etched/browser/apiext/EtchedExt.java",
     "src/main/java/com/etched/browser/apiext/FindApi.java",
     "src/main/java/com/etched/browser/apiext/ForceDarkApi.java",
+    "src/main/java/com/etched/browser/apiext/HistoryApi.java",
+    "src/main/java/com/etched/browser/apiext/HistoryEntry.java",
+    "src/main/java/com/etched/browser/apiext/PillHost.java",
+    "src/main/java/com/etched/browser/apiext/PillSurfaceFactory.java",
     "src/main/java/com/etched/browser/apiext/ShareApi.java",
     "src/main/java/com/etched/browser/apiext/TabArchiveApi.java",
+    "src/main/java/com/etched/browser/apiext/TabThumbnailApi.java",
     "src/main/java/com/etched/browser/apiext/ZoomApi.java",
   ]
   deps = [ "//third_party/androidx:androidx_annotation_annotation_java" ]
