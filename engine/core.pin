@@ -1,0 +1,4 @@
+AERIUM_CORE_REPO=Burhanverse/aerium-browser-core
+AERIUM_CORE_UPSTREAM=aerium-browser/aerium-browser-core
+AERIUM_CORE_COMMIT=295b607ca14f74e02abff1947b2017429c02a9bb
+CHROMIUM_VERSION=160.0.8195.35

@@ -1,0 +1,52 @@
+# Gradle & Android
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+captures/
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+*~
+*.swp
+
+# Chromium / Aerium local checkout
+chromium/
+out/
+release/
+keys/
+*.log
+
+# Docs
+# Gradle & Android
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+captures/
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+*~
+*.swp
+
+# Chromium / Aerium local checkout
+chromium/
+out/
+release/
+keys/
+*.log

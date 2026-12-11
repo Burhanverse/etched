@@ -1,0 +1,3 @@
+# Etched overrides merged onto aerium-browser-core/args.gn by build.sh
+chrome_public_manifest_package = "com.etched.browser"
+aerium_ui_java = "//etched/bridge:etched_ui_java"

@@ -1,0 +1,17 @@
+# Copyright 2026 Etched Browser
+# SPDX-License-Identifier: GPL-3.0-only
+
+import("//build/config/android/rules.gni")
+
+android_library("api_ext_java") {
+  sources = [
+    "src/main/java/com/etched/browser/apiext/ArchivedTab.java",
+    "src/main/java/com/etched/browser/apiext/EtchedExt.java",
+    "src/main/java/com/etched/browser/apiext/FindApi.java",
+    "src/main/java/com/etched/browser/apiext/ForceDarkApi.java",
+    "src/main/java/com/etched/browser/apiext/ShareApi.java",
+    "src/main/java/com/etched/browser/apiext/TabArchiveApi.java",
+    "src/main/java/com/etched/browser/apiext/ZoomApi.java",
+  ]
+  deps = [ "//third_party/androidx:androidx_annotation_annotation_java" ]
+}
