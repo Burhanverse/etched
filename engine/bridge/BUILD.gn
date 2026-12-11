@@ -4,10 +4,19 @@
 import("//build/config/android/rules.gni")
 
 android_library("etched_ui_java") {
-  sources = [ "java/src/com/etched/browser/bridge/EtchedUiService.java" ]
+  sources = [
+    "java/src/com/etched/browser/bridge/EtchedBridgeExt.java",
+    "java/src/com/etched/browser/bridge/EtchedClearDataHost.java",
+    "java/src/com/etched/browser/bridge/EtchedPillHost.java",
+    "java/src/com/etched/browser/bridge/EtchedThemeBridge.java",
+    "java/src/com/etched/browser/bridge/EtchedUiService.java",
+  ]
   deps = [
     "//aerium/api:api_java",
     "//build/android:build_java",
+    "//etched/api-ext:api_ext_java",
     "//etched/ui:ui_java",
+    "//third_party/androidx:androidx_annotation_annotation_java",
   ]
+  proguard_configs = [ "etched.proguard.flags" ]
 }

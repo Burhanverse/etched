@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Etched Browser <dev@etchedbrowser.org>
+Date: Fri, 11 Dec 2026 13:55:14 +0530
+Subject: [PATCH 2/3] Host Etched floating pill overlay
+
+---
+ chrome/android/java/res_app/layout/main.xml           |  6 ++++++
+ .../browser/tabbed_mode/TabbedRootUiCoordinator.java  | 11 +++++++++++
+ .../browser/toolbar/ToolbarPositionController.java    | 11 +++++++++--
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/android/java/res_app/layout/main.xml b/chrome/android/java/res_app/layout/main.xml
+index 1b10475..7652a88 100644
+--- a/chrome/android/java/res_app/layout/main.xml
++++ b/chrome/android/java/res_app/layout/main.xml
+@@ -167,6 +167,12 @@ found in the LICENSE file.
+             android:inflatedId="@+id/floating_pill_container"
+             android:layout="@layout/floating_pill_container" />
+ 
++        <FrameLayout
++            android:id="@+id/etched_pill_host"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_gravity="bottom|center_horizontal" />
++
+         <org.chromium.chrome.browser.ui.BottomContainer
+             android:id="@+id/bottom_container"
+             android:layout_width="match_parent"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+index 98ce768..80afda0 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1221,6 +1221,17 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+                                 omniboxStub.addUrlFocusChangeListener(mActorUrlFocusChangeListener);
+                             }
+                         });
++        com.etched.browser.bridge.EtchedThemeBridge.applyWindowTheme(mActivity);
++        com.etched.browser.bridge.EtchedPillHost.attach(
++                mActivity,
++                mActivity.findViewById(R.id.etched_pill_host),
++                () -> mToolbarManager.setUrlBarFocus(true, OmniboxFocusReason.OMNIBOX_TAP),
++                () -> {
++                    if (mAppMenuCoordinator != null) {
++                        mAppMenuCoordinator.getAppMenuHandler().showAppMenu(null, false);
++                    }
++                },
++                () -> mLayoutManager.showLayout(LayoutType.TAB_SWITCHER, false));
+     }
+ 
+     @Override
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+index 5a43e59..01b324b 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+@@ -653,10 +653,17 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+             mControlContainer.getView().setVisibility(View.INVISIBLE);
+         }
+ 
++        boolean hideForEtchedPill =
++                com.etched.browser.bridge.EtchedPillHost.shouldHideStockToolbar()
++                        && !mIsOmniboxFocused
++                        && !mIsFindInPageShowing;
++        if (hideForEtchedPill) {
++            mControlContainer.getView().setVisibility(View.INVISIBLE);
++        }
+         mBrowserControlsSizer.setControlsPosition(
+                 newControlsPosition,
+-                newTopHeight,
+-                mBrowserControlsSizer.getTopControlsMinHeight(),
++                hideForEtchedPill ? 0 : newTopHeight,
++                hideForEtchedPill ? 0 : mBrowserControlsSizer.getTopControlsMinHeight(),
+                 // If animating to top, set the initial offset of the animation to fully hide the
+                 // toolbar. This is negative since it's relative to the top of the content.
+                 animatingToTop
+-- 
+2.56.1
+
