@@ -1,0 +1,13 @@
+# Copyright 2026 Etched Browser
+# SPDX-License-Identifier: GPL-3.0-only
+
+import("//build/config/android/rules.gni")
+
+android_library("etched_ui_java") {
+  sources = [ "java/src/com/etched/browser/bridge/EtchedUiService.java" ]
+  deps = [
+    "//aerium/api:api_java",
+    "//build/android:build_java",
+    "//etched/ui:ui_java",
+  ]
+}
