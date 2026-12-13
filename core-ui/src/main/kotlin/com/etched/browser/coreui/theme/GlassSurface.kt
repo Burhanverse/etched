@@ -21,7 +21,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -37,18 +39,18 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
 /**
- * Haze frosted glass container with automatic solid-tint fallback when Classic mode,
- * battery saver, or reduce-transparency is active (RULE-05), and translucent elevated
- * glass fallback when rendering directly over a live SurfaceView without a HazeSource.
+ * Smart-Launcher-style high-frost glass surface (36dp–40dp blur, micro-grain noise,
+ * accent-harmonized translucent tint, and physical specular rim) with automatic
+ * solid fallback when Classic mode, battery saver, or reduce-transparency is active (RULE-05).
  */
 @Composable
 fun GlassSurface(
     hazeState: HazeState?,
     glassEnabled: Boolean,
-    glassIntensity: Float = 0.78f,
+    @Suppress("UNUSED_PARAMETER") glassIntensity: Float = 0.78f,
     shape: Shape = RoundedCornerShape(24.dp),
     hasHazeSource: Boolean = true,
-    blurRadius: Dp = 22.dp,
+    blurRadius: Dp = 36.dp,
     elevated: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
@@ -57,55 +59,62 @@ fun GlassSurface(
     val allowBlur = remember(glassEnabled, hazeState, hasHazeSource) {
         glassEnabled && hazeState != null && hasHazeSource && !isReduceTransparencyOrPowerSave(context)
     }
-    val isDark = EtchedThemeTokens.colors.isDark
-    val rimBrush = Brush.verticalGradient(
-        listOf(
-            Color.White.copy(alpha = if (isDark) 0.22f else 0.72f),
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-        ),
+    val tokens = EtchedThemeTokens.colors
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(tokens.glassRimTop, tokens.glassRimBottom),
+        start = Offset.Zero,
+        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     )
-    val tintBase = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
-    val fallbackBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
-    val glassAlpha = (glassIntensity * 0.84f).coerceIn(0.48f, 0.80f)
+    val tintColor = tokens.glassTint
+    val tintBase = tintColor.copy(alpha = 1f)
+    val fallbackBg = tokens.card.copy(alpha = 0.94f)
 
     val styled = when {
         allowBlur && hazeState != null -> {
-            val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
+            val baseMod = if (elevated) {
+                modifier.shadow(
+                    elevation = 14.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                )
+            } else {
+                modifier
+            }
             baseMod
                 .clip(shape)
                 .hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintBase,
-                        tint = HazeTint(tintBase.copy(alpha = glassAlpha)),
+                        tint = HazeTint(tintColor),
                         blurRadius = blurRadius,
-                        noiseFactor = 0.06f,
+                        noiseFactor = 0.14f,
                         fallbackTint = HazeTint(fallbackBg),
                     ),
                 )
-                .border(1.dp, rimBrush, shape)
+                .border(1.2.dp, rimBrush, shape)
         }
         glassEnabled -> {
-            val topAlpha = glassIntensity.coerceIn(0.80f, 0.92f)
-            val botAlpha = (glassIntensity - 0.04f).coerceIn(0.76f, 0.88f)
             val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
             baseMod
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            tintBase.copy(alpha = topAlpha),
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = botAlpha),
+                            tintBase.copy(alpha = 0.84f),
+                            tokens.card.copy(alpha = 0.78f),
                         ),
                     ),
                 )
-                .border(1.dp, rimBrush, shape)
+                .border(1.2.dp, rimBrush, shape)
         }
         else -> {
             val baseMod = if (elevated) modifier.shadow(6.dp, shape, clip = false) else modifier
             baseMod
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(tokens.card)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
         }
     }
@@ -118,8 +127,62 @@ fun GlassSurface(
 }
 
 /**
- * Renders the captured GeckoView snapshot bitmap (or tonal canvas gradient when on StartPage)
- * as a Haze source behind frosted sheets/switcher/omnibox.
+ * Full-screen accent-harmonized multi-orb ambient mesh acting as a Haze source behind
+ * Settings, Extensions, StartPage, SitePanel, ClearData, and Onboarding so every
+ * card and button exhibits real Smart-Launcher frosted glass depth.
+ */
+@Composable
+fun EtchedAmbientBackdrop(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
+    val tokens = EtchedThemeTokens.colors
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(hazeState)
+                .background(tokens.canvas)
+                .drawBehind {
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tokens.ambientOrb1, Color.Transparent),
+                            center = Offset(w * 0.18f, h * 0.16f),
+                            radius = w * 0.75f,
+                        ),
+                        center = Offset(w * 0.18f, h * 0.16f),
+                        radius = w * 0.75f,
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tokens.ambientOrb2, Color.Transparent),
+                            center = Offset(w * 0.88f, h * 0.42f),
+                            radius = w * 0.70f,
+                        ),
+                        center = Offset(w * 0.88f, h * 0.42f),
+                        radius = w * 0.70f,
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tokens.ambientOrb3, Color.Transparent),
+                            center = Offset(w * 0.32f, h * 0.84f),
+                            radius = w * 0.80f,
+                        ),
+                        center = Offset(w * 0.32f, h * 0.84f),
+                        radius = w * 0.80f,
+                    )
+                },
+        )
+        content()
+    }
+}
+
+/**
+ * Renders the captured GeckoView snapshot bitmap (or ambient accent mesh when on StartPage)
+ * as a high-frost Haze source behind frosted sheets/switcher/omnibox.
  */
 @Composable
 fun SnapshotBlurBackdrop(
@@ -127,44 +190,34 @@ fun SnapshotBlurBackdrop(
     hazeState: HazeState,
     blurFullScreen: Boolean = false,
     glassEnabled: Boolean = true,
-    scrimAlpha: Float = 0.56f,
+    scrimAlpha: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val canvas = EtchedThemeTokens.colors.canvas
-    val primary = MaterialTheme.colorScheme.primary
+    val tokens = EtchedThemeTokens.colors
+    val canvas = tokens.canvas
+    val effectiveScrim = scrimAlpha ?: if (tokens.isDark) 0.44f else 0.36f
     val allowBlur = remember(glassEnabled) {
         glassEnabled && !isReduceTransparencyOrPowerSave(context)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(hazeState)
-                .background(canvas),
-        ) {
-            if (snapshot != null && !snapshot.isRecycled) {
+        if (snapshot != null && !snapshot.isRecycled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState)
+                    .background(canvas),
+            ) {
                 Image(
                     bitmap = snapshot.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    primary.copy(alpha = 0.18f),
-                                    canvas,
-                                ),
-                            ),
-                        ),
-                )
             }
+        } else {
+            EtchedAmbientBackdrop(hazeState = hazeState)
         }
 
         if (blurFullScreen) {
@@ -176,9 +229,9 @@ fun SnapshotBlurBackdrop(
                             state = hazeState,
                             style = HazeStyle(
                                 backgroundColor = canvas,
-                                tint = HazeTint(canvas.copy(alpha = scrimAlpha)),
-                                blurRadius = 28.dp,
-                                noiseFactor = 0.04f,
+                                tint = HazeTint(canvas.copy(alpha = effectiveScrim)),
+                                blurRadius = 34.dp,
+                                noiseFactor = 0.10f,
                                 fallbackTint = HazeTint(canvas.copy(alpha = 0.94f)),
                             ),
                         ),

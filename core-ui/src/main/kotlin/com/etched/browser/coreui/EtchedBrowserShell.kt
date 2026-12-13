@@ -50,6 +50,7 @@ import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
@@ -152,45 +153,54 @@ fun EtchedBrowserShell(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // Keep GeckoView persistently mounted so session attachment is never lost on about:blank
+            // Shared Haze source wrapping live GeckoView (TextureView) and StartPage so
+            // FloatingPillBar and Undo banner genuinely frost over live scrolling pages.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(EtchedThemeTokens.colors.canvas)
-                    .statusBarsPadding(),
+                    .hazeSource(pillHaze),
             ) {
-                engineContentSlot()
-            }
-
-            if (isStartPage) {
-                StartPage(
-                    onOpenOmnibox = {
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.OMNIBOX
-                    },
-                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .hazeSource(pillHaze)
-                        .pointerInput(Unit) {},
-                )
+                        .background(EtchedThemeTokens.colors.canvas)
+                        .statusBarsPadding(),
+                ) {
+                    engineContentSlot()
+                }
+
+                if (isStartPage) {
+                    StartPage(
+                        glassEnabled = settings.glassEnabled,
+                        onOpenOmnibox = {
+                            onCaptureOverlaySnapshot()
+                            overlay = EtchedOverlay.OMNIBOX
+                        },
+                        onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {},
+                    )
+                }
+
+                // Cold-start stored thumbnail cross-fade before first Gecko paint
+                if (!isStartPage && showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
+                    Image(
+                        bitmap = coldStartThumb.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+                    )
+                }
             }
 
-            // Cold-start stored thumbnail cross-fade before first Gecko paint
-            if (!isStartPage && showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
-                Image(
-                    bitmap = coldStartThumb.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().statusBarsPadding(),
-                )
-            }
-
-            // Tier 1 Undo Snackbar above the pill
+            // Tier 1 Undo Snackbar above the pill (frosted)
             if (undoTab != null && overlay == EtchedOverlay.NONE) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                GlassSurface(
+                    hazeState = pillHaze,
+                    glassEnabled = settings.glassEnabled,
+                    shape = RoundedCornerShape(20.dp),
+                    elevated = true,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -223,7 +233,7 @@ fun EtchedBrowserShell(
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
                     hazeState = pillHaze,
-                    hasHazeSource = isStartPage,
+                    hasHazeSource = true,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {
@@ -357,6 +367,7 @@ fun EtchedBrowserShell(
                 )
                 EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
                     extensions = extensions,
+                    glassEnabled = settings.glassEnabled,
                     onInstallUBlock = onInstallUBlock,
                     onInstallUrl = onInstallExtensionUrl,
                     onSetEnabled = onSetExtensionEnabled,
@@ -370,6 +381,7 @@ fun EtchedBrowserShell(
                 )
                 EtchedOverlay.SITE_PANEL -> SitePanelSheet(
                     state = currentState,
+                    glassEnabled = settings.glassEnabled,
                     onClearSiteData = {
                         onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA))
                         overlay = EtchedOverlay.NONE
@@ -377,6 +389,7 @@ fun EtchedBrowserShell(
                     onBack = { overlay = EtchedOverlay.NONE },
                 )
                 EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
+                    glassEnabled = settings.glassEnabled,
                     onClear = { opts ->
                         onClearData(opts)
                         overlay = EtchedOverlay.SETTINGS
@@ -384,6 +397,7 @@ fun EtchedBrowserShell(
                     onBack = { overlay = EtchedOverlay.SETTINGS },
                 )
                 EtchedOverlay.ONBOARDING -> OnboardingScreen(
+                    glassEnabled = settings.glassEnabled,
                     onInstallUBlock = { onInstallUBlock {} },
                     onFinish = {
                         onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
@@ -412,8 +426,8 @@ fun EtchedBrowserShell(
                         Column(modifier = Modifier.fillMaxSize()) {
                             EtchedHeaderBar(
                                 title = activePopupTitle,
-                                trailingLabel = "Close",
-                                onTrailingClick = onDismissPopup,
+                                glassEnabled = settings.glassEnabled,
+                                onClose = onDismissPopup,
                             )
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 popupContentSlot()

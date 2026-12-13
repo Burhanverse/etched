@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,12 @@ import kotlin.math.pow
 data class EtchedColors(
     val canvas: Color,
     val card: Color,
+    val glassTint: Color,
+    val glassRimTop: Color,
+    val glassRimBottom: Color,
+    val ambientOrb1: Color,
+    val ambientOrb2: Color,
+    val ambientOrb3: Color,
     val isDark: Boolean,
 )
 
@@ -43,6 +50,12 @@ private val LocalEtchedColors = staticCompositionLocalOf {
     EtchedColors(
         canvas = Color(0xFFF3E6EA),
         card = Color.White,
+        glassTint = Color(0xFFFDF7F9).copy(alpha = 0.42f),
+        glassRimTop = Color.White.copy(alpha = 0.85f),
+        glassRimBottom = Color(0xFFB86B7E).copy(alpha = 0.24f),
+        ambientOrb1 = Color(0xFFB86B7E).copy(alpha = 0.28f),
+        ambientOrb2 = Color(0xFFD99E32).copy(alpha = 0.18f),
+        ambientOrb3 = Color(0xFF6B77BA).copy(alpha = 0.20f),
         isDark = false,
     )
 }
@@ -118,19 +131,42 @@ fun EtchedTheme(
     val etchedColors: EtchedColors
     when {
         isPrivate -> {
+            val primary = Color(0xFFC4B0FF)
+            val secondary = Color(0xFF9F8CE0)
+            val tertiary = Color(0xFFE29CEB)
+            val canvas = Color(0xFF14101D)
+            val card = Color(0xFF211B2E)
             scheme = darkColorScheme(
-                primary = Color(0xFFB7A6E8),
-                onPrimary = Color(0xFF16151A),
-                background = Color(0xFF16131D),
-                surface = Color(0xFF211F27),
-                surfaceContainerHigh = Color(0xFF2B2833),
-                onSurface = Color(0xFFF3EFF4),
-                onSurfaceVariant = Color(0xFFB7B1BC),
-                outlineVariant = Color(0x40FFFFFF),
+                primary = primary,
+                onPrimary = Color(0xFF1C1333),
+                primaryContainer = Color(0xFF3E2E63),
+                onPrimaryContainer = Color(0xFFECE4FF),
+                secondary = secondary,
+                onSecondary = Color(0xFF1A132B),
+                secondaryContainer = Color(0xFF32274A),
+                onSecondaryContainer = Color(0xFFE3DCFF),
+                tertiary = tertiary,
+                onTertiary = Color(0xFF2E1233),
+                tertiaryContainer = Color(0xFF4A2552),
+                onTertiaryContainer = Color(0xFFFCE2FF),
+                background = canvas,
+                surface = card,
+                surfaceContainer = Color(0xFF1D1829),
+                surfaceContainerHigh = Color(0xFF282138),
+                surfaceContainerHighest = Color(0xFF332B47),
+                onSurface = Color(0xFFF4EFF9),
+                onSurfaceVariant = Color(0xFFBDB3CC),
+                outlineVariant = Color(0x4DFFFFFF),
             )
             etchedColors = EtchedColors(
-                canvas = Color(0xFF16131D),
-                card = Color(0xFF252030),
+                canvas = canvas,
+                card = card,
+                glassTint = lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.22f).copy(alpha = 0.46f),
+                glassRimTop = Color.White.copy(alpha = 0.28f),
+                glassRimBottom = primary.copy(alpha = 0.22f),
+                ambientOrb1 = primary.copy(alpha = 0.26f),
+                ambientOrb2 = tertiary.copy(alpha = 0.20f),
+                ambientOrb3 = Color(0xFF6B5CE7).copy(alpha = 0.22f),
                 isDark = true,
             )
         }
@@ -141,46 +177,115 @@ fun EtchedTheme(
                 EtchedColors(
                     canvas = dynamic.surfaceContainerLowest,
                     card = dynamic.surfaceContainerHigh,
+                    glassTint = lerp(dynamic.surfaceContainerHigh, dynamic.primaryContainer, 0.18f).copy(alpha = 0.46f),
+                    glassRimTop = Color.White.copy(alpha = 0.26f),
+                    glassRimBottom = dynamic.primary.copy(alpha = 0.20f),
+                    ambientOrb1 = dynamic.primary.copy(alpha = 0.24f),
+                    ambientOrb2 = dynamic.tertiary.copy(alpha = 0.18f),
+                    ambientOrb3 = dynamic.secondaryContainer.copy(alpha = 0.30f),
                     isDark = true,
                 )
             } else {
                 EtchedColors(
                     canvas = dynamic.surfaceContainer,
-                    card = Color.White,
+                    card = dynamic.surfaceContainerLowest,
+                    glassTint = lerp(Color.White, dynamic.primaryContainer, 0.24f).copy(alpha = 0.42f),
+                    glassRimTop = Color.White.copy(alpha = 0.85f),
+                    glassRimBottom = dynamic.primary.copy(alpha = 0.22f),
+                    ambientOrb1 = dynamic.primary.copy(alpha = 0.22f),
+                    ambientOrb2 = dynamic.tertiary.copy(alpha = 0.16f),
+                    ambientOrb3 = dynamic.secondaryContainer.copy(alpha = 0.45f),
                     isDark = false,
                 )
             }
         }
         else -> {
             val preset = EtchedPalette.preset(settings.accentIndex)
+            val companion = EtchedPalette.preset((settings.accentIndex + 2) % EtchedPalette.PRESETS.size)
+            val accent = Color(preset.accentArgb)
+            val tertiaryAccent = Color(companion.accentArgb)
             if (dark) {
+                val canvas = Color(preset.darkCanvasArgb)
+                val card = lerp(canvas, Color.White, 0.06f)
+                val primary = lerp(accent, Color.White, 0.30f)
+                val primaryContainer = lerp(accent, canvas, 0.56f)
+                val secondary = lerp(accent, Color.White, 0.18f)
+                val secondaryContainer = lerp(accent, canvas, 0.68f)
+                val tertiary = lerp(tertiaryAccent, Color.White, 0.28f)
+                val tertiaryContainer = lerp(tertiaryAccent, canvas, 0.58f)
                 scheme = darkColorScheme(
-                    primary = Color(preset.accentArgb),
-                    background = Color(preset.darkCanvasArgb),
-                    surface = Color(0xFF242228),
-                    surfaceContainerHigh = Color(0xFF2E2B33),
-                    onSurface = Color(0xFFF3EFF4),
-                    onSurfaceVariant = Color(0xFFB7B1BC),
-                    outlineVariant = Color(0x40FFFFFF),
+                    primary = primary,
+                    onPrimary = lerp(accent, Color.Black, 0.72f),
+                    primaryContainer = primaryContainer,
+                    onPrimaryContainer = lerp(accent, Color.White, 0.86f),
+                    secondary = secondary,
+                    onSecondary = lerp(accent, Color.Black, 0.72f),
+                    secondaryContainer = secondaryContainer,
+                    onSecondaryContainer = lerp(accent, Color.White, 0.84f),
+                    tertiary = tertiary,
+                    onTertiary = lerp(tertiaryAccent, Color.Black, 0.72f),
+                    tertiaryContainer = tertiaryContainer,
+                    onTertiaryContainer = lerp(tertiaryAccent, Color.White, 0.86f),
+                    background = canvas,
+                    surface = card,
+                    surfaceContainer = lerp(canvas, Color.White, 0.04f),
+                    surfaceContainerHigh = lerp(canvas, Color.White, 0.08f),
+                    surfaceContainerHighest = lerp(canvas, Color.White, 0.13f),
+                    onSurface = Color(0xFFF3EFF6),
+                    onSurfaceVariant = lerp(Color(0xFFB8B2C0), accent, 0.14f),
+                    outlineVariant = Color(0x45FFFFFF),
                 )
                 etchedColors = EtchedColors(
-                    canvas = Color(preset.darkCanvasArgb),
-                    card = Color(0xFF26232B),
+                    canvas = canvas,
+                    card = card,
+                    glassTint = lerp(scheme.surfaceContainerHigh, primaryContainer, 0.18f).copy(alpha = 0.46f),
+                    glassRimTop = Color.White.copy(alpha = 0.26f),
+                    glassRimBottom = primary.copy(alpha = 0.22f),
+                    ambientOrb1 = primary.copy(alpha = 0.24f),
+                    ambientOrb2 = tertiary.copy(alpha = 0.18f),
+                    ambientOrb3 = primaryContainer.copy(alpha = 0.32f),
                     isDark = true,
                 )
             } else {
+                val canvas = Color(preset.lightCanvasArgb)
+                val card = Color.White
+                val primary = accent
+                val primaryContainer = lerp(accent, Color.White, 0.76f)
+                val secondary = lerp(accent, Color(0xFF44404A), 0.28f)
+                val secondaryContainer = lerp(accent, Color.White, 0.82f)
+                val tertiary = tertiaryAccent
+                val tertiaryContainer = lerp(tertiaryAccent, Color.White, 0.78f)
                 scheme = lightColorScheme(
-                    primary = Color(preset.accentArgb),
-                    background = Color(preset.lightCanvasArgb),
-                    surface = Color.White,
-                    surfaceContainerHigh = Color(0xFFF7F4F6),
+                    primary = primary,
+                    onPrimary = Color.White,
+                    primaryContainer = primaryContainer,
+                    onPrimaryContainer = lerp(accent, Color.Black, 0.62f),
+                    secondary = secondary,
+                    onSecondary = Color.White,
+                    secondaryContainer = secondaryContainer,
+                    onSecondaryContainer = lerp(accent, Color.Black, 0.60f),
+                    tertiary = tertiary,
+                    onTertiary = Color.White,
+                    tertiaryContainer = tertiaryContainer,
+                    onTertiaryContainer = lerp(tertiaryAccent, Color.Black, 0.62f),
+                    background = canvas,
+                    surface = card,
+                    surfaceContainer = canvas,
+                    surfaceContainerHigh = lerp(canvas, Color.White, 0.45f),
+                    surfaceContainerHighest = lerp(canvas, accent, 0.10f),
                     onSurface = Color(0xFF19181C),
-                    onSurfaceVariant = Color(0xFF6B6570),
-                    outlineVariant = Color(0x407A727B),
+                    onSurfaceVariant = lerp(Color(0xFF625C68), accent, 0.14f),
+                    outlineVariant = accent.copy(alpha = 0.28f),
                 )
                 etchedColors = EtchedColors(
-                    canvas = Color(preset.lightCanvasArgb),
-                    card = Color.White,
+                    canvas = canvas,
+                    card = card,
+                    glassTint = lerp(Color.White, primaryContainer, 0.24f).copy(alpha = 0.42f),
+                    glassRimTop = Color.White.copy(alpha = 0.86f),
+                    glassRimBottom = primary.copy(alpha = 0.22f),
+                    ambientOrb1 = primary.copy(alpha = 0.24f),
+                    ambientOrb2 = tertiary.copy(alpha = 0.18f),
+                    ambientOrb3 = secondaryContainer.copy(alpha = 0.55f),
                     isDark = false,
                 )
             }

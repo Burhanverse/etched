@@ -3,14 +3,19 @@
 
 package com.etched.browser.coreui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,8 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,24 +53,26 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
 
 /**
- * Floating bottom glass pill with M3 Expressive wavy progress indicator,
- * swipe gestures (left/right tab, up switcher, down menu), and tap/long-press equivalents.
+ * Smart-Launcher-frosted floating bottom pill with Etched's unique perimeter comet +
+ * morphing M3 Expressive LoadingIndicator (zero horizontal progress bar), bounded
+ * rounded spring press feedback, and swipe gestures.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingPillBar(
     url: String,
     tabCount: Int,
     isSecure: Boolean,
     isLoading: Boolean,
-    progress: Int,
+    @Suppress("UNUSED_PARAMETER") progress: Int,
     isPrivate: Boolean,
     hazeState: HazeState?,
-    hasHazeSource: Boolean = false,
+    hasHazeSource: Boolean = true,
     glassEnabled: Boolean,
-    glassIntensity: Float,
+    glassIntensity: Float = 0.78f,
     onOpenTabSwitcher: () -> Unit,
     onLongPressTabs: () -> Unit,
     onOpenOmnibox: () -> Unit,
@@ -75,24 +89,27 @@ fun FloatingPillBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Left: Tab count button (long-press reopens closed tab)
+        // Left: Tab count squircle (long-press reopens closed tab)
+        val tabShape = RoundedCornerShape(18.dp)
         GlassSurface(
             hazeState = hazeState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
-            shape = RoundedCornerShape(18.dp),
+            shape = tabShape,
             hasHazeSource = hasHazeSource,
+            blurRadius = 38.dp,
             elevated = true,
             modifier = Modifier
                 .size(48.dp)
-                .combinedClickable(
+                .etchedCombinedClickable(
+                    shape = tabShape,
                     onClick = onOpenTabSwitcher,
                     onLongClick = onLongPressTabs,
                     onClickLabel = "Open Tabs",
                     onLongClickLabel = "Reopen closed tab",
                 ),
         ) {
-            Box(modifier = Modifier.align(Alignment.Center)) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = tabCount.coerceAtLeast(1).toString(),
                     style = MaterialTheme.typography.labelLarge.copy(
@@ -104,9 +121,78 @@ fun FloatingPillBar(
             }
         }
 
-        // Center: Floating glass pill with swipe gestures & M3 Expressive wavy progress
+        // Center: High-frost floating pill with perimeter comet + morphing loader
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
+
+        val cometTransition = rememberInfiniteTransition(label = "etchedComet")
+        val cometFraction by cometTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "cometFraction",
+        )
+        val auraAlpha by cometTransition.animateFloat(
+            initialValue = 0.08f,
+            targetValue = 0.20f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "auraAlpha",
+        )
+        val primary = MaterialTheme.colorScheme.primary
+        val tertiary = MaterialTheme.colorScheme.tertiary
+
+        val cometModifier = if (isLoading) {
+            Modifier.drawWithContent {
+                drawContent()
+                val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(
+                    color = primary.copy(alpha = auraAlpha),
+                    cornerRadius = corner,
+                )
+                val strokePx = 2.5.dp.toPx()
+                val inset = strokePx / 2f
+                val outline = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = inset,
+                            top = inset,
+                            right = size.width - inset,
+                            bottom = size.height - inset,
+                            cornerRadius = corner,
+                        ),
+                    )
+                }
+                val pm = PathMeasure().apply { setPath(outline, forceClosed = true) }
+                val totalLen = pm.length
+                if (totalLen > 0f) {
+                    val segLen = totalLen * 0.26f
+                    val start = (cometFraction * totalLen) % totalLen
+                    val end = start + segLen
+                    val segPath = Path()
+                    if (end <= totalLen) {
+                        pm.getSegment(start, end, segPath, startWithMoveTo = true)
+                    } else {
+                        pm.getSegment(start, totalLen, segPath, startWithMoveTo = true)
+                        pm.getSegment(0f, end - totalLen, segPath, startWithMoveTo = true)
+                    }
+                    drawPath(
+                        path = segPath,
+                        brush = Brush.linearGradient(
+                            colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
+                        ),
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
+            }
+        } else {
+            Modifier
+        }
 
         GlassSurface(
             hazeState = hazeState,
@@ -114,10 +200,11 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            blurRadius = 40.dp,
             elevated = true,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp)
+                .height(52.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -131,7 +218,7 @@ fun FloatingPillBar(
                         onDragEnd = {
                             val threshold = 70f
                             when {
-                                kotlin.math.abs(dragX) > threshold && kotlin.math.abs(dragX) > kotlin.math.abs(dragY) -> {
+                                abs(dragX) > threshold && abs(dragX) > abs(dragY) -> {
                                     onSwipeTab(if (dragX < 0) 1 else -1)
                                 }
                                 dragY < -threshold -> onOpenTabSwitcher()
@@ -140,50 +227,60 @@ fun FloatingPillBar(
                         },
                     )
                 }
-                .combinedClickable(onClick = onOpenOmnibox, onClickLabel = "Search or enter URL"),
+                .etchedCombinedClickable(
+                    shape = CircleShape,
+                    onClick = onOpenOmnibox,
+                    onClickLabel = "Search or enter URL",
+                )
+                .then(cometModifier),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (isLoading && progress in 1..99) {
-                    LinearWavyProgressIndicator(
-                        progress = { progress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(3.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(start = 14.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SolarIcon(
-                        icon = if (isPrivate) SolarIcons.PRIVATE else SolarIcons.SHIELD,
-                        contentDescription = if (isPrivate) "Private tab" else "Tracking protection",
-                        tint = if (isSecure) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = UrlParser.displayHost(url),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onOpenMenu, modifier = Modifier.size(44.dp)) {
-                        SolarIcon(
-                            icon = SolarIcons.MENU,
-                            contentDescription = "Command sheet",
-                            tint = MaterialTheme.colorScheme.onSurface,
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedContent(targetState = isLoading, label = "pillLoaderMorph") { loading ->
+                    if (loading) {
+                        LoadingIndicator(
                             modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        SolarIcon(
+                            icon = if (isPrivate) SolarIcons.PRIVATE else SolarIcons.SHIELD,
+                            contentDescription = if (isPrivate) "Private tab" else "Tracking protection",
+                            tint = if (isSecure) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = UrlParser.displayHost(url),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .etchedClickable(
+                            shape = CircleShape,
+                            onClickLabel = "Command sheet",
+                            onClick = onOpenMenu,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.MENU,
+                        contentDescription = "Command sheet",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -195,12 +292,17 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            blurRadius = 38.dp,
             elevated = true,
             modifier = Modifier
                 .size(48.dp)
-                .combinedClickable(onClick = onNewTab, onClickLabel = "New Tab"),
+                .etchedCombinedClickable(
+                    shape = CircleShape,
+                    onClick = onNewTab,
+                    onClickLabel = "New Tab",
+                ),
         ) {
-            Box(modifier = Modifier.align(Alignment.Center)) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
                     icon = SolarIcons.ADD,
                     contentDescription = "New Tab",

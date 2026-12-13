@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -43,11 +42,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.etched.browser.coreui.components.EtchedCardGroup
-import com.etched.browser.coreui.components.EtchedDivider
+import com.etched.browser.coreui.components.EtchedBadgeRole
+import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.EtchedFrostedSection
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
 import com.etched.browser.coreui.components.EtchedToggleRow
+import com.etched.browser.coreui.components.GlassIconButton
+import com.etched.browser.coreui.components.SegmentPosition
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
@@ -125,6 +129,7 @@ fun CommandSheet(
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            blurRadius = 40.dp,
             elevated = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -154,67 +159,103 @@ fun CommandSheet(
                     }
                     EtchedHeaderBar(
                         title = label,
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
                         onBack = { drawer = SheetSubDrawer.MAIN },
-                        trailingLabel = "Close",
-                        onTrailingClick = onDismiss,
+                        onClose = onDismiss,
                     )
-                    when (drawer) {
-                        SheetSubDrawer.BOOKMARKS -> EtchedCardGroup {
-                            if (bookmarks.isEmpty()) {
-                                Text("No bookmarks yet.", modifier = Modifier.padding(16.dp))
-                            } else {
-                                bookmarks.forEachIndexed { i, b ->
-                                    EtchedNavRow(SolarIcons.BOOKMARK, Color(0xFFD99E32), b.title) {
-                                        onOpenUrl(b.url)
-                                        onDismiss()
+                    EtchedFrostedSection {
+                        when (drawer) {
+                            SheetSubDrawer.BOOKMARKS -> {
+                                if (bookmarks.isEmpty()) {
+                                    EtchedFrostedCard(hazeState, glassEnabled) {
+                                        Text("No bookmarks yet.", modifier = Modifier.padding(16.dp))
                                     }
-                                    if (i < bookmarks.lastIndex) EtchedDivider()
+                                } else {
+                                    bookmarks.forEachIndexed { i, b ->
+                                        EtchedNavRow(
+                                            icon = SolarIcons.BOOKMARK,
+                                            role = EtchedBadgeRole.PRIMARY,
+                                            title = b.title,
+                                            hazeState = hazeState,
+                                            glassEnabled = glassEnabled,
+                                            position = segmentPositionFor(i, bookmarks.size),
+                                        ) {
+                                            onOpenUrl(b.url)
+                                            onDismiss()
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        SheetSubDrawer.HISTORY -> EtchedCardGroup {
-                            if (history.isEmpty()) {
-                                Text("No history yet.", modifier = Modifier.padding(16.dp))
-                            } else {
-                                history.forEachIndexed { i, h ->
-                                    EtchedNavRow(SolarIcons.HISTORY, Color(0xFF4F88B8), h.title) {
-                                        onOpenUrl(h.url)
-                                        onDismiss()
+                            SheetSubDrawer.HISTORY -> {
+                                if (history.isEmpty()) {
+                                    EtchedFrostedCard(hazeState, glassEnabled) {
+                                        Text("No history yet.", modifier = Modifier.padding(16.dp))
                                     }
-                                    if (i < history.lastIndex) EtchedDivider()
+                                } else {
+                                    history.forEachIndexed { i, h ->
+                                        EtchedNavRow(
+                                            icon = SolarIcons.HISTORY,
+                                            role = EtchedBadgeRole.SECONDARY,
+                                            title = h.title,
+                                            hazeState = hazeState,
+                                            glassEnabled = glassEnabled,
+                                            position = segmentPositionFor(i, history.size),
+                                        ) {
+                                            onOpenUrl(h.url)
+                                            onDismiss()
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        SheetSubDrawer.DOWNLOADS -> EtchedCardGroup {
-                            if (downloads.isEmpty()) {
-                                Text("No downloads yet.", modifier = Modifier.padding(16.dp))
-                            } else {
-                                downloads.forEachIndexed { i, d ->
-                                    EtchedNavRow(SolarIcons.DOWNLOAD, Color(0xFF3DA678), d.fileName) {
-                                        onDismiss()
+                            SheetSubDrawer.DOWNLOADS -> {
+                                if (downloads.isEmpty()) {
+                                    EtchedFrostedCard(hazeState, glassEnabled) {
+                                        Text("No downloads yet.", modifier = Modifier.padding(16.dp))
                                     }
-                                    if (i < downloads.lastIndex) EtchedDivider()
+                                } else {
+                                    downloads.forEachIndexed { i, d ->
+                                        EtchedNavRow(
+                                            icon = SolarIcons.DOWNLOAD,
+                                            role = EtchedBadgeRole.TERTIARY,
+                                            title = d.fileName,
+                                            hazeState = hazeState,
+                                            glassEnabled = glassEnabled,
+                                            position = segmentPositionFor(i, downloads.size),
+                                        ) { onDismiss() }
+                                    }
                                 }
                             }
+                            SheetSubDrawer.MAIN -> {}
                         }
-                        SheetSubDrawer.MAIN -> {}
                     }
                     return@Column
                 }
 
-                // Top Nav Row: < > title reload/stop
+                // Top Nav Row: frosted < > title reload/stop
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onBack, enabled = state.canGoBack, modifier = Modifier.size(48.dp)) {
-                        SolarIcon(SolarIcons.BACK, "Back", modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = onForward, enabled = state.canGoForward, modifier = Modifier.size(48.dp)) {
-                        SolarIcon(SolarIcons.FORWARD, "Forward", modifier = Modifier.size(20.dp))
-                    }
+                    GlassIconButton(
+                        icon = SolarIcons.BACK,
+                        contentDescription = "Back",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        enabled = state.canGoBack,
+                        onClick = onBack,
+                    )
+                    GlassIconButton(
+                        icon = SolarIcons.FORWARD,
+                        contentDescription = "Forward",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        enabled = state.canGoForward,
+                        onClick = onForward,
+                    )
                     Text(
                         text = state.title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -222,16 +263,16 @@ fun CommandSheet(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     )
-                    IconButton(onClick = onReloadOrStop, modifier = Modifier.size(48.dp)) {
-                        SolarIcon(
-                            if (state.isLoading) SolarIcons.CLOSE else SolarIcons.RELOAD,
-                            if (state.isLoading) "Stop" else "Reload",
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    GlassIconButton(
+                        icon = if (state.isLoading) SolarIcons.CLOSE else SolarIcons.RELOAD,
+                        contentDescription = if (state.isLoading) "Stop" else "Reload",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        onClick = onReloadOrStop,
+                    )
                 }
 
-                // Connected M3 Expressive action pill row (safe under fillMaxWidth)
+                // Connected M3 Expressive action pill row with bounded rounded press springs
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,46 +347,92 @@ fun CommandSheet(
 
                 Spacer(Modifier.height(6.dp))
 
-                EtchedCardGroup {
-                    EtchedNavRow(SolarIcons.FIND, Color(0xFF4F88B8), "Find on Page") {
-                        showFindBar = !showFindBar
-                    }
-                    EtchedDivider()
+                EtchedFrostedSection {
+                    EtchedNavRow(
+                        icon = SolarIcons.FIND,
+                        role = EtchedBadgeRole.PRIMARY,
+                        title = "Find on Page",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.TOP,
+                    ) { showFindBar = !showFindBar }
+
                     if (canReopenClosed) {
-                        EtchedNavRow(SolarIcons.UNDO, Color(0xFF8E5AD1), "Reopen Closed Tab") {
+                        EtchedNavRow(
+                            icon = SolarIcons.UNDO,
+                            role = EtchedBadgeRole.TERTIARY,
+                            title = "Reopen Closed Tab",
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            position = SegmentPosition.MIDDLE,
+                        ) {
                             onReopenClosed()
                             onDismiss()
                         }
-                        EtchedDivider()
                     }
-                    EtchedNavRow(SolarIcons.BOOKMARK, Color(0xFFD99E32), "Bookmarks") {
-                        drawer = SheetSubDrawer.BOOKMARKS
-                    }
-                    EtchedDivider()
-                    EtchedNavRow(SolarIcons.HISTORY, Color(0xFF4F88B8), "History") {
-                        drawer = SheetSubDrawer.HISTORY
-                    }
-                    EtchedDivider()
-                    EtchedNavRow(SolarIcons.DOWNLOAD, Color(0xFF3DA678), "Downloads") {
-                        drawer = SheetSubDrawer.DOWNLOADS
-                    }
+
+                    EtchedNavRow(
+                        icon = SolarIcons.BOOKMARK,
+                        role = EtchedBadgeRole.PRIMARY,
+                        title = "Bookmarks",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.MIDDLE,
+                    ) { drawer = SheetSubDrawer.BOOKMARKS }
+
+                    EtchedNavRow(
+                        icon = SolarIcons.HISTORY,
+                        role = EtchedBadgeRole.SECONDARY,
+                        title = "History",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.MIDDLE,
+                    ) { drawer = SheetSubDrawer.HISTORY }
+
+                    EtchedNavRow(
+                        icon = SolarIcons.DOWNLOAD,
+                        role = EtchedBadgeRole.TERTIARY,
+                        title = "Downloads",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.BOTTOM,
+                    ) { drawer = SheetSubDrawer.DOWNLOADS }
                 }
 
-                EtchedCardGroup {
+                Spacer(Modifier.height(8.dp))
+
+                EtchedFrostedSection {
                     EtchedToggleRow(
                         icon = SolarIcons.DESKTOP,
-                        badgeColor = Color(0xFF3DA678),
+                        role = EtchedBadgeRole.SECONDARY,
                         title = "Desktop Site",
                         checked = state.desktopMode,
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.TOP,
                         onCheckedChange = onToggleDesktop,
                     )
-                    EtchedDivider()
-                    EtchedNavRow(SolarIcons.SHIELD, Color(0xFFE05260), "Site Settings") {
+
+                    EtchedNavRow(
+                        icon = SolarIcons.SHIELD,
+                        role = EtchedBadgeRole.PRIMARY,
+                        title = "Site Settings",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.MIDDLE,
+                    ) {
                         onDismiss()
                         onOpenSitePanel()
                     }
-                    EtchedDivider()
-                    EtchedNavRow(SolarIcons.SETTINGS, Color(0xFF83898E), "Settings") {
+
+                    EtchedNavRow(
+                        icon = SolarIcons.SETTINGS,
+                        role = EtchedBadgeRole.NEUTRAL,
+                        title = "Settings",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.BOTTOM,
+                    ) {
                         onDismiss()
                         onOpenSettings()
                     }
@@ -366,9 +453,8 @@ private fun SheetQuickAction(
     Column(
         modifier = modifier
             .heightIn(min = 58.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .clickable(onClick = onClick)
+            .etchedClickable(shape = shape, onClickLabel = label, onClick = onClick)
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f))
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
