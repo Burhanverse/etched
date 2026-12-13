@@ -1,0 +1,65 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.coreui.icons
+
+import androidx.annotation.DrawableRes
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.etched.browser.coreui.R
+
+/**
+ * Typed registry of official Solar BoldDuotone icons (saoudi-h/solar-icons, CC BY 4.0).
+ */
+enum class SolarIcons(@DrawableRes val resId: Int) {
+    ADD(R.drawable.ic_solar_add),
+    ARCHIVE(R.drawable.ic_solar_archive),
+    BACK(R.drawable.ic_solar_back),
+    FORWARD(R.drawable.ic_solar_forward),
+    CHEVRON_RIGHT(R.drawable.ic_solar_chevron_right),
+    BOOKMARK(R.drawable.ic_solar_bookmark),
+    CHECK(R.drawable.ic_solar_check),
+    CLOSE(R.drawable.ic_solar_close),
+    COPY(R.drawable.ic_solar_copy),
+    DESKTOP(R.drawable.ic_solar_desktop),
+    DOWNLOAD(R.drawable.ic_solar_download),
+    EXTENSIONS(R.drawable.ic_solar_extensions),
+    SEARCH(R.drawable.ic_solar_search),
+    GLOBE(R.drawable.ic_solar_globe),
+    HISTORY(R.drawable.ic_solar_history),
+    INFO(R.drawable.ic_solar_info),
+    LOCK(R.drawable.ic_solar_lock),
+    MENU(R.drawable.ic_solar_menu),
+    MOON(R.drawable.ic_solar_moon),
+    SUN(R.drawable.ic_solar_sun),
+    PRIVATE(R.drawable.ic_solar_private),
+    RELOAD(R.drawable.ic_solar_reload),
+    SETTINGS(R.drawable.ic_solar_settings),
+    SHARE(R.drawable.ic_solar_share),
+    SHIELD(R.drawable.ic_solar_shield),
+    TABS(R.drawable.ic_solar_tabs),
+    TRASH(R.drawable.ic_solar_trash),
+    UNDO(R.drawable.ic_solar_undo),
+    TUNING(R.drawable.ic_solar_tuning),
+    FIND(R.drawable.ic_solar_find),
+    PHONE(R.drawable.ic_solar_phone),
+}
+
+@Composable
+fun SolarIcon(
+    icon: SolarIcons,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
+    Icon(
+        painter = painterResource(icon.resId),
+        contentDescription = contentDescription,
+        modifier = modifier,
+        tint = tint,
+    )
+}

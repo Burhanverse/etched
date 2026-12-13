@@ -1,0 +1,379 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.coreui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.coreui.components.EtchedHeaderBar
+import com.etched.browser.coreui.components.FloatingPillBar
+import com.etched.browser.coreui.screens.ClearDataScreen
+import com.etched.browser.coreui.screens.CommandSheet
+import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
+import com.etched.browser.coreui.screens.ExtensionsScreen
+import com.etched.browser.coreui.screens.OmniboxOverlay
+import com.etched.browser.coreui.screens.OnboardingScreen
+import com.etched.browser.coreui.screens.SettingsScreen
+import com.etched.browser.coreui.screens.SitePanelSheet
+import com.etched.browser.coreui.screens.StartPage
+import com.etched.browser.coreui.screens.TabSwitcherScreen
+import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.ClosedTabRecord
+import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.TabRecord
+import com.etched.browser.engineapi.TabRuntimeState
+import dev.chrisbanes.haze.rememberHazeState
+
+enum class EtchedOverlay {
+    NONE,
+    OMNIBOX,
+    MENU,
+    TAB_SWITCHER,
+    SETTINGS,
+    EXTENSIONS,
+    SITE_PANEL,
+    CLEAR_DATA,
+    ONBOARDING,
+}
+
+@Composable
+fun EtchedBrowserShell(
+    settings: BrowserSettings,
+    tabs: List<TabRecord>,
+    selectedTabId: String?,
+    currentState: TabRuntimeState,
+    closedTabs: List<ClosedTabRecord>,
+    archivedTabs: List<ArchivedTabRecord>,
+    undoTab: TabRecord?,
+    bookmarks: List<BookmarkRecord>,
+    isBookmarked: Boolean,
+    history: List<HistoryRecord>,
+    downloads: List<DownloadRecord>,
+    extensions: List<ExtensionInfo>,
+    pendingExtensionPrompt: ExtensionInstallPrompt?,
+    activePopupTitle: String?,
+    coldStartThumb: Bitmap?,
+    showColdStartThumb: Boolean,
+    overlaySnapshot: Bitmap?,
+    thumbnailProvider: (String) -> Bitmap?,
+    onCaptureOverlaySnapshot: () -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onUndoClose: () -> Unit,
+    onReopenClosed: (String?) -> Unit,
+    onRestoreArchived: (String) -> Unit,
+    onNewTab: (Boolean) -> Unit,
+    onNavigate: (String) -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onReloadOrStop: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShare: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onFindInPage: (String, Boolean) -> Unit,
+    onClearFind: () -> Unit,
+    onToggleDesktop: (Boolean) -> Unit,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearData: (Set<ClearDataOption>) -> Unit,
+    onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
+    onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
+    onSetExtensionEnabled: (String, Boolean) -> Unit,
+    onSetExtensionPrivate: (String, Boolean) -> Unit,
+    onSetExtensionPinned: (String, Boolean) -> Unit,
+    onUpdateExtension: (String) -> Unit,
+    onOpenExtensionOptions: (String) -> Unit,
+    onTriggerExtensionAction: (String) -> Unit,
+    onRemoveExtension: (String) -> Unit,
+    onDismissPopup: () -> Unit,
+    popupContentSlot: @Composable () -> Unit,
+    engineContentSlot: @Composable () -> Unit,
+) {
+    var overlay by remember(settings.onboardingCompleted) {
+        mutableStateOf(if (settings.onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING)
+    }
+
+    val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
+    val pillHaze = rememberHazeState()
+
+    EtchedTheme(settings = settings, isPrivate = currentState.isPrivate) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Engine SurfaceView / StartPage
+            if (currentState.url == "about:blank") {
+                StartPage(
+                    onOpenOmnibox = {
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.OMNIBOX
+                    },
+                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                )
+            } else {
+                engineContentSlot()
+            }
+
+            // Cold-start stored thumbnail cross-fade before first Gecko paint
+            if (showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
+                Image(
+                    bitmap = coldStartThumb.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Tier 1 Undo Snackbar above the pill
+            if (undoTab != null && overlay == EtchedOverlay.NONE) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 78.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Closed ${undoTab.title}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onUndoClose) {
+                            Text("Undo", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Floating Glass Pill
+            if (overlay == EtchedOverlay.NONE) {
+                FloatingPillBar(
+                    url = currentState.url,
+                    tabCount = activeTabs.size,
+                    isSecure = currentState.isSecure,
+                    isLoading = currentState.isLoading,
+                    progress = currentState.progress,
+                    isPrivate = currentState.isPrivate,
+                    hazeState = pillHaze,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onOpenTabSwitcher = {
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.TAB_SWITCHER
+                    },
+                    onLongPressTabs = { onReopenClosed(null) },
+                    onOpenOmnibox = {
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.OMNIBOX
+                    },
+                    onOpenMenu = {
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.MENU
+                    },
+                    onNewTab = { onNewTab(currentState.isPrivate) },
+                    onSwipeTab = { delta ->
+                        if (activeTabs.size > 1) {
+                            val idx = activeTabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
+                            val next = (idx + delta + activeTabs.size) % activeTabs.size
+                            onSelectTab(activeTabs[next].id)
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // Fullscreen & Sheet Overlays
+            when (overlay) {
+                EtchedOverlay.NONE -> {}
+                EtchedOverlay.OMNIBOX -> OmniboxOverlay(
+                    initialUrl = currentState.url,
+                    searchEngine = SearchEngine.byId(settings.searchEngineId),
+                    historySuggestions = history,
+                    snapshot = overlaySnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    isLoading = currentState.isLoading,
+                    onSubmit = {
+                        overlay = EtchedOverlay.NONE
+                        onNavigate(it)
+                    },
+                    onDismiss = { overlay = EtchedOverlay.NONE },
+                )
+                EtchedOverlay.MENU -> CommandSheet(
+                    state = currentState,
+                    isBookmarked = isBookmarked,
+                    bookmarks = bookmarks,
+                    history = history,
+                    downloads = downloads,
+                    canReopenClosed = closedTabs.isNotEmpty(),
+                    snapshot = overlaySnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onDismiss = { overlay = EtchedOverlay.NONE },
+                    onBack = onBack,
+                    onForward = onForward,
+                    onReloadOrStop = onReloadOrStop,
+                    onCopyLink = onCopyLink,
+                    onShare = onShare,
+                    onToggleBookmark = onToggleBookmark,
+                    onOpenUrl = { onNavigate(it) },
+                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onFindInPage = onFindInPage,
+                    onClearFind = onClearFind,
+                    onToggleDesktop = onToggleDesktop,
+                    onReopenClosed = { onReopenClosed(null) },
+                    onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
+                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
+                )
+                EtchedOverlay.TAB_SWITCHER -> TabSwitcherScreen(
+                    tabs = tabs,
+                    selectedTabId = selectedTabId,
+                    closedTabs = closedTabs,
+                    archivedTabs = archivedTabs,
+                    undoTab = undoTab,
+                    layoutMode = settings.tabLayout,
+                    thumbnailProvider = thumbnailProvider,
+                    snapshot = overlaySnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onSelectTab = {
+                        onSelectTab(it)
+                        overlay = EtchedOverlay.NONE
+                    },
+                    onCloseTab = onCloseTab,
+                    onUndoClose = onUndoClose,
+                    onReopenClosed = {
+                        onReopenClosed(it)
+                        overlay = EtchedOverlay.NONE
+                    },
+                    onRestoreArchived = {
+                        onRestoreArchived(it)
+                        overlay = EtchedOverlay.NONE
+                    },
+                    onNewTab = { priv ->
+                        onNewTab(priv)
+                        overlay = EtchedOverlay.NONE
+                    },
+                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
+                    onCloseSwitcher = { overlay = EtchedOverlay.NONE },
+                )
+                EtchedOverlay.SETTINGS -> SettingsScreen(
+                    settings = settings,
+                    extensionCount = extensions.size,
+                    onUpdateSettings = onUpdateSettings,
+                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
+                    onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },
+                    onClose = { overlay = EtchedOverlay.NONE },
+                )
+                EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
+                    extensions = extensions,
+                    onInstallUBlock = onInstallUBlock,
+                    onInstallUrl = onInstallExtensionUrl,
+                    onSetEnabled = onSetExtensionEnabled,
+                    onSetAllowedInPrivate = onSetExtensionPrivate,
+                    onSetPinned = onSetExtensionPinned,
+                    onUpdate = onUpdateExtension,
+                    onOpenOptions = onOpenExtensionOptions,
+                    onTriggerAction = onTriggerExtensionAction,
+                    onRemove = onRemoveExtension,
+                    onBack = { overlay = EtchedOverlay.SETTINGS },
+                )
+                EtchedOverlay.SITE_PANEL -> SitePanelSheet(
+                    state = currentState,
+                    onClearSiteData = {
+                        onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA))
+                        overlay = EtchedOverlay.NONE
+                    },
+                    onBack = { overlay = EtchedOverlay.NONE },
+                )
+                EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
+                    onClear = { opts ->
+                        onClearData(opts)
+                        overlay = EtchedOverlay.SETTINGS
+                    },
+                    onBack = { overlay = EtchedOverlay.SETTINGS },
+                )
+                EtchedOverlay.ONBOARDING -> OnboardingScreen(
+                    onInstallUBlock = { onInstallUBlock {} },
+                    onFinish = {
+                        onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
+                        overlay = EtchedOverlay.NONE
+                    },
+                )
+            }
+
+            // Extension browser-action popup bottom sheet
+            if (activePopupTitle != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                        .clickable(onClick = onDismissPopup),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(440.dp)
+                            .navigationBarsPadding(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            EtchedHeaderBar(
+                                title = activePopupTitle,
+                                trailingLabel = "Close",
+                                onTrailingClick = onDismissPopup,
+                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                popupContentSlot()
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (pendingExtensionPrompt != null) {
+                ExtensionInstallPromptDialog(prompt = pendingExtensionPrompt)
+            }
+        }
+    }
+}

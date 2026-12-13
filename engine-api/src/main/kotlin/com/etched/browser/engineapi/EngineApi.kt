@@ -1,0 +1,105 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.engineapi
+
+import kotlinx.coroutines.flow.StateFlow
+
+interface EngineTabSession {
+    val tabId: String
+
+    fun load(url: String)
+
+    fun restoreState(serializedState: String)
+
+    fun goBack()
+
+    fun goForward()
+
+    fun reload()
+
+    fun stop()
+
+    fun setActive(active: Boolean)
+
+    fun setDesktopMode(enabled: Boolean)
+
+    fun findInPage(query: String, forward: Boolean)
+
+    fun clearFind()
+
+    fun close()
+}
+
+interface EngineSessionListener {
+    fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState)
+
+    fun onSessionStateSerialized(tabId: String, serializedState: String)
+
+    fun onFirstContentfulPaint(tabId: String)
+
+    fun onOpenNewTab(url: String, isPrivate: Boolean)
+
+    fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
+}
+
+interface ExtensionsController {
+    val extensions: StateFlow<List<ExtensionInfo>>
+    val pendingPrompt: StateFlow<ExtensionInstallPrompt?>
+    val activePopupTitle: StateFlow<String?>
+
+    fun refresh()
+
+    fun installFromUrl(xpiUrl: String, onComplete: (Result<ExtensionInfo>) -> Unit)
+
+    fun installUBlockOrigin(onComplete: (Result<ExtensionInfo>) -> Unit)
+
+    fun setEnabled(id: String, enabled: Boolean)
+
+    fun setAllowedInPrivate(id: String, allowed: Boolean)
+
+    fun setPinned(id: String, pinned: Boolean)
+
+    fun uninstall(id: String)
+
+    fun update(id: String)
+
+    fun openOptions(id: String)
+
+    fun triggerAction(id: String)
+
+    fun dismissPopup()
+}
+
+interface StorageClearController {
+    fun clear(options: Set<ClearDataOption>, onComplete: () -> Unit)
+}
+
+interface EngineSettingsController {
+    fun setTrackingProtection(level: TrackingProtectionLevel)
+
+    fun setHttpsOnly(enabled: Boolean)
+
+    fun setDarkThemePreference(dark: Boolean?)
+}
+
+interface BrowserEngine {
+    val isStarted: Boolean
+    val extensions: ExtensionsController
+    val storage: StorageClearController
+    val settings: EngineSettingsController
+
+    fun start(onReady: () -> Unit)
+
+    fun createSession(
+        tabId: String,
+        isPrivate: Boolean,
+        listener: EngineSessionListener,
+    ): EngineTabSession
+
+    fun attachSession(session: EngineTabSession?)
+
+    fun detachSession(): EngineTabSession?
+
+    fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean)
+}

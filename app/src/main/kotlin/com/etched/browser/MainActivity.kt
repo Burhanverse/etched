@@ -1,0 +1,297 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.StrictMode
+import android.os.Trace
+import android.view.ViewTreeObserver
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import com.etched.browser.browser.BgExecutors
+import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.TabManager
+import com.etched.browser.browser.TabStore
+import com.etched.browser.browser.ThumbnailStore
+import com.etched.browser.coreui.EtchedBrowserShell
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.enginegecko.GeckoEngine
+import java.util.UUID
+
+class MainActivity : ComponentActivity() {
+    private lateinit var settingsStore: BrowserSettingsStore
+    private lateinit var engine: GeckoEngine
+    private lateinit var tabStore: TabStore
+    private lateinit var thumbnailStore: ThumbnailStore
+    private lateinit var tabManager: TabManager
+    private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
+
+    private var coldStartThumb by mutableStateOf<Bitmap?>(null)
+    private var showColdStartThumb by mutableStateOf(false)
+    private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
+    private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
+    private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
+    private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build(),
+            )
+        }
+
+        Trace.beginSection("etched.shell")
+        settingsStore = BrowserSettingsStore(applicationContext)
+        engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
+        tabStore = TabStore(filesDir)
+        thumbnailStore = ThumbnailStore(cacheDir)
+        tabManager = TabManager(
+            engine = engine,
+            store = tabStore,
+            thumbnails = thumbnailStore,
+            settings = settingsStore,
+            onFirstContentPaint = { showColdStartThumb = false },
+            onVisitRecorded = { url, title -> placesDb.recordVisit(url, title) },
+            onDownload = { url, fileName, bytes ->
+                downloadsState = downloadsState + DownloadRecord(
+                    UUID.randomUUID().toString(),
+                    fileName,
+                    url,
+                    bytes,
+                    completed = false,
+                )
+            },
+        )
+
+        tabManager.loadInitialSnapshotAsync { selected ->
+            if (selected != null) {
+                thumbnailStore.loadAsync(selected.id) { bmp ->
+                    if (bmp != null) {
+                        runOnUiThread {
+                            coldStartThumb = bmp
+                            showColdStartThumb = true
+                        }
+                    }
+                }
+            }
+            handleViewIntent(intent)
+        }
+
+        BgExecutors.io.execute {
+            val b = placesDb.listBookmarks()
+            val h = placesDb.listHistory(50)
+            runOnUiThread {
+                bookmarksState = b
+                historyState = h
+            }
+        }
+
+        setContent {
+            val settings by settingsStore.state.collectAsState()
+            val tabs by tabManager.tabs.collectAsState()
+            val selectedId by tabManager.selectedTabId.collectAsState()
+            val runtimeMap by tabManager.runtimeStates.collectAsState()
+            val closedTabs by tabManager.closedTabs.collectAsState()
+            val archivedTabs by tabManager.archivedTabs.collectAsState()
+            val undoTab by tabManager.undoBannerTab.collectAsState()
+            val extensions by engine.extensions.extensions.collectAsState()
+            val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
+            val popupTitle by engine.extensions.activePopupTitle.collectAsState()
+
+            val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
+            val isBookmarked = bookmarksState.any { it.url == currentState.url }
+
+            EtchedBrowserShell(
+                settings = settings,
+                tabs = tabs,
+                selectedTabId = selectedId,
+                currentState = currentState,
+                closedTabs = closedTabs,
+                archivedTabs = archivedTabs,
+                undoTab = undoTab,
+                bookmarks = bookmarksState,
+                isBookmarked = isBookmarked,
+                history = historyState,
+                downloads = downloadsState,
+                extensions = extensions,
+                pendingExtensionPrompt = pendingPrompt,
+                activePopupTitle = popupTitle,
+                coldStartThumb = coldStartThumb,
+                showColdStartThumb = showColdStartThumb,
+                overlaySnapshot = overlaySnapshot,
+                thumbnailProvider = { id -> thumbnailStore.getCached(id) },
+                onCaptureOverlaySnapshot = { captureOverlayAndThumbnail() },
+                onSelectTab = { id ->
+                    captureCurrentThumbnail()
+                    tabManager.selectTab(id)
+                },
+                onCloseTab = { tabManager.closeTab(it) },
+                onUndoClose = { tabManager.undoLastClose() },
+                onReopenClosed = { tabManager.reopenClosedTab(it) },
+                onRestoreArchived = { tabManager.restoreArchivedTab(it) },
+                onNewTab = { priv -> tabManager.openNewTab("about:blank", priv) },
+                onNavigate = { tabManager.navigateCurrent(it) },
+                onBack = { tabManager.currentSession()?.goBack() },
+                onForward = { tabManager.currentSession()?.goForward() },
+                onReloadOrStop = {
+                    val s = tabManager.currentSession()
+                    if (currentState.isLoading) s?.stop() else s?.reload()
+                },
+                onCopyLink = {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
+                },
+                onShare = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, currentState.title)
+                        putExtra(Intent.EXTRA_TEXT, currentState.url)
+                    }
+                    startActivity(Intent.createChooser(send, currentState.title))
+                },
+                onToggleBookmark = {
+                    BgExecutors.io.execute {
+                        if (isBookmarked) placesDb.removeBookmark(currentState.url)
+                        else placesDb.addBookmark(currentState.url, currentState.title)
+                        val updated = placesDb.listBookmarks()
+                        runOnUiThread { bookmarksState = updated }
+                    }
+                },
+                onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
+                onClearFind = { tabManager.currentSession()?.clearFind() },
+                onToggleDesktop = { tabManager.currentSession()?.setDesktopMode(it) },
+                onUpdateSettings = { transform ->
+                    settingsStore.update(transform)
+                    applyEngineSettings()
+                },
+                onClearData = { opts ->
+                    engine.storage.clear(opts) {
+                        if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
+                            BgExecutors.io.execute {
+                                placesDb.clearHistory()
+                                runOnUiThread { historyState = emptyList() }
+                            }
+                        }
+                    }
+                },
+                onInstallUBlock = { cb -> engine.extensions.installUBlockOrigin(cb) },
+                onInstallExtensionUrl = { url, cb -> engine.extensions.installFromUrl(url, cb) },
+                onSetExtensionEnabled = { id, en -> engine.extensions.setEnabled(id, en) },
+                onSetExtensionPrivate = { id, priv -> engine.extensions.setAllowedInPrivate(id, priv) },
+                onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
+                onUpdateExtension = { id -> engine.extensions.update(id) },
+                onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
+                onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
+                onRemoveExtension = { id -> engine.extensions.uninstall(id) },
+                onDismissPopup = {
+                    engine.clearPopupView()
+                    engine.extensions.dismissPopup()
+                },
+                popupContentSlot = {
+                    AndroidView(
+                        factory = { ctx -> engine.createPopupView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+                engineContentSlot = {
+                    AndroidView(
+                        factory = { ctx -> engine.createMainView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
+        Trace.endSection()
+
+        // Start GeckoRuntime right after first frame is scheduled
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                decor.post {
+                    engine.start {
+                        applyEngineSettings()
+                        tabManager.attachSelectedIfReady()
+                    }
+                }
+                return true
+            }
+        })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val url = intent.dataString ?: return
+            tabManager.openNewTab(url, isPrivate = false)
+        }
+    }
+
+    private fun applyEngineSettings() {
+        val s = settingsStore.state.value
+        engine.settings.setTrackingProtection(s.trackingProtection)
+        engine.settings.setHttpsOnly(s.httpsOnly)
+        engine.settings.setDarkThemePreference(
+            when (s.themeMode) {
+                com.etched.browser.browser.ThemeMode.DARK -> true
+                com.etched.browser.browser.ThemeMode.LIGHT -> false
+                com.etched.browser.browser.ThemeMode.SYSTEM -> null
+            },
+        )
+    }
+
+    private fun captureOverlayAndThumbnail() {
+        val id = tabManager.selectedTabId.value
+        engine.captureVisiblePixels { bmp ->
+            overlaySnapshot = bmp
+            if (id != null && bmp != null) {
+                tabManager.saveThumbnail(id, bmp)
+            }
+        }
+    }
+
+    private fun captureCurrentThumbnail() {
+        val id = tabManager.selectedTabId.value ?: return
+        engine.captureVisiblePixels { bmp ->
+            if (bmp != null) tabManager.saveThumbnail(id, bmp)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        captureCurrentThumbnail()
+        tabManager.finalizeAllPendingCloses()
+        tabManager.archiveIdleTabsNow()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            tabManager.finalizeAllPendingCloses()
+        }
+    }
+}
