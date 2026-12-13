@@ -18,7 +18,7 @@ import java.io.FileOutputStream
  * Tab switcher reads from disk/cache and never queries the engine.
  */
 class ThumbnailStore(cacheDir: File) {
-    private val thumbsDir = File(cacheDir, "thumbs")
+    private val thumbsDir = File(cacheDir, "thumbs_v2")
     private val cache = object : LruCache<String, Bitmap>(24) {}
     private val _bitmaps = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val bitmaps: StateFlow<Map<String, Bitmap>> = _bitmaps.asStateFlow()
@@ -65,10 +65,21 @@ class ThumbnailStore(cacheDir: File) {
     fun writeAsync(tabId: String, bitmap: Bitmap) {
         BgExecutors.io.execute {
             if (!thumbsDir.exists()) thumbsDir.mkdirs()
-            val targetW = 360
-            val scale = targetW.toFloat() / bitmap.width.coerceAtLeast(1)
-            val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+            val cropH = (bitmap.width * 0.72f).toInt().coerceIn(1, bitmap.height)
+            val cropped = if (cropH < bitmap.height) {
+                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, cropH)
+            } else {
+                bitmap
+            }
+            val targetW = cropped.width.coerceAtMost(960)
+            val scale = targetW.toFloat() / cropped.width.coerceAtLeast(1)
+            val targetH = (cropped.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW < cropped.width) {
+                Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+            } else {
+                cropped
+            }
+            if (cropped !== bitmap && cropped !== scaled) cropped.recycle()
             cache.put(tabId, scaled)
             publishSnapshot()
 
@@ -81,7 +92,7 @@ class ThumbnailStore(cacheDir: File) {
                     @Suppress("DEPRECATION")
                     Bitmap.CompressFormat.WEBP
                 }
-                scaled.compress(fmt, 78, out)
+                scaled.compress(fmt, 92, out)
             }
             tmp.renameTo(dest)
         }

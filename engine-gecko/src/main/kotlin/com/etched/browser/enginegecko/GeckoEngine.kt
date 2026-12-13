@@ -135,8 +135,9 @@ class GeckoEngine(
     }
 
     private fun bindView(view: GeckoView) {
-        // GeckoView uses SurfaceView by default with SurfaceHolder.Callback attached;
-        // calling setViewBackend(BACKEND_SURFACE_VIEW) recreates it without re-attaching the listener.
+        // Use TextureView so Gecko renders into Compose's hardware RenderNode and Haze
+        // can GPU-blur live scrolling web pages directly behind frosted glass pills/sheets.
+        view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
         geckoView = view
         val current = activeSession?.session
         if (current != null && view.session !== current) {

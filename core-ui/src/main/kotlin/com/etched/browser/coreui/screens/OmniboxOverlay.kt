@@ -20,19 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +46,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.GlassIconButton
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
@@ -96,7 +96,6 @@ fun OmniboxOverlay(
             hazeState = hazeState,
             blurFullScreen = true,
             glassEnabled = glassEnabled,
-            scrimAlpha = 0.52f,
         )
 
         Column(
@@ -111,23 +110,46 @@ fun OmniboxOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SuggestionChip(
-                    onClick = {},
-                    label = { Text(searchEngine.name) },
-                    icon = { SolarIcon(SolarIcons.SEARCH, null, modifier = Modifier.size(16.dp)) },
-                )
-                TextButton(onClick = onDismiss) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    shape = CircleShape,
+                    blurRadius = 36.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SolarIcon(
+                            SolarIcons.SEARCH,
+                            null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = searchEngine.name,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
                 }
+                GlassIconButton(
+                    icon = SolarIcons.CLOSE,
+                    contentDescription = "Close",
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    onClick = onDismiss,
+                )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
                 shape = CircleShape,
+                blurRadius = 40.dp,
                 elevated = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -136,7 +158,7 @@ fun OmniboxOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SolarIcon(
@@ -170,13 +192,20 @@ fun OmniboxOverlay(
                         },
                     )
                     if (isLoading) {
-                        LoadingIndicator(modifier = Modifier.size(22.dp))
+                        LoadingIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                         Spacer(Modifier.width(4.dp))
                     }
                     if (field.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = { field = TextFieldValue("") },
-                            modifier = Modifier.size(40.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .etchedClickable(CircleShape, onClickLabel = "Clear") {
+                                    field = TextFieldValue("")
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
                             SolarIcon(SolarIcons.CLOSE, "Clear", modifier = Modifier.size(18.dp))
                         }
@@ -187,33 +216,34 @@ fun OmniboxOverlay(
             Spacer(Modifier.height(14.dp))
 
             if (filteredHistory.isNotEmpty()) {
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    glassIntensity = glassIntensity,
-                    shape = RoundedCornerShape(24.dp),
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    LazyColumn(modifier = Modifier.padding(vertical = 8.dp)) {
-                        items(filteredHistory, key = { it.url }) { item ->
+                    itemsIndexed(filteredHistory, key = { _, item -> item.url }) { index, item ->
+                        EtchedFrostedCard(
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            position = segmentPositionFor(index, filteredHistory.size),
+                            onClick = { onSubmit(item.url) },
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSubmit(item.url) }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SolarIcon(
                                     SolarIcons.HISTORY,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         item.title,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
