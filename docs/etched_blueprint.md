@@ -1,202 +1,213 @@
-# Etched: Project Blueprint (v3, Aerium core)
+# Etched: Project Blueprint (v4, Gecko)
 
-An Android browser with a Material You frosted-glass UI and Solar icons, built on **Aerium core** (Chromium + patches, with real Chrome Web Store extension support, including Manifest V2 uBlock Origin). Etched supplies the UI layer and its own Chromium patches. It does not ship the Aerium UI.
+An Android browser built on **GeckoView** (Mozilla's embeddable Firefox engine) with Etched's own Material You frosted-glass UI, Solar icons, and a performance-first shell: instant first paint, lazy tab restore, fast tab reopening.
 
-> **What changed from v2:** WebView, Brave extraction and GeckoView are dropped. The engine is `aerium-browser/aerium-browser-core`. The earlier "free runners can't build Chromium" claim was too strong: that repo builds Chromium on free GitHub runners using chained, resumable jobs. The earlier "no extensions on Blink" claim no longer applies either.
+> **What changed from v3:** Chromium and Aerium core are dropped. Etched is now an ordinary Android app that depends on a published library. There is no engine build, no Chromium patches and no `AERIUM_UI_DIR` contract. The three hardest items in v3 (floating pill, tab switcher, toolbar hooks) were Chromium patches. They are now plain Views in our own Activity.
 >
-> **Evidence base:** I read the upstream repo at commit `295b607` (2026-12-09), shallow clone. I did **not** build it or run its APK. Anything labelled *Unverified* must be settled in Phase 0.
+> **Evidence labels:** *Verified* = checked this session against Mozilla docs/blog. *Unverified* = from memory or inference; each one has a Phase 0 test in Section 9. Nothing here has been built or measured on a device yet.
 
 ---
 
-## 1. Vision
+## 1. Vision and goals
 
-- Fast, private, beautiful browser: bottom floating glass pill, grid/stack tab switcher, auto-archive of idle tabs, grouped translucent settings, Material You (Monet), Solar icons.
-- **Extensions are now in scope** (they come from the core): install from the Chrome Web Store, pinned toolbar actions, popups that fit a phone.
-- Blocking comes from extensions (uBlock Origin / uBlock Origin Lite) plus the core's privacy presets. There is no Brave Shields.
-- Non-goals (v1): sync, built-in AI, wallet/crypto, tablet polish, iOS, x86 builds.
+- Firefox-based mobile browser with a UI that is actually good: bottom floating glass pill, grid/stack tab switcher, auto-archive, grouped translucent settings, Material You, Solar icons.
+- **Speed is the product.** Fast restore and instant tab reopening are designed in from the first version; numbers are tuned after the app works (Section 5).
+- Extensions are in scope (uBlock Origin first).
+- Non-goals (v1): built-in AI, wallet/crypto, tablet polish, iOS, building Gecko from source.
 
 ---
 
-## 2. Foundation: what Aerium core actually is (verified from the repo)
+## 2. Engine: GeckoView
 
-| Fact | Detail |
+| Fact | Status |
 |---|---|
-| Engine | Chromium **160.0.8195.35**, pinned in `chromium.pin`; official build, PGO phase 2, arm64 |
-| Method | 47 patches onto upstream Chromium source (no intermediate browser fork); `build.sh` fetches, patches, compiles |
-| License | Core code **GPL-3.0-only**; Chromium stays BSD; name/logo/app id are trademarked and **not licensed** (see NOTICE) |
-| Extensions | Chrome Web Store, `.crx`, unpacked from storage; MV2 supported (patches 0008-0013) |
-| Privacy | Google background services off, canvas/layout noise, GPC, client-hint reduction, referrer control, tracking params stripped |
-| UI contract | `api/` (Java interfaces) + `bridge/` (engine side). A `UiProvider` is found by `ServiceLoaderUtil`; it is compiled into the APK through the GN arg `aerium_ui_java` |
-| Build CI | `build.yml`: chained jobs of 350 min each on `ubuntu-24.04` free runners, resumable from a saved build tree; `upstream-watch.yml` checks for new Chromium stable daily |
-| Health | ~140 stars, small team working in spare time, one main committer |
+| Distributed as a Gradle dependency: repository `https://maven.mozilla.org/maven2/`, artifact `org.mozilla.geckoview:geckoview-<channel>:<version>`; channels Stable, Beta, Nightly | Verified |
+| Requires Java 17 source/target compatibility | Verified |
+| Two engine builds exist: **Lite** (default `geckoview`) and **Omni** (= Lite + Glean telemetry built into `libxul`). Extensions work in both. Etched uses **Lite** (smaller, no Glean) | Verified (architecture doc) |
+| Default view backend is `SurfaceView`; `TextureView` exists but is slower and uses more memory (triple-buffered) | Verified |
+| Most APIs are expected on the UI thread, and Gecko synchronously waits for the UI thread when a page load starts | Verified |
+| `GeckoRuntime` can be created only once per process; a `GeckoSession` is opened on it and attached to a `GeckoView` | Verified |
+| License MPL-2.0 (file-level copyleft; Etched's own code may use any license) | Unverified here (well known; confirm in `LICENSES.md` work) |
+| Firefox for Android supports an open extension ecosystem; 450+ extensions at the Dec 2023 launch, uBlock Origin among them. The catalog is curated, not "everything on AMO" | Verified (Mozilla blog) |
+| Mozilla keeps Manifest V2 alongside V3 | Unverified (check at spike time) |
 
-### 2.1 The UI contract (`api/`)
-`AeriumCore` exposes: `settings()`, `tabs()`, `navigation()`, `browsingData()`, `extensions()`, `sites()`, `prefs()`, `actions()`, `webApps()`.
+### 2.1 Honest trade-offs vs the Chromium plan
+- **Cold start has a floor you don't control.** Gecko's own init (loading the engine library, starting the parent process) is Mozilla's code. Etched can hide it and avoid adding to it. It cannot make it shorter. This is why the speed plan below is built on perceived startup (UI first, engine behind it) plus lazy work.
+- **APK size is large** (the engine library dominates). Expect tens of MB per ABI; measure in Phase 0. Ship arm64-only.
+- **GeckoView is an engine, not a browser.** You must build: tab management, session persistence, downloads UI, permission prompts, file chooser, find-in-page UI, PiP, extension management and popups, autofill/password hooks, error pages. Mozilla's Android Components library (used by Fenix) has pieces for most of this. Using it speeds things up but adds startup weight and Mozilla's architecture. Etched's default is **raw GeckoView + small purpose-built components**, borrowing Fenix code as reference. Decide after the Phase 0 numbers (Section 11, Q2).
+- **Web compatibility:** a few sites still assume Chromium. Gecko is mainstream enough that this is minor, but keep a "Request desktop site" and a per-site override.
+- **Update treadmill:** GeckoView follows Firefox release cadence. Etched bumps a dependency version (small PR, run tests), not a patch set. This is far cheaper than rebasing Chromium patches.
 
-`UiProvider` provides: `attach(core)`, `surface(Slot)` returning a `SurfaceFactory` (a plain Android `View` built from `Context` + `SurfaceHost`), `branding()`, `toolbar()` (position TOP/BOTTOM + button list), `theme()` (`ThemeTokens`: background, surface, onSurface, accent, haze, cornerRadiusDp).
-
-`Slot`: `SETTINGS, ONBOARDING, MENU, SITE_PANEL, NEW_TAB, TAB_SWITCHER, CLEAR_DATA`.
-
-### 2.2 What the open core wires vs. what Etched must build
-| Hook | Wired in open core? | Etched work |
-|---|---|---|
-| `SETTINGS` | Yes (patch 0016) | Build the surface |
-| `SITE_PANEL` | Yes (0017) | Build the surface (replaces "Shields" panel) |
-| `ONBOARDING` | Yes (0019) | Build the surface |
-| `MENU` | Yes (0020, `MenuSurface`) | Build the command sheet |
-| `NEW_TAB` | Header only (0021) | Build header; page body stays Chromium's unless patched |
-| `TAB_SWITCHER` | **Declared, no consumer** | Write a Chromium patch that hosts it |
-| `CLEAR_DATA` | **Declared, no consumer** | Patch + surface |
-| `toolbar()`, `theme()`, `branding()` | **No consumer found in the open repo** | Write patches that read them (Aerium's private UI repo presumably does this) |
-| Floating pill / omnibox overlay | Not in the API at all | Patches to Chromium's browser controls |
-
-**Consequence:** screens 2 and 4 are mostly "implement a View". Screens 1 and 3 need our own Chromium patches. That is the real cost of this plan.
-
-### 2.3 What the API does not expose (gap list)
-Not present in `api/`: bookmarks, history, downloads, tab thumbnails (only `favicon`), per-tab blocked count, find-in-page, page zoom, translate, force-dark, share. Chromium has all of these internally. Etched adds them as **additive** bridge interfaces in our own repo, never by editing core files.
+### 2.2 Why this is easier than v3
+| v3 problem | v4 status |
+|---|---|
+| Compose inside Chromium's GN build (U1) | Gone. Normal Gradle app; Compose allowed where it doesn't hurt startup |
+| Floating pill needs browser-controls patch (U2) | Gone. A View over the GeckoView in our Activity |
+| Tab switcher needs Chromium patch | Gone. Our own screen |
+| Chromium build on free runners, day-long first build (U4) | Gone. App builds in minutes, locally or on CI |
+| R8 vs ServiceLoader registration (U5) | Gone |
+| Rebasing 47+ patches each Chromium release | Gone. Bump one dependency |
+| GPL-3.0 forced by linking Aerium core | Gone (see 8) |
 
 ---
 
 ## 3. Architecture
 
 ```text
-aerium-browser-core  (upstream, pinned fork)     Chromium 160 + 47 patches, api/, bridge/
-        │  AERIUM_UI_DIR=<etched repo>
-etched/  (our repo, GPL-3.0-only)
-├── engine/                 # the contract build.sh reads from AERIUM_UI_DIR
-│   ├── patches/            # OUR Chromium patches, one feature each
-│   ├── apply.sh            # copies ui/ into the tree, applies patches
-│   ├── refresh.sh          # re-bases patches on a new Chromium
-│   ├── args.gn             # overrides: aerium_ui_java, package id, etc.
-│   └── google_known.txt
-├── ui/
-│   ├── core-ui/            # theme, GlassSurface, SolarIcons
-│   ├── surfaces/           # one factory per Slot
-│   └── EtchedUiProvider    # registered for ServiceLoader
-├── api-ext/                # additive interfaces for the gap list (Section 2.3)
-├── harness/                # standalone Gradle app + FakeAeriumCore for fast UI iteration
-└── .agent/  .github/  docs/
+:app            Single Activity, shell (pill, tab strip/switcher host), navigation
+:core-ui        EtchedTheme, GlassSurface, SolarIcons, FloatingPillBar, surfaces  (existing Views kit)
+:browser        Tab model, session persistence, archive, closed-tab history, downloads controller
+:engine-api     Pure Kotlin/Java interfaces the UI uses (TabsApi, NavigationApi, SettingsApi,
+                ExtensionsApi, SitesApi, BrowsingDataApi, + Zoom/Find/ForceDark/Share/TabArchive)
+:engine-gecko   GeckoRuntime holder, GeckoSession wrappers, delegates, WebExtensionController glue
+:harness        Existing standalone app + FakeCore for UI iteration without an engine
 ```
 
-`build.sh` reads these paths from `AERIUM_UI_DIR/engine/` (apply, refresh, args.gn, google_known, patches). Our `engine/args.gn` overrides keys such as `aerium_ui_java` and `chrome_public_manifest_package`.
+Rules of dependency: `:core-ui` and `:app` talk only to `:engine-api`. Only `:engine-gecko` imports `org.mozilla.*`. A unit test enforces this (the existing boundary test is retargeted from `org.chromium.*` to `org.mozilla.*`).
+
+### 3.1 UI toolkit decision
+Keep the existing **Views** design system for the startup-critical shell (pill, tab strip, tab switcher, command sheet). Views avoid Compose's runtime/first-composition cost on the launch path. Compose is permitted only for secondary screens (settings, onboarding) if Macrobenchmark shows no startup regression with a Baseline Profile. One toolkit on the critical path, no mixing there.
 
 ---
 
-## 4. Rules (`.agent/rules/repo-rules.md`)
+## 4. What carries over from the Aerium-based scaffold
 
-1. **RULE-01 Minimal diff against core.** Never edit files under `aerium-browser-core` directly except in a pinned fork for CI plumbing. All Chromium changes are patches in `engine/patches/`, one feature per patch, named like core's.
-2. **RULE-02 No APK patching.** No apktool/smali. Everything compiles through the Chromium GN build.
-3. **RULE-03 UI boundary.** `ui/` may import only `com.aeriumbrowser.android.api.*` and `api-ext`. It must not import `org.chromium.*`. Chromium internals are touched only in `engine/patches/` and bridge code.
-4. **RULE-04 Bloat stripping.** No sponsored content, promos, telemetry beyond opt-in crash reports, AI wrappers, wallet.
-5. **RULE-05 Material You + glass.** No hardcoded surface/text colors outside `ThemeTokens` mapping. Glass overlays use `GlassSurface` (tint 66-78% alpha, 1dp rim of outlineVariant at 25%).
-6. **RULE-06 Unified icons.** Solar only (Bold Duotone primary, Linear compact). Typed `SolarIcons` registry.
-7. **RULE-07 Blur safety.** Never assume the web view is blurrable. Every glass surface has a solid-tint fallback.
-8. **RULE-08 Branding.** Never use the Aerium name, logo, "Aerium Guard", or app id `com.aeriumbrowser.android`. App id `com.etched.browser`; Chromium manifest package overridden. Say "based on Aerium core" in About.
-9. **RULE-09 License.** Etched's UI is linked into a GPL-3.0 combined work: publish Etched source with every release under GPL-3.0-only. Record third-party assets in `LICENSES.md`. *(Not legal advice.)*
-10. **RULE-10 Security cadence.** Never be more than 14 days behind Aerium's pinned Chromium stable. Pin core by commit + checksum.
-11. **RULE-11 Accessibility.** Content descriptions, 48dp targets, 4.5:1 contrast with automatic tint increase.
-12. **RULE-12 CI honesty.** A phase is done only when the CI-built APK installs and the demo works on a real device.
+| Keep | Change | Discard |
+|---|---|---|
+| `ui/` design system: palette, theme, `GlassSurface`, `SolarIcons`, `FloatingPillBar` | Surface factories become plain screens/fragments, no `SurfaceFactory`/`Slot` indirection | `engine/` contract: `apply.sh`, `refresh.sh`, `args.gn`, `core.pin`, `google_known.txt` |
+| `api-ext/` (Zoom, Find, ForceDark, Share, TabArchive) | Merge into `:engine-api` | `engine/bridge` (`EtchedUiService`, GN files) |
+| `harness/` + `FakeAeriumCore` | Rename to `FakeEngine`; extend for Gecko-shaped events | The fork `burhancodes/aerium-browser-core`, `etched-ci` branch, spike workflow, `build.sh` edits |
+| Concept sheets, Solar icons, branding, repo rules (RULE-03/05/06 etc.) | Rewrite engine-specific rules | `phase0-spike.md` U1/U2/U4/U5/U6 rows (replaced in Section 9) |
+| Tests (`providesAllSevenScreens`, branding test) | Retarget | Hard-coded Aerium naming ("Aerogel" becomes "Private") |
+
+**License note:** the harness stub contains 27 Aerium API files (GPL-3.0). If those interfaces stay in Etched, Etched stays GPL-3.0. If you want freedom to choose another license later, rewrite `:engine-api` from scratch (small; it is mostly your own shape anyway) and delete `harness/aerium-api-stub/`. Not legal advice.
 
 ---
 
-## 5. UI specification mapped to slots
+## 5. Performance plan (the core of the project)
 
-### 5.1 Toolbar and floating pill (Screen 1): custom patches
-- **Tier A (cheap, ships first):** stock Chromium toolbar at `BOTTOM` via `ToolbarSpec`, themed with `ThemeTokens`. Needs the missing consumers for `toolbar()`/`theme()`.
-- **Tier B (target):** floating glass pill: left = blocking indicator, center = domain/search, right = tab count + overflow; swipe left/right switch tabs, up opens switcher, down opens command sheet. Implemented as an overlay hosted by a patch to Chromium's browser controls, with the pill itself written as an Etched View.
-- Gestures only on the pill, never on web content; every gesture has a tap equivalent.
-- *Unverified:* whether Chromium's browser-controls layout lets an overlay float without resizing the viewport. Phase 0 spike.
+### 5.1 Build first, tune after
+No baseline or measurement gate. The order is: get a working app, then tune by feel and by numbers when something is slow.
 
-### 5.2 Command sheet (Screen 2): `MENU` slot
-- Built from `MenuHost` (`item(id)`, `select(id)`) so Chromium's menu actions keep working; extra tiles use `TabsApi.setDesktopSite`, `ActionsApi.run`, `SitesApi`, and the `api-ext` interfaces for zoom, find, force-dark, share.
-- Tiles: Blocking, Desktop Site, Night Shade, Zoom, Find, Extensions. Bottom chips: Bookmarks, History, Downloads, Settings.
-- "Translate" is dropped unless a translate path exists in the core (*Unverified*).
+The one exception is architecture. The items in 5.2-5.4 (lazy restore, flat-file tab list, thumbnails off the main thread, shell before engine) are cheap if built in from day one and expensive to retrofit, so they are part of the first working version, not a later optimization.
 
-### 5.3 Tab switcher and archive (Screen 3): `TAB_SWITCHER` slot + patch
-- Grid and stack layouts; swipe to close; bottom dock (private mode, search tabs, new tab).
-- Data from `TabsApi` (`list`, `observe`, `select`, `close`, `move`, `favicon`). **Thumbnails need an `api-ext` addition.**
-- Archive: idle tabs (URL, title, favicon, scroll, thumbnail) stored in our own SQLite file (no Room inside the Chromium build) and the live tab closed. Private tabs are never archived.
-- The core calls private tabs "Aerogel"; Etched's UI labels them **Private**.
+Cheap prep that costs nothing now: wrap startup, restore and reopen in `Trace.beginSection` markers so tuning later has something to read. Profiling tools (Perfetto, Macrobenchmark, `am start -W`) are added when tuning starts, if at all.
 
-### 5.4 Settings (Screen 4): `SETTINGS` slot
-Grouped cards: Appearance (Material You source, glass intensity, theme, tab style), Privacy (guard presets via `PrefsApi`, referrer/WebRTC via `CoreSettings`, clear data via `BrowsingDataApi`), Extensions (`ExtensionsApi`: list, enable, pin, remove, install `.crx`, open options), Browsing (search engine, archive timing, toolbar buttons and position), About (engine version, licenses, "based on Aerium core").
+### 5.2 Cold start
+1. **Paint the shell before the engine exists.** On launch, draw the pill and the selected tab's **stored thumbnail** immediately. Create `GeckoRuntime` and attach the live view behind it; cross-fade when the first content frame arrives. This is the biggest perceived-speed win and is fully under Etched's control.
+2. **Keep `Application.onCreate` nearly empty.** No dependency-injection graph, no analytics, no database open, no reflection scanning. Plain constructors and lazy holders.
+3. **Start the engine right after the first frame is scheduled, not in `Application.onCreate`.** `GeckoRuntime.create` is once-per-process, most APIs expect the UI thread, and Gecko waits on the UI thread when a page load starts (all verified). So the shell paints first, then the runtime starts, and the UI thread stays idle until the first load. Try early init only if startup feels slow.
+4. **Tab list from a flat file, not a database.** A compact binary/JSON snapshot of tab records (id, url, title, thumbnail path, session state path, last-active) read in one go on a background thread. SQLite (history, bookmarks, archive) opens lazily, never on the launch path.
+5. **Settings from a small synchronous-safe store** (defaults baked in, real values applied after first frame) instead of blocking on DataStore at startup.
+6. **Baseline Profile + Startup Profile** generated by a Macrobenchmark test and checked into the repo; R8 full mode; resource shrinking; no unused libraries.
+7. **Release builds only for measurement.** Debug numbers are meaningless.
 
-### 5.5 Other slots
-`ONBOARDING` (search engine, optional uBlock install, default browser, Material You preview), `SITE_PANEL` (per-site permissions via `SitesApi`, clear site data, usage), `NEW_TAB` header, `CLEAR_DATA`.
+### 5.3 Tab restore and reopening
+- **Lazy restore:** at launch only the *selected* tab becomes a live `GeckoSession`. Every other tab is a dormant record (url, title, thumbnail, saved session state) and becomes live when selected or when a prefetch rule fires (e.g., the neighbor tab after idle).
+- **Persist session state per tab:** GeckoView exposes a serializable session state (history entries, scroll, form data) that can be saved and restored into a new session. *Unverified in detail:* exact API names and size per tab. Phase 0 verifies save, process-kill, restore, and measures cost.
+- **Reopen closed tab, two tiers (the way Chromium feels fast):**
+  1. **Undo window (a few seconds after close):** don't destroy the session. Detach it from the view and keep it alive in a "pending close" slot. Tapping Undo re-attaches it, so the page returns instantly with scroll, form data and playing state intact. When the timer ends (or memory is low), save its state and close it for real. As far as I know this is how Chrome's undo-close behaves; the same idea works with a detached `GeckoSession`.
+  2. **Later reopen:** a ring buffer (e.g., last 25) of closed tabs with saved state and thumbnail. Reopening shows the stored thumbnail at once, creates a session, restores history and scroll, and loads the page. The *image* is instant; live content takes a normal page load, helped by Gecko's HTTP cache. It cannot be as instant as tier 1 because the page was actually closed.
+  Also: "Recently closed" list in the switcher, a menu item "Reopen closed tab", and a gesture on the pill (long-press the tab count).
+- **Thumbnails:** captured when a tab loses focus or the app backgrounds (off the main thread, small, WebP, LRU on disk). The switcher reads from disk cache and never touches the engine.
+- **Archive:** idle tabs (1h/12h/1d/7d/Never) become archived records (same dormant format) and their sessions are closed to free memory. Pinned and media-playing tabs exempt. Private tabs are never persisted or archived.
+- **Process death:** Android may kill the app in the background. Because tab state is persisted continuously (debounced writes on navigation and on background), the next launch is the same fast path as a cold start.
 
-### 5.6 Glass technique
-`graphicsLayer { renderEffect }` blurs a layer's own content, not what is behind it. Use a backdrop-blur approach where the content is capturable, else a solid tint. **Chrome Android composites web content in its own surface, so blurring live pages is not assumed.** Fallback order: (1) real backdrop blur if Phase 0 proves it, (2) blur of a snapshot taken when an overlay opens, (3) solid `surfaceContainerHigh` at 92%.
-
-### 5.7 Icons
-Solar Icon Set (480 Design) is CC BY 4.0: attribution required in About and `LICENSES.md`.
+### 5.4 Responsiveness
+- Main thread does UI only: no disk, no JSON parsing, no bitmap decoding. Enforce with StrictMode in debug.
+- Tab list, pill and switcher render from immutable state with diffing; avoid full rebuilds on each progress update (throttle progress to frame rate).
+- Gestures on the pill animate with `View` property animators / spring physics on the render thread where possible. No layout passes during drag.
+- Once the app works and tuning starts, optionally add Macrobenchmark gates in CI: fail if cold-start TTID or p95 jank regresses by more than a set margin versus the last release.
+- **Content-process warmup** (keeping a spare engine process ready for the next tab): *Unverified*; GeckoView may expose preferences for process preallocation. Test whether it cuts new-tab time and what it costs in memory.
 
 ---
 
-## 6. Technical unknowns that decide the project
+## 6. Extensions
+- GeckoView provides the WebExtension machinery. **Etched must build the user-facing parts:** installed list, enable/disable, pin to toolbar, permission prompts, install from `.xpi`/URL, remove, options page, and the **browser-action popup** (rendered in a sheet backed by its own session). Fenix is the reference implementation.
+- Install paths: (1) direct `.xpi` install, (2) the AMO Android catalog. Whether a third-party GeckoView app can read the same curated catalog Fenix uses, or needs its own custom AMO collection, is *Unverified*; Phase 0 tests a custom collection and falls back to direct install links for a short list of recommended extensions (uBlock Origin first).
+- Blocking: uBlock Origin plus Firefox's built-in Enhanced Tracking Protection (a GeckoView runtime setting). Per-site toggles are handled in the Site panel.
+- Private tabs and extensions: extensions are off in private tabs unless the user allows each one, mirroring Firefox behavior (`setAllowedInPrivateBrowsing`).
+- **Verified API surface:** `WebExtensionController.install(uri)` (https `.xpi` works; the extension must be Mozilla-signed), `installBuiltIn`, `list`, `enable/disable`, `uninstall`, `update`, `setTabActive(session, bool)`; delegates `PromptDelegate` (`onInstallPrompt`, `onUpdatePrompt`, `onOptionalPrompt`) and `AddonManagerDelegate.onReady`. Extension metadata (options URL etc.) is only populated after `onReady`; refresh the list each time the manager UI opens. Popup/action and extension-tab delegates are *Unverified*; confirm with `javap`.
 
-| # | Unknown | Why it matters | Phase 0 test |
+---
+
+## 7. UI specification (unchanged design, new plumbing)
+
+- **Screen 1, browsing:** edge-to-edge GeckoView; floating glass pill (blocking indicator, domain/search, tab count, overflow); swipe left/right = switch tab, up = switcher, down = command sheet; every gesture has a tap equivalent; gestures only on the pill.
+- **Screen 2, command sheet:** back/forward/reload/share/copy; tiles for Blocking, Desktop Site, Night Shade, Zoom, Find, Extensions; chips for Bookmarks, History, Downloads, Settings.
+- **Screen 3, tab switcher:** grid and stack; thumbnails from disk cache; Recently closed; Archive pill; Private mode; search tabs; new tab.
+- **Screen 4, settings:** Appearance, Privacy (ETP level, HTTPS-only, clear data), Extensions, Browsing, About ("Built on GeckoView").
+- Plus onboarding (search engine, uBlock Origin, default browser, Material You preview), site panel, clear-data.
+- **Glass:** keep the default `SurfaceView` (the fast path). `TextureView` allows live blur but is slower and heavier (verified), which fights the app's purpose. Sheets, the tab switcher and the omnibox overlay use **snapshot blur**: `GeckoView.capturePixels()` when the overlay starts to open, blur the bitmap off the main thread, draw it under the glass. The floating pill over the live page uses a translucent tint with the rim highlight and no live blur. `setViewBackend(BACKEND_TEXTURE_VIEW)` stays as a one-line experiment if you later decide the look is worth it. Honor reduce-transparency and battery saver (solid tint).
+- Solar icons are CC BY 4.0: attribution in About and `LICENSES.md`.
+
+---
+
+## 8. Rules, licensing and branding
+1. **RULE-01** Etched never builds Gecko from source. Engine = Mozilla's published `geckoview` artifact, pinned by version and checksum.
+2. **RULE-02** `:core-ui`, `:app`, `:browser` must not import `org.mozilla.*`. Only `:engine-gecko` may. CI test enforces it.
+3. **RULE-03** Main thread is UI only. StrictMode on in debug; benchmarks gate releases.
+4. **RULE-04** No sponsored content, promos, or telemetry beyond opt-in crash reports. No AI wrappers.
+5. **RULE-05** Material You + glass: no hard-coded surface/text colors; every glass surface has a solid fallback.
+6. **RULE-06** Solar icons only, typed registry.
+7. **RULE-07** Never use Mozilla/Firefox names or logos for Etched's own branding. Say "built on GeckoView". Check Mozilla's trademark policy before using the word "Firefox" anywhere beyond plain compatibility statements. *(Not legal advice.)*
+8. **RULE-08** Never be more than 14 days behind GeckoView Stable's security releases.
+9. **RULE-09** Accessibility: content descriptions, 48dp targets, 4.5:1 contrast.
+10. **RULE-10** Once tuning starts, record notable timings in `docs/perf-log.md`. Not required before the app works.
+
+---
+
+## 9. Roadmap
+
+### Phase 0: Working vertical slice (about 3-5 days, on your phone)
+The goal is a real, usable app, not a report. Build it in this order; each row is a check you pass while building, not a separate measurement exercise.
+| # | Question | Test | Pass condition |
 |---|---|---|---|
-| U1 | Can the UI be Compose/Kotlin inside Chromium's GN build? | Chromium's Android build is Java-first; Compose needs Kotlin + AndroidX versions that may conflict with Chromium's pinned androidx | Build a one-screen Compose surface into the `SETTINGS` slot. If it fails, UI is **Views (Java/Kotlin without Compose)** |
-| U2 | Can a floating overlay sit over the web viewport without relayout? | Decides Tier B pill | Prototype patch to browser controls |
-| U3 | Can web content be backdrop-blurred? | Decides glass fidelity | Measure fps on a mid-range device |
-| U4 | Free-runner build of our fork | Validates entire delivery model | Run upstream `build.yml` on our fork; record wall time and resume behavior |
-| U5 | How `ServiceLoader` registration survives R8 | Our provider must be kept | Check R8 mapping (core's `build.sh` checks for Aerium's class name; adapt the check to ours) |
-| U6 | Chromium bump cost for our patches | Maintenance | Rebase onto next stable using `refresh.py`; count conflicts |
+| G1 | Does GeckoView run in a minimal Etched app? | Hello-world `GeckoRuntime` + `GeckoSession`, release build on your phone | Loads real pages; APK size noted |
+| G2 | Can the shell paint before the engine? | Draw pill + stored thumbnail, create runtime after first frame, cross-fade | First frame earlier than G1's engine-first order |
+| G3 | Session state save and restore | Save state, kill process, restore into a new session; restore only the selected tab | Back/forward history and scroll restored; time and bytes per tab measured |
+| G4 | Snapshot blur | `capturePixels()` when a sheet starts opening, blur off-thread, draw under the glass | Looks right and the sheet opens without a visible hitch; SurfaceView stays |
+| G5 | uBlock Origin | Install from `.xpi`, then from a custom AMO collection; open popup in a sheet | Blocks ads on a test page; popup renders |
+| G6 | Warm-start tricks (optional, after the slice works) | Keep one spare pre-opened session for new tabs; try `appZygoteProcessEnabled` (API 29+, must be set before startup). The runtime builder has no content-process preload option (verified) | Keep only if it feels faster and memory is acceptable |
+| G7 | Reopen closed tab, both tiers | Undo within seconds (detached session) and reopen later from saved state | Undo is immediate; later reopen shows the thumbnail at once and content loads quickly |
 
-**Fallback for U1:** if Compose is not feasible, keep the design system in plain Views with a small custom drawing layer. A standalone Compose `harness/` can still be used for design iteration, but production code would be Views.
+Write results to `docs/spike-report.md` (table above). Decision at the end: raw GeckoView vs Android Components.
 
----
-
-## 7. Roadmap
-
-- **Phase 0, Feasibility spike (1-2 weeks).** Fork core. U4 first (stock APK from CI on our fork). Then U1, U5 (hello `UiProvider` in `SETTINGS`), U2, U3. Write `docs/spike-report.md`. **Go/no-go.**
-- **Phase 1, Scaffold.** Repo layout, `engine/` contract, CI that builds with `AERIUM_UI_DIR`, harness + `FakeAeriumCore`, license files, rebranding (app id, name, icon).
-- **Phase 2, Design system.** Theme mapping to `ThemeTokens`, `GlassSurface`, Solar pipeline, gallery in the harness.
-- **Phase 3, Wired slots.** Settings, onboarding, site panel, command sheet, new-tab header.
-- **Phase 4, Chromium patches.** Toolbar/theme/branding consumers (Tier A), tab switcher + archive, `CLEAR_DATA`.
-- **Phase 5, API gaps.** Bookmarks, history, downloads, thumbnails, zoom, find, force-dark, share.
-- **Phase 6, Floating pill (Tier B)** and gestures.
-- **Phase 7, Polish.** Accessibility audit, performance, startup, R8, release signing.
-- **Phase 8, Release + upkeep.** GitHub Releases for Obtainium, upstream-watch for new Chromium, patch refresh routine every stable bump.
+- **Phase 1, Scaffold:** new module layout, retarget boundary test, `:engine-api` merge, `FakeEngine`, CI (build + unit tests + one benchmark job), rename Aerium leftovers.
+- **Phase 2, Engine glue:** `:engine-gecko`: runtime holder, session wrapper, navigation, progress/title/favicon/security state, prompts, downloads, file chooser, full-screen video.
+- **Phase 3, Shell:** pill, omnibox overlay with suggestions, command sheet, error pages, start page.
+- **Phase 4, Tabs:** persistence, lazy restore, thumbnails, switcher (grid/stack), archive, reopen closed, private tabs.
+- **Phase 5, Extensions UI:** list, install, pin, popups, permissions.
+- **Phase 6, Platform:** default-browser role, share targets, PiP, autofill hooks, history/bookmarks.
+- **Phase 7, Performance pass:** baseline profile, R8, memory, jank fixes, publish numbers.
+- **Phase 8, Release:** signed APK, GitHub Releases/Obtainium, update notices.
+- **Later:** Firefox Sync with your Zen setup (needs Mozilla Accounts integration; whether a third-party app can register an OAuth client is *Unverified*), tablet polish.
 
 ---
 
-## 8. Testing and quality
-- Harness UI tests against `FakeAeriumCore`; screenshot tests (light/dark/private, blur on/off).
-- On-device smoke tests of the CI-built APK each release: install, search, tabs, extension install, private mode, clear data.
-- Perf: cold start, tab-switcher jank, memory with 20 tabs, extension popup open time.
-- Security: URL display (registrable domain), no auto-launch of `intent:` links, signature fingerprint published, release checks (the core already scans APKs with Exodus and VirusTotal; reuse the workflow).
-- Device matrix: one low-end (4 GB), one mid, one Pixel on current Android.
-
----
-
-## 9. Risk register
-
+## 10. Risk register
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Compose cannot be hosted in the Chromium build | Med | Med | Views fallback (U1) |
-| Pill/tab-switcher patches break on each Chromium bump | High | High | Few, small patches; refresh tooling; budget time per bump |
-| Upstream core is a small hobby project and stalls | Med | High | Pin and fork; keep our diff additive; be prepared to track Chromium ourselves |
-| Build takes many hours; slow UI iteration | High | Med | Harness for UI work; build only to verify |
-| GPL obligations ignored | Low | High | RULE-09; publish source with each release |
-| Trademark misuse | Low | High | RULE-08 |
+| Cold start can't beat stock Firefox because Gecko init dominates | Med | High | Perceived-start design (UI first); tune after the app works; report results honestly |
+| GeckoView lacks a ready API for something big (autofill, PiP, passwords) | Med | Med | Scope v1 without it; borrow from Fenix |
+| Extension catalog access for third-party apps is restricted | Med | Med | Direct `.xpi` installs for a curated shortlist |
 | Live-web blur not possible | Med | Low | Snapshot/solid fallbacks |
-| Free-runner build failures/quotas | Med | Med | Resume support from core; self-hosted runner as backup |
+| Large APK | High | Low | arm64-only, resource shrinking |
+| Security patch lag | Low | High | RULE-08; dependency bump routine |
+| Scope creep (rebuilding all of Fenix) | High | High | Non-goals; ship the shell + tabs + uBlock first |
 
 ---
 
-## 10. Definition of done (v1.0)
-- Installs and updates via GitHub Releases/Obtainium; signing fingerprint published.
-- Extensions install from the Chrome Web Store and run (uBlock Origin verified).
-- All seven slots plus pill and tab switcher implemented, with glass fallbacks verified.
-- No Aerium branding anywhere; "based on Aerium core" in About; full source published.
-- Never more than 14 days behind core's Chromium pin.
-- Accessibility audit passed.
+## 11. Decisions needed
+1. **License:** keep GPL-3.0 (keeps the Aerium API files) or rewrite `:engine-api` and choose freely?
+2. **Raw GeckoView or Android Components** (decide after the spike numbers).
+3. **Name check:** confirm "Etched" has no trademark conflict before public release.
+4. **Repos:** archive the Aerium fork and CI branch, or keep read-only as reference?
 
----
-
-## 11. Decisions needed from the owner
-1. Fork or pin: fork `aerium-browser-core` (recommended) or submodule at a pinned commit?
-2. License: GPL-3.0-only for Etched (required if shipped in the same APK as the core).
-3. Final app id and signing key plan (`com.etched.browser`).
-4. Ship Tier A toolbar first, or hold the release for the floating pill?
+## 12. Definition of done (v1.0)
+- Tab reopen feels instant: undo within seconds is immediate, and a later reopen shows the page image at once with content following quickly.
+- Cold start and jank tuned on your phone; notable numbers recorded in `docs/perf-log.md`.
+- Tabs survive process death; only the selected tab is live at launch.
+- uBlock Origin installs and blocks; popup works.
+- All screens implemented with glass fallbacks verified; accessibility audit passed.
+- Source and licenses published; GeckoView within the 14-day security window.

@@ -1,2 +1,0 @@
-# Known-benign matches for aerium-browser-core/tools/google_scan.py
-# One pattern per line.

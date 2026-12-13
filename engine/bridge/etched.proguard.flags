@@ -1,8 +1,0 @@
-# Keep Etched ServiceLoader provider and API/extension contracts under R8
--keep class com.etched.browser.bridge.EtchedUiService { *; }
--keep class com.etched.browser.ui.EtchedUiProvider { *; }
--keep class com.etched.browser.bridge.EtchedPillHost { *; }
--keep class com.etched.browser.bridge.EtchedClearDataHost { *; }
--keep class com.etched.browser.bridge.EtchedThemeBridge { *; }
--keep interface com.aeriumbrowser.android.api.** { *; }
--keep interface com.etched.browser.apiext.** { *; }
