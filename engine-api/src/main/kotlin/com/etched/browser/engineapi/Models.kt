@@ -1,0 +1,121 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.engineapi
+
+data class TabRecord(
+    val id: String,
+    var url: String,
+    var title: String,
+    var lastActiveEpochMs: Long,
+    var pinned: Boolean = false,
+    val isPrivate: Boolean = false,
+)
+
+data class ClosedTabRecord(
+    val record: TabRecord,
+    val sessionState: String?,
+    val closedAtEpochMs: Long,
+)
+
+data class ArchivedTabRecord(
+    val id: String,
+    val url: String,
+    val title: String,
+    val archivedAtEpochMs: Long,
+)
+
+data class TabRuntimeState(
+    val tabId: String,
+    val url: String = "about:blank",
+    val title: String = "New Tab",
+    val isLoading: Boolean = false,
+    val progress: Int = 0,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val isSecure: Boolean = true,
+    val desktopMode: Boolean = false,
+    val nightShade: Boolean = false,
+    val zoomPercent: Int = 100,
+    val isPrivate: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class ExtensionInfo(
+    val id: String,
+    val name: String,
+    val version: String,
+    val description: String = "",
+    val enabled: Boolean = true,
+    val allowedInPrivate: Boolean = false,
+    val pinned: Boolean = false,
+    val optionsPageUrl: String? = null,
+    val badgeText: String? = null,
+    val hasAction: Boolean = false,
+)
+
+data class ExtensionInstallPrompt(
+    val extensionId: String,
+    val name: String,
+    val version: String,
+    val permissions: List<String>,
+    val origins: List<String>,
+    val onResult: (allow: Boolean, allowInPrivate: Boolean) -> Unit,
+)
+
+enum class TrackingProtectionLevel {
+    OFF,
+    STANDARD,
+    STRICT,
+}
+
+enum class ClearDataOption {
+    COOKIES,
+    CACHE,
+    SITE_DATA,
+    HISTORY,
+    SITE_SETTINGS,
+}
+
+data class BookmarkRecord(
+    val url: String,
+    val title: String,
+    val createdAtEpochMs: Long,
+)
+
+data class HistoryRecord(
+    val url: String,
+    val title: String,
+    val visitedAtEpochMs: Long,
+)
+
+data class DownloadRecord(
+    val id: String,
+    val fileName: String,
+    val url: String,
+    val bytesTotal: Long,
+    val completed: Boolean,
+)
+
+data class SearchEngine(
+    val id: String,
+    val name: String,
+    val searchUrlTemplate: String,
+) {
+    fun buildSearchUrl(query: String, encodedQuery: String): String =
+        searchUrlTemplate.replace("{q}", encodedQuery)
+
+    companion object {
+        val BUILT_IN: List<SearchEngine> = listOf(
+            SearchEngine("ddg", "DuckDuckGo", "https://duckduckgo.com/?q={q}"),
+            SearchEngine("google", "Google", "https://www.google.com/search?q={q}"),
+            SearchEngine("brave", "Brave Search", "https://search.brave.com/search?q={q}"),
+            SearchEngine("startpage", "Startpage", "https://www.startpage.com/sp/search?query={q}"),
+            SearchEngine("kagi", "Kagi", "https://kagi.com/search?q={q}"),
+            SearchEngine("ecosia", "Ecosia", "https://www.ecosia.org/search?q={q}"),
+        )
+
+        fun byId(id: String): SearchEngine =
+            BUILT_IN.firstOrNull { it.id == id } ?: BUILT_IN.first()
+    }
+}
