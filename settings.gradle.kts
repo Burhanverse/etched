@@ -11,13 +11,15 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://maven.mozilla.org/maven2/")
     }
 }
 
 rootProject.name = "etched"
 
-include(":aerium-api-stub")
-project(":aerium-api-stub").projectDir = file("harness/aerium-api-stub")
-include(":api-ext")
-include(":ui")
+include(":engine-api")
+include(":engine-gecko")
+include(":browser")
+include(":core-ui")
+include(":app")
 include(":harness")
