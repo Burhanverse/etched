@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ fun GlassSurface(
     hasHazeSource: Boolean = true,
     blurRadius: Dp = 36.dp,
     elevated: Boolean = false,
+    showBorder: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -94,7 +96,7 @@ fun GlassSurface(
                         fallbackTint = HazeTint(fallbackBg),
                     ),
                 )
-                .border(1.2.dp, rimBrush, shape)
+                .then(if (showBorder) Modifier.border(1.2.dp, rimBrush, shape) else Modifier)
         }
         glassEnabled -> {
             val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
@@ -108,14 +110,17 @@ fun GlassSurface(
                         ),
                     ),
                 )
-                .border(1.2.dp, rimBrush, shape)
+                .then(if (showBorder) Modifier.border(1.2.dp, rimBrush, shape) else Modifier)
         }
         else -> {
             val baseMod = if (elevated) modifier.shadow(6.dp, shape, clip = false) else modifier
             baseMod
                 .clip(shape)
                 .background(tokens.card)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
+                .then(
+                    if (showBorder) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
+                    else Modifier,
+                )
         }
     }
 
@@ -213,7 +218,7 @@ fun SnapshotBlurBackdrop(
                     bitmap = snapshot.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding(),
                 )
             }
         } else {

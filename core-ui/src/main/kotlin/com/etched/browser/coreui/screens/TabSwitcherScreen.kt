@@ -391,6 +391,7 @@ fun TabSwitcherScreen(
                     shape = CircleShape,
                     blurRadius = 38.dp,
                     elevated = true,
+                    showBorder = true,
                     modifier = Modifier
                         .size(48.dp)
                         .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
@@ -423,6 +424,7 @@ fun TabSwitcherScreen(
                     shape = CircleShape,
                     blurRadius = 38.dp,
                     elevated = true,
+                    showBorder = true,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
@@ -464,6 +466,7 @@ fun TabSwitcherScreen(
                     shape = CircleShape,
                     blurRadius = 38.dp,
                     elevated = true,
+                    showBorder = true,
                     modifier = Modifier
                         .size(48.dp)
                         .etchedClickable(CircleShape, onClickLabel = "New Tab") {
@@ -492,8 +495,6 @@ private fun TabCard(
     onClose: () -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
 
     GlassSurface(
         hazeState = hazeState,
@@ -503,8 +504,7 @@ private fun TabCard(
         elevated = isSelected,
         modifier = Modifier
             .fillMaxWidth()
-            .etchedClickable(shape, onClick = onSelect)
-            .border(if (isSelected) 2.dp else 0.dp, borderColor, shape),
+            .etchedClickable(shape, onClick = onSelect),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -513,6 +513,15 @@ private fun TabCard(
                     .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
                     text = tab.title.ifBlank { "New Tab" },
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),

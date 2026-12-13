@@ -99,6 +99,7 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
+            showBorder = true,
             modifier = Modifier
                 .size(48.dp)
                 .etchedCombinedClickable(
@@ -202,6 +203,7 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 40.dp,
             elevated = true,
+            showBorder = true,
             modifier = Modifier
                 .weight(1f)
                 .height(52.dp)
@@ -294,6 +296,7 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
+            showBorder = true,
             modifier = Modifier
                 .size(48.dp)
                 .etchedCombinedClickable(
