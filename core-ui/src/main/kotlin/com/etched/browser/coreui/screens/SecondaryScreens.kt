@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,7 @@ import com.etched.browser.coreui.components.EtchedSectionLabel
 import com.etched.browser.coreui.components.EtchedToggleRow
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
@@ -59,10 +61,19 @@ fun StartPage(
     onOpenExtensions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val canvas = EtchedThemeTokens.colors.canvas
+    val primary = MaterialTheme.colorScheme.primary
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.14f),
+                        canvas,
+                    ),
+                ),
+            )
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -76,14 +87,18 @@ fun StartPage(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .background(EtchedThemeTokens.colors.card)
                 .clickable(onClick = onOpenExtensions)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SolarIcon(SolarIcons.EXTENSIONS, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Extensions & uBlock Origin", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "Extensions & uBlock Origin",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
         Spacer(Modifier.height(12.dp))
         TextButton(onClick = onOpenOmnibox) {
@@ -101,7 +116,7 @@ fun SitePanelSheet(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(EtchedThemeTokens.colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -141,7 +156,7 @@ fun ClearDataScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(EtchedThemeTokens.colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -160,7 +175,7 @@ fun ClearDataScreen(
                     EtchedToggleRow(null, Color.Transparent, label, opt in selected) { checked ->
                         selected = if (checked) selected + opt else selected - opt
                     }
-                    if (i < ClearDataOption.entries.lastIndex) EtchedDivider()
+                    if (i < ClearDataOption.entries.lastIndex) EtchedDivider(insetStart = 16.dp)
                 }
             }
             EtchedCardGroup {
@@ -188,7 +203,7 @@ fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(EtchedThemeTokens.colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp),

@@ -199,6 +199,13 @@ class TabManager(
         schedulePersistTabs()
     }
 
+    fun closeAllTabs(isPrivate: Boolean) {
+        val ids = _tabs.value.filter { it.isPrivate == isPrivate }.map { it.id }
+        for (id in ids) {
+            closeTab(id)
+        }
+    }
+
     /**
      * Tier 1 Undo (instant re-attach) or Tier 2 fallback if timer already fired.
      */

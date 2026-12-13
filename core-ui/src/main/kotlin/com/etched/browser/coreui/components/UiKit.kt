@@ -30,9 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 
 @Composable
 fun EtchedHeaderBar(
@@ -41,33 +43,44 @@ fun EtchedHeaderBar(
     trailingLabel: String? = null,
     onTrailingClick: (() -> Unit)? = null,
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .heightIn(min = 48.dp),
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                SolarIcon(SolarIcons.BACK, contentDescription = "Back", modifier = Modifier.size(22.dp))
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(48.dp),
+            ) {
+                SolarIcon(
+                    SolarIcons.BACK,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-        } else {
-            Spacer(Modifier.size(48.dp))
         }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 56.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (trailingLabel != null && onTrailingClick != null) {
-            TextButton(onClick = onTrailingClick) {
+            TextButton(
+                onClick = onTrailingClick,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
                 Text(trailingLabel, fontWeight = FontWeight.Bold)
             }
-        } else {
-            Spacer(Modifier.size(48.dp))
         }
     }
 }
@@ -92,7 +105,7 @@ fun EtchedCardGroup(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surface),
+            .background(EtchedThemeTokens.colors.card),
         content = content,
     )
 }
@@ -193,9 +206,9 @@ fun EtchedToggleRow(
 }
 
 @Composable
-fun EtchedDivider() {
+fun EtchedDivider(insetStart: Dp = 60.dp) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+        modifier = Modifier.padding(start = insetStart, end = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
     )
 }

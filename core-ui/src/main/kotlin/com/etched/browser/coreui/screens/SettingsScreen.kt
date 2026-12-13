@@ -5,6 +5,7 @@ package com.etched.browser.coreui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +55,7 @@ import com.etched.browser.coreui.components.EtchedToggleRow
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedPalette
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.TrackingProtectionLevel
 
@@ -67,7 +70,9 @@ private enum class SettingsPage {
 fun SettingsScreen(
     settings: BrowserSettings,
     extensionCount: Int,
+    archivedCount: Int = 0,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
     onOpenClearData: () -> Unit,
     onOpenOnboarding: () -> Unit,
@@ -76,10 +81,14 @@ fun SettingsScreen(
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
     val context = LocalContext.current
 
+    BackHandler(enabled = page != SettingsPage.MAIN) {
+        page = SettingsPage.MAIN
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(EtchedThemeTokens.colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -98,13 +107,37 @@ fun SettingsScreen(
         ) {
             when (page) {
                 SettingsPage.MAIN -> {
+                    EtchedCardGroup {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenArchive)
+                                .padding(vertical = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SolarIcon(
+                                SolarIcons.ARCHIVE,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (archivedCount > 0) "Archive ($archivedCount)" else "Archive",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    }
+
                     EtchedSectionLabel("General")
                     EtchedCardGroup {
+                        val themeLabel = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
                         EtchedNavRow(
                             SolarIcons.TUNING,
                             Color(0xFFC77185),
                             "Appearance",
-                            if (settings.glassEnabled) "Glass" else "Classic",
+                            "${if (settings.glassEnabled) "Glass" else "Classic"}, $themeLabel",
                         ) { page = SettingsPage.APPEARANCE }
                         EtchedDivider()
                         EtchedToggleRow(
@@ -190,20 +223,34 @@ fun SettingsScreen(
 
                 SettingsPage.APPEARANCE -> {
                     EtchedCardGroup {
-                        Text(
-                            "Color",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
-                        )
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Color",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                            if (settings.useMaterialYou) {
+                                Text(
+                                    "Material You active",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             EtchedPalette.PRESETS.forEachIndexed { idx, preset ->
                                 val selected = !settings.useMaterialYou && settings.accentIndex == idx
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(Color(preset.accentArgb))
                                         .then(
@@ -223,12 +270,12 @@ fun SettingsScreen(
                         ChoiceRow("Glass (Haze)", settings.glassEnabled) {
                             onUpdateSettings { s -> s.copy(glassEnabled = true) }
                         }
-                        EtchedDivider()
+                        EtchedDivider(insetStart = 16.dp)
                         ChoiceRow("Classic (Solid)", !settings.glassEnabled) {
                             onUpdateSettings { s -> s.copy(glassEnabled = false) }
                         }
                         if (settings.glassEnabled) {
-                            EtchedDivider()
+                            EtchedDivider(insetStart = 16.dp)
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                 Text("Glass Tint Opacity", style = MaterialTheme.typography.bodyMedium)
                                 Slider(
@@ -246,20 +293,32 @@ fun SettingsScreen(
                             ChoiceRow(mode.name.lowercase().replaceFirstChar { it.uppercase() }, settings.themeMode == mode) {
                                 onUpdateSettings { s -> s.copy(themeMode = mode) }
                             }
-                            if (i < ThemeMode.entries.lastIndex) EtchedDivider()
+                            if (i < ThemeMode.entries.lastIndex) EtchedDivider(insetStart = 16.dp)
                         }
                     }
+                    Text(
+                        "System follows this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                    )
 
                     EtchedSectionLabel("Tabs Layout")
                     EtchedCardGroup {
                         ChoiceRow("Stack", settings.tabLayout == TabLayoutMode.STACK) {
                             onUpdateSettings { s -> s.copy(tabLayout = TabLayoutMode.STACK) }
                         }
-                        EtchedDivider()
+                        EtchedDivider(insetStart = 16.dp)
                         ChoiceRow("Grid", settings.tabLayout == TabLayoutMode.GRID) {
                             onUpdateSettings { s -> s.copy(tabLayout = TabLayoutMode.GRID) }
                         }
                     }
+                    Text(
+                        "How your open tabs are laid out. Swipe up on the bottom bar to see them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                    )
                 }
 
                 SettingsPage.SEARCH_ENGINE -> {
@@ -268,7 +327,7 @@ fun SettingsScreen(
                             ChoiceRow(engine.name, settings.searchEngineId == engine.id) {
                                 onUpdateSettings { s -> s.copy(searchEngineId = engine.id) }
                             }
-                            if (i < SearchEngine.BUILT_IN.lastIndex) EtchedDivider()
+                            if (i < SearchEngine.BUILT_IN.lastIndex) EtchedDivider(insetStart = 16.dp)
                         }
                     }
                 }

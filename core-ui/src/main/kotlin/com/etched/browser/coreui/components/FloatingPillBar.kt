@@ -56,6 +56,7 @@ fun FloatingPillBar(
     progress: Int,
     isPrivate: Boolean,
     hazeState: HazeState?,
+    hasHazeSource: Boolean = false,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onOpenTabSwitcher: () -> Unit,
@@ -80,6 +81,8 @@ fun FloatingPillBar(
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = RoundedCornerShape(18.dp),
+            hasHazeSource = hasHazeSource,
+            elevated = true,
             modifier = Modifier
                 .size(48.dp)
                 .combinedClickable(
@@ -110,6 +113,8 @@ fun FloatingPillBar(
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = CircleShape,
+            hasHazeSource = hasHazeSource,
+            elevated = true,
             modifier = Modifier
                 .weight(1f)
                 .height(50.dp)
@@ -143,6 +148,7 @@ fun FloatingPillBar(
                         progress = { progress / 100f },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
                             .height(3.dp),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -174,6 +180,7 @@ fun FloatingPillBar(
                         SolarIcon(
                             icon = SolarIcons.MENU,
                             contentDescription = "Command sheet",
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -187,6 +194,8 @@ fun FloatingPillBar(
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = CircleShape,
+            hasHazeSource = hasHazeSource,
+            elevated = true,
             modifier = Modifier
                 .size(48.dp)
                 .combinedClickable(onClick = onNewTab, onClickLabel = "New Tab"),
@@ -195,6 +204,7 @@ fun FloatingPillBar(
                 SolarIcon(
                     icon = SolarIcons.ADD,
                     contentDescription = "New Tab",
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp),
                 )
             }

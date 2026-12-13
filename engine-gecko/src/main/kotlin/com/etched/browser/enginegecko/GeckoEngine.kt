@@ -40,13 +40,25 @@ class GeckoEngine(
     private var runtime: GeckoRuntime? = null
     private var geckoView: GeckoView? = null
     private var popupGeckoView: GeckoView? = null
+    private var activeSession: GeckoSessionWrapper? = null
+    private var pendingPopupSession: GeckoSession? = null
 
     private val extensionsManager = GeckoExtensionsManager(
         runtimeProvider = { runtime },
         onOpenTab = { url -> activeListener?.onOpenNewTab(url, false) },
         onAttachPopup = { session ->
-            if (session != null) popupGeckoView?.setSession(session)
-            else popupGeckoView?.releaseSession()
+            pendingPopupSession = session
+            val pv = popupGeckoView
+            if (pv != null) {
+                if (session != null) {
+                    if (pv.session !== session) {
+                        pv.releaseSession()
+                        pv.setSession(session)
+                    }
+                } else {
+                    pv.releaseSession()
+                }
+            }
         },
     )
 
@@ -123,17 +135,29 @@ class GeckoEngine(
     }
 
     private fun bindView(view: GeckoView) {
-        view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
+        // GeckoView uses SurfaceView by default with SurfaceHolder.Callback attached;
+        // calling setViewBackend(BACKEND_SURFACE_VIEW) recreates it without re-attaching the listener.
         geckoView = view
+        val current = activeSession?.session
+        if (current != null && view.session !== current) {
+            view.releaseSession()
+            view.setSession(current)
+        }
     }
 
     private fun bindPopupView(view: GeckoView?) {
         if (view != null) {
-            view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
+            view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+            popupGeckoView = view
+            val pending = pendingPopupSession
+            if (pending != null && view.session !== pending) {
+                view.releaseSession()
+                view.setSession(pending)
+            }
         } else {
             popupGeckoView?.releaseSession()
+            popupGeckoView = null
         }
-        popupGeckoView = view
     }
 
     fun captureVisiblePixels(onBitmap: (Bitmap?) -> Unit) {
@@ -193,8 +217,10 @@ class GeckoEngine(
     }
 
     override fun attachSession(session: EngineTabSession?) {
+        val wrapper = session as? GeckoSessionWrapper
+        activeSession = wrapper
         val view = geckoView ?: return
-        val gecko = (session as? GeckoSessionWrapper)?.session
+        val gecko = wrapper?.session
         if (gecko == null) {
             view.releaseSession()
             return
@@ -206,6 +232,7 @@ class GeckoEngine(
     }
 
     override fun detachSession(): EngineTabSession? {
+        activeSession = null
         geckoView?.releaseSession()
         return null
     }

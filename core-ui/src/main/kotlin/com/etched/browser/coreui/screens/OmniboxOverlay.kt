@@ -5,6 +5,7 @@ package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,7 +91,13 @@ fun OmniboxOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState)
+        SnapshotBlurBackdrop(
+            snapshot = snapshot,
+            hazeState = hazeState,
+            blurFullScreen = true,
+            glassEnabled = glassEnabled,
+            scrimAlpha = 0.52f,
+        )
 
         Column(
             modifier = Modifier
@@ -109,9 +116,6 @@ fun OmniboxOverlay(
                     label = { Text(searchEngine.name) },
                     icon = { SolarIcon(SolarIcons.SEARCH, null, modifier = Modifier.size(16.dp)) },
                 )
-                if (isLoading) {
-                    LoadingIndicator(modifier = Modifier.size(28.dp))
-                }
                 TextButton(onClick = onDismiss) {
                     Text("Done", fontWeight = FontWeight.Bold)
                 }
@@ -124,6 +128,7 @@ fun OmniboxOverlay(
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
                 shape = CircleShape,
+                elevated = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp),
@@ -164,6 +169,10 @@ fun OmniboxOverlay(
                             inner()
                         },
                     )
+                    if (isLoading) {
+                        LoadingIndicator(modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
                     if (field.text.isNotEmpty()) {
                         IconButton(
                             onClick = { field = TextFieldValue("") },
@@ -221,6 +230,17 @@ fun OmniboxOverlay(
                     }
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
         }
     }
 }

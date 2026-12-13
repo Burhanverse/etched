@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,9 @@ import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
 import com.etched.browser.coreui.components.EtchedSectionLabel
 import com.etched.browser.coreui.components.EtchedToggleRow
+import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 
@@ -66,11 +70,12 @@ fun ExtensionsScreen(
     var installing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var customXpiUrl by remember { mutableStateOf("") }
+    val ublockInstalled = extensions.any { it.id.contains("ublock", ignoreCase = true) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(EtchedThemeTokens.colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -99,6 +104,27 @@ fun ExtensionsScreen(
                     }
                     if (installing) {
                         LoadingIndicator(modifier = Modifier.size(32.dp))
+                    } else if (ublockInstalled) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SolarIcon(
+                                SolarIcons.CHECK,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Installed",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
                     } else {
                         Button(
                             onClick = {
@@ -117,7 +143,7 @@ fun ExtensionsScreen(
                         }
                     }
                 }
-                EtchedDivider()
+                EtchedDivider(insetStart = 16.dp)
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     OutlinedTextField(
                         value = customXpiUrl,
