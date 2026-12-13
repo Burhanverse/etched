@@ -70,7 +70,10 @@ class MainActivity : ComponentActivity() {
             store = tabStore,
             thumbnails = thumbnailStore,
             settings = settingsStore,
-            onFirstContentPaint = { showColdStartThumb = false },
+            onFirstContentPaint = {
+                showColdStartThumb = false
+                window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
+            },
             onVisitRecorded = { url, title -> placesDb.recordVisit(url, title) },
             onDownload = { url, fileName, bytes ->
                 downloadsState = downloadsState + DownloadRecord(
@@ -84,6 +87,8 @@ class MainActivity : ComponentActivity() {
         )
 
         tabManager.loadInitialSnapshotAsync { selected ->
+            tabManager.attachSelectedIfReady()
+            thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
             if (selected != null) {
                 thumbnailStore.loadAsync(selected.id) { bmp ->
                     if (bmp != null) {
@@ -117,6 +122,7 @@ class MainActivity : ComponentActivity() {
             val extensions by engine.extensions.extensions.collectAsState()
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
+            val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
@@ -139,8 +145,11 @@ class MainActivity : ComponentActivity() {
                 coldStartThumb = coldStartThumb,
                 showColdStartThumb = showColdStartThumb,
                 overlaySnapshot = overlaySnapshot,
-                thumbnailProvider = { id -> thumbnailStore.getCached(id) },
-                onCaptureOverlaySnapshot = { captureOverlayAndThumbnail() },
+                thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
+                onCaptureOverlaySnapshot = {
+                    captureOverlayAndThumbnail()
+                    thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
+                },
                 onSelectTab = { id ->
                     captureCurrentThumbnail()
                     tabManager.selectTab(id)
@@ -203,6 +212,7 @@ class MainActivity : ComponentActivity() {
                 onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
                 onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
                 onRemoveExtension = { id -> engine.extensions.uninstall(id) },
+                onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
                 onDismissPopup = {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()

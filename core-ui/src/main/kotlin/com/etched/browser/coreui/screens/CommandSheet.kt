@@ -4,7 +4,10 @@
 package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,15 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +65,6 @@ private enum class SheetSubDrawer {
     DOWNLOADS,
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CommandSheet(
     state: TabRuntimeState,
@@ -93,12 +97,27 @@ fun CommandSheet(
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
 
+    BackHandler(enabled = drawer != SheetSubDrawer.MAIN || showFindBar) {
+        if (drawer != SheetSubDrawer.MAIN) {
+            drawer = SheetSubDrawer.MAIN
+        } else {
+            showFindBar = false
+            findQuery = ""
+            onClearFind()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(onClick = onDismiss),
+                .background(Color.Black.copy(alpha = 0.24f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
         )
 
         GlassSurface(
@@ -106,6 +125,7 @@ fun CommandSheet(
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            elevated = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -117,6 +137,14 @@ fun CommandSheet(
                     .padding(bottom = 16.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 2.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                        .align(Alignment.CenterHorizontally),
+                )
                 if (drawer != SheetSubDrawer.MAIN) {
                     val label = when (drawer) {
                         SheetSubDrawer.BOOKMARKS -> "Bookmarks"
@@ -203,41 +231,49 @@ fun CommandSheet(
                     }
                 }
 
-                // M3 Expressive ButtonGroup for quick actions
-                ButtonGroup(
-                    overflowIndicator = {},
+                // Connected M3 Expressive action pill row (safe under fillMaxWidth)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    clickableItem(
+                    SheetQuickAction(
+                        icon = SolarIcons.EXTENSIONS,
+                        label = "Extensions",
+                        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             onDismiss()
                             onOpenExtensions()
                         },
-                        label = "Extensions",
-                        icon = { SolarIcon(SolarIcons.EXTENSIONS, null, modifier = Modifier.size(18.dp)) },
                     )
-                    clickableItem(
+                    SheetQuickAction(
+                        icon = SolarIcons.COPY,
+                        label = "Copy",
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             onCopyLink()
                             onDismiss()
                         },
-                        label = "Copy",
-                        icon = { SolarIcon(SolarIcons.COPY, null, modifier = Modifier.size(18.dp)) },
                     )
-                    clickableItem(
+                    SheetQuickAction(
+                        icon = SolarIcons.SHARE,
+                        label = "Share",
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             onShare()
                             onDismiss()
                         },
-                        label = "Share",
-                        icon = { SolarIcon(SolarIcons.SHARE, null, modifier = Modifier.size(18.dp)) },
                     )
-                    clickableItem(
-                        onClick = onToggleBookmark,
+                    SheetQuickAction(
+                        icon = SolarIcons.BOOKMARK,
                         label = if (isBookmarked) "Saved" else "Save",
-                        icon = { SolarIcon(SolarIcons.BOOKMARK, null, modifier = Modifier.size(18.dp)) },
+                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleBookmark,
                     )
                 }
 
@@ -316,5 +352,40 @@ fun CommandSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SheetQuickAction(
+    icon: SolarIcons,
+    label: String,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        SolarIcon(
+            icon = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -4,6 +4,7 @@
 package com.etched.browser.coreui
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +49,7 @@ import com.etched.browser.coreui.screens.SitePanelSheet
 import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
 import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
@@ -57,6 +61,7 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 enum class EtchedOverlay {
@@ -119,6 +124,7 @@ fun EtchedBrowserShell(
     onOpenExtensionOptions: (String) -> Unit,
     onTriggerExtensionAction: (String) -> Unit,
     onRemoveExtension: (String) -> Unit,
+    onCloseAllTabs: (Boolean) -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
     engineContentSlot: @Composable () -> Unit,
@@ -126,32 +132,57 @@ fun EtchedBrowserShell(
     var overlay by remember(settings.onboardingCompleted) {
         mutableStateOf(if (settings.onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING)
     }
+    var switcherInitialArchive by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
+    val isStartPage = currentState.url == "about:blank"
 
     EtchedTheme(settings = settings, isPrivate = currentState.isPrivate) {
+        BackHandler(enabled = activePopupTitle != null || overlay != EtchedOverlay.NONE || currentState.canGoBack) {
+            when {
+                activePopupTitle != null -> onDismissPopup()
+                overlay == EtchedOverlay.EXTENSIONS || overlay == EtchedOverlay.CLEAR_DATA -> overlay = EtchedOverlay.SETTINGS
+                overlay != EtchedOverlay.NONE -> {
+                    switcherInitialArchive = false
+                    overlay = EtchedOverlay.NONE
+                }
+                currentState.canGoBack -> onBack()
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
-            // Engine SurfaceView / StartPage
-            if (currentState.url == "about:blank") {
+            // Keep GeckoView persistently mounted so session attachment is never lost on about:blank
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(EtchedThemeTokens.colors.canvas)
+                    .statusBarsPadding(),
+            ) {
+                engineContentSlot()
+            }
+
+            if (isStartPage) {
                 StartPage(
                     onOpenOmnibox = {
                         onCaptureOverlaySnapshot()
                         overlay = EtchedOverlay.OMNIBOX
                     },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(pillHaze)
+                        .pointerInput(Unit) {},
                 )
-            } else {
-                engineContentSlot()
             }
 
             // Cold-start stored thumbnail cross-fade before first Gecko paint
-            if (showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
+            if (!isStartPage && showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
                 Image(
                     bitmap = coldStartThumb.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding(),
                 )
             }
 
@@ -192,9 +223,11 @@ fun EtchedBrowserShell(
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
                     hazeState = pillHaze,
+                    hasHazeSource = isStartPage,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {
+                        switcherInitialArchive = false
                         onCaptureOverlaySnapshot()
                         overlay = EtchedOverlay.TAB_SWITCHER
                     },
@@ -263,41 +296,60 @@ fun EtchedBrowserShell(
                     onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
                 )
                 EtchedOverlay.TAB_SWITCHER -> TabSwitcherScreen(
+                    settings = settings,
                     tabs = tabs,
                     selectedTabId = selectedTabId,
                     closedTabs = closedTabs,
                     archivedTabs = archivedTabs,
                     undoTab = undoTab,
                     layoutMode = settings.tabLayout,
+                    initialShowArchive = switcherInitialArchive,
                     thumbnailProvider = thumbnailProvider,
                     snapshot = overlaySnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onSelectTab = {
+                        switcherInitialArchive = false
                         onSelectTab(it)
                         overlay = EtchedOverlay.NONE
                     },
                     onCloseTab = onCloseTab,
+                    onCloseAllTabs = onCloseAllTabs,
                     onUndoClose = onUndoClose,
                     onReopenClosed = {
+                        switcherInitialArchive = false
                         onReopenClosed(it)
                         overlay = EtchedOverlay.NONE
                     },
                     onRestoreArchived = {
+                        switcherInitialArchive = false
                         onRestoreArchived(it)
                         overlay = EtchedOverlay.NONE
                     },
                     onNewTab = { priv ->
+                        switcherInitialArchive = false
                         onNewTab(priv)
                         overlay = EtchedOverlay.NONE
                     },
-                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
-                    onCloseSwitcher = { overlay = EtchedOverlay.NONE },
+                    onOpenSettings = {
+                        switcherInitialArchive = false
+                        overlay = EtchedOverlay.SETTINGS
+                    },
+                    onCloseSwitcher = {
+                        switcherInitialArchive = false
+                        overlay = EtchedOverlay.NONE
+                    },
                 )
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,
                     extensionCount = extensions.size,
+                    archivedCount = archivedTabs.size,
                     onUpdateSettings = onUpdateSettings,
+                    onOpenArchive = {
+                        switcherInitialArchive = true
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.TAB_SWITCHER
+                    },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                     onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
                     onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },

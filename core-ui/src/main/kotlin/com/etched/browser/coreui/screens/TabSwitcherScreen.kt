@@ -4,6 +4,7 @@
 package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -55,30 +58,37 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.TabRecord
+import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
 @Composable
 fun TabSwitcherScreen(
+    settings: BrowserSettings,
     tabs: List<TabRecord>,
     selectedTabId: String?,
     closedTabs: List<ClosedTabRecord>,
     archivedTabs: List<ArchivedTabRecord>,
     undoTab: TabRecord?,
     layoutMode: TabLayoutMode,
+    initialShowArchive: Boolean = false,
     thumbnailProvider: (String) -> Bitmap?,
     snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
     onReopenClosed: (String) -> Unit,
     onRestoreArchived: (String) -> Unit,
@@ -91,7 +101,12 @@ fun TabSwitcherScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
     var showRecentlyClosed by remember { mutableStateOf(false) }
-    var showArchive by remember { mutableStateOf(false) }
+    var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
+
+    BackHandler(enabled = showRecentlyClosed || showArchive) {
+        showRecentlyClosed = false
+        showArchive = false
+    }
 
     val filtered = remember(tabs, privateFilter, searchQuery) {
         val q = searchQuery.trim()
@@ -100,9 +115,27 @@ fun TabSwitcherScreen(
                 (q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true))
         }
     }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(selectedTabId, privateFilter, showArchive, showRecentlyClosed) {
+        if (!showArchive && !showRecentlyClosed) {
+            val idx = filtered.indexOfFirst { it.id == selectedTabId }
+            if (idx >= 0) {
+                if (layoutMode == TabLayoutMode.GRID) gridState.scrollToItem(idx)
+                else listState.scrollToItem(idx)
+            }
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState)
+    EtchedTheme(settings = settings, isPrivate = privateFilter, syncSystemBars = true) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            SnapshotBlurBackdrop(
+                snapshot = snapshot,
+                hazeState = hazeState,
+                blurFullScreen = true,
+                glassEnabled = glassEnabled,
+                scrimAlpha = 0.56f,
+            )
 
         Column(
             modifier = Modifier
@@ -151,6 +184,13 @@ fun TabSwitcherScreen(
                             onClick = {
                                 showOverflow = false
                                 onNewTab(true)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Close All Tabs", color = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showOverflow = false
+                                onCloseAllTabs(privateFilter)
                             },
                         )
                         DropdownMenuItem(
@@ -272,6 +312,7 @@ fun TabSwitcherScreen(
                     }
                     layoutMode == TabLayoutMode.GRID -> {
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Fixed(2),
                             contentPadding = PaddingValues(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -290,6 +331,7 @@ fun TabSwitcherScreen(
                     }
                     else -> {
                         LazyColumn(
+                            state = listState,
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -331,15 +373,24 @@ fun TabSwitcherScreen(
                     glassEnabled = glassEnabled,
                     glassIntensity = glassIntensity,
                     shape = CircleShape,
+                    elevated = true,
                     modifier = Modifier
                         .size(48.dp)
                         .clickable { privateFilter = !privateFilter },
                 ) {
-                    Box(modifier = Modifier.align(Alignment.Center)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (privateFilter) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                                else Modifier,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         SolarIcon(
                             SolarIcons.PRIVATE,
                             "Toggle Private Tabs",
-                            tint = if (privateFilter) MaterialTheme.colorScheme.primary
+                            tint = if (privateFilter) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp),
                         )
@@ -395,6 +446,7 @@ fun TabSwitcherScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -414,7 +466,7 @@ private fun TabCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(EtchedThemeTokens.colors.card)
             .border(if (isSelected) 2.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onSelect),
     ) {
@@ -427,12 +479,18 @@ private fun TabCard(
             Text(
                 text = tab.title.ifBlank { "New Tab" },
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-                SolarIcon(SolarIcons.CLOSE, "Close tab", modifier = Modifier.size(18.dp))
+                SolarIcon(
+                    SolarIcons.CLOSE,
+                    "Close tab",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
         if (thumbnail != null && !thumbnail.isRecycled) {
@@ -442,13 +500,30 @@ private fun TabCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .height(128.dp)
                     .padding(horizontal = 8.dp)
                     .clip(RoundedCornerShape(14.dp)),
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                SolarIcon(
+                    icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
         }
         Text(
-            text = tab.url,
+            text = UrlParser.displayHost(tab.url),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
