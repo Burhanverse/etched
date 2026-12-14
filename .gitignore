@@ -1,6 +1,6 @@
 # Docs
-concepts/
-docs/
+concepts/*
+docs/*
 
 # Gradle & Android
 .gradle/

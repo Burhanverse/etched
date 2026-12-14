@@ -134,7 +134,7 @@ Cheap prep that costs nothing now: wrap startup, restore and reopen in `Trace.be
 ## 7. UI specification (unchanged design, new plumbing)
 
 - **Screen 1, browsing:** edge-to-edge GeckoView; floating glass pill (blocking indicator, domain/search, tab count, overflow); swipe left/right = switch tab, up = switcher, down = command sheet; every gesture has a tap equivalent; gestures only on the pill.
-- **Screen 2, command sheet:** back/forward/reload/share/copy; tiles for Blocking, Desktop Site, Night Shade, Zoom, Find, Extensions; chips for Bookmarks, History, Downloads, Settings.
+- **Screen 2, command sheet (redesigned, see `etched_ui_polish.md` Section 2):** a compact glass sheet with a header (favicon, domain, blocked-count chip, tap to copy link), a 4x2 tile grid (Find, Reopen, Bookmarks, History, Downloads, Desktop toggle, This site, Settings), and **one dock row at the bottom in the thumb zone**: Back, Forward, Reload/Stop, Extensions, Share, Bookmark. Height wraps content (about 360dp plus the bottom inset).
 - **Screen 3, tab switcher:** grid and stack; thumbnails from disk cache; Recently closed; Archive pill; Private mode; search tabs; new tab.
 - **Screen 4, settings:** Appearance, Privacy (ETP level, HTTPS-only, clear data), Extensions, Browsing, About ("Built on GeckoView").
 - Plus onboarding (search engine, uBlock Origin, default browser, Material You preview), site panel, clear-data.
