@@ -50,6 +50,7 @@ import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
+import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
 import com.etched.browser.coreui.screens.OmniboxOverlay
@@ -99,6 +100,7 @@ fun EtchedBrowserShell(
     themeRefreshKey: Int = 0,
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
+    aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     tabs: List<TabRecord>,
     selectedTabId: String?,
     currentState: TabRuntimeState,
@@ -419,6 +421,7 @@ fun EtchedBrowserShell(
                     extensions = extensions,
                     downloads = downloads,
                     archivedCount = archivedTabs.size,
+                    aboutInfo = aboutInfo,
                     initialPage = initialSettingsPage,
                     onUpdateSettings = onUpdateSettings,
                     onOpenArchive = {

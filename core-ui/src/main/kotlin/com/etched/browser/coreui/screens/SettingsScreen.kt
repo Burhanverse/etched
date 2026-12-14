@@ -124,6 +124,7 @@ fun SettingsScreen(
     extensions: List<ExtensionInfo> = emptyList(),
     downloads: List<DownloadRecord> = emptyList(),
     archivedCount: Int = 0,
+    aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     initialPage: SettingsDestination = SettingsDestination.MAIN,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenArchive: () -> Unit = {},
@@ -230,6 +231,7 @@ fun SettingsScreen(
         )
         SettingsDestination.ABOUT -> AboutScreen(
             glassEnabled = settings.glassEnabled,
+            aboutInfo = aboutInfo,
             extensionCount = extensionCount,
             onOpenUrl = onOpenUrl,
             onBack = { page = SettingsDestination.MAIN },
@@ -1269,28 +1271,6 @@ private fun AdvancedSettingsPage(
                 title = "Device & Engine Diagnostics",
                 summary = "Open About Etched",
                 onClick = onOpenAbout,
-            )
-        }
-    }
-}
-
-@Composable
-fun AboutScreen(
-    glassEnabled: Boolean,
-    @Suppress("UNUSED_PARAMETER") extensionCount: Int = 0,
-    @Suppress("UNUSED_PARAMETER") onOpenUrl: (String) -> Unit = {},
-    onBack: () -> Unit,
-) {
-    SettingsPageScaffold(title = "About Etched", glassEnabled = glassEnabled, onBack = onBack) {
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            Text(
-                text = "Etched Browser · Built on GeckoView 162",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                text = "Full diagnostics, licenses, and changelog loading in Task 4.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
