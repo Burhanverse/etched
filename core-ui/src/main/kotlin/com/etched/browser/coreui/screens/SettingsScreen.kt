@@ -125,6 +125,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("extensions", "Installed Extensions", "ublock xpi addons", SettingsDestination.EXTENSIONS, "Extensions", { _, extCount -> "$extCount installed" }),
     SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { s, _ -> s.downloadLocation }),
     SearchableSetting("site_perms", "Site Permissions", "camera microphone location notifications", SettingsDestination.SITE_SETTINGS, "Site settings", { _, _ -> "Per-site permissions" }),
+    SearchableSetting("bookmarks_io", "Import / Export Bookmarks", "bookmarks html import export backup", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "bookmarks.html" }),
     SearchableSetting("clear_data", "Clear Browsing Data", "cookies cache history storage", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "Select categories & range" }),
     SearchableSetting("desktop_default", "Desktop Site by Default", "user agent", SettingsDestination.ADVANCED, "Advanced", { s, _ -> if (s.desktopByDefault) "On" else "Off" }),
     SearchableSetting("force_dark", "Force Dark Web Pages", "night shade", SettingsDestination.ADVANCED, "Advanced", { s, _ -> if (s.forceDarkWeb) "On" else "Off" }),
@@ -155,6 +156,8 @@ fun SettingsScreen(
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
     onOpenClearData: () -> Unit = {},
+    onImportBookmarks: () -> Unit = {},
+    onExportBookmarks: () -> Unit = {},
     onOpenOnboarding: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
     onClose: () -> Unit,
@@ -249,6 +252,8 @@ fun SettingsScreen(
             highlightedItemId = highlightedItemId,
             onClearData = onClearData,
             onOpenLegacyClearData = onOpenClearData,
+            onImportBookmarks = onImportBookmarks,
+            onExportBookmarks = onExportBookmarks,
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.ADVANCED -> AdvancedSettingsPage(
@@ -1317,6 +1322,8 @@ private fun DataStoragePage(
     highlightedItemId: String?,
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
     @Suppress("UNUSED_PARAMETER") onOpenLegacyClearData: () -> Unit,
+    onImportBookmarks: () -> Unit = {},
+    onExportBookmarks: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1345,6 +1352,22 @@ private fun DataStoragePage(
                 text = cacheBytes?.let { "Cache size: ${formatBytes(it)}" } ?: "Calculating cache size…",
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
+            )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "bookmarks_io") {
+            SettingsSectionHeader("Bookmarks")
+            SettingsNavRow(
+                icon = SolarIcons.BOOKMARK,
+                title = "Import bookmarks",
+                summary = "From a bookmarks.html file (Firefox, Chrome, Safari)",
+                onClick = onImportBookmarks,
+            )
+            SettingsNavRow(
+                icon = SolarIcons.SHARE,
+                title = "Export bookmarks",
+                summary = "Save as bookmarks.html",
+                onClick = onExportBookmarks,
             )
         }
 

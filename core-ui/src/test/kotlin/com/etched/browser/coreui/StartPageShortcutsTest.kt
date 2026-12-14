@@ -23,4 +23,18 @@ class StartPageShortcutsTest {
         )
         assertEquals(listOf("b.example", "a.example"), out.map { it.second })
     }
+
+    @Test
+    fun pinnedFirstAndRemovedHostsSkipped() {
+        val out = startPageShortcuts(
+            bookmarks = listOf(BookmarkRecord("https://b.example/", "B", 0L)),
+            history = listOf(
+                HistoryRecord("https://a.example/", "A", 0L),
+                HistoryRecord("https://c.example/", "C", 0L),
+            ),
+            pinned = listOf("https://c.example/"),
+            hiddenHosts = setOf("b.example"),
+        )
+        assertEquals(listOf("c.example", "a.example"), out.map { it.second })
+    }
 }

@@ -75,6 +75,10 @@ data class BrowserSettings(
     val backgroundAudioEnabled: Boolean = true,
     val showDebugOverlay: Boolean = false,
     val onboardingCompleted: Boolean = false,
+    /** Start page: URLs pinned to the front of Shortcuts (in pin order). */
+    val pinnedShortcuts: List<String> = emptyList(),
+    /** Start page: hosts the user removed from Shortcuts. */
+    val hiddenShortcutHosts: Set<String> = emptySet(),
 )
 
 class BrowserSettingsStore(context: Context) {
@@ -138,6 +142,9 @@ class BrowserSettingsStore(context: Context) {
         backgroundAudioEnabled = prefs.getBoolean("bg_audio", true),
         showDebugOverlay = prefs.getBoolean("debug_overlay", false),
         onboardingCompleted = prefs.getBoolean("onboarding_done", false),
+        // Newline-joined string keeps pin order (string sets are unordered).
+        pinnedShortcuts = prefs.getString("pinned_shortcuts", "").orEmpty().split('\n').filter { it.isNotBlank() },
+        hiddenShortcutHosts = prefs.getStringSet("hidden_shortcut_hosts", emptySet()).orEmpty().toSet(),
     )
 
     fun update(transform: (BrowserSettings) -> BrowserSettings) {
@@ -175,6 +182,8 @@ class BrowserSettingsStore(context: Context) {
             .putBoolean("bg_audio", next.backgroundAudioEnabled)
             .putBoolean("debug_overlay", next.showDebugOverlay)
             .putBoolean("onboarding_done", next.onboardingCompleted)
+            .putString("pinned_shortcuts", next.pinnedShortcuts.joinToString("\n"))
+            .putStringSet("hidden_shortcut_hosts", next.hiddenShortcutHosts)
             .apply()
     }
 }
