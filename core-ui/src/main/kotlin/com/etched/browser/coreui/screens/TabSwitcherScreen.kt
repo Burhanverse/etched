@@ -99,7 +99,7 @@ fun TabSwitcherScreen(
     onOpenSettings: () -> Unit,
     onCloseSwitcher: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState: HazeState? = null
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
@@ -489,7 +489,7 @@ private fun TabCard(
     isSelected: Boolean,
     isGrid: Boolean,
     thumbnail: Bitmap?,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,

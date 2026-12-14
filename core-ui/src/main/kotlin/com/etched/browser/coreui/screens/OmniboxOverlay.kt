@@ -72,7 +72,7 @@ fun OmniboxOverlay(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState: dev.chrisbanes.haze.HazeState? = null
     val focusRequester = remember { FocusRequester() }
     val initialText = if (initialUrl == "about:blank") "" else initialUrl
     var field by remember {

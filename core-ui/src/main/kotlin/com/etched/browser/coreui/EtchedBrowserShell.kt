@@ -9,8 +9,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -302,11 +300,11 @@ fun EtchedBrowserShell(
 
             val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
 
-            // Animated Tab Switcher & Omnibox (translationY + alpha only)
+            // Animated Tab Switcher & Omnibox (alpha only so blurred backdrop never re-blurs per frame)
             AnimatedVisibility(
                 visible = overlay == EtchedOverlay.OMNIBOX,
-                enter = slideInVertically(tween(overlayDuration)) { it / 6 } + fadeIn(tween(overlayDuration)),
-                exit = slideOutVertically(tween(overlayDuration)) { it / 6 } + fadeOut(tween(overlayDuration)),
+                enter = fadeIn(tween(overlayDuration)),
+                exit = fadeOut(tween(overlayDuration)),
             ) {
                 OmniboxOverlay(
                     initialUrl = currentState.url,
@@ -326,8 +324,8 @@ fun EtchedBrowserShell(
 
             AnimatedVisibility(
                 visible = overlay == EtchedOverlay.TAB_SWITCHER,
-                enter = slideInVertically(tween(overlayDuration)) { it / 8 } + fadeIn(tween(overlayDuration)),
-                exit = slideOutVertically(tween(overlayDuration)) { it / 8 } + fadeOut(tween(overlayDuration)),
+                enter = fadeIn(tween(overlayDuration)),
+                exit = fadeOut(tween(overlayDuration)),
             ) {
                 TabSwitcherScreen(
                     settings = settings,

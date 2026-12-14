@@ -23,4 +23,4 @@ Device: `00323662L001973` (API 37, `1260x2800`, `440dpi` = `2.75px/dp`, nav inse
 | Pass | Total | Janky frames | Legacy | p50 | p90 | p95 | p99 | Slow UI / Draw |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | BEFORE (`0.2.0`) | 561 | 70 (12.48%) | 34.22% | 10ms | 21ms | 40ms | 61ms | 56 / 70 |
-| AFTER | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
+| AFTER (`0.2.0`) | 1304 | 60 (4.60%) | 44.71% | 11ms | 20ms | 21ms | 32ms | 50 / 60 |

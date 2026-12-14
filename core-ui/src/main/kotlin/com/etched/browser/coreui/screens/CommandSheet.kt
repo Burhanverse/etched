@@ -46,10 +46,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -87,6 +89,7 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class SheetSubDrawer {
@@ -138,7 +141,6 @@ fun CommandSheet(
     var isDismissing by remember { mutableStateOf(false) }
     val sheetOffsetY = remember { Animatable(if (animationsEnabled) 1200f else 0f) }
     val scrimAlpha = remember { Animatable(if (animationsEnabled) 0f else EtchedMotion.SCRIM_ALPHA) }
-    var openStarted by remember { mutableStateOf(!animationsEnabled) }
 
     fun dismissAnimated() {
         if (isDismissing) return
@@ -163,10 +165,10 @@ fun CommandSheet(
         }
     }
 
-    LaunchedEffect(sheetHeightPx) {
-        if (!openStarted && sheetHeightPx > 0) {
-            openStarted = true
-            sheetOffsetY.snapTo(sheetHeightPx.toFloat())
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            val measured = snapshotFlow { sheetHeightPx }.first { it > 0 }
+            sheetOffsetY.snapTo(measured.toFloat())
             launch {
                 scrimAlpha.animateTo(
                     EtchedMotion.SCRIM_ALPHA,
@@ -211,7 +213,7 @@ fun CommandSheet(
         scheme.surfaceContainerHigh
     }
     val sheetRim = scheme.outlineVariant.copy(alpha = 0.24f)
-    val isAnimatingSheet = sheetOffsetY.isRunning || isDismissing || sheetOffsetY.value > 0.5f
+    val scrimColor = scheme.scrim
 
     Box(modifier = Modifier.fillMaxSize()) {
         SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState, glassEnabled = glassEnabled)
@@ -219,7 +221,10 @@ fun CommandSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scheme.scrim.copy(alpha = scrimAlpha.value))
+                .drawBehind {
+                    val a = scrimAlpha.value
+                    if (a > 0f) drawRect(scrimColor, alpha = a)
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -235,7 +240,7 @@ fun CommandSheet(
                 .onSizeChanged { sheetHeightPx = it.height }
                 .graphicsLayer {
                     translationY = sheetOffsetY.value
-                    compositingStrategy = if (isAnimatingSheet) {
+                    compositingStrategy = if (sheetOffsetY.isRunning || isDismissing) {
                         CompositingStrategy.Offscreen
                     } else {
                         CompositingStrategy.Auto

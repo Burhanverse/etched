@@ -204,7 +204,7 @@ fun SnapshotBlurBackdrop(
     val imageBitmap = remember(snapshot) {
         if (snapshot != null && !snapshot.isRecycled) snapshot.asImageBitmap() else null
     }
-    val backdropAlpha by animateFloatAsState(
+    val backdropAlphaState = animateFloatAsState(
         targetValue = if (hasSnapshot && imageBitmap != null) 1f else 0f,
         animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
         label = "snapshotBlurFade",
@@ -220,17 +220,22 @@ fun SnapshotBlurBackdrop(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (imageBitmap != null && backdropAlpha > 0.01f) {
-            Image(
-                bitmap = imageBitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+        if (imageBitmap != null && allowBlur) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .graphicsLayer { alpha = backdropAlpha }
-                    .blur(radius = 20.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
-            )
+                    .graphicsLayer { alpha = backdropAlphaState.value },
+            ) {
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .blur(radius = 18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                )
+            }
         }
         if (blurFullScreen) {
             val effectiveScrim = scrimAlpha ?: if (EtchedThemeTokens.colors.isDark) 0.44f else 0.36f
