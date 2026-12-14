@@ -116,7 +116,7 @@ fun CommandSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.24f))
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

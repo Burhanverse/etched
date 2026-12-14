@@ -48,6 +48,7 @@ import com.etched.browser.coreui.screens.SettingsScreen
 import com.etched.browser.coreui.screens.SitePanelSheet
 import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
+import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
@@ -80,6 +81,9 @@ enum class EtchedOverlay {
 @Composable
 fun EtchedBrowserShell(
     settings: BrowserSettings,
+    paletteOverride: EtchedRolePalette? = null,
+    themeRefreshKey: Int = 0,
+    initialOverlay: EtchedOverlay? = null,
     tabs: List<TabRecord>,
     selectedTabId: String?,
     currentState: TabRuntimeState,
@@ -130,8 +134,10 @@ fun EtchedBrowserShell(
     popupContentSlot: @Composable () -> Unit,
     engineContentSlot: @Composable () -> Unit,
 ) {
-    var overlay by remember(settings.onboardingCompleted) {
-        mutableStateOf(if (settings.onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING)
+    var overlay by remember(settings.onboardingCompleted, initialOverlay) {
+        mutableStateOf(
+            initialOverlay ?: if (settings.onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING,
+        )
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
 
@@ -139,7 +145,12 @@ fun EtchedBrowserShell(
     val pillHaze = rememberHazeState()
     val isStartPage = currentState.url == "about:blank"
 
-    EtchedTheme(settings = settings, isPrivate = currentState.isPrivate) {
+    EtchedTheme(
+        settings = settings,
+        isPrivate = currentState.isPrivate,
+        paletteOverride = paletteOverride,
+        refreshKey = themeRefreshKey,
+    ) {
         BackHandler(enabled = activePopupTitle != null || overlay != EtchedOverlay.NONE || currentState.canGoBack) {
             when {
                 activePopupTitle != null -> onDismissPopup()

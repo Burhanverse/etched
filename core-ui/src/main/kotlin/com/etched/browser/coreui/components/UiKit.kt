@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -292,25 +293,20 @@ fun EtchedBadge(icon: SolarIcons, role: EtchedBadgeRole, contentDescription: Str
     val container: Color
     val iconTint: Color
     when (role) {
-        EtchedBadgeRole.PRIMARY -> {
-            container = MaterialTheme.colorScheme.primaryContainer
-            iconTint = MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        EtchedBadgeRole.SECONDARY -> {
-            container = MaterialTheme.colorScheme.secondaryContainer
-            iconTint = MaterialTheme.colorScheme.onSecondaryContainer
-        }
         EtchedBadgeRole.TERTIARY -> {
             container = MaterialTheme.colorScheme.tertiaryContainer
             iconTint = MaterialTheme.colorScheme.onTertiaryContainer
         }
-        EtchedBadgeRole.NEUTRAL -> {
-            container = MaterialTheme.colorScheme.surfaceContainerHighest
-            iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-        }
         EtchedBadgeRole.DANGER -> {
             container = MaterialTheme.colorScheme.errorContainer
             iconTint = MaterialTheme.colorScheme.onErrorContainer
+        }
+        EtchedBadgeRole.PRIMARY,
+        EtchedBadgeRole.SECONDARY,
+        EtchedBadgeRole.NEUTRAL,
+        -> {
+            container = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+            iconTint = MaterialTheme.colorScheme.primary
         }
     }
     Box(
@@ -427,7 +423,18 @@ fun EtchedToggleRow(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedBorderColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+            )
         }
     }
 }
