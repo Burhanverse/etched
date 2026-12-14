@@ -206,6 +206,16 @@ class TabManager(
         }
     }
 
+    fun togglePinTab(tabId: String) {
+        val current = _tabs.value
+        if (current.none { it.id == tabId }) return
+        val updated = current
+            .map { if (it.id == tabId) it.copy(pinned = !it.pinned) else it }
+            .sortedByDescending { it.pinned }
+        _tabs.value = updated
+        schedulePersistTabs()
+    }
+
     /**
      * Tier 1 Undo (instant re-attach) or Tier 2 fallback if timer already fired.
      */

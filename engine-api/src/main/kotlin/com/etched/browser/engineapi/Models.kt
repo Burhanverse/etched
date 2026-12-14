@@ -38,6 +38,9 @@ data class TabRuntimeState(
     val nightShade: Boolean = false,
     val zoomPercent: Int = 100,
     val isPrivate: Boolean = false,
+    val isMediaPlaying: Boolean = false,
+    val findCurrent: Int = 0,
+    val findTotal: Int = 0,
     val errorMessage: String? = null,
 )
 

@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Trace
 import android.util.Base64
+import android.view.autofill.AutofillManager
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.EngineSessionListener
@@ -17,6 +18,7 @@ import com.etched.browser.engineapi.StorageClearController
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.Autofill
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -24,6 +26,7 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
@@ -215,7 +218,7 @@ class GeckoEngine(
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
-        return GeckoSessionWrapper(tabId, isPrivate, rt, listener)
+        return GeckoSessionWrapper(tabId, isPrivate, rt, listener, autofillViewProvider = { geckoView })
     }
 
     override fun attachSession(session: EngineTabSession?) {
@@ -272,6 +275,7 @@ private class GeckoSessionWrapper(
     private val isPrivate: Boolean,
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
+    private val autofillViewProvider: () -> GeckoView? = { null },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -406,6 +410,52 @@ private class GeckoSessionWrapper(
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
+            }
+        }
+
+        session.mediaSessionDelegate = object : MediaSession.Delegate {
+            override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
+            }
+
+            override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+
+            override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+
+            override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+        }
+
+        session.autofillDelegate = object : Autofill.Delegate {
+            override fun onSessionStart(session: GeckoSession) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.requestAutofill(view)
+            }
+
+            override fun onSessionCommit(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.commit()
+            }
+
+            override fun onSessionCancel(session: GeckoSession) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.cancel()
+            }
+
+            override fun onNodeFocus(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                val bounds = android.graphics.Rect(0, 0, view.width, view.height)
+                view.context.getSystemService(AutofillManager::class.java)?.notifyViewEntered(view, data.id, bounds)
+            }
+
+            override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.notifyViewExited(view, data.id)
             }
         }
     }

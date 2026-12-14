@@ -136,6 +136,7 @@ class HarnessActivity : ComponentActivity() {
                     onCaptureOverlaySnapshot = {},
                     onSelectTab = { tabManager.selectTab(it) },
                     onCloseTab = { tabManager.closeTab(it) },
+                    onTogglePinTab = { tabManager.togglePinTab(it) },
                     onUndoClose = { tabManager.undoLastClose() },
                     onReopenClosed = { tabManager.reopenClosedTab(it) },
                     onRestoreArchived = { tabManager.restoreArchivedTab(it) },

@@ -121,6 +121,9 @@ fun CommandSheet(
     onCopyLink: () -> Unit,
     onShare: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onDeleteBookmark: (String) -> Unit = {},
+    onRenameBookmark: (String, String) -> Unit = { _, _ -> },
+    onDeleteHistory: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onTriggerExtensionAction: (String) -> Unit = {},
@@ -135,6 +138,9 @@ fun CommandSheet(
     val animationsEnabled = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
+    var drawerFilter by remember { mutableStateOf("") }
+    var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
+    var editingBookmarkTitle by remember { mutableStateOf("") }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -336,43 +342,133 @@ fun CommandSheet(
                     EtchedFrostedSection {
                         when (drawer) {
                             SheetSubDrawer.BOOKMARKS -> {
-                                if (bookmarks.isEmpty()) {
+                                OutlinedTextField(
+                                    value = drawerFilter,
+                                    onValueChange = { drawerFilter = it },
+                                    placeholder = { Text("Search bookmarks") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                )
+                                val filtered = bookmarks.filter {
+                                    drawerFilter.isBlank() ||
+                                        it.title.contains(drawerFilter, ignoreCase = true) ||
+                                        it.url.contains(drawerFilter, ignoreCase = true)
+                                }
+                                if (filtered.isEmpty()) {
                                     EtchedFrostedCard(hazeState, glassEnabled) {
-                                        Text("No bookmarks yet.", modifier = Modifier.padding(16.dp))
+                                        Text("No matching bookmarks.", modifier = Modifier.padding(16.dp))
                                     }
                                 } else {
-                                    bookmarks.forEachIndexed { i, b ->
-                                        EtchedNavRow(
-                                            icon = SolarIcons.BOOKMARK,
-                                            role = EtchedBadgeRole.PRIMARY,
-                                            title = b.title,
+                                    filtered.forEachIndexed { i, b ->
+                                        EtchedFrostedCard(
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, bookmarks.size),
+                                            position = segmentPositionFor(i, filtered.size),
+                                            onClick = {
+                                                onOpenUrl(b.url)
+                                                onDismiss()
+                                            },
                                         ) {
-                                            onOpenUrl(b.url)
-                                            onDismiss()
+                                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(b.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(UrlParser.displayHost(b.url), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .etchedClickable(CircleShape, onClickLabel = "Edit bookmark") {
+                                                                editingBookmarkUrl = if (editingBookmarkUrl == b.url) null else b.url
+                                                                editingBookmarkTitle = b.title
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        SolarIcon(SolarIcons.OUTLINE_EDIT, "Edit bookmark", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .etchedClickable(CircleShape, onClickLabel = "Delete bookmark") {
+                                                                onDeleteBookmark(b.url)
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        SolarIcon(SolarIcons.OUTLINE_TRASH, "Delete bookmark", tint = scheme.error, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                                if (editingBookmarkUrl == b.url) {
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        OutlinedTextField(
+                                                            value = editingBookmarkTitle,
+                                                            onValueChange = { editingBookmarkTitle = it },
+                                                            singleLine = true,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        TextButton(onClick = {
+                                                            onRenameBookmark(b.url, editingBookmarkTitle)
+                                                            editingBookmarkUrl = null
+                                                        }) { Text("Save") }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                             SheetSubDrawer.HISTORY -> {
-                                if (history.isEmpty()) {
+                                OutlinedTextField(
+                                    value = drawerFilter,
+                                    onValueChange = { drawerFilter = it },
+                                    placeholder = { Text("Search history") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                )
+                                val filtered = history.filter {
+                                    drawerFilter.isBlank() ||
+                                        it.title.contains(drawerFilter, ignoreCase = true) ||
+                                        it.url.contains(drawerFilter, ignoreCase = true)
+                                }
+                                if (filtered.isEmpty()) {
                                     EtchedFrostedCard(hazeState, glassEnabled) {
-                                        Text("No history yet.", modifier = Modifier.padding(16.dp))
+                                        Text("No matching history.", modifier = Modifier.padding(16.dp))
                                     }
                                 } else {
-                                    history.forEachIndexed { i, h ->
-                                        EtchedNavRow(
-                                            icon = SolarIcons.HISTORY,
-                                            role = EtchedBadgeRole.PRIMARY,
-                                            title = h.title,
+                                    filtered.forEachIndexed { i, h ->
+                                        EtchedFrostedCard(
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, history.size),
+                                            position = segmentPositionFor(i, filtered.size),
+                                            onClick = {
+                                                onOpenUrl(h.url)
+                                                onDismiss()
+                                            },
                                         ) {
-                                            onOpenUrl(h.url)
-                                            onDismiss()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(h.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(UrlParser.displayHost(h.url), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .etchedClickable(CircleShape, onClickLabel = "Delete history entry") {
+                                                            onDeleteHistory(h.url)
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    SolarIcon(SolarIcons.OUTLINE_TRASH, "Delete history entry", tint = scheme.error, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
                                         }
                                     }
                                 }

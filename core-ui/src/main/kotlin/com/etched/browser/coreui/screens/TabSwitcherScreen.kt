@@ -91,6 +91,7 @@ fun TabSwitcherScreen(
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onTogglePinTab: (String) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
     onReopenClosed: (String) -> Unit,
@@ -351,6 +352,7 @@ fun TabSwitcherScreen(
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
                                     onClose = { onCloseTab(tab.id) },
+                                    onTogglePin = { onTogglePinTab(tab.id) },
                                 )
                             }
                         }
@@ -381,6 +383,7 @@ fun TabSwitcherScreen(
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
+                                        onTogglePin = { onTogglePinTab(tab.id) },
                                     )
                                 }
                             }
@@ -493,6 +496,7 @@ private fun TabCard(
     glassEnabled: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    onTogglePin: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(20.dp)
 
@@ -530,6 +534,23 @@ private fun TabCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .etchedClickable(
+                            CircleShape,
+                            onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
+                            onClick = onTogglePin,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        SolarIcons.OUTLINE_PIN,
+                        if (tab.pinned) "Unpin tab" else "Pin tab",
+                        tint = if (tab.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)

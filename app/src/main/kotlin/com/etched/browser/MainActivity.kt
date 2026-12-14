@@ -3,6 +3,7 @@
 
 package com.etched.browser
 
+import android.app.PictureInPictureParams
 import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -17,6 +18,7 @@ import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
 import android.os.Trace
+import android.util.Rational
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -94,7 +96,11 @@ class MainActivity : ComponentActivity() {
                 showColdStartThumb = false
                 window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
             },
-            onVisitRecorded = { url, title -> placesDb.recordVisit(url, title) },
+            onVisitRecorded = { url, title ->
+                placesDb.recordVisit(url, title)
+                val updatedHistory = placesDb.listHistory(50)
+                runOnUiThread { historyState = updatedHistory }
+            },
             onDownload = { url, fileName, bytes ->
                 downloadsState = downloadsState + DownloadRecord(
                     UUID.randomUUID().toString(),
@@ -186,6 +192,7 @@ class MainActivity : ComponentActivity() {
                     tabManager.selectTab(id)
                 },
                 onCloseTab = { tabManager.closeTab(it) },
+                onTogglePinTab = { tabManager.togglePinTab(it) },
                 onUndoClose = { tabManager.undoLastClose() },
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
                 onRestoreArchived = { tabManager.restoreArchivedTab(it) },
@@ -215,6 +222,27 @@ class MainActivity : ComponentActivity() {
                         else placesDb.addBookmark(currentState.url, currentState.title)
                         val updated = placesDb.listBookmarks()
                         runOnUiThread { bookmarksState = updated }
+                    }
+                },
+                onDeleteBookmark = { url ->
+                    BgExecutors.io.execute {
+                        placesDb.removeBookmark(url)
+                        val updated = placesDb.listBookmarks()
+                        runOnUiThread { bookmarksState = updated }
+                    }
+                },
+                onRenameBookmark = { url, newTitle ->
+                    BgExecutors.io.execute {
+                        placesDb.updateBookmarkTitle(url, newTitle)
+                        val updated = placesDb.listBookmarks()
+                        runOnUiThread { bookmarksState = updated }
+                    }
+                },
+                onDeleteHistory = { url ->
+                    BgExecutors.io.execute {
+                        placesDb.deleteHistory(url)
+                        val updated = placesDb.listHistory(50)
+                        runOnUiThread { historyState = updated }
                     }
                 },
                 onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
@@ -380,6 +408,19 @@ class MainActivity : ComponentActivity() {
             wallpaperColorsListener = null
         }
         super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (tabManager.currentState()?.isMediaPlaying == true) {
+            runCatching {
+                enterPictureInPictureMode(
+                    PictureInPictureParams.Builder()
+                        .setAspectRatio(Rational(16, 9))
+                        .build(),
+                )
+            }
+        }
     }
 
     override fun onResume() {
