@@ -1369,6 +1369,13 @@ private fun AdvancedSettingsPage(
                 checked = settings.forceDarkWeb,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(forceDarkWeb = it) } },
             )
+            SettingsSwitchRow(
+                icon = SolarIcons.TUNING,
+                title = "Background Audio",
+                summary = if (settings.backgroundAudioEnabled) "Keep media playing in background" else "Pause media when switching tabs or leaving",
+                checked = settings.backgroundAudioEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(backgroundAudioEnabled = it) } },
+            )
             SettingsSliderRow(
                 icon = SolarIcons.TUNING,
                 title = "Text Zoom",

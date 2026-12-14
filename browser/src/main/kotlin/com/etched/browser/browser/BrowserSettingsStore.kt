@@ -67,6 +67,7 @@ data class BrowserSettings(
     val desktopByDefault: Boolean = false,
     val forceDarkWeb: Boolean = false,
     val textZoomPercent: Int = 100,
+    val backgroundAudioEnabled: Boolean = true,
     val showDebugOverlay: Boolean = false,
     val onboardingCompleted: Boolean = false,
 )
@@ -122,6 +123,7 @@ class BrowserSettingsStore(context: Context) {
         desktopByDefault = prefs.getBoolean("desktop_default", false),
         forceDarkWeb = prefs.getBoolean("force_dark_web", false),
         textZoomPercent = prefs.getInt("text_zoom", 100),
+        backgroundAudioEnabled = prefs.getBoolean("bg_audio", true),
         showDebugOverlay = prefs.getBoolean("debug_overlay", false),
         onboardingCompleted = prefs.getBoolean("onboarding_done", false),
     )
@@ -155,6 +157,7 @@ class BrowserSettingsStore(context: Context) {
             .putBoolean("desktop_default", next.desktopByDefault)
             .putBoolean("force_dark_web", next.forceDarkWeb)
             .putInt("text_zoom", next.textZoomPercent)
+            .putBoolean("bg_audio", next.backgroundAudioEnabled)
             .putBoolean("debug_overlay", next.showDebugOverlay)
             .putBoolean("onboarding_done", next.onboardingCompleted)
             .apply()

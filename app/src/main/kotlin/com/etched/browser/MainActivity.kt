@@ -27,6 +27,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
+    private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +103,10 @@ class MainActivity : ComponentActivity() {
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
         engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
+        MediaPlaybackService.onTogglePlayPause = {
+            if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+        }
+        MediaPlaybackService.onStopPlayback = { engine.media.stop() }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         downloadStore = DownloadStore(filesDir)
@@ -174,7 +181,17 @@ class MainActivity : ComponentActivity() {
             val filterConfig by filterRuleStore.config.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val peekState by engine.peekState.collectAsState()
+            val mediaState by engine.media.state.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
+
+            LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, mediaState?.title, settings.backgroundAudioEnabled) {
+                val ms = mediaState
+                if (ms != null && ms.isActive && ms.isPlaying && settings.backgroundAudioEnabled) {
+                    MediaPlaybackService.sync(this@MainActivity, ms.title, ms.artist, ms.isPlaying)
+                } else if (ms == null || !ms.isActive) {
+                    MediaPlaybackService.stop(this@MainActivity)
+                }
+            }
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
@@ -362,6 +379,33 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
                 },
+                mediaState = mediaState,
+                castRoutes = castRoutesState,
+                onMediaTogglePlayPause = {
+                    if (mediaState?.isPlaying == true) engine.media.pause() else engine.media.play()
+                },
+                onMediaNext = { engine.media.nextTrack() },
+                onMediaStop = {
+                    engine.media.stop()
+                    MediaPlaybackService.stop(this@MainActivity)
+                },
+                onEnterPip = {
+                    runCatching {
+                        enterPictureInPictureMode(
+                            PictureInPictureParams.Builder()
+                                .setAspectRatio(Rational(16, 9))
+                                .build(),
+                        )
+                    }
+                },
+                onRefreshCastRoutes = {
+                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
+                },
+                onSelectCastRoute = { routeId ->
+                    CastHelper.selectRoute(this@MainActivity, routeId)
+                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
+                },
+                onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
                 onDismissPopup = {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()
@@ -442,6 +486,7 @@ class MainActivity : ComponentActivity() {
             },
         )
         engine.settings.setTextZoomPercent(s.textZoomPercent)
+        engine.settings.setBackgroundAudioEnabled(s.backgroundAudioEnabled)
     }
 
     private fun schedulePillBackdropCapture(delayMs: Long = 160L) {
