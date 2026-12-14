@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "name": "Etched Media Bridge",
+  "version": "1.5.0",
+  "description": "Video frame isolation and aspect-ratio reporting for Picture-in-Picture",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "etched-media@etched.browser"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "<all_urls>",
+    "geckoViewAddons",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["pip_video.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

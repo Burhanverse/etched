@@ -118,7 +118,11 @@ class TabManager(
         if (!engine.isStarted) return
         if (prevId != null && prevId != tabId) {
             liveSessions[prevId]?.let {
-                it.setActive(false)
+                val keepMediaAlive = settings.state.value.backgroundAudioEnabled &&
+                    _runtimeStates.value[prevId]?.isMediaPlaying == true
+                if (!keepMediaAlive) {
+                    it.setActive(false)
+                }
                 engine.setTabActiveForExtensions(it, false)
             }
         }

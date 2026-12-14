@@ -5,6 +5,8 @@ package com.etched.browser.enginegecko
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.os.Trace
 import android.util.Base64
 import android.view.MotionEvent
@@ -50,6 +52,8 @@ import org.mozilla.geckoview.WebRequestError
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.WebResponse
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * GeckoView-backed {@link BrowserEngine}. This module is the sole boundary permitted
@@ -106,6 +110,17 @@ class GeckoEngine(
 
     @Volatile
     private var backgroundAudioEnabled: Boolean = true
+    private val liveSessions = CopyOnWriteArrayList<GeckoSessionWrapper>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pipPlayRetryDelaysMs = longArrayOf(250L, 1_000L, 2_000L)
+    private var inPictureInPicture = false
+    private var pictureInPicturePlaybackExpected = false
+    private var pipPlayRetryGeneration = 0
+    private var pipOwnerTabId: String? = null
+    private var pipCompositorSession: GeckoSession? = null
+
+    private val _isFullscreen = MutableStateFlow(false)
+    val isFullscreen: StateFlow<Boolean> = _isFullscreen.asStateFlow()
 
     @Volatile
     private var activeMediaSession: MediaSession? = null
@@ -115,17 +130,37 @@ class GeckoEngine(
         override val state: StateFlow<MediaPlaybackState?> = _mediaState.asStateFlow()
 
         override fun play() {
-            activeMediaSession?.play()
+            sendPipControl("play")
+            if (inPictureInPicture) {
+                pictureInPicturePlaybackExpected = true
+                resumePictureInPicturePlayback()
+            } else {
+                activeMediaSession?.play()
+            }
         }
 
         override fun pause() {
-            activeMediaSession?.pause()
+            pictureInPicturePlaybackExpected = false
+            pipPlayRetryGeneration++
+            sendPipControl("pause")
+            if (inPictureInPicture) {
+                mainHandler.postDelayed(
+                    { if (!pictureInPicturePlaybackExpected) activeMediaSession?.pause() },
+                    80L,
+                )
+            } else {
+                activeMediaSession?.pause()
+            }
         }
 
         override fun stop() {
+            pictureInPicturePlaybackExpected = false
+            pipPlayRetryGeneration++
+            sendPipControl("pause")
             activeMediaSession?.stop()
             _mediaState.value = null
             activeMediaSession = null
+            liveSessions.forEach { it.setKeepMediaActive(false) }
         }
 
         override fun nextTrack() {
@@ -146,6 +181,9 @@ class GeckoEngine(
 
     @Volatile
     private var shieldPort: WebExtension.Port? = null
+
+    @Volatile
+    private var mediaPort: WebExtension.Port? = null
 
     @Volatile
     private var pendingFilterPayload: JSONObject? = null
@@ -274,7 +312,7 @@ class GeckoEngine(
 
         override fun setBackgroundAudioEnabled(enabled: Boolean) {
             backgroundAudioEnabled = enabled
-            activeSession?.session?.settings?.suspendMediaWhenInactive = !enabled
+            reconcileKeepMediaActive()
         }
 
         override fun setDnsOverHttps(mode: DohMode, resolverUri: String) {
@@ -463,7 +501,14 @@ class GeckoEngine(
             runtime = created
             extensionsManager.attachRuntime(created)
             installBuiltInShield(created)
-            onReady()
+            val readyCalled = AtomicBoolean(false)
+            val finishReady = {
+                if (readyCalled.compareAndSet(false, true)) {
+                    onReady()
+                }
+            }
+            mainHandler.postDelayed({ finishReady() }, 600L)
+            installBuiltInMediaBridge(created, finishReady)
         } finally {
             Trace.endSection()
         }
@@ -480,6 +525,8 @@ class GeckoEngine(
             tabId = tabId,
             isPrivate = isPrivate,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
+            isBackgroundAudioEnabled = { backgroundAudioEnabled },
+            shouldKeepPipPlayback = { inPictureInPicture || pictureInPicturePlaybackExpected },
             runtime = rt,
             listener = listener,
             autofillViewProvider = { geckoView },
@@ -488,10 +535,22 @@ class GeckoEngine(
             },
             onMediaEvent = { session, updater ->
                 activeMediaSession = session
-                _mediaState.value = updater(_mediaState.value ?: MediaPlaybackState(tabId = tabId))
+                val prev = _mediaState.value
+                val base = if (prev != null && prev.tabId == tabId) prev else MediaPlaybackState(tabId = tabId)
+                _mediaState.value = updater(base)
             },
             onMediaDeactivated = { session ->
                 if (activeMediaSession === session) {
+                    activeMediaSession = null
+                    _mediaState.value = null
+                }
+            },
+            onFullscreenChanged = { full ->
+                _isFullscreen.value = full
+            },
+            onTabClosed = { wrapper ->
+                liveSessions.remove(wrapper)
+                if (_mediaState.value?.tabId == tabId) {
                     activeMediaSession = null
                     _mediaState.value = null
                 }
@@ -512,7 +571,7 @@ class GeckoEngine(
                     }
                 }
             },
-        )
+        ).also { liveSessions.add(it) }
     }
 
     private fun recordPermissionRadar(origin: String, types: List<SitePermissionType>, granted: Boolean) {
@@ -530,6 +589,191 @@ class GeckoEngine(
 
     override fun toggleReaderMode() {
         runCatching { shieldPort?.postMessage(JSONObject().put("type", "reader")) }
+    }
+
+    private fun findPipOwnerWrapper(): GeckoSessionWrapper? {
+        val targetId = pipOwnerTabId ?: _mediaState.value?.tabId ?: activeSession?.tabId
+        return liveSessions.firstOrNull { it.tabId == targetId } ?: activeSession
+    }
+
+    private fun reconcileKeepMediaActive() {
+        val playingTabId = if (backgroundAudioEnabled && _mediaState.value?.isPlaying == true) {
+            _mediaState.value?.tabId
+        } else {
+            null
+        }
+        val pipKeepTabId = if (inPictureInPicture || pictureInPicturePlaybackExpected) {
+            pipOwnerTabId ?: _mediaState.value?.tabId
+        } else {
+            null
+        }
+        liveSessions.forEach { wrapper ->
+            wrapper.session.settings.suspendMediaWhenInactive = !backgroundAudioEnabled
+            val keep = wrapper.tabId == playingTabId || wrapper.tabId == pipKeepTabId
+            wrapper.setKeepMediaActive(keep)
+        }
+    }
+
+    fun prepareForPictureInPicture(mediaTabId: String?, expectPlayback: Boolean) {
+        val targetId = mediaTabId?.takeIf { it.isNotBlank() } ?: _mediaState.value?.tabId ?: activeSession?.tabId
+        pipOwnerTabId = targetId
+        pictureInPicturePlaybackExpected = expectPlayback
+        val wrapper = findPipOwnerWrapper() ?: return
+        wrapper.setKeepMediaActive(true)
+        wrapper.session.setActive(true)
+        sendPipVideoIsolation(true)
+    }
+
+    fun onPictureInPictureModeChanged(inPip: Boolean) {
+        inPictureInPicture = inPip
+        val wrapper = findPipOwnerWrapper()
+        if (inPip) {
+            wrapper?.setKeepMediaActive(true)
+            wrapper?.session?.setActive(true)
+            val gecko = wrapper?.session
+            if (gecko != null && _isFullscreen.value) {
+                if (pipCompositorSession !== gecko) {
+                    pipCompositorSession?.compositorController?.onPipModeChanged(false)
+                    gecko.compositorController.onPipModeChanged(true)
+                    pipCompositorSession = gecko
+                }
+            } else {
+                pipCompositorSession?.compositorController?.onPipModeChanged(false)
+                pipCompositorSession = null
+            }
+            geckoView?.post { geckoView?.requestLayout() }
+            sendPipVideoIsolation(true)
+            if (pictureInPicturePlaybackExpected) {
+                resumePictureInPicturePlayback()
+            }
+        } else {
+            pipCompositorSession?.compositorController?.onPipModeChanged(false)
+            pipCompositorSession = null
+            sendPipVideoIsolation(false)
+            geckoView?.post { geckoView?.requestLayout() }
+            pipPlayRetryGeneration++
+        }
+    }
+
+    fun completePictureInPictureReturn() {
+        sendPipVideoIsolation(false)
+        if (pictureInPicturePlaybackExpected) {
+            activeMediaSession?.play()
+        }
+        pictureInPicturePlaybackExpected = false
+        pipOwnerTabId = null
+        pipPlayRetryGeneration++
+        reconcileKeepMediaActive()
+    }
+
+    fun cancelPictureInPictureTransition() {
+        sendPipVideoIsolation(false)
+        inPictureInPicture = false
+        pictureInPicturePlaybackExpected = false
+        pipOwnerTabId = null
+        pipPlayRetryGeneration++
+        pipCompositorSession?.compositorController?.onPipModeChanged(false)
+        pipCompositorSession = null
+        reconcileKeepMediaActive()
+    }
+
+    private fun sendPipVideoIsolation(expected: Boolean) {
+        runCatching {
+            mediaPort?.postMessage(
+                JSONObject().put("type", "pip_video").put("expected", expected),
+            )
+        }
+    }
+
+    private fun sendPipControl(action: String) {
+        runCatching {
+            mediaPort?.postMessage(
+                JSONObject().put("type", "pip_control").put("action", action),
+            )
+        }
+    }
+
+
+    private fun installBuiltInMediaBridge(rt: GeckoRuntime, onInstalled: () -> Unit = {}) {
+        val result = runCatching {
+            rt.webExtensionController
+                .ensureBuiltIn(
+                    "resource://android/assets/extensions/etched_media/",
+                    "etched-media@etched.browser",
+                )
+        }.getOrNull()
+        if (result == null) {
+            onInstalled()
+            return
+        }
+        result.accept(
+            { ext ->
+                ext?.setMessageDelegate(
+                    object : WebExtension.MessageDelegate {
+                        override fun onConnect(port: WebExtension.Port) {
+                            mediaPort = port
+                            port.setDelegate(object : WebExtension.PortDelegate {
+                                override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                                    val obj = message as? JSONObject ?: return
+                                    if (obj.optString("type") == "pip_video_meta") {
+                                        val w = obj.optInt("videoWidth", 0)
+                                        val h = obj.optInt("videoHeight", 0)
+                                        if (w > 0 && h > 0) {
+                                            val cur = _mediaState.value ?: return
+                                            _mediaState.value = cur.copy(
+                                                hasVideo = true,
+                                                videoWidth = w,
+                                                videoHeight = h,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                override fun onDisconnect(p: WebExtension.Port) {
+                                    if (mediaPort === p) mediaPort = null
+                                }
+                            })
+                            if (inPictureInPicture || pictureInPicturePlaybackExpected) {
+                                sendPipVideoIsolation(true)
+                            }
+                        }
+                    },
+                    "etched_media",
+                )
+                onInstalled()
+            },
+            { onInstalled() },
+        )
+    }
+
+    fun exitFullscreen() {
+        activeSession?.session?.exitFullScreen()
+    }
+
+    private fun resumePictureInPicturePlayback() {
+        if (!pictureInPicturePlaybackExpected) return
+        activeMediaSession?.play()
+        val gen = ++pipPlayRetryGeneration
+        pipPlayRetryDelaysMs.forEach { delayMs ->
+            mainHandler.postDelayed(
+                {
+                    if (
+                        gen == pipPlayRetryGeneration &&
+                        inPictureInPicture &&
+                        pictureInPicturePlaybackExpected
+                    ) {
+                        findPipOwnerWrapper()?.let {
+                            it.setKeepMediaActive(true)
+                            it.session.setActive(true)
+                        }
+                        if (_mediaState.value?.isPlaying != true) {
+                            activeMediaSession?.play()
+                        }
+                    }
+                },
+                delayMs,
+            )
+        }
     }
 
     private fun installBuiltInShield(rt: GeckoRuntime) {
@@ -611,22 +855,36 @@ class GeckoEngine(
 
     fun onActivityStop() {
         wasBackgrounded = true
+        val mediaPlaying = _mediaState.value?.isPlaying == true || pictureInPicturePlaybackExpected
+        if ((backgroundAudioEnabled || inPictureInPicture || pictureInPicturePlaybackExpected) && mediaPlaying) {
+            // Keep activeSession active so Gecko does not fire visibilitychange and pause audio
+            return
+        }
         activeSession?.setActive(false)
+        if (!backgroundAudioEnabled && _mediaState.value?.isPlaying == true) {
+            activeMediaSession?.pause()
+        }
     }
 
     fun onActivityResume() {
         if (!wasBackgrounded) return
         wasBackgrounded = false
+        if (inPictureInPicture) return
         val view = geckoView ?: return
         val wrapper = activeSession ?: return
+        val resumeMedia = backgroundAudioEnabled && _mediaState.value?.isPlaying == true
         view.post {
             wrapper.ensureOpen()
+            if (resumeMedia) wrapper.setKeepMediaActive(true)
             view.releaseSession()
             view.setSession(wrapper.session)
             wrapper.setActive(true)
             wrapper.session.setFocused(true)
             view.invalidate()
             view.requestLayout()
+            if (resumeMedia && _mediaState.value?.isPlaying != true) {
+                activeMediaSession?.play()
+            }
         }
     }
 
@@ -640,12 +898,16 @@ private class GeckoSessionWrapper(
     override val tabId: String,
     private val isPrivate: Boolean,
     suspendMediaWhenInactive: Boolean = false,
+    private val isBackgroundAudioEnabled: () -> Boolean = { true },
+    private val shouldKeepPipPlayback: () -> Boolean = { false },
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
     private val onMediaDeactivated: (MediaSession) -> Unit = {},
+    private val onFullscreenChanged: (Boolean) -> Unit = {},
+    private val onTabClosed: (GeckoSessionWrapper) -> Unit = {},
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
@@ -713,6 +975,10 @@ private class GeckoSessionWrapper(
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
                 listener.onFirstContentfulPaint(tabId)
+            }
+
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                onFullscreenChanged(fullScreen)
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -859,6 +1125,7 @@ private class GeckoSessionWrapper(
             }
 
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+                setKeepMediaActive(isBackgroundAudioEnabled())
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
                 onMediaEvent(mediaSession) {
                     it.copy(
@@ -871,18 +1138,46 @@ private class GeckoSessionWrapper(
             }
 
             override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
+                if (shouldKeepPipPlayback()) {
+                    setKeepMediaActive(true)
+                    session.setActive(true)
+                } else {
+                    setKeepMediaActive(false)
+                }
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
                 onMediaEvent(mediaSession) { it.copy(isPlaying = false) }
             }
 
             override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
+                setKeepMediaActive(false)
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
                 onMediaDeactivated(mediaSession)
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+                setKeepMediaActive(false)
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
                 onMediaDeactivated(mediaSession)
+            }
+
+            override fun onFullscreen(
+                session: GeckoSession,
+                mediaSession: MediaSession,
+                enabled: Boolean,
+                meta: MediaSession.ElementMetadata?,
+            ) {
+                onFullscreenChanged(enabled)
+                val hasVid = (meta?.videoTrackCount ?: 0) > 0 || (meta?.width ?: 0L) > 0L
+                val w = (meta?.width ?: 0L).toInt().coerceAtLeast(0)
+                val h = (meta?.height ?: 0L).toInt().coerceAtLeast(0)
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        isFullscreen = enabled,
+                        hasVideo = it.hasVideo || hasVid,
+                        videoWidth = if (w > 0) w else it.videoWidth,
+                        videoHeight = if (h > 0) h else it.videoHeight,
+                    )
+                }
             }
         }
 
@@ -1036,8 +1331,17 @@ private class GeckoSessionWrapper(
         listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
     }
 
+    fun setKeepMediaActive(keep: Boolean) {
+        val deferred = runCatching { session.sessionPictureInPicture.setKeepActive(keep) }.getOrDefault(false)
+        if (!keep && deferred) {
+            session.setActive(false)
+        }
+    }
+
     override fun close() {
         isClosed = true
+        runCatching { session.sessionPictureInPicture.setKeepActive(false) }
+        onTabClosed(this)
         session.close()
     }
 }

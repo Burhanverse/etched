@@ -69,6 +69,12 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     BROKEN_MENU_VERTICAL(R.drawable.ic_solar_broken_menu_vertical),
     BROKEN_SEARCH(R.drawable.ic_solar_broken_search),
     BROKEN_SHIELD(R.drawable.ic_solar_broken_shield),
+    PLAY(R.drawable.ic_solar_play),
+    PAUSE(R.drawable.ic_solar_pause),
+    SKIP_NEXT(R.drawable.ic_solar_skip_next),
+    MUSIC_NOTE(R.drawable.ic_solar_music_note),
+    PIP(R.drawable.ic_solar_pip),
+    CAST(R.drawable.ic_solar_cast),
 }
 
 @Composable

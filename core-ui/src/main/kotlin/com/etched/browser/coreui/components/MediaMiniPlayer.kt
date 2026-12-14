@@ -52,6 +52,7 @@ fun MediaMiniPlayer(
     backdropSnapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
+    onFocusMediaTab: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onNextTrack: () -> Unit,
     onEnterPip: () -> Unit,
@@ -77,56 +78,64 @@ fun MediaMiniPlayer(
                 .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primaryContainer),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Switch to media tab", onClick = onFocusMediaTab)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SolarIcon(
-                    icon = if (state.isPlaying) SolarIcons.LINEAR_STOP else SolarIcons.LINEAR_FORWARD,
-                    contentDescription = null,
-                    tint = scheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.title.ifBlank { "Playing media" },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.artist.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.MUSIC_NOTE,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = state.artist,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
+                        text = state.title.ifBlank { "Playing media" },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (state.artist.isNotBlank()) {
+                        Text(
+                            text = state.artist,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             MiniPlayerButton(
-                icon = if (state.isPlaying) SolarIcons.LINEAR_STOP else SolarIcons.LINEAR_FORWARD,
+                icon = if (state.isPlaying) SolarIcons.PAUSE else SolarIcons.PLAY,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
                 onClick = onTogglePlayPause,
             )
             MiniPlayerButton(
-                icon = SolarIcons.LINEAR_FORWARD,
+                icon = SolarIcons.SKIP_NEXT,
                 contentDescription = "Next track",
                 onClick = onNextTrack,
             )
             MiniPlayerButton(
-                icon = SolarIcons.OUTLINE_TABS,
+                icon = SolarIcons.PIP,
                 contentDescription = "Picture-in-Picture",
                 onClick = onEnterPip,
             )
             MiniPlayerButton(
-                icon = SolarIcons.SHARE,
+                icon = SolarIcons.CAST,
                 contentDescription = "Cast to device",
                 onClick = onOpenCast,
             )
@@ -166,6 +175,7 @@ fun CastRouteSheet(
     backdropSnapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
+    onRefresh: () -> Unit = {},
     onSelectRoute: (String) -> Unit,
     onOpenSystemCast: () -> Unit,
     onDismiss: () -> Unit,
@@ -204,11 +214,30 @@ fun CastRouteSheet(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Cast to device",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface,
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Cast to device",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiniPlayerButton(
+                        icon = SolarIcons.LINEAR_RELOAD,
+                        contentDescription = "Refresh routes",
+                        onClick = onRefresh,
+                    )
+                }
                 if (routes.isEmpty()) {
                     Text(
                         text = "No active Cast or wireless audio routes detected.",

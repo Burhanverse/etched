@@ -56,6 +56,7 @@ import com.etched.browser.coreui.components.CastRouteSheet
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
+import com.etched.browser.coreui.components.PipVideoViewportHost
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
@@ -196,6 +197,11 @@ fun EtchedBrowserShell(
     peekContentSlot: @Composable () -> Unit = {},
     mediaState: MediaPlaybackState? = null,
     castRoutes: List<CastRouteInfo> = emptyList(),
+    isInPipMode: Boolean = false,
+    isFullscreen: Boolean = false,
+    onExitFullscreen: () -> Unit = {},
+    onVideoBoundsChanged: (android.graphics.Rect) -> Unit = {},
+    onFocusMediaTab: (String) -> Unit = {},
     onMediaTogglePlayPause: () -> Unit = {},
     onMediaNext: () -> Unit = {},
     onMediaStop: () -> Unit = {},
@@ -227,6 +233,7 @@ fun EtchedBrowserShell(
     )
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
+    val hideChrome = isInPipMode || isFullscreen
 
     // Pre-warm overlay icon drawables on the first idle frame after launch
     val prewarmContext = LocalContext.current
@@ -241,9 +248,17 @@ fun EtchedBrowserShell(
         paletteOverride = paletteOverride,
         refreshKey = themeRefreshKey,
     ) {
-        BackHandler(enabled = activePopupTitle != null || overlay != EtchedOverlay.NONE || currentState.canGoBack) {
+        BackHandler(
+            enabled = activePopupTitle != null ||
+                showCastSheet ||
+                activeLinkPeek != null ||
+                overlay != EtchedOverlay.NONE ||
+                currentState.canGoBack,
+        ) {
             when {
                 activePopupTitle != null -> onDismissPopup()
+                showCastSheet -> showCastSheet = false
+                activeLinkPeek != null -> onDismissLinkPeek()
                 overlay == EtchedOverlay.EXTENSIONS || overlay == EtchedOverlay.CLEAR_DATA -> overlay = EtchedOverlay.SETTINGS
                 overlay != EtchedOverlay.NONE -> {
                     switcherInitialArchive = false
@@ -263,11 +278,11 @@ fun EtchedBrowserShell(
             )
             // Engine SurfaceView + StartPage (no per-frame Haze copy so webpage scrolling stays 120fps)
             Box(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(EtchedThemeTokens.colors.canvas)
-                        .statusBarsPadding(),
+                PipVideoViewportHost(
+                    isVideoOnlyPresentation = isInPipMode,
+                    isFullscreen = isFullscreen,
+                    onExitFullscreen = onExitFullscreen,
+                    onVideoBoundsChanged = onVideoBoundsChanged,
                 ) {
                     engineContentSlot()
                 }
@@ -319,7 +334,7 @@ fun EtchedBrowserShell(
             }
 
             // Media Mini-Player floating cleanly above FloatingPillBar when media is active
-            if (mediaState?.isActive == true && overlay == EtchedOverlay.NONE) {
+            if (!hideChrome && mediaState?.isActive == true && overlay == EtchedOverlay.NONE) {
                 val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
                 MediaMiniPlayer(
                     state = mediaState,
@@ -328,10 +343,14 @@ fun EtchedBrowserShell(
                     backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
+                    onFocusMediaTab = {
+                        if (mediaState.tabId.isNotBlank()) onFocusMediaTab(mediaState.tabId)
+                    },
                     onTogglePlayPause = onMediaTogglePlayPause,
                     onNextTrack = onMediaNext,
                     onEnterPip = onEnterPip,
                     onOpenCast = {
+                        onCaptureOverlaySnapshot()
                         onRefreshCastRoutes()
                         showCastSheet = true
                     },
@@ -344,7 +363,8 @@ fun EtchedBrowserShell(
             }
 
             // Tier 1 Undo Snackbar above the pill (frosted)
-            if (undoTab != null && overlay == EtchedOverlay.NONE) {
+            if (!hideChrome && undoTab != null && overlay == EtchedOverlay.NONE) {
+                val undoBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
                 GlassSurface(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
@@ -356,7 +376,7 @@ fun EtchedBrowserShell(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 78.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = undoBottomPad),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -376,7 +396,7 @@ fun EtchedBrowserShell(
             }
 
             // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
-            if (overlay == EtchedOverlay.NONE) {
+            if (!hideChrome && overlay == EtchedOverlay.NONE) {
                 FloatingPillBar(
                     url = currentState.url,
                     tabCount = activeTabs.size,
@@ -419,7 +439,7 @@ fun EtchedBrowserShell(
                 )
             }
 
-            if (settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {
+            if (!hideChrome && settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {
                 val rt = Runtime.getRuntime()
                 val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
                 Surface(
@@ -673,12 +693,13 @@ fun EtchedBrowserShell(
                 )
             }
 
-            if (showCastSheet) {
+            if (!hideChrome && showCastSheet) {
                 CastRouteSheet(
                     routes = castRoutes,
                     backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
+                    onRefresh = onRefreshCastRoutes,
                     onSelectRoute = onSelectCastRoute,
                     onOpenSystemCast = onOpenSystemCast,
                     onDismiss = { showCastSheet = false },
