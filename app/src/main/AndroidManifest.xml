@@ -14,6 +14,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:supportsPictureInPicture="true"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
