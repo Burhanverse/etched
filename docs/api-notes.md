@@ -39,5 +39,11 @@
    - `SessionFinder.find(String, int) -> GeckoResult<GeckoSession.FinderResult>` (`FinderResult.current`, `FinderResult.total`).
    - `GeckoRuntimeSettings.setGlobalPrivacyControl(boolean)`, `setAutomaticFontSizeAdjustment(boolean)`, `setFontSizeFactor(float)` (`setFontSizeFactor` throws `IllegalStateException` if `automaticFontSizeAdjustment` is `true`, so only call `setFontSizeFactor` when `percent != 100` after `setAutomaticFontSizeAdjustment(false)`).
    - `GeckoSession.PermissionDelegate` (`onContentPermissionRequest`, `onMediaPermissionRequest`), `MediaSession.Delegate` (`onPlay`, `onPause`, `onStop`, `onDeactivated`), `Autofill.Delegate` (`onSessionStart`, `onSessionCommit`, `onSessionCancel`, `onNodeFocus`, `onNodeBlur`).
-9. **Remaining runtime-only unverified items:**
-   - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, PiP entry, Autofill, and `PermissionDelegate` prompts on live sites on a physical phone.
+9. **Added for Link Peek, Local Shield, Media & DoH (`javap` verified):**
+   - `GeckoSession.ContentDelegate.onContextMenu(GeckoSession, int, int, ContextElement)` (`element.linkUri`, `element.title`, `element.linkText`).
+   - `ContentBlocking.Delegate.onContentBlocked(GeckoSession, ContentBlocking.BlockEvent)` + `ContentBlocking.CookieBehavior.*` (`ACCEPT_ALL`, `ACCEPT_NON_TRACKERS`, `ACCEPT_FIRST_PARTY`, `ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS`, `ACCEPT_NONE`).
+   - `WebExtensionController.ensureBuiltIn(uri, id)` + `WebExtension.setMessageDelegate(MessageDelegate, nativeApp)` + `WebExtension.Port.postMessage(JSONObject)`.
+   - `MediaSession.Delegate.onActivated` / `onMetadata` / `onPlay` / `onPause` / `onStop` / `onDeactivated` + `GeckoSessionSettings.setSuspendMediaWhenInactive(boolean)`.
+   - `GeckoRuntimeSettings.setTrustedRecursiveResolverMode(int)` (`TRR_MODE_OFF`, `TRR_MODE_FIRST`, `TRR_MODE_ONLY`), `setTrustedRecursiveResolverUri(String)`, `setDefaultRecursiveResolverUri(String)`.
+10. **Remaining runtime-only unverified items:**
+    - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, PiP entry, Autofill, Link Peek long-press, `etched_shield` `ensureBuiltIn`, Cast routing, and DoH TRR resolution on live sites.

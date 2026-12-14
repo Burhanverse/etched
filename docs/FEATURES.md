@@ -14,7 +14,8 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 2. Tabs and sessions
 - [x] **Lazy tab snapshot & disk persistence** (`Working`) — `TabManager.kt:70-110`, `TabStore.kt:21-200`, `TabStoreTest.kt`: `tabs.json` + per-tab `<id>.state`, active tab only opened on launch.
-- [x] **Stack & Grid tab switcher + live search** (`Working`) — `TabSwitcherScreen.kt:78-484`: Stack (swipe-to-dismiss) and 2-column Grid, search filter, borderless 64dp bottom dock.
+- [x] **Cover-Flow, Grid, List & Stack tab switcher + live search** (`Working`) — `TabSwitcherScreen.kt`: 3D `HorizontalPager` Cover-Flow, 2-column Grid, compact List (`TabListRow` with swipe-to-dismiss), and Stack, plus 1-tap header layout toggle and search filter.
+- [x] **Link Peek long-press preview sheet** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`onContextMenu` + secondary peek `GeckoSession`), `LinkPeekSheet.kt`, `MainActivity.kt`: previews links in a frosted sheet with Open Tab / Background / Copy / Share.
 - [x] **Idle tab archiving** (`Working`, `unverified on device`) — `TabManager.kt:290-325` & `MainActivity.kt:304`: archives non-pinned, non-private tabs older than `archiveAfterHours` on `onStop`.
 - [x] **WebP 960px thumbnail store** (`Working`) — `ThumbnailStore.kt:20-108`: async top-cropped 960px `thumbs_v2` WebP write + LRU cache.
 - [x] **Tab pinning UI** (`Working`) — `TabManager.kt:209-218` & `TabSwitcherScreen.kt:525-545`: `OUTLINE_PIN` toggle button on `TabCard`, pinned tabs sorted first and protected from archiving.
@@ -38,7 +39,11 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Private tabs (no disk persistence)** (`Working`) — `TabManager.kt:188-192` & `TabStore.kt:43,84`: private tabs excluded from `tabs.json`, `closed.json`, thumbnails, and history DB.
 - [x] **Tracking Protection levels (Off / Standard / Strict)** (`Working`) — `GeckoEngine.kt:120-128` & `SettingsScreen.kt:690-702`.
 - [x] **HTTPS-Only mode** (`Working`) — `GeckoEngine.kt:130-134` & `SettingsScreen.kt:705-712`.
-- [x] **Global Privacy Control (GPC) toggle** (`Working`, `unverified on device`) — `GeckoEngine.kt:136-139` & `SettingsScreen.kt:713-719`: calls `rt.settings.setGlobalPrivacyControl(enabled)`.
+- [x] **Global Privacy Control (GPC) toggle** (`Working`, `unverified on device`) — `GeckoEngine.kt` & `SettingsScreen.kt`: calls `rt.settings.setGlobalPrivacyControl(enabled)`.
+- [x] **EasyList / EasyPrivacy local blocking, Privacy X-Ray & Filter Studio** (`Working`, `unverified on device`) — `FilterEngine.kt`, `FilterRuleStore.kt`, `etched_shield` WebExtension, `ProtectionScreens.kt`, `SecondaryScreens.kt`: local `webRequest.onBeforeRequest` + ETP blocking, Privacy X-Ray per-tab feed, custom rules, and allowlist.
+- [x] **Third-Party Cookie Blocking policies** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`ContentBlocking.CookieBehavior.*`) & `SettingsScreen.kt`: Allow / Block 3rd-party trackers / Block all 3rd-party / Isolate cross-site / Block all.
+- [x] **Permission Radar** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`_permissionRadarLog`), `ProtectionScreens.kt`, `SecondaryScreens.kt`: chronological site permission access log in Site Panel and Site Settings.
+- [x] **DNS over HTTPS (DoH) presets & custom resolver** (`Working`, `unverified on device`) — `DohProvider` in `Models.kt`, `GeckoEngine.kt` (`TRR_MODE_OFF`/`FIRST`/`ONLY`), `SettingsScreen.kt`: Cloudflare, Quad9, NextDNS, Mullvad, AdGuard, and validated custom `https://` URLs.
 
 ## 7. Settings
 - [x] **Live Material You role theme, 9 presets, glass intensity & search** (`Working`) — `EtchedTheme.kt`, `SettingsScaffold.kt`, `SettingsScreen.kt`: borderless cards, cross-page search, segmented chips, glass bottom-sheet pickers, Live Preview on Appearance.
@@ -60,7 +65,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## 11. Platform integration
 - [x] **HTTP/HTTPS VIEW intent & Android Share sheet** (`Working`) — `AndroidManifest.xml:23-29` & `MainActivity.kt:190-200,465-472`.
 - [x] **Default browser system settings shortcut** (`Working`) — `SettingsScreen.kt:283-287`: launches `ACTION_MANAGE_DEFAULT_APPS_SETTINGS`.
-- [x] **Media playback & Picture-in-Picture (PiP)** (`Working`, `unverified on device`) — `GeckoEngine.kt:435-450`, `AndroidManifest.xml:17`, `MainActivity.kt:475-486`: `MediaSession.Delegate` + `onUserLeaveHint()` PiP entry.
+- [x] **Media playback, Mini-Player, Background Audio, PiP & Cast routing** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`MediaPlaybackController` + `setSuspendMediaWhenInactive`), `MediaPlaybackService.kt`, `CastHelper.kt`, `MediaMiniPlayer.kt`, `MainActivity.kt`: foreground media service, Play/Pause/Next/Stop/PiP mini-player, `MediaRouter` Cast route sheet, and Background Audio setting.
 - [x] **Android Autofill bridge** (`Working`, `unverified on device`) — `GeckoEngine.kt:452-475`: `Autofill.Delegate` forwarding to `AutofillManager`.
 
 ## 12. Performance
@@ -76,7 +81,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 42 |
+| Working (`[x]`) | 47 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
