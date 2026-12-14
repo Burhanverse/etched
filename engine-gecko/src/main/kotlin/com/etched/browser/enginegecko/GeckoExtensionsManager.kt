@@ -3,6 +3,7 @@
 
 package com.etched.browser.enginegecko
 
+import android.content.Context
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.ExtensionsController
@@ -17,11 +18,13 @@ import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 
 class GeckoExtensionsManager(
+    context: Context,
     private val runtimeProvider: () -> GeckoRuntime?,
     private val onOpenTab: (String) -> Unit,
     private val onAttachPopup: (GeckoSession?) -> Unit,
 ) : ExtensionsController {
 
+    private val prefs = context.applicationContext.getSharedPreferences("etched_extensions", Context.MODE_PRIVATE)
     private val _extensions = MutableStateFlow<List<ExtensionInfo>>(emptyList())
     override val extensions: StateFlow<List<ExtensionInfo>> = _extensions.asStateFlow()
 
@@ -32,10 +35,21 @@ class GeckoExtensionsManager(
     override val activePopupTitle: StateFlow<String?> = _activePopupTitle.asStateFlow()
 
     private val rawExtensions = LinkedHashMap<String, WebExtension>()
-    private val pinnedIds = LinkedHashSet<String>()
-    private val privateAllowedIds = LinkedHashSet<String>()
+    private val pinnedIds = LinkedHashSet<String>().apply {
+        addAll(prefs.getStringSet("pinned_ids", emptySet()) ?: emptySet())
+    }
+    private val privateAllowedIds = LinkedHashSet<String>().apply {
+        addAll(prefs.getStringSet("private_allowed_ids", emptySet()) ?: emptySet())
+    }
     private val latestActions = HashMap<String, WebExtension.Action>()
     private var popupSession: GeckoSession? = null
+
+    private fun persistExtensionPrefs() {
+        prefs.edit()
+            .putStringSet("pinned_ids", HashSet(pinnedIds))
+            .putStringSet("private_allowed_ids", HashSet(privateAllowedIds))
+            .apply()
+    }
 
     fun attachRuntime(runtime: GeckoRuntime) {
         val ctrl = runtime.webExtensionController
@@ -85,6 +99,9 @@ class GeckoExtensionsManager(
         ctrl.setAddonManagerDelegate(object : WebExtensionController.AddonManagerDelegate {
             override fun onReady(extension: WebExtension) {
                 wireExtension(extension)
+                if (extension.id in privateAllowedIds) {
+                    ctrl.setAllowedInPrivateBrowsing(extension, true)
+                }
                 refresh()
             }
         })
@@ -156,7 +173,12 @@ class GeckoExtensionsManager(
         val rt = runtimeProvider() ?: return
         rt.webExtensionController.list().accept({ list ->
             rawExtensions.clear()
-            list?.forEach { wireExtension(it) }
+            list?.forEach { ext ->
+                wireExtension(ext)
+                if (ext.id in privateAllowedIds) {
+                    rt.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
+                }
+            }
             publishSnapshot()
         }, { })
     }
@@ -225,11 +247,13 @@ class GeckoExtensionsManager(
         val rt = runtimeProvider() ?: return
         val ext = rawExtensions[id] ?: return
         if (allowed) privateAllowedIds.add(id) else privateAllowedIds.remove(id)
+        persistExtensionPrefs()
         rt.webExtensionController.setAllowedInPrivateBrowsing(ext, allowed).accept({ refresh() }, { })
     }
 
     override fun setPinned(id: String, pinned: Boolean) {
         if (pinned) pinnedIds.add(id) else pinnedIds.remove(id)
+        persistExtensionPrefs()
         publishSnapshot()
     }
 

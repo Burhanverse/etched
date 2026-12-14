@@ -124,6 +124,7 @@ fun CommandSheet(
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
     onDeleteHistory: (String) -> Unit = {},
+    onOpenSystemDownloads: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onTriggerExtensionAction: (String) -> Unit = {},
@@ -484,10 +485,14 @@ fun CommandSheet(
                                             icon = SolarIcons.DOWNLOAD,
                                             role = EtchedBadgeRole.PRIMARY,
                                             title = d.fileName,
+                                            value = if (d.completed) "Saved" else "Queued",
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
                                             position = segmentPositionFor(i, downloads.size),
-                                        ) { onDismiss() }
+                                        ) {
+                                            onOpenSystemDownloads()
+                                            onDismiss()
+                                        }
                                     }
                                 }
                             }
@@ -646,7 +651,15 @@ fun CommandSheet(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(8.dp))
+                        if (state.findTotal > 0 || findQuery.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "${state.findCurrent}/${state.findTotal}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { onFindInPage(findQuery, false) }) { Text("Prev") }
                         TextButton(onClick = { onFindInPage(findQuery, true) }) { Text("Next") }
                         TextButton(onClick = {
                             showFindBar = false

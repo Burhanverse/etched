@@ -86,6 +86,7 @@ class FakeEngine : BrowserEngine {
     override val settings: EngineSettingsController = object : EngineSettingsController {
         override fun setTrackingProtection(level: TrackingProtectionLevel) {}
         override fun setHttpsOnly(enabled: Boolean) {}
+        override fun setGlobalPrivacyControl(enabled: Boolean) {}
         override fun setDarkThemePreference(dark: Boolean?) {}
     }
 

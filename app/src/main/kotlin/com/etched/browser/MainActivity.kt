@@ -3,6 +3,7 @@
 
 package com.etched.browser
 
+import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.app.WallpaperManager
 import android.content.ClipData
@@ -11,8 +12,10 @@ import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StrictMode
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.DownloadStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
@@ -50,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var engine: GeckoEngine
     private lateinit var tabStore: TabStore
     private lateinit var thumbnailStore: ThumbnailStore
+    private lateinit var downloadStore: DownloadStore
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
@@ -62,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
     private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
+    private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +93,7 @@ class MainActivity : ComponentActivity() {
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
+        downloadStore = DownloadStore(filesDir)
         tabManager = TabManager(
             engine = engine,
             store = tabStore,
@@ -102,13 +109,11 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { historyState = updatedHistory }
             },
             onDownload = { url, fileName, bytes ->
-                downloadsState = downloadsState + DownloadRecord(
-                    UUID.randomUUID().toString(),
-                    fileName,
-                    url,
-                    bytes,
-                    completed = false,
-                )
+                if (settingsStore.state.value.downloadAskEachTime) {
+                    pendingDownloadRequest = Triple(url, fileName, bytes)
+                } else {
+                    enqueueSystemDownload(url, fileName, bytes)
+                }
             },
         )
 
@@ -131,9 +136,11 @@ class MainActivity : ComponentActivity() {
         BgExecutors.io.execute {
             val b = placesDb.listBookmarks()
             val h = placesDb.listHistory(50)
+            val d = downloadStore.readDownloads()
             runOnUiThread {
                 bookmarksState = b
                 historyState = h
+                downloadsState = d
             }
         }
 
@@ -245,6 +252,18 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { historyState = updated }
                     }
                 },
+                onOpenSystemDownloads = {
+                    runCatching {
+                        startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                    }
+                },
+                pendingDownloadFileName = pendingDownloadRequest?.second,
+                onConfirmPendingDownload = {
+                    val req = pendingDownloadRequest
+                    pendingDownloadRequest = null
+                    if (req != null) enqueueSystemDownload(req.first, req.second, req.third)
+                },
+                onDismissPendingDownload = { pendingDownloadRequest = null },
                 onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
                 onClearFind = { tabManager.currentSession()?.clearFind() },
                 onToggleDesktop = { tabManager.currentSession()?.setDesktopMode(it) },
@@ -313,6 +332,23 @@ class MainActivity : ComponentActivity() {
         handleViewIntent(intent)
     }
 
+    private fun enqueueSystemDownload(url: String, fileName: String, totalBytes: Long) {
+        val loc = settingsStore.state.value.downloadLocation
+        val subPath = if (loc == "Downloads/Etched") "Etched/$fileName" else fileName
+        runCatching {
+            val dm = getSystemService(DOWNLOAD_SERVICE) as? DownloadManager
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle(fileName)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, subPath)
+            dm?.enqueue(req)
+        }
+        val rec = DownloadRecord(UUID.randomUUID().toString(), fileName, url, totalBytes, completed = true)
+        val updated = downloadsState + rec
+        downloadsState = updated
+        BgExecutors.io.execute { downloadStore.writeDownloads(updated) }
+    }
+
     private fun handleViewIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val url = intent.dataString ?: return
@@ -324,6 +360,7 @@ class MainActivity : ComponentActivity() {
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
         engine.settings.setHttpsOnly(s.httpsOnly)
+        engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setDarkThemePreference(
             when (s.themeMode) {
                 com.etched.browser.browser.ThemeMode.DARK -> true

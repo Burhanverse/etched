@@ -96,7 +96,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { _, _ -> "Bottom · Soon" }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
-    SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { _, _ -> "On (runtime) · Soon" }),
+    SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
     SearchableSetting("archive_hours", "Archive Inactive Tabs", "idle tabs hours days", SettingsDestination.TABS, "Tabs & startup", { s, _ -> formatArchiveHours(s.archiveAfterHours) }),
     SearchableSetting("restore_launch", "Restore Tabs on Launch", "startup session lazy", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "Always on · Soon" }),
     SearchableSetting("closed_size", "Closed-Tab History Size", "reopen buffer 25", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "25 tabs · Soon" }),
@@ -106,7 +106,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("search_suggestions", "Search Suggestions", "autocomplete omnibox", SettingsDestination.SEARCH, "Search", { _, _ -> "Off · Soon" }),
     SearchableSetting("custom_engine", "Custom Search Engine", "url template", SettingsDestination.SEARCH, "Search", { _, _ -> "Built-in only · Soon" }),
     SearchableSetting("extensions", "Installed Extensions", "ublock xpi addons", SettingsDestination.EXTENSIONS, "Extensions", { _, extCount -> "$extCount installed" }),
-    SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { _, _ -> "System Downloads · Soon" }),
+    SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { s, _ -> s.downloadLocation }),
     SearchableSetting("site_perms", "Site Permissions", "camera microphone location notifications", SettingsDestination.SITE_SETTINGS, "Site settings", { _, _ -> "Clear site data · Per-site Soon" }),
     SearchableSetting("clear_data", "Clear Browsing Data", "cookies cache history storage", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "Select categories" }),
     SearchableSetting("desktop_default", "Desktop Site by Default", "user agent", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Off · Soon" }),
@@ -201,6 +201,7 @@ fun SettingsScreen(
         SettingsDestination.DOWNLOADS -> DownloadsSettingsPage(
             settings = settings,
             downloads = downloads,
+            onUpdateSettings = onUpdateSettings,
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.SITE_SETTINGS -> SiteSettingsPage(
@@ -772,14 +773,12 @@ private fun PrivacyPage(
                 checked = settings.httpsOnly,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(httpsOnly = it) } },
             )
-            // PLACEHOLDER(RM-09): Per-user Global Privacy Control toggle (runtime enables GPC unconditionally)
             SettingsSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "Global Privacy Control",
-                summary = "Always enabled in GeckoRuntime",
-                checked = true,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.gpcEnabled) "Sending Sec-GPC: 1 header" else "Disabled",
+                checked = settings.gpcEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(gpcEnabled = it) } },
             )
         }
 
@@ -1025,37 +1024,49 @@ private fun ExtensionsSettingsPage(
 private fun DownloadsSettingsPage(
     settings: BrowserSettings,
     downloads: List<DownloadRecord>,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
+    var showFolderPicker by remember { mutableStateOf(false) }
+
     SettingsPageScaffold(title = "Downloads", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass) {
-            // PLACEHOLDER(RM-03): Custom download folder & Android DownloadManager handoff
             SettingsNavRow(
                 icon = SolarIcons.DOWNLOAD,
                 title = "Download Location",
-                summary = "System Downloads",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+                summary = settings.downloadLocation,
+                onClick = { showFolderPicker = true },
             )
-            // PLACEHOLDER(RM-03): Ask before downloading toggle
             SettingsSwitchRow(
                 icon = SolarIcons.INFO,
                 title = "Ask Each Time",
-                summary = "Confirm filename & location",
-                checked = false,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.downloadAskEachTime) "Confirm before saving" else "Save immediately",
+                checked = settings.downloadAskEachTime,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(downloadAskEachTime = it) } },
             )
         }
         SettingsGlassCard(glassEnabled = glass) {
             Text(
-                text = if (downloads.isEmpty()) "No downloads in this session." else "${downloads.size} file(s) recorded this session.",
+                text = if (downloads.isEmpty()) "No downloads recorded yet." else "${downloads.size} download(s) recorded.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    if (showFolderPicker) {
+        SettingsGlassPickerSheet(
+            title = "Download Location",
+            options = listOf(
+                "Downloads" to "System Downloads",
+                "Downloads/Etched" to "Downloads / Etched",
+            ),
+            selected = settings.downloadLocation,
+            glassEnabled = glass,
+            onSelect = { loc -> onUpdateSettings { it.copy(downloadLocation = loc) } },
+            onDismiss = { showFolderPicker = false },
+        )
     }
 }
 

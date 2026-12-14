@@ -80,6 +80,8 @@ interface EngineSettingsController {
 
     fun setHttpsOnly(enabled: Boolean)
 
+    fun setGlobalPrivacyControl(enabled: Boolean)
+
     fun setDarkThemePreference(dark: Boolean?)
 }
 

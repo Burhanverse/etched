@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -135,6 +137,10 @@ fun EtchedBrowserShell(
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
     onDeleteHistory: (String) -> Unit = {},
+    onOpenSystemDownloads: () -> Unit = {},
+    pendingDownloadFileName: String? = null,
+    onConfirmPendingDownload: () -> Unit = {},
+    onDismissPendingDownload: () -> Unit = {},
     onFindInPage: (String, Boolean) -> Unit,
     onClearFind: () -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
@@ -405,6 +411,7 @@ fun EtchedBrowserShell(
                     onDeleteBookmark = onDeleteBookmark,
                     onRenameBookmark = onRenameBookmark,
                     onDeleteHistory = onDeleteHistory,
+                    onOpenSystemDownloads = onOpenSystemDownloads,
                     onOpenUrl = { onNavigate(it) },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                     onTriggerExtensionAction = onTriggerExtensionAction,
@@ -515,6 +522,20 @@ fun EtchedBrowserShell(
 
             if (pendingExtensionPrompt != null) {
                 ExtensionInstallPromptDialog(prompt = pendingExtensionPrompt)
+            }
+
+            if (pendingDownloadFileName != null) {
+                AlertDialog(
+                    onDismissRequest = onDismissPendingDownload,
+                    title = { Text("Download file?") },
+                    text = { Text("Save \"$pendingDownloadFileName\" to ${settings.downloadLocation}?") },
+                    confirmButton = {
+                        Button(onClick = onConfirmPendingDownload) { Text("Download") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onDismissPendingDownload) { Text("Cancel") }
+                    },
+                )
             }
         }
     }

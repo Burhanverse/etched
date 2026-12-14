@@ -30,6 +30,9 @@ data class BrowserSettings(
     val tabLayout: TabLayoutMode = TabLayoutMode.STACK,
     val trackingProtection: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD,
     val httpsOnly: Boolean = false,
+    val gpcEnabled: Boolean = true,
+    val downloadLocation: String = "Downloads",
+    val downloadAskEachTime: Boolean = false,
     val searchEngineId: String = "ddg",
     val archiveAfterHours: Int = 24,
     val onboardingCompleted: Boolean = false,
@@ -60,6 +63,9 @@ class BrowserSettingsStore(context: Context) {
             )
         }.getOrDefault(TrackingProtectionLevel.STANDARD),
         httpsOnly = prefs.getBoolean("https_only", false),
+        gpcEnabled = prefs.getBoolean("gpc_enabled", true),
+        downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
+        downloadAskEachTime = prefs.getBoolean("download_ask", false),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
         archiveAfterHours = prefs.getInt("archive_hours", 24),
         onboardingCompleted = prefs.getBoolean("onboarding_done", false),
@@ -77,6 +83,9 @@ class BrowserSettingsStore(context: Context) {
             .putString("tab_layout", next.tabLayout.name)
             .putString("tracking_protection", next.trackingProtection.name)
             .putBoolean("https_only", next.httpsOnly)
+            .putBoolean("gpc_enabled", next.gpcEnabled)
+            .putString("download_location", next.downloadLocation)
+            .putBoolean("download_ask", next.downloadAskEachTime)
             .putString("search_engine", next.searchEngineId)
             .putInt("archive_hours", next.archiveAfterHours)
             .putBoolean("onboarding_done", next.onboardingCompleted)

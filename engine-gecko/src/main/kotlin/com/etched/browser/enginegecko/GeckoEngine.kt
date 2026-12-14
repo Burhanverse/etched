@@ -48,6 +48,7 @@ class GeckoEngine(
     private var wasBackgrounded = false
 
     private val extensionsManager = GeckoExtensionsManager(
+        context = appContext,
         runtimeProvider = { runtime },
         onOpenTab = { url -> activeListener?.onOpenNewTab(url, false) },
         onAttachPopup = { session ->
@@ -110,6 +111,11 @@ class GeckoEngine(
             val rt = runtime ?: return
             rt.settings.allowInsecureConnections =
                 if (enabled) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
+        }
+
+        override fun setGlobalPrivacyControl(enabled: Boolean) {
+            val rt = runtime ?: return
+            rt.settings.setGlobalPrivacyControl(enabled)
         }
 
         override fun setDarkThemePreference(dark: Boolean?) {
@@ -404,8 +410,12 @@ private class GeckoSessionWrapper(
                 val html = """
                     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                     <style>body{font-family:sans-serif;background:#16151a;color:#f3eff4;padding:32px;text-align:center}
-                    h2{margin-top:48px;font-size:20px}p{opacity:.75;font-size:14px}</style></head>
-                    <body><h2>Page didn't load</h2><p>$msg</p></body></html>
+                    h2{margin-top:48px;font-size:20px}p{opacity:.78;font-size:14px}
+                    button{margin-top:18px;padding:12px 24px;border:none;border-radius:24px;background:#efb8c8;color:#492532;font-weight:600;font-size:14px}</style></head>
+                    <body><h2>Page didn't load</h2><p id="s">$msg</p>
+                    <button onclick="location.reload()">Try again</button>
+                    <script>if(!navigator.onLine){document.getElementById('s').textContent="You appear to be offline. "+document.getElementById('s').textContent;}</script>
+                    </body></html>
                 """.trimIndent()
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -517,15 +527,25 @@ private class GeckoSessionWrapper(
 
     override fun findInPage(query: String, forward: Boolean) {
         if (query.isBlank()) {
-            session.finder.clear()
+            clearFind()
             return
         }
-        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else GeckoSession.FINDER_FIND_BACKWARDS
-        session.finder.find(query, flags)
+        val flags = if (forward) 0 else GeckoSession.FINDER_FIND_BACKWARDS
+        session.finder.find(query, flags).accept(
+            { res ->
+                listener.onStateChanged(tabId) {
+                    it.copy(findCurrent = res?.current ?: 0, findTotal = res?.total ?: 0)
+                }
+            },
+            {
+                listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
+            },
+        )
     }
 
     override fun clearFind() {
         session.finder.clear()
+        listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
     }
 
     override fun close() {
