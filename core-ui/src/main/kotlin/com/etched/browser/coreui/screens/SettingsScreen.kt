@@ -374,6 +374,7 @@ private fun SettingsMainPage(
                     Image(
                         painter = painterResource(R.drawable.ic_etched_logo),
                         contentDescription = null,
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
                         modifier = Modifier.size(36.dp),
                     )
                     Spacer(Modifier.width(14.dp))
