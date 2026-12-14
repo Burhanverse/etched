@@ -14,27 +14,61 @@ import com.etched.browser.engineapi.HistoryRecord
  * Lazy SQLite store for bookmarks and history. Never opened during cold start.
  */
 class HistoryBookmarkDb(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "etched_places.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "etched_places.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
-            "CREATE TABLE bookmarks (url TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL)",
+            "CREATE TABLE bookmarks (url TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, " +
+                "folder TEXT NOT NULL DEFAULT '')",
         )
         db.execSQL(
             "CREATE TABLE history (url TEXT PRIMARY KEY, title TEXT NOT NULL, visited_at INTEGER NOT NULL)",
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE bookmarks ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        }
+    }
 
-    fun addBookmark(url: String, title: String) {
+    fun addBookmark(url: String, title: String, folder: String = "") {
         if (url.isBlank() || url == "about:blank") return
         val cv = ContentValues().apply {
             put("url", url)
             put("title", title.ifBlank { url })
             put("created_at", System.currentTimeMillis())
+            put("folder", folder.trim())
         }
         writableDatabase.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Bulk import; existing URLs keep their entry (no duplicates). Returns rows added. */
+    fun importBookmarks(items: List<BookmarkRecord>): Int {
+        val db = writableDatabase
+        var added = 0
+        db.beginTransaction()
+        try {
+            items.forEach { b ->
+                if (b.url.isBlank()) return@forEach
+                val cv = ContentValues().apply {
+                    put("url", b.url)
+                    put("title", b.title.ifBlank { b.url })
+                    put("created_at", if (b.createdAtEpochMs > 0) b.createdAtEpochMs else System.currentTimeMillis())
+                    put("folder", b.folder.trim())
+                }
+                if (db.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L) added++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return added
+    }
+
+    fun setBookmarkFolder(url: String, folder: String) {
+        val cv = ContentValues().apply { put("folder", folder.trim()) }
+        writableDatabase.update("bookmarks", cv, "url = ?", arrayOf(url))
     }
 
     fun removeBookmark(url: String) {
@@ -56,9 +90,12 @@ class HistoryBookmarkDb(context: Context) :
 
     fun listBookmarks(): List<BookmarkRecord> {
         val out = ArrayList<BookmarkRecord>()
-        readableDatabase.query("bookmarks", null, null, null, null, null, "created_at DESC").use { c ->
+        readableDatabase.query(
+            "bookmarks", arrayOf("url", "title", "created_at", "folder"),
+            null, null, null, null, "created_at DESC",
+        ).use { c ->
             while (c.moveToNext()) {
-                out.add(BookmarkRecord(c.getString(0), c.getString(1), c.getLong(2)))
+                out.add(BookmarkRecord(c.getString(0), c.getString(1), c.getLong(2), c.getString(3) ?: ""))
             }
         }
         return out

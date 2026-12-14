@@ -149,4 +149,7 @@ interface BrowserEngine {
     fun detachSession(): EngineTabSession?
 
     fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean)
+
+    /** Toggle reader view on the active tab (built-in extension). Reload restores the page. */
+    fun toggleReaderMode() {}
 }

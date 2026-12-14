@@ -100,6 +100,7 @@ fun TabSwitcherScreen(
     layoutMode: TabLayoutMode,
     initialShowArchive: Boolean = false,
     thumbnailProvider: (String) -> Bitmap?,
+    faviconFor: (String) -> Bitmap? = { null },
     snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
@@ -466,6 +467,7 @@ fun TabSwitcherScreen(
                                         isGrid = false,
                                         isCoverFlow = true,
                                         thumbnail = thumbnailProvider(tab.id),
+                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
@@ -497,6 +499,7 @@ fun TabSwitcherScreen(
                                         tab = tab,
                                         isSelected = tab.id == selectedTabId,
                                         thumbnail = thumbnailProvider(tab.id),
+                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
@@ -521,6 +524,7 @@ fun TabSwitcherScreen(
                                     isSelected = tab.id == selectedTabId,
                                     isGrid = true,
                                     thumbnail = thumbnailProvider(tab.id),
+                                    icon = if (tab.isPrivate) null else faviconFor(tab.url),
                                     hazeState = hazeState,
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
@@ -552,6 +556,7 @@ fun TabSwitcherScreen(
                                         isSelected = tab.id == selectedTabId,
                                         isGrid = false,
                                         thumbnail = thumbnailProvider(tab.id),
+                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
@@ -674,6 +679,7 @@ private fun TabCard(
     isGrid: Boolean,
     isCoverFlow: Boolean = false,
     thumbnail: Bitmap?,
+    icon: Bitmap? = null,
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
@@ -704,6 +710,14 @@ private fun TabCard(
                             .size(8.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (icon != null && !icon.isRecycled) {
+                    Image(
+                        bitmap = icon.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
                     )
                     Spacer(Modifier.width(8.dp))
                 }
@@ -751,7 +765,8 @@ private fun TabCard(
                 isGrid -> 140.dp
                 else -> 172.dp
             }
-            val showThumb = tab.url != "about:blank" && thumbnail != null && !thumbnail.isRecycled
+            val isNewTab = tab.url == "about:blank"
+            val showThumb = !isNewTab && thumbnail != null && !thumbnail.isRecycled
             if (showThumb && thumbnail != null) {
                 Image(
                     bitmap = thumbnail.asImageBitmap(),
@@ -769,18 +784,32 @@ private fun TabCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (isGrid) 100.dp else 96.dp)
+                        .height(previewHeight)
                         .padding(horizontal = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(
-                        icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                        modifier = Modifier.size(28.dp),
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        SolarIcon(
+                            icon = when {
+                                tab.isPrivate -> SolarIcons.PRIVATE
+                                isNewTab -> SolarIcons.SEARCH
+                                else -> SolarIcons.GLOBE
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(32.dp),
+                        )
+                        if (isNewTab) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Start page",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
             Text(
@@ -800,6 +829,7 @@ private fun TabListRow(
     tab: TabRecord,
     isSelected: Boolean,
     thumbnail: Bitmap?,
+    icon: Bitmap? = null,
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
@@ -844,12 +874,20 @@ private fun TabListRow(
                         .background(scheme.primaryContainer.copy(alpha = 0.35f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(
-                        icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (icon != null && !icon.isRecycled) {
+                        Image(
+                            bitmap = icon.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                    } else {
+                        SolarIcon(
+                            icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(12.dp))

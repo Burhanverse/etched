@@ -26,6 +26,13 @@ function connectNative() {
   try {
     nativePort = browser.runtime.connectNative("etched_shield");
     nativePort.onMessage.addListener((msg) => {
+      if (msg && msg.type === "reader") {
+        // Reader view toggle for the active tab (see reader.js).
+        browser.tabs.query({ active: true }).then((tabs) => {
+          if (tabs[0]) browser.tabs.executeScript(tabs[0].id, { file: "reader.js" }).catch(() => {});
+        });
+        return;
+      }
       if (!msg || msg.type !== "rules") return;
       blockedDomains = new Set(Array.isArray(msg.domains) ? msg.domains : []);
       blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];

@@ -14,7 +14,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 2. Tabs and sessions
 - [x] **Lazy tab snapshot & disk persistence** (`Working`) — `TabManager.kt:70-110`, `TabStore.kt:21-200`, `TabStoreTest.kt`: `tabs.json` + per-tab `<id>.state`, active tab only opened on launch.
-- [x] **Cover-Flow, Grid, List & Stack tab switcher + live search** (`Working`) — `TabSwitcherScreen.kt`: 3D `HorizontalPager` Cover-Flow, 2-column Grid, compact List (`TabListRow` with swipe-to-dismiss), and Stack, plus 1-tap header layout toggle and search filter.
+- [x] **Cover-Flow, Grid, List & Stack tab switcher + live search** (`Working`) — `TabSwitcherScreen.kt`: 3D `HorizontalPager` Cover-Flow, 2-column Grid, compact List (`TabListRow` with swipe-to-dismiss), and Stack, plus 1-tap header layout toggle and search filter. Start-page tabs show a "Start page" preview instead of a blank capture; the Compose start page behind the switcher is blurred with `Modifier.blur` (`EtchedBrowserShell.kt`, `unverified on device`), web pages use the `capturePixels()` snapshot blur.
 - [x] **Link Peek long-press preview sheet** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`onContextMenu` + secondary peek `GeckoSession`), `LinkPeekSheet.kt`, `MainActivity.kt`: previews links in a frosted sheet with Open Tab / Background / Copy / Share.
 - [x] **Idle tab archiving** (`Working`, `unverified on device`) — `TabManager.kt:290-325` & `MainActivity.kt:304`: archives non-pinned, non-private tabs older than `archiveAfterHours` on `onStop`.
 - [x] **WebP 960px thumbnail store** (`Working`) — `ThumbnailStore.kt:20-108`: async top-cropped 960px `thumbs_v2` WebP write + LRU cache.
@@ -28,7 +28,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **4-pill floating bottom/top bar & Solar Outline icons** (`Working`) — `FloatingPillBar.kt:69-360`: borderless frosted pills with Solar `OUTLINE_ADD`, `OUTLINE_TABS`, `OUTLINE_MENU_VERTICAL`, perimeter comet, and swipe gestures.
 - [x] **Frosted Command Sheet (4x2 tiles + 6-button dock)** (`Working`) — `CommandSheet.kt:73-560`: borderless glass sheet, copy-link header, shield chip, 4x2 Solar BoldDuotone tiles, 64dp Solar Linear dock, spring open & velocity drag dismiss.
 - [x] **Frosted Omnibox overlay** (`Working`) — `OmniboxOverlay.kt:63-276`: search engine pill, URL/search input, toggleable history suggestions.
-- [x] **Start page & onboarding** (`Working`) — `SecondaryScreens.kt:60-146,280-405`: logo, uBlock shortcut, 3-step onboarding.
+- [x] **Start page & onboarding** (`Working`, `unverified on device`) — `SecondaryScreens.kt` `StartPage`/`OnboardingScreen`: theme-tinted logo, greeting, search field, 8 shortcuts (bookmarks + recent history, one per host), 3 recently-closed rows, private-tab notice, extensions chip; first launch opens the start page (per `newTabBehavior`); onboarding uBlock row shows Installing/Installed/Retry.
 
 ## 5. Extensions
 - [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:195-225` & `ExtensionsScreen.kt:102-195`: installs from AMO latest URL or custom `.xpi` URL with install prompt dialog.
@@ -47,6 +47,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 7. Settings
 - [x] **Live Material You role theme, 9 presets, glass intensity & search** (`Working`) — `EtchedTheme.kt`, `SettingsScaffold.kt`, `SettingsScreen.kt`: borderless cards, cross-page search, segmented chips, glass bottom-sheet pickers, Live Preview on Appearance.
+- [x] **Themed splash & window background** (`Working`) — `app/src/main/res/values{,-night}/themes.xml` + `ic_splash.xml`: `Theme.Etched` follows system light/dark; splash mark tinted `system_accent1_600/200` on `system_neutral1_10/900` (verified on device, dark mode).
 - [x] **Toolbar position (Bottom / Top)** (`Working`) — `EtchedBrowserShell.kt:255-305` & `SettingsScreen.kt:675-683`: aligns `FloatingPillBar` at bottom or top.
 - [x] **Tabs & startup prefs (Restore, History size, New tab, Undo window)** (`Working`) — `TabManager.kt` & `SettingsScreen.kt:740-845`: all 4 preferences persisted and wired.
 - [x] **Search suggestions & custom search engine** (`Working`) — `SearchEngine.resolve` in `Models.kt`, `OmniboxOverlay.kt:85-95`, and `SettingsScreen.kt:848-925`.
@@ -57,6 +58,11 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 9. History and bookmarks
 - [x] **SQLite bookmarks & history store with search, rename & single delete** (`Working`) — `HistoryBookmarkDb.kt:16-100` & `CommandSheet.kt:200-310`: async `etched_places.db`, live history refresh, inline search/rename/delete.
+- [x] **Bookmark folders** (`Working`, `unverified on device`) — `HistoryBookmarkDb.kt` (DB v2 `folder` column, `setBookmarkFolder`), `CommandSheet.kt`: folder chips (All / Unsorted / each folder) in the Bookmarks drawer; folder field + quick-pick chips in the edit row.
+- [x] **Import / export bookmarks (`bookmarks.html`)** (`Working`, `unverified on device`) — `BookmarksHtml.kt`, `BookmarksHtmlTest.kt`, `SettingsScreen.kt` (Data & storage), `MainActivity.kt`: Netscape format used by Firefox/Chrome/Safari; folders kept, duplicates skipped, toast shows count.
+- [x] **Site icons (favicons)** (`Working`, `unverified on device`) — `FaviconStore.kt`: fetches `/favicon.ico` on `BgExecutors.io`, 64px disk cache, failed hosts retried after 7 days; shown on start-page shortcuts, tab cards/rows and bookmarks. Not fetched for private tabs.
+- [x] **Reader view** (`Working`, `unverified on device`) — `reader.js` + `background.js` (built-in `etched_shield`), `GeckoEngine.toggleReaderMode`, `CommandSheet.kt` "Reader" chip: strips the page to the main article in system colors with read time; tap again to restore.
+- [x] **Start-page shortcut pin / remove** (`Working`, `unverified on device`) — `SecondaryScreens.kt` (`startPageShortcuts`), `BrowserSettingsStore.kt` (`pinnedShortcuts`, `hiddenShortcutHosts`): long-press a shortcut to Pin to front / Unpin / Remove; "Restore removed" brings them back.
 
 ## 10. Data and storage
 - [x] **Clear browsing data with time-range selector** (`Working`, `unverified on device`) — `HistoryBookmarkDb.kt:92`, `GeckoEngine.kt:100-119`, `SettingsScreen.kt:1015-1090`: time-range history wipe + `StorageController.clearData`.
@@ -81,7 +87,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 47 |
+| Working (`[x]`) | 52 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
