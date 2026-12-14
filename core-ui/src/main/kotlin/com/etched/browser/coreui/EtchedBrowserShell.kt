@@ -6,7 +6,9 @@ package com.etched.browser.coreui
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -193,9 +195,16 @@ fun EtchedBrowserShell(
         Box(modifier = Modifier.fillMaxSize()) {
             // Shared Haze source wrapping live GeckoView (TextureView) and StartPage so
             // FloatingPillBar and Undo banner genuinely frost over live scrolling pages.
+            // Blur the page/start page behind the tab switcher (RenderEffect, API 31+ = minSdk).
+            val backdropBlur by animateDpAsState(
+                targetValue = if (overlay == EtchedOverlay.TAB_SWITCHER && settings.glassEnabled) 28.dp else 0.dp,
+                animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
+                label = "switcherBackdropBlur",
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (backdropBlur > 0.dp) Modifier.blur(backdropBlur) else Modifier)
                     .hazeSource(pillHaze),
             ) {
                 Box(
@@ -378,6 +387,7 @@ fun EtchedBrowserShell(
                         switcherInitialArchive = false
                         overlay = EtchedOverlay.SETTINGS
                     },
+                    onChangeLayout = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
                     onCloseSwitcher = {
                         switcherInitialArchive = false
                         overlay = EtchedOverlay.NONE

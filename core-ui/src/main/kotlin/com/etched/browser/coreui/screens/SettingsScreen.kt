@@ -722,6 +722,7 @@ private fun AppearancePage(
                 options = listOf(
                     TabLayoutMode.STACK to "Stack",
                     TabLayoutMode.GRID to "Grid",
+                    TabLayoutMode.LIST to "List",
                 ),
                 selected = settings.tabLayout,
                 onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
