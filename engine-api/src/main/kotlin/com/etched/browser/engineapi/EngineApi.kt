@@ -41,6 +41,8 @@ interface EngineSessionListener {
     fun onOpenNewTab(url: String, isPrivate: Boolean)
 
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
+
+    fun onLinkLongPress(request: LinkPeekRequest) {}
 }
 
 interface ExtensionsController {
