@@ -78,8 +78,6 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
 enum class EtchedOverlay {
     NONE,
@@ -160,7 +158,6 @@ fun EtchedBrowserShell(
     var switcherInitialArchive by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
-    val pillHaze = rememberHazeState()
     val isStartPage = currentState.url == "about:blank"
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
@@ -191,13 +188,8 @@ fun EtchedBrowserShell(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // Shared Haze source wrapping live GeckoView (TextureView) and StartPage so
-            // FloatingPillBar and Undo banner genuinely frost over live scrolling pages.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(pillHaze),
-            ) {
+            // Engine SurfaceView + StartPage (no per-frame Haze copy so webpage scrolling stays 120fps)
+            Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -235,7 +227,8 @@ fun EtchedBrowserShell(
             // Tier 1 Undo Snackbar above the pill (frosted)
             if (undoTab != null && overlay == EtchedOverlay.NONE) {
                 GlassSurface(
-                    hazeState = pillHaze,
+                    hazeState = null,
+                    hasHazeSource = false,
                     glassEnabled = settings.glassEnabled,
                     shape = RoundedCornerShape(20.dp),
                     elevated = true,
@@ -271,8 +264,8 @@ fun EtchedBrowserShell(
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
                     searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
-                    hazeState = pillHaze,
-                    hasHazeSource = true,
+                    hazeState = null,
+                    hasHazeSource = false,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {

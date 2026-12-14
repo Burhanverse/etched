@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -138,15 +138,13 @@ fun SettingsScreen(
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
     var searchQuery by remember { mutableStateOf("") }
-    var showSearchField by remember { mutableStateOf(false) }
     var highlightedItemId by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = page != SettingsDestination.MAIN || showSearchField) {
+    BackHandler(enabled = page != SettingsDestination.MAIN || searchQuery.isNotEmpty()) {
         if (page != SettingsDestination.MAIN) {
             page = SettingsDestination.MAIN
             highlightedItemId = null
         } else {
-            showSearchField = false
             searchQuery = ""
         }
     }
@@ -158,11 +156,6 @@ fun SettingsScreen(
             extensionCount = extensionCount,
             downloadsCount = downloads.size,
             searchQuery = searchQuery,
-            showSearchField = showSearchField,
-            onToggleSearch = {
-                showSearchField = !showSearchField
-                if (!showSearchField) searchQuery = ""
-            },
             onSearchQueryChange = { searchQuery = it },
             onNavigate = { dest, itemId ->
                 highlightedItemId = itemId
@@ -246,8 +239,6 @@ private fun SettingsMainPage(
     extensionCount: Int,
     downloadsCount: Int,
     searchQuery: String,
-    showSearchField: Boolean,
-    onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigate: (SettingsDestination, String?) -> Unit,
     onClose: () -> Unit,
@@ -270,15 +261,10 @@ private fun SettingsMainPage(
         title = "Settings",
         glassEnabled = glass,
         onClose = onClose,
-        onSearchClick = onToggleSearch,
     ) {
-        // Hero card: live mini preview of pill + menu tiles in current theme/accent/glass
-        SettingsHeroPreviewCard(settings = settings)
-
-        // Settings search pill (always visible or expanded on search tap)
+        // Inline settings search pill (Live Preview lives exclusively on AppearancePage)
         SettingsSearchPill(
             query = searchQuery,
-            expanded = showSearchField,
             glassEnabled = glass,
             onQueryChange = onSearchQueryChange,
             onClear = { onSearchQueryChange("") },
@@ -444,7 +430,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
                     .height(52.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(tileFill)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -475,20 +460,20 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
+                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
-                    .background(pillFill)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.25f), CircleShape),
+                    .background(pillFill),
                 contentAlignment = Alignment.Center,
             ) {
-                SolarIcon(SolarIcons.ADD, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
+                SolarIcon(SolarIcons.OUTLINE_ADD, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
             }
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(34.dp)
+                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(pillFill)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.25f), CircleShape)
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -517,9 +502,9 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
+                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
-                    .background(pillFill)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.25f), CircleShape),
+                    .background(pillFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("2", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = scheme.primary)
@@ -527,12 +512,12 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
+                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
-                    .background(pillFill)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.25f), CircleShape),
+                    .background(pillFill),
                 contentAlignment = Alignment.Center,
             ) {
-                SolarIcon(SolarIcons.MENU_VERTICAL, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
+                SolarIcon(SolarIcons.OUTLINE_MENU_VERTICAL, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -541,7 +526,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
 @Composable
 private fun SettingsSearchPill(
     query: String,
-    @Suppress("UNUSED_PARAMETER") expanded: Boolean,
     glassEnabled: Boolean,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
@@ -555,9 +539,9 @@ private fun SettingsSearchPill(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .shadow(4.dp, shape, clip = false)
             .clip(shape)
             .background(fill)
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), shape)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -681,15 +665,22 @@ private fun AppearancePage(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
+                            .shadow(if (selected) 6.dp else 2.dp, CircleShape, clip = false)
                             .etchedClickable(CircleShape, onClickLabel = preset.name) {
                                 onUpdateSettings { s -> s.copy(useMaterialYou = false, accentIndex = idx) }
                             }
-                            .background(Color(preset.accentArgb), CircleShape)
-                            .then(
-                                if (selected) Modifier.border(3.dp, scheme.onSurface, CircleShape)
-                                else Modifier,
-                            ),
-                    )
+                            .background(Color(preset.accentArgb), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            SolarIcon(
+                                icon = SolarIcons.CHECK,
+                                contentDescription = "Selected",
+                                tint = scheme.surface,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

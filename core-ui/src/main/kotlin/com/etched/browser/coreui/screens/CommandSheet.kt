@@ -10,7 +10,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -52,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -212,7 +212,6 @@ fun CommandSheet(
     } else {
         scheme.surfaceContainerHigh
     }
-    val sheetRim = scheme.outlineVariant.copy(alpha = 0.24f)
     val scrimColor = scheme.scrim
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -297,9 +296,9 @@ fun CommandSheet(
                         }
                     },
                 )
+                .shadow(16.dp, sheetShape, clip = false)
                 .clip(sheetShape)
-                .background(sheetFill)
-                .border(1.dp, sheetRim, sheetShape),
+                .background(sheetFill),
         ) {
             Column(
                 modifier = Modifier
@@ -653,9 +652,9 @@ fun CommandSheet(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .height(64.dp)
+                        .shadow(8.dp, dockShape, clip = false)
                         .clip(dockShape)
                         .background(tokens.dockFill)
-                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), dockShape)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -740,7 +739,6 @@ private fun SheetTile(
                 onClick = onClick,
             )
             .background(tokens.tileFill)
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), shape)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -806,7 +804,6 @@ private fun SheetToggleTile(
                 onClick = onToggle,
             )
             .background(fill)
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), shape)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

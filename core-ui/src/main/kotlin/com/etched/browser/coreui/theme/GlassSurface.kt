@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,13 +64,6 @@ fun GlassSurface(
         glassEnabled && hazeState != null && hasHazeSource && !isReduceTransparencyOrPowerSave(context)
     }
     val tokens = EtchedThemeTokens.colors
-    val rimBrush = remember(tokens.glassRimTop, tokens.glassRimBottom) {
-        Brush.linearGradient(
-            colors = listOf(tokens.glassRimTop, tokens.glassRimBottom),
-            start = Offset.Zero,
-            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-        )
-    }
     val tintColor = tokens.glassTint
     val tintBase = remember(tintColor) { tintColor.copy(alpha = 1f) }
     val fallbackBg = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -101,24 +93,18 @@ fun GlassSurface(
                         fallbackTint = HazeTint(fallbackBg),
                     ),
                 )
-                .then(if (showBorder) Modifier.border(1.dp, rimBrush, shape) else Modifier)
         }
         glassEnabled -> {
             val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
             baseMod
                 .clip(shape)
                 .background(tintColor)
-                .then(if (showBorder) Modifier.border(1.dp, rimBrush, shape) else Modifier)
         }
         else -> {
             val baseMod = if (elevated) modifier.shadow(6.dp, shape, clip = false) else modifier
             baseMod
                 .clip(shape)
                 .background(fallbackBg)
-                .then(
-                    if (showBorder) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
-                    else Modifier,
-                )
         }
     }
 

@@ -152,7 +152,6 @@ fun OmniboxOverlay(
                 shape = RoundedCornerShape(32.dp),
                 blurRadius = 40.dp,
                 elevated = true,
-                showBorder = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),

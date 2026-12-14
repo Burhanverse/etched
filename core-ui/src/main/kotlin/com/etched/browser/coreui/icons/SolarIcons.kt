@@ -56,6 +56,19 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     LINEAR_SHARE(R.drawable.ic_solar_linear_share),
     LINEAR_BOOKMARK(R.drawable.ic_solar_linear_bookmark),
     LINEAR_BOOKMARK_FILLED(R.drawable.ic_solar_linear_bookmark_filled),
+    OUTLINE_ADD(R.drawable.ic_solar_outline_add),
+    OUTLINE_TABS(R.drawable.ic_solar_outline_tabs),
+    OUTLINE_MENU_VERTICAL(R.drawable.ic_solar_outline_menu_vertical),
+    OUTLINE_SEARCH(R.drawable.ic_solar_outline_search),
+    OUTLINE_CLOSE(R.drawable.ic_solar_outline_close),
+    OUTLINE_PIN(R.drawable.ic_solar_outline_pin),
+    OUTLINE_TRASH(R.drawable.ic_solar_outline_trash),
+    OUTLINE_EDIT(R.drawable.ic_solar_outline_edit),
+    BROKEN_ADD(R.drawable.ic_solar_broken_add),
+    BROKEN_TABS(R.drawable.ic_solar_broken_tabs),
+    BROKEN_MENU_VERTICAL(R.drawable.ic_solar_broken_menu_vertical),
+    BROKEN_SEARCH(R.drawable.ic_solar_broken_search),
+    BROKEN_SHIELD(R.drawable.ic_solar_broken_shield),
 }
 
 @Composable

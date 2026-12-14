@@ -9,7 +9,6 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -51,13 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -82,129 +80,77 @@ fun SettingsPageScaffold(
     glassEnabled: Boolean,
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
-    onSearchClick: (() -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
-    val animationsEnabled = rememberAnimationsEnabled()
-    val collapseThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val barBg = if (glassEnabled) tokens.glassTint else scheme.surfaceContainerHigh
+    val headerBtnBg = if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh
 
     EtchedAmbientBackdrop(hazeState = hazeState) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .statusBarsPadding()
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .statusBarsPadding()
-                    .padding(top = 64.dp, start = 16.dp, end = 16.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onBack != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .shadow(6.dp, CircleShape, clip = false)
+                            .etchedClickable(CircleShape, onClickLabel = "Back", onClick = onBack)
+                            .background(headerBtnBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.LINEAR_BACK,
+                            contentDescription = "Back",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            if (animationsEnabled) {
-                                val f = (scrollState.value / collapseThresholdPx).coerceIn(0f, 1f)
-                                alpha = 1f - f
-                                translationY = -f * 18f
-                            } else {
-                                alpha = if (scrollState.value > collapseThresholdPx) 0f else 1f
-                            }
-                        },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                content()
-            }
-
-            // Fixed-height translucent top bar with transform/alpha collapsing title
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        val f = (scrollState.value / collapseThresholdPx).coerceIn(0f, 1f)
-                        alpha = if (f > 0.02f) 1f else 0.96f
-                    }
-                    .background(barBg)
-                    .statusBarsPadding()
-                    .height(60.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .graphicsLayer {
-                            alpha = (scrollState.value / collapseThresholdPx).coerceIn(0f, 1f)
-                        }
-                        .background(scheme.outlineVariant.copy(alpha = 0.28f)),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val navIcon = if (onBack != null) SolarIcons.LINEAR_BACK else SolarIcons.LINEAR_STOP
-                    val navLabel = if (onBack != null) "Back" else "Close"
-                    val navAction = onBack ?: onClose
-                    if (navAction != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .etchedClickable(CircleShape, onClickLabel = navLabel, onClick = navAction),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = navIcon,
-                                contentDescription = navLabel,
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (onClose != null && onBack == null) {
+                    Spacer(Modifier.width(12.dp))
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .graphicsLayer {
-                                val f = (scrollState.value / collapseThresholdPx).coerceIn(0f, 1f)
-                                alpha = f
-                                if (animationsEnabled) {
-                                    translationY = (1f - f) * 14f
-                                }
-                            },
-                    )
-                    if (onSearchClick != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .etchedClickable(CircleShape, onClickLabel = "Search settings", onClick = onSearchClick),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.SEARCH,
-                                contentDescription = "Search settings",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                            .size(48.dp)
+                            .shadow(6.dp, CircleShape, clip = false)
+                            .etchedClickable(CircleShape, onClickLabel = "Close", onClick = onClose)
+                            .background(headerBtnBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Close",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
+            content()
         }
     }
 }
@@ -221,9 +167,11 @@ fun SettingsGlassCard(
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
     val shape = RoundedCornerShape(24.dp)
-    val fill = if (glassEnabled) tokens.glassTint else scheme.surfaceContainerHigh
-    val borderColor = if (highlighted) scheme.primary else scheme.outlineVariant.copy(alpha = 0.24f)
-    val borderWidth = if (highlighted) 2.dp else 1.dp
+    val fill = when {
+        highlighted -> scheme.primaryContainer.copy(alpha = 0.55f)
+        glassEnabled -> tokens.glassTint
+        else -> scheme.surfaceContainerHigh
+    }
 
     val clickMod = if (onClick != null) {
         Modifier.etchedClickable(shape = shape, onClickLabel = onClickLabel, onClick = onClick)
@@ -234,10 +182,16 @@ fun SettingsGlassCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = if (highlighted) 10.dp else 4.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = scheme.primary.copy(alpha = 0.14f),
+                spotColor = scheme.primary.copy(alpha = 0.12f),
+            )
             .clip(shape)
             .then(clickMod)
             .background(fill)
-            .border(borderWidth, borderColor, shape)
             .padding(16.dp),
         content = content,
     )
@@ -249,7 +203,7 @@ fun SettingsSectionHeader(text: String) {
         text = text,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = 4.dp),
     )
 }
 
@@ -289,7 +243,6 @@ fun <T> SettingsSegmentedChips(
             .alpha(if (enabled) 1f else 0.52f)
             .clip(containerShape)
             .background(scheme.surfaceContainerHighest.copy(alpha = 0.65f))
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), containerShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -398,14 +351,16 @@ fun SettingsSwitchRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = scheme.onPrimary,
                 checkedTrackColor = scheme.primary,
-                checkedBorderColor = scheme.primary,
+                checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = scheme.outline,
                 uncheckedTrackColor = scheme.surfaceContainerHighest,
-                uncheckedBorderColor = scheme.outlineVariant,
+                uncheckedBorderColor = Color.Transparent,
                 disabledCheckedThumbColor = scheme.onPrimary.copy(alpha = 0.6f),
                 disabledCheckedTrackColor = scheme.primary.copy(alpha = 0.4f),
+                disabledCheckedBorderColor = Color.Transparent,
                 disabledUncheckedThumbColor = scheme.outline.copy(alpha = 0.6f),
                 disabledUncheckedTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                disabledUncheckedBorderColor = Color.Transparent,
             ),
         )
     }
@@ -618,9 +573,9 @@ fun <T> SettingsGlassPickerSheet(
                         CompositingStrategy.Auto
                     }
                 }
+                .shadow(16.dp, sheetShape, clip = false)
                 .clip(sheetShape)
                 .background(sheetFill)
-                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), sheetShape)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -659,7 +614,6 @@ fun <T> SettingsGlassPickerSheet(
                             if (isSelected) scheme.primaryContainer
                             else scheme.surfaceContainerHighest.copy(alpha = 0.56f),
                         )
-                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.20f), RoundedCornerShape(18.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

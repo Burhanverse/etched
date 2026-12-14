@@ -136,9 +136,9 @@ class GeckoEngine(
     }
 
     private fun bindView(view: GeckoView) {
-        // Use TextureView so Gecko renders into Compose's hardware RenderNode and Haze
-        // can GPU-blur live scrolling web pages directly behind frosted glass pills/sheets.
-        view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+        // Use SurfaceView for direct SurfaceFlinger composition and smooth native scrolling;
+        // overlays use off-thread 1/4-scale capturePixels() + GPU RenderEffect blur.
+        view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
         geckoView = view
         val current = activeSession?.session
         if (current != null && view.session !== current) {
@@ -149,7 +149,7 @@ class GeckoEngine(
 
     private fun bindPopupView(view: GeckoView?) {
         if (view != null) {
-            view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+            view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
             popupGeckoView = view
             val pending = pendingPopupSession
             if (pending != null && view.session !== pending) {
