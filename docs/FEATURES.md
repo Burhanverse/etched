@@ -27,7 +27,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **4-pill floating bottom bar & gestures** (`Working`) — `FloatingPillBar.kt:69-366`: `[+]`, URL/search pill with perimeter comet + horizontal/vertical swipes, `[count]`, `[⋮]`.
 - [x] **Frosted Command Sheet (4x2 tiles + 6-button dock)** (`Working`) — `CommandSheet.kt:73-500`: copy-link header, shield chip, 4x2 Solar BoldDuotone tiles, 64dp Solar Linear dock, spring open & velocity drag dismiss.
 - [x] **Frosted Omnibox overlay** (`Working`) — `OmniboxOverlay.kt:63-276`: search engine pill, URL/search input, filtered history suggestions.
-- [x] **Start page & onboarding** (`Working`) — `SecondaryScreens.kt:60-146,261-388`: logo, uBlock shortcut, 3-step onboarding.
+- [x] **Start page & onboarding** (`Working`, `unverified on device`) — `SecondaryScreens.kt` `StartPage`/`OnboardingScreen`: greeting, search field, 8 shortcuts (bookmarks + recent history, one per host), 3 recently-closed rows, private-tab notice, extensions chip; first launch opens the start page; onboarding uBlock row shows Installing/Installed/Retry.
 
 ## 5. Extensions
 - [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:184-211` & `ExtensionsScreen.kt:102-195`: installs from AMO latest URL or custom `.xpi` URL with install prompt dialog.

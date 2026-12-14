@@ -94,7 +94,12 @@ class MainActivity : ComponentActivity() {
                 showColdStartThumb = false
                 window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
             },
-            onVisitRecorded = { url, title -> placesDb.recordVisit(url, title) },
+            // Already on BgExecutors.io; refresh history so the start page shortcuts stay current.
+            onVisitRecorded = { url, title ->
+                placesDb.recordVisit(url, title)
+                val h = placesDb.listHistory(50)
+                runOnUiThread { historyState = h }
+            },
             onDownload = { url, fileName, bytes ->
                 downloadsState = downloadsState + DownloadRecord(
                     UUID.randomUUID().toString(),
