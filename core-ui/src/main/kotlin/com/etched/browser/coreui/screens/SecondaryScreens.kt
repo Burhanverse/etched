@@ -51,50 +51,189 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
+import androidx.compose.ui.text.style.TextOverflow
+import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.ClosedTabRecord
+import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
+/** One site per host, bookmarks first, then most recent history. */
+internal fun startPageShortcuts(
+    bookmarks: List<BookmarkRecord>,
+    history: List<HistoryRecord>,
+    max: Int = 8,
+): List<Pair<String, String>> =
+    (bookmarks.map { it.url } + history.map { it.url })
+        .filter { it.startsWith("http") }
+        .distinctBy { UrlParser.displayHost(it) }
+        .take(max)
+        .map { it to UrlParser.displayHost(it) }
+
 @Composable
 fun StartPage(
     glassEnabled: Boolean = true,
+    isPrivate: Boolean = false,
+    searchEngineName: String = "",
+    bookmarks: List<BookmarkRecord> = emptyList(),
+    history: List<HistoryRecord> = emptyList(),
+    closedTabs: List<ClosedTabRecord> = emptyList(),
     onOpenOmnibox: () -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
+    onReopenClosed: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val hazeState = rememberHazeState()
+    val shortcuts = remember(bookmarks, history) { startPageShortcuts(bookmarks, history) }
+    val recentClosed = remember(closedTabs) {
+        closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }.take(3)
+    }
+    val greeting = remember {
+        when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+
     EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                // Leave room for the floating pill bar.
+                .padding(top = 56.dp, bottom = 120.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(28.dp),
                 blurRadius = 38.dp,
                 elevated = true,
-                modifier = Modifier.size(104.dp),
+                modifier = Modifier.size(84.dp),
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_etched_logo),
-                        contentDescription = "Etched",
-                        modifier = Modifier.size(68.dp),
-                    )
+                    if (isPrivate) {
+                        SolarIcon(
+                            SolarIcons.PRIVATE,
+                            "Private tab",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.ic_etched_logo),
+                            contentDescription = "Etched",
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.size(56.dp),
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                if (isPrivate) "Private tab" else greeting,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            if (isPrivate) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "History, cookies and tabs from this tab are not saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             Spacer(Modifier.height(22.dp))
+
+            // Search field (opens the omnibox overlay).
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 shape = CircleShape,
                 blurRadius = 34.dp,
                 elevated = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .etchedClickable(CircleShape, onClick = onOpenOmnibox),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SolarIcon(
+                        SolarIcons.SEARCH,
+                        null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (searchEngineName.isBlank()) "Search or enter URL"
+                        else "Search $searchEngineName or enter URL",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!isPrivate && shortcuts.isNotEmpty()) {
+                Spacer(Modifier.height(28.dp))
+                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Shortcuts") }
+                Spacer(Modifier.height(8.dp))
+                shortcuts.chunked(4).forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { (url, host) ->
+                            StartShortcut(
+                                host = host,
+                                hazeState = hazeState,
+                                glassEnabled = glassEnabled,
+                                onClick = { onOpenUrl(url) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+
+            if (!isPrivate && recentClosed.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Recently closed") }
+                Spacer(Modifier.height(8.dp))
+                EtchedFrostedSection {
+                    recentClosed.forEachIndexed { i, closed ->
+                        EtchedNavRow(
+                            SolarIcons.UNDO,
+                            EtchedBadgeRole.PRIMARY,
+                            closed.record.title.ifBlank { UrlParser.displayHost(closed.record.url) },
+                            UrlParser.displayHost(closed.record.url),
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            position = segmentPositionFor(i, recentClosed.size),
+                        ) { onReopenClosed(closed.record.id) }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = CircleShape,
+                blurRadius = 32.dp,
                 modifier = Modifier.etchedClickable(CircleShape, onClick = onOpenExtensions),
             ) {
                 Row(
@@ -115,33 +254,49 @@ fun StartPage(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            GlassSurface(
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 32.dp,
-                modifier = Modifier.etchedClickable(CircleShape, onClick = onOpenOmnibox),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SolarIcon(
-                        SolarIcons.SEARCH,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Search or enter URL",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+        }
+    }
+}
+
+@Composable
+private fun StartShortcut(
+    host: String,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    glassEnabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .etchedClickable(RoundedCornerShape(16.dp), onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlassSurface(
+            hazeState = hazeState,
+            glassEnabled = glassEnabled,
+            shape = RoundedCornerShape(18.dp),
+            blurRadius = 28.dp,
+            modifier = Modifier.size(56.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    host.firstOrNull()?.uppercase() ?: "?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            host.substringBeforeLast('.').substringAfterLast('.').ifBlank { host },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }
 

@@ -72,7 +72,7 @@ class TabManager(
             Trace.beginSection("etched.tab.restore")
             val snap = store.readSnapshot()
             val tabs = if (snap.tabs.isEmpty()) {
-                listOf(newRecord("https://example.org", "Example", isPrivate = false))
+                listOf(newRecord("about:blank", "New Tab", isPrivate = false))
             } else {
                 snap.tabs
             }

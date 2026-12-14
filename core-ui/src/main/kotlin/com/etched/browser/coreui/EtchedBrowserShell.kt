@@ -210,6 +210,13 @@ fun EtchedBrowserShell(
                 if (isStartPage) {
                     StartPage(
                         glassEnabled = settings.glassEnabled,
+                        isPrivate = currentState.isPrivate,
+                        searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
+                        bookmarks = bookmarks,
+                        history = history,
+                        closedTabs = closedTabs,
+                        onOpenUrl = onNavigate,
+                        onReopenClosed = { onReopenClosed(it) },
                         onOpenOmnibox = {
                             onCaptureOverlaySnapshot()
                             overlay = EtchedOverlay.OMNIBOX
