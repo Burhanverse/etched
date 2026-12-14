@@ -1,0 +1,258 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.coreui.screens
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.icons.SolarIcon
+import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.UrlParser
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun LinkPeekSheet(
+    request: LinkPeekRequest,
+    peekState: TabRuntimeState,
+    backdropSnapshot: Bitmap?,
+    glassEnabled: Boolean,
+    glassIntensity: Float,
+    onOpenInTab: (String) -> Unit,
+    onOpenInBackground: (String) -> Unit,
+    onCopyUrl: (String) -> Unit,
+    onShareUrl: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+    peekContentSlot: @Composable () -> Unit,
+) {
+    BackHandler(enabled = true, onBack = onDismiss)
+
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val resolvedUrl = peekState.url.takeIf { it.isNotBlank() && it != "about:blank" } ?: request.url
+    val host = UrlParser.displayHost(resolvedUrl)
+    val title = peekState.title.takeIf { it.isNotBlank() && it != "New Tab" }
+        ?: request.linkText?.takeIf { it.isNotBlank() }
+        ?: host
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scheme.scrim.copy(alpha = EtchedMotion.SCRIM_ALPHA))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+
+        GlassSurface(
+            hazeState = null,
+            hasHazeSource = false,
+            backdropSnapshot = backdropSnapshot,
+            glassEnabled = glassEnabled,
+            glassIntensity = glassIntensity,
+            shape = sheetShape,
+            blurRadius = 40.dp,
+            elevated = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(maxH),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(top = 10.dp, bottom = 12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
+                        .align(Alignment.CenterHorizontally),
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (peekState.isLoading) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = scheme.onPrimaryContainer,
+                            )
+                        } else {
+                            SolarIcon(
+                                icon = SolarIcons.GLOBE,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = host,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .etchedClickable(CircleShape, onClickLabel = "Close preview", onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Close preview",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Live GeckoView preview surface
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(scheme.surface),
+                ) {
+                    peekContentSlot()
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Bottom action dock
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(tokens.dockFill)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    PeekDockAction(
+                        icon = SolarIcons.OUTLINE_ADD,
+                        label = "Open Tab",
+                        onClick = { onOpenInTab(resolvedUrl) },
+                    )
+                    PeekDockAction(
+                        icon = SolarIcons.OUTLINE_TABS,
+                        label = "Background",
+                        onClick = { onOpenInBackground(resolvedUrl) },
+                    )
+                    PeekDockAction(
+                        icon = SolarIcons.COPY,
+                        label = "Copy",
+                        onClick = { onCopyUrl(resolvedUrl) },
+                    )
+                    PeekDockAction(
+                        icon = SolarIcons.SHARE,
+                        label = "Share",
+                        onClick = { onShareUrl(title, resolvedUrl) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeekDockAction(
+    icon: SolarIcons,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .height(48.dp)
+            .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SolarIcon(
+            icon = icon,
+            contentDescription = label,
+            tint = scheme.onSurface,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}

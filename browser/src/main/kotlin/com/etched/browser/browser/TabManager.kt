@@ -12,6 +12,7 @@ import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineTabSession
+import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
@@ -33,6 +34,7 @@ class TabManager(
     private val onFirstContentPaint: () -> Unit = {},
     private val onVisitRecorded: (url: String, title: String) -> Unit = { _, _ -> },
     private val onDownload: (url: String, fileName: String, bytes: Long) -> Unit = { _, _, _ -> },
+    private val onLinkLongPressCallback: (LinkPeekRequest) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -391,6 +393,10 @@ class TabManager(
 
     override fun onDownloadRequested(url: String, fileName: String, totalBytes: Long) {
         onDownload(url, fileName, totalBytes)
+    }
+
+    override fun onLinkLongPress(request: LinkPeekRequest) {
+        mainHandler.post { onLinkLongPressCallback(request) }
     }
 
     private fun currentSearchEngine(): SearchEngine {

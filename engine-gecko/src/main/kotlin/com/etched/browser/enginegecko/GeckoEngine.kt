@@ -9,17 +9,26 @@ import android.os.Trace
 import android.util.Base64
 import android.view.MotionEvent
 import android.view.autofill.AutofillManager
+import com.etched.browser.engineapi.BlockedRequestCategory
+import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackController
+import com.etched.browser.engineapi.MediaPlaybackState
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.SitePermissionsController
 import com.etched.browser.engineapi.StorageClearController
+import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +45,10 @@ import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.StorageController
+import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
+import org.json.JSONArray
+import org.json.JSONObject
 import org.mozilla.geckoview.WebResponse
 
 /**
@@ -51,6 +63,10 @@ class GeckoEngine(
     private var runtime: GeckoRuntime? = null
     private var geckoView: GeckoView? = null
     private var popupGeckoView: GeckoView? = null
+    private var peekGeckoView: GeckoView? = null
+    private var peekSession: GeckoSession? = null
+    private val _peekState = MutableStateFlow(TabRuntimeState(tabId = "peek"))
+    val peekState: StateFlow<TabRuntimeState> = _peekState.asStateFlow()
     private var activeSession: GeckoSessionWrapper? = null
     private var pendingPopupSession: GeckoSession? = null
     private var wasBackgrounded = false
@@ -83,6 +99,56 @@ class GeckoEngine(
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
+    private val _blockedRequests = MutableStateFlow<Map<String, List<BlockedRequestEvent>>>(emptyMap())
+    override val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>> = _blockedRequests.asStateFlow()
+    private val _permissionRadarLog = MutableStateFlow<List<PermissionRadarEvent>>(emptyList())
+    override val permissionRadarLog: StateFlow<List<PermissionRadarEvent>> = _permissionRadarLog.asStateFlow()
+
+    @Volatile
+    private var backgroundAudioEnabled: Boolean = true
+
+    @Volatile
+    private var activeMediaSession: MediaSession? = null
+    private val _mediaState = MutableStateFlow<MediaPlaybackState?>(null)
+
+    override val media: MediaPlaybackController = object : MediaPlaybackController {
+        override val state: StateFlow<MediaPlaybackState?> = _mediaState.asStateFlow()
+
+        override fun play() {
+            activeMediaSession?.play()
+        }
+
+        override fun pause() {
+            activeMediaSession?.pause()
+        }
+
+        override fun stop() {
+            activeMediaSession?.stop()
+            _mediaState.value = null
+            activeMediaSession = null
+        }
+
+        override fun nextTrack() {
+            activeMediaSession?.nextTrack()
+        }
+
+        override fun previousTrack() {
+            activeMediaSession?.previousTrack()
+        }
+
+        override fun toggleMute() {
+            val cur = _mediaState.value ?: return
+            val nextMuted = !cur.isMuted
+            activeMediaSession?.muteAudio(nextMuted)
+            _mediaState.value = cur.copy(isMuted = nextMuted)
+        }
+    }
+
+    @Volatile
+    private var shieldPort: WebExtension.Port? = null
+
+    @Volatile
+    private var pendingFilterPayload: JSONObject? = null
 
     override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
         override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
@@ -177,6 +243,53 @@ class GeckoEngine(
                 rt.settings.setFontSizeFactor(percent.coerceIn(75, 200) / 100f)
             }
         }
+
+        override fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {
+            val rt = runtime ?: return
+            val behavior = when (policy) {
+                CookieBlockingPolicy.ALLOW_ALL -> ContentBlocking.CookieBehavior.ACCEPT_ALL
+                CookieBlockingPolicy.BLOCK_THIRD_PARTY_TRACKERS -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
+                CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
+                CookieBlockingPolicy.ISOLATE_CROSS_SITE -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
+            }
+            rt.settings.contentBlocking.setCookieBehavior(behavior)
+            rt.settings.contentBlocking.setCookieBehaviorPrivateMode(behavior)
+        }
+
+        override fun updateFilterRules(
+            blockedDomains: Set<String>,
+            blockedPatterns: List<String>,
+            allowlistedHosts: Set<String>,
+        ) {
+            val payload = JSONObject().apply {
+                put("type", "rules")
+                put("domains", JSONArray(blockedDomains.toList()))
+                put("patterns", JSONArray(blockedPatterns))
+                put("allowlist", JSONArray(allowlistedHosts.toList()))
+            }
+            pendingFilterPayload = payload
+            runCatching { shieldPort?.postMessage(payload) }
+        }
+
+        override fun setBackgroundAudioEnabled(enabled: Boolean) {
+            backgroundAudioEnabled = enabled
+            activeSession?.session?.settings?.suspendMediaWhenInactive = !enabled
+        }
+
+        override fun setDnsOverHttps(mode: DohMode, resolverUri: String) {
+            val rt = runtime ?: return
+            val trrMode = when (mode) {
+                DohMode.OFF -> GeckoRuntimeSettings.TRR_MODE_OFF
+                DohMode.AUTOMATIC -> GeckoRuntimeSettings.TRR_MODE_FIRST
+                DohMode.STRICT -> GeckoRuntimeSettings.TRR_MODE_ONLY
+            }
+            if (mode != DohMode.OFF && resolverUri.isNotBlank()) {
+                rt.settings.setTrustedRecursiveResolverUri(resolverUri)
+                rt.settings.setDefaultRecursiveResolverUri(resolverUri)
+            }
+            rt.settings.setTrustedRecursiveResolverMode(trrMode)
+        }
     }
 
     var onViewportTouchUp: (() -> Unit)? = null
@@ -201,6 +314,76 @@ class GeckoEngine(
 
     fun clearPopupView() {
         bindPopupView(null)
+    }
+
+    fun createPeekView(context: Context): android.view.View {
+        val view = GeckoView(context)
+        peekGeckoView = view
+        val current = peekSession
+        if (current != null && view.session !== current) {
+            view.releaseSession()
+            view.setSession(current)
+        }
+        return view
+    }
+
+    fun openLinkPeek(url: String, isPrivate: Boolean = false) {
+        val rt = runtime ?: return
+        closeLinkPeek()
+        _peekState.value = TabRuntimeState(
+            tabId = "peek",
+            url = url,
+            title = UrlParser.displayHost(url),
+            isLoading = true,
+            progress = 10,
+            isPrivate = isPrivate,
+        )
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(isPrivate)
+            .useTrackingProtection(true)
+            .build()
+        val session = GeckoSession(settings)
+        session.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(s: GeckoSession, pageUrl: String) {
+                _peekState.value = _peekState.value.copy(url = pageUrl, isLoading = true, progress = 10)
+            }
+
+            override fun onPageStop(s: GeckoSession, success: Boolean) {
+                _peekState.value = _peekState.value.copy(isLoading = false, progress = if (success) 100 else 0)
+            }
+
+            override fun onProgressChange(s: GeckoSession, progress: Int) {
+                _peekState.value = _peekState.value.copy(progress = progress, isLoading = progress in 1..99)
+            }
+
+            override fun onSecurityChange(
+                s: GeckoSession,
+                securityInfo: GeckoSession.ProgressDelegate.SecurityInformation,
+            ) {
+                _peekState.value = _peekState.value.copy(isSecure = securityInfo.isSecure)
+            }
+        }
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(s: GeckoSession, title: String?) {
+                val clean = title?.takeIf { it.isNotBlank() } ?: UrlParser.displayHost(_peekState.value.url)
+                _peekState.value = _peekState.value.copy(title = clean)
+            }
+        }
+        session.open(rt)
+        session.loadUri(url)
+        peekSession = session
+        peekGeckoView?.let { v ->
+            v.releaseSession()
+            v.setSession(session)
+        }
+    }
+
+    fun closeLinkPeek() {
+        peekGeckoView?.releaseSession()
+        peekGeckoView = null
+        peekSession?.close()
+        peekSession = null
+        _peekState.value = TabRuntimeState(tabId = "peek")
     }
 
     private fun bindView(view: GeckoView) {
@@ -279,6 +462,7 @@ class GeckoEngine(
             }
             runtime = created
             extensionsManager.attachRuntime(created)
+            installBuiltInShield(created)
             onReady()
         } finally {
             Trace.endSection()
@@ -295,23 +479,103 @@ class GeckoEngine(
         return GeckoSessionWrapper(
             tabId = tabId,
             isPrivate = isPrivate,
+            suspendMediaWhenInactive = !backgroundAudioEnabled,
             runtime = rt,
             listener = listener,
             autofillViewProvider = { geckoView },
+            onContentBlockedCallback = { blockedTabId, event ->
+                recordBlockedEvent(blockedTabId, event)
+            },
+            onMediaEvent = { session, updater ->
+                activeMediaSession = session
+                _mediaState.value = updater(_mediaState.value ?: MediaPlaybackState(tabId = tabId))
+            },
+            onMediaDeactivated = { session ->
+                if (activeMediaSession === session) {
+                    activeMediaSession = null
+                    _mediaState.value = null
+                }
+            },
             permissionHandler = { origin, types, onDecision ->
                 val host = UrlParser.displayHost(origin).ifBlank { origin }
                 val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
                 if (cached.size == types.size) {
-                    onDecision(cached.all { it.second })
+                    val granted = cached.all { it.second }
+                    recordPermissionRadar(host, types, granted)
+                    onDecision(granted)
                 } else {
                     _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
                         _pendingPermPrompt.value = null
                         types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
+                        recordPermissionRadar(host, types, allow)
                         onDecision(allow)
                     }
                 }
             },
         )
+    }
+
+    private fun recordPermissionRadar(origin: String, types: List<SitePermissionType>, granted: Boolean) {
+        val now = System.currentTimeMillis()
+        val entries = types.map { t -> PermissionRadarEvent(origin, t, granted, now) }
+        _permissionRadarLog.value = (entries + _permissionRadarLog.value).take(100)
+    }
+
+    private fun recordBlockedEvent(tabId: String, event: BlockedRequestEvent) {
+        val current = _blockedRequests.value
+        val existing = current[tabId].orEmpty()
+        val updated = (listOf(event) + existing).take(120)
+        _blockedRequests.value = current + (tabId to updated)
+    }
+
+    private fun installBuiltInShield(rt: GeckoRuntime) {
+        runCatching {
+            rt.webExtensionController
+                .ensureBuiltIn(
+                    "resource://android/assets/extensions/etched_shield/",
+                    "etched-shield@etched.browser",
+                )
+                .accept(
+                    { ext ->
+                        ext?.setMessageDelegate(
+                            object : WebExtension.MessageDelegate {
+                                override fun onConnect(port: WebExtension.Port) {
+                                    shieldPort = port
+                                    port.setDelegate(object : WebExtension.PortDelegate {
+                                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                                            val obj = message as? JSONObject ?: return
+                                            if (obj.optString("type") == "blocked") {
+                                                val url = obj.optString("url")
+                                                val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
+                                                val rule = obj.optString("rule")
+                                                val cat = when (obj.optString("category")) {
+                                                    "AD" -> BlockedRequestCategory.AD
+                                                    "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
+                                                    else -> BlockedRequestCategory.TRACKER
+                                                }
+                                                val tabId = activeSession?.tabId ?: return
+                                                recordBlockedEvent(
+                                                    tabId,
+                                                    BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
+                                                )
+                                            }
+                                        }
+
+                                        override fun onDisconnect(p: WebExtension.Port) {
+                                            if (shieldPort === p) shieldPort = null
+                                        }
+                                    })
+                                    pendingFilterPayload?.let { payload ->
+                                        runCatching { port.postMessage(payload) }
+                                    }
+                                }
+                            },
+                            "etched_shield",
+                        )
+                    },
+                    {},
+                )
+        }
     }
 
     override fun attachSession(session: EngineTabSession?) {
@@ -371,9 +635,13 @@ class GeckoEngine(
 private class GeckoSessionWrapper(
     override val tabId: String,
     private val isPrivate: Boolean,
+    suspendMediaWhenInactive: Boolean = false,
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
+    private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
+    private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
+    private val onMediaDeactivated: (MediaSession) -> Unit = {},
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
@@ -385,7 +653,7 @@ private class GeckoSessionWrapper(
     init {
         val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(isPrivate)
-            .suspendMediaWhenInactive(true)
+            .suspendMediaWhenInactive(suspendMediaWhenInactive)
             .useTrackingProtection(true)
             .build()
         session = GeckoSession(settings)
@@ -455,6 +723,22 @@ private class GeckoSessionWrapper(
             override fun onKill(session: GeckoSession) {
                 recoverFromKillOrCrash()
             }
+
+            override fun onContextMenu(
+                session: GeckoSession,
+                screenX: Int,
+                screenY: Int,
+                element: GeckoSession.ContentDelegate.ContextElement,
+            ) {
+                val uri = element.linkUri?.takeIf { it.isNotBlank() } ?: return
+                listener.onLinkLongPress(
+                    LinkPeekRequest(
+                        url = uri,
+                        title = element.title,
+                        linkText = element.linkText,
+                    ),
+                )
+            }
         }
 
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -516,21 +800,85 @@ private class GeckoSessionWrapper(
             }
         }
 
+        session.contentBlockingDelegate = object : ContentBlocking.Delegate {
+            override fun onContentBlocked(
+                session: GeckoSession,
+                event: ContentBlocking.BlockEvent,
+            ) {
+                val cat = when {
+                    event.cookieBehaviorCategory != 0 -> BlockedRequestCategory.COOKIE
+                    (event.antiTrackingCategory and ContentBlocking.AntiTracking.FINGERPRINTING) != 0 ->
+                        BlockedRequestCategory.FINGERPRINTER
+                    (event.antiTrackingCategory and ContentBlocking.AntiTracking.AD) != 0 ->
+                        BlockedRequestCategory.AD
+                    else -> BlockedRequestCategory.TRACKER
+                }
+                val host = UrlParser.displayHost(event.uri).ifBlank { event.uri }
+                onContentBlockedCallback(
+                    tabId,
+                    BlockedRequestEvent(
+                        url = event.uri,
+                        host = host,
+                        category = cat,
+                        rule = "ETP",
+                        timestampMs = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+
         session.mediaSessionDelegate = object : MediaSession.Delegate {
+            override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        title = it.title.ifBlank { UrlParser.displayHost(lastUrl).ifBlank { "Playing media" } },
+                    )
+                }
+            }
+
+            override fun onMetadata(
+                session: GeckoSession,
+                mediaSession: MediaSession,
+                meta: MediaSession.Metadata,
+            ) {
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        title = meta.title?.takeIf { t -> t.isNotBlank() } ?: it.title,
+                        artist = meta.artist.orEmpty(),
+                        album = meta.album.orEmpty(),
+                    )
+                }
+            }
+
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        isPlaying = true,
+                        title = it.title.ifBlank { UrlParser.displayHost(lastUrl).ifBlank { "Playing media" } },
+                    )
+                }
             }
 
             override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaEvent(mediaSession) { it.copy(isPlaying = false) }
             }
 
             override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaDeactivated(mediaSession)
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaDeactivated(mediaSession)
             }
         }
 

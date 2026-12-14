@@ -62,8 +62,13 @@ import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
+import com.etched.browser.engineapi.DohProvider
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.FilterRuleConfig
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
@@ -83,6 +88,7 @@ enum class SettingsDestination {
     DOWNLOADS,
     SITE_SETTINGS,
     DATA_STORAGE,
+    FILTER_STUDIO,
     ADVANCED,
     ABOUT,
 }
@@ -100,9 +106,12 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("theme", "Theme", "dark light system appearance", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.themeMode.label() }),
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
-    SearchableSetting("tab_layout", "Tab Switcher Style", "stack grid layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label() }),
+    SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
+    SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
+    SearchableSetting("filter_studio", "Filter Studio", "easylist easyprivacy adblock custom rules", SettingsDestination.FILTER_STUDIO, "Filter Studio", { _, _ -> "EasyList & custom rules" }),
+    SearchableSetting("doh", "DNS over HTTPS", "doh encrypted dns cloudflare quad9 mullvad adguard nextdns", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.dohMode == DohMode.OFF) "Off" else "${s.dohMode.label} · ${s.dohProvider.label}" }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
     SearchableSetting("archive_hours", "Archive Inactive Tabs", "idle tabs hours days", SettingsDestination.TABS, "Tabs & startup", { s, _ -> formatArchiveHours(s.archiveAfterHours) }),
@@ -132,10 +141,14 @@ fun SettingsScreen(
     extensions: List<ExtensionInfo> = emptyList(),
     downloads: List<DownloadRecord> = emptyList(),
     sitePermissions: List<SitePermissionRecord> = emptyList(),
+    filterConfig: FilterRuleConfig = FilterRuleConfig(),
+    totalBlockedCount: Int = 0,
+    permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
     archivedCount: Int = 0,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     initialPage: SettingsDestination = SettingsDestination.MAIN,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
@@ -183,6 +196,7 @@ fun SettingsScreen(
             settings = settings,
             highlightedItemId = highlightedItemId,
             onUpdateSettings = onUpdateSettings,
+            onOpenFilterStudio = { page = SettingsDestination.FILTER_STUDIO },
             onOpenDataStorage = { page = SettingsDestination.DATA_STORAGE },
             onOpenSiteSettings = { page = SettingsDestination.SITE_SETTINGS },
             onBack = { page = SettingsDestination.MAIN },
@@ -218,9 +232,17 @@ fun SettingsScreen(
             settings = settings,
             state = currentState,
             sitePermissions = sitePermissions,
+            permissionRadarLog = permissionRadarLog,
             onSetPermission = onSetSitePermission,
             onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME) },
             onBack = { page = SettingsDestination.MAIN },
+        )
+        SettingsDestination.FILTER_STUDIO -> FilterStudioPage(
+            config = filterConfig,
+            totalBlockedCount = totalBlockedCount,
+            glassEnabled = settings.glassEnabled,
+            onUpdateConfig = onUpdateFilterConfig,
+            onBack = { page = SettingsDestination.PRIVACY },
         )
         SettingsDestination.DATA_STORAGE -> DataStoragePage(
             settings = settings,
@@ -312,7 +334,7 @@ private fun SettingsMainPage(
                 append(settings.themeMode.label())
             }
             val privacySummary = "${settings.trackingProtection.label()} · HTTPS-Only ${if (settings.httpsOnly) "on" else "off"}"
-            val tabsSummary = "${formatArchiveHours(settings.archiveAfterHours)} · ${settings.tabLayout.label()}"
+            val tabsSummary = "${formatArchiveHours(settings.archiveAfterHours)} · ${settings.tabLayout.label}"
             val searchSummary = SearchEngine.byId(settings.searchEngineId).name
             val extSummary = "$extensionCount installed"
             val downloadsSummary = if (downloadsCount > 0) "$downloadsCount in session" else "System Downloads"
@@ -725,11 +747,7 @@ private fun AppearancePage(
             SettingsSectionHeader("Tab Switcher Style")
             Spacer(Modifier.height(10.dp))
             SettingsSegmentedChips(
-                options = listOf(
-                    TabLayoutMode.STACK to "Stack",
-                    TabLayoutMode.GRID to "Grid",
-                    TabLayoutMode.LIST to "List",
-                ),
+                options = TabLayoutMode.entries.map { it to it.shortLabel },
                 selected = settings.tabLayout,
                 onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
             )
@@ -752,11 +770,16 @@ private fun PrivacyPage(
     settings: BrowserSettings,
     highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onOpenFilterStudio: () -> Unit,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
+    var showCookiePicker by remember { mutableStateOf(false) }
+    var showDohProviderPicker by remember { mutableStateOf(false) }
+    var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
+
     SettingsPageScaffold(title = "Privacy & security", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "etp") {
             SettingsSectionHeader("Tracking Protection")
@@ -770,6 +793,65 @@ private fun PrivacyPage(
                 selected = settings.trackingProtection,
                 onSelect = { lvl -> onUpdateSettings { it.copy(trackingProtection = lvl) } },
             )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "cookies" || highlightedItemId == "filter_studio") {
+            SettingsNavRow(
+                icon = SolarIcons.SHIELD,
+                title = "Third-Party Cookies",
+                summary = settings.cookieBlockingPolicy.label,
+                onClick = { showCookiePicker = true },
+            )
+            SettingsNavRow(
+                icon = SolarIcons.EXTENSIONS,
+                title = "Filter Studio",
+                summary = "EasyList, EasyPrivacy & custom rules",
+                onClick = onOpenFilterStudio,
+            )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "doh") {
+            SettingsSectionHeader("DNS over HTTPS (DoH)")
+            Spacer(Modifier.height(10.dp))
+            SettingsSegmentedChips(
+                options = DohMode.entries.map { it to it.label },
+                selected = settings.dohMode,
+                onSelect = { mode -> onUpdateSettings { it.copy(dohMode = mode) } },
+            )
+            if (settings.dohMode != DohMode.OFF) {
+                Spacer(Modifier.height(10.dp))
+                SettingsNavRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Resolver Provider",
+                    summary = settings.dohProvider.label,
+                    onClick = { showDohProviderPicker = true },
+                )
+                if (settings.dohProvider == DohProvider.CUSTOM) {
+                    val isValid = DohProvider.isValidCustomUrl(customDohDraft)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customDohDraft,
+                        onValueChange = { customDohDraft = it },
+                        singleLine = true,
+                        label = { Text("Custom DoH URL") },
+                        placeholder = { Text("https://dns.example.org/dns-query") },
+                        isError = customDohDraft.isNotBlank() && !isValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            if (isValid) {
+                                onUpdateSettings { it.copy(dohCustomUrl = customDohDraft.trim()) }
+                            }
+                        },
+                        enabled = isValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Save Custom Resolver")
+                    }
+                }
+            }
         }
 
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "https_only" || highlightedItemId == "gpc") {
@@ -798,11 +880,33 @@ private fun PrivacyPage(
             )
             SettingsNavRow(
                 icon = SolarIcons.INFO,
-                title = "Site Permissions",
-                summary = "Manage per-site data & permissions",
+                title = "Site Permissions & Radar",
+                summary = "Manage per-site data & permission log",
                 onClick = onOpenSiteSettings,
             )
         }
+    }
+
+    if (showCookiePicker) {
+        SettingsGlassPickerSheet(
+            title = "Third-Party Cookies",
+            options = CookieBlockingPolicy.entries.map { it to it.label },
+            selected = settings.cookieBlockingPolicy,
+            glassEnabled = glass,
+            onSelect = { policy -> onUpdateSettings { it.copy(cookieBlockingPolicy = policy) } },
+            onDismiss = { showCookiePicker = false },
+        )
+    }
+
+    if (showDohProviderPicker) {
+        SettingsGlassPickerSheet(
+            title = "DoH Resolver",
+            options = DohProvider.entries.map { it to it.label },
+            selected = settings.dohProvider,
+            glassEnabled = glass,
+            onSelect = { provider -> onUpdateSettings { it.copy(dohProvider = provider) } },
+            onDismiss = { showDohProviderPicker = false },
+        )
     }
 }
 
@@ -1145,6 +1249,7 @@ private fun SiteSettingsPage(
     settings: BrowserSettings,
     state: TabRuntimeState,
     sitePermissions: List<SitePermissionRecord>,
+    permissionRadarLog: List<PermissionRadarEvent>,
     onSetPermission: (String, SitePermissionType, Boolean) -> Unit,
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
@@ -1198,6 +1303,11 @@ private fun SiteSettingsPage(
                 )
             }
         }
+
+        PermissionRadarCard(
+            events = permissionRadarLog,
+            glassEnabled = glass,
+        )
     }
 }
 
@@ -1320,6 +1430,13 @@ private fun AdvancedSettingsPage(
                 checked = settings.forceDarkWeb,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(forceDarkWeb = it) } },
             )
+            SettingsSwitchRow(
+                icon = SolarIcons.TUNING,
+                title = "Background Audio",
+                summary = if (settings.backgroundAudioEnabled) "Keep media playing in background" else "Pause media when switching tabs or leaving",
+                checked = settings.backgroundAudioEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(backgroundAudioEnabled = it) } },
+            )
             SettingsSliderRow(
                 icon = SolarIcons.TUNING,
                 title = "Text Zoom",
@@ -1355,7 +1472,6 @@ private fun AdvancedSettingsPage(
 }
 
 private fun ThemeMode.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
-private fun TabLayoutMode.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
 private fun TrackingProtectionLevel.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
 
 private fun formatArchiveHours(hours: Int): String = when {

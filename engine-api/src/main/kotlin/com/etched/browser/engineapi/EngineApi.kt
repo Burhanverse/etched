@@ -41,6 +41,8 @@ interface EngineSessionListener {
     fun onOpenNewTab(url: String, isPrivate: Boolean)
 
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
+
+    fun onLinkLongPress(request: LinkPeekRequest) {}
 }
 
 interface ExtensionsController {
@@ -85,6 +87,34 @@ interface EngineSettingsController {
     fun setDarkThemePreference(dark: Boolean?)
 
     fun setTextZoomPercent(percent: Int)
+
+    fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {}
+
+    fun updateFilterRules(
+        blockedDomains: Set<String>,
+        blockedPatterns: List<String>,
+        allowlistedHosts: Set<String>,
+    ) {}
+
+    fun setBackgroundAudioEnabled(enabled: Boolean) {}
+
+    fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}
+}
+
+interface MediaPlaybackController {
+    val state: StateFlow<MediaPlaybackState?>
+
+    fun play()
+
+    fun pause()
+
+    fun stop()
+
+    fun nextTrack()
+
+    fun previousTrack()
+
+    fun toggleMute()
 }
 
 interface SitePermissionsController {
@@ -102,6 +132,9 @@ interface BrowserEngine {
     val storage: StorageClearController
     val settings: EngineSettingsController
     val sitePermissions: SitePermissionsController
+    val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>>
+    val permissionRadarLog: StateFlow<List<PermissionRadarEvent>>
+    val media: MediaPlaybackController
 
     fun start(onReady: () -> Unit)
 
