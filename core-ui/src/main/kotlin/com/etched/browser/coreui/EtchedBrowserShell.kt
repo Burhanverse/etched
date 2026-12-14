@@ -232,6 +232,7 @@ fun EtchedBrowserShell(
                     isLoading = currentState.isLoading,
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
+                    searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
                     hazeState = pillHaze,
                     hasHazeSource = true,
                     glassEnabled = settings.glassEnabled,

@@ -291,9 +291,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        engine.onActivityResume()
+    }
+
     override fun onStop() {
         super.onStop()
         captureCurrentThumbnail()
+        engine.onActivityStop()
         tabManager.finalizeAllPendingCloses()
         tabManager.archiveIdleTabsNow()
     }
