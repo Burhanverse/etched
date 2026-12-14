@@ -169,8 +169,12 @@ class GeckoEngine(
 
         override fun setTextZoomPercent(percent: Int) {
             val rt = runtime ?: return
-            rt.settings.setAutomaticFontSizeAdjustment(percent == 100)
-            rt.settings.setFontSizeFactor((percent.coerceIn(75, 200)) / 100f)
+            if (percent == 100) {
+                rt.settings.setAutomaticFontSizeAdjustment(true)
+            } else {
+                rt.settings.setAutomaticFontSizeAdjustment(false)
+                rt.settings.setFontSizeFactor(percent.coerceIn(75, 200) / 100f)
+            }
         }
     }
 

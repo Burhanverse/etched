@@ -702,7 +702,7 @@ private fun AppearancePage(
             SettingsSwitchRow(
                 icon = SolarIcons.SUN,
                 title = "Frosted Glass",
-                summary = if (glass) "Translucent blur & 1dp rim" else "Classic solid panels",
+                summary = if (glass) "Translucent blur & soft shadow" else "Classic solid panels",
                 checked = glass,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(glassEnabled = it) } },
             )
