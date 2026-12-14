@@ -5,7 +5,10 @@ package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -36,30 +40,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.components.EtchedBadgeRole
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.EtchedFrostedSection
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
-import com.etched.browser.coreui.components.EtchedToggleRow
-import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
-import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
 private enum class SheetSubDrawer {
@@ -67,6 +78,7 @@ private enum class SheetSubDrawer {
     BOOKMARKS,
     HISTORY,
     DOWNLOADS,
+    EXTENSIONS,
 }
 
 @Composable
@@ -76,10 +88,12 @@ fun CommandSheet(
     bookmarks: List<BookmarkRecord>,
     history: List<HistoryRecord>,
     downloads: List<DownloadRecord>,
+    extensions: List<ExtensionInfo> = emptyList(),
+    trackingProtectionEnabled: Boolean = true,
     canReopenClosed: Boolean,
     snapshot: Bitmap?,
     glassEnabled: Boolean,
-    glassIntensity: Float,
+    @Suppress("UNUSED_PARAMETER") glassIntensity: Float,
     onDismiss: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
@@ -89,6 +103,7 @@ fun CommandSheet(
     onToggleBookmark: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
+    onTriggerExtensionAction: (String) -> Unit = {},
     onFindInPage: (String, Boolean) -> Unit,
     onClearFind: () -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
@@ -111,12 +126,24 @@ fun CommandSheet(
         }
     }
 
+    val tokens = EtchedThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetFill = if (glassEnabled) {
+        tokens.glassTint
+    } else {
+        scheme.surfaceContainerHigh
+    }
+    val sheetRim = scheme.outlineVariant.copy(alpha = 0.24f)
+
     Box(modifier = Modifier.fillMaxSize()) {
-        SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState)
+        SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState, glassEnabled = glassEnabled)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f))
+                .background(scheme.scrim.copy(alpha = 0.36f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -124,37 +151,39 @@ fun CommandSheet(
                 ),
         )
 
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            glassIntensity = glassIntensity,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            blurRadius = 40.dp,
-            elevated = true,
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding(),
+                .heightIn(max = maxSheetHeight)
+                .clip(sheetShape)
+                .background(sheetFill)
+                .border(1.dp, sheetRim, sheetShape),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp),
             ) {
+                // Handle: 10dp top inset, 36x4dp bar, 14dp below
                 Box(
                     modifier = Modifier
-                        .padding(top = 10.dp, bottom = 2.dp)
+                        .padding(top = 10.dp)
                         .size(width = 36.dp, height = 4.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
                         .align(Alignment.CenterHorizontally),
                 )
+                Spacer(Modifier.height(14.dp))
+
                 if (drawer != SheetSubDrawer.MAIN) {
                     val label = when (drawer) {
                         SheetSubDrawer.BOOKMARKS -> "Bookmarks"
                         SheetSubDrawer.HISTORY -> "History"
                         SheetSubDrawer.DOWNLOADS -> "Downloads"
+                        SheetSubDrawer.EXTENSIONS -> "Extensions"
                         SheetSubDrawer.MAIN -> ""
                     }
                     EtchedHeaderBar(
@@ -196,7 +225,7 @@ fun CommandSheet(
                                     history.forEachIndexed { i, h ->
                                         EtchedNavRow(
                                             icon = SolarIcons.HISTORY,
-                                            role = EtchedBadgeRole.SECONDARY,
+                                            role = EtchedBadgeRole.PRIMARY,
                                             title = h.title,
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
@@ -217,7 +246,7 @@ fun CommandSheet(
                                     downloads.forEachIndexed { i, d ->
                                         EtchedNavRow(
                                             icon = SolarIcons.DOWNLOAD,
-                                            role = EtchedBadgeRole.TERTIARY,
+                                            role = EtchedBadgeRole.PRIMARY,
                                             title = d.fileName,
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
@@ -226,96 +255,142 @@ fun CommandSheet(
                                     }
                                 }
                             }
+                            SheetSubDrawer.EXTENSIONS -> {
+                                val enabledExts = extensions.filter { it.enabled }
+                                if (enabledExts.isEmpty()) {
+                                    EtchedFrostedCard(hazeState, glassEnabled) {
+                                        Text(
+                                            "No active extensions. Open manager to install uBlock Origin.",
+                                            modifier = Modifier.padding(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    enabledExts.forEachIndexed { i, ext ->
+                                        EtchedNavRow(
+                                            icon = SolarIcons.EXTENSIONS,
+                                            role = if (ext.hasAction || !ext.badgeText.isNullOrBlank()) {
+                                                EtchedBadgeRole.TERTIARY
+                                            } else {
+                                                EtchedBadgeRole.PRIMARY
+                                            },
+                                            title = ext.name,
+                                            value = ext.badgeText ?: if (ext.pinned) "Pinned" else null,
+                                            hazeState = hazeState,
+                                            glassEnabled = glassEnabled,
+                                            position = segmentPositionFor(i, enabledExts.size),
+                                        ) {
+                                            if (ext.hasAction) {
+                                                onDismiss()
+                                                onTriggerExtensionAction(ext.id)
+                                            } else {
+                                                onDismiss()
+                                                onOpenExtensions()
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenExtensions()
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Text("Manage extensions")
+                                }
+                            }
                             SheetSubDrawer.MAIN -> {}
                         }
                     }
                     return@Column
                 }
 
-                // Top Nav Row: frosted < > title reload/stop
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GlassIconButton(
-                        icon = SolarIcons.BACK,
-                        contentDescription = "Back",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        enabled = state.canGoBack,
-                        onClick = onBack,
-                    )
-                    GlassIconButton(
-                        icon = SolarIcons.FORWARD,
-                        contentDescription = "Forward",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        enabled = state.canGoForward,
-                        onClick = onForward,
-                    )
-                    Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    )
-                    GlassIconButton(
-                        icon = if (state.isLoading) SolarIcons.CLOSE else SolarIcons.RELOAD,
-                        contentDescription = if (state.isLoading) "Stop" else "Reload",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        onClick = onReloadOrStop,
-                    )
+                // Header (52dp, horizontal margin 20dp): whole row is one button = copy link
+                val host = UrlParser.displayHost(state.url).ifBlank { state.title }
+                val initial = host.firstOrNull { it.isLetterOrDigit() }?.lowercaseChar()?.toString() ?: "e"
+                val blockedCount = extensions
+                    .filter { it.enabled }
+                    .sumOf { it.badgeText?.toIntOrNull() ?: 0 }
+                val chipLabel = when {
+                    blockedCount > 0 -> blockedCount.toString()
+                    trackingProtectionEnabled -> "On"
+                    else -> "Off"
                 }
 
-                // Connected M3 Expressive action pill row with bounded rounded press springs
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 20.dp)
+                        .heightIn(min = 52.dp)
+                        .etchedClickable(
+                            shape = RoundedCornerShape(20.dp),
+                            onClickLabel = "Copy link",
+                            onClick = {
+                                onCopyLink()
+                                onDismiss()
+                            },
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SheetQuickAction(
-                        icon = SolarIcons.EXTENSIONS,
-                        label = "Extensions",
-                        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onDismiss()
-                            onOpenExtensions()
-                        },
-                    )
-                    SheetQuickAction(
-                        icon = SolarIcons.COPY,
-                        label = "Copy",
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onCopyLink()
-                            onDismiss()
-                        },
-                    )
-                    SheetQuickAction(
-                        icon = SolarIcons.SHARE,
-                        label = "Share",
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onShare()
-                            onDismiss()
-                        },
-                    )
-                    SheetQuickAction(
-                        icon = SolarIcons.BOOKMARK,
-                        label = if (isBookmarked) "Saved" else "Save",
-                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleBookmark,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onPrimaryContainer,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = host,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (state.isSecure) {
+                                "Secure connection, tap to copy link"
+                            } else {
+                                "Not secure, tap to copy link"
+                            },
+                            fontSize = 12.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .background(scheme.tertiaryContainer)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.SHIELD,
+                            contentDescription = "Blocked count",
+                            tint = scheme.onTertiaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = chipLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onTertiaryContainer,
+                        )
+                    }
                 }
 
                 if (showFindBar) {
@@ -345,97 +420,157 @@ fun CommandSheet(
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
 
-                EtchedFrostedSection {
-                    EtchedNavRow(
-                        icon = SolarIcons.FIND,
-                        role = EtchedBadgeRole.PRIMARY,
-                        title = "Find on Page",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.TOP,
-                    ) { showFindBar = !showFindBar }
-
-                    if (canReopenClosed) {
-                        EtchedNavRow(
+                // 4x2 Tile Grid (10dp gaps, 16dp side margin, 80dp tall, 20dp radius)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SheetTile(
+                            icon = SolarIcons.FIND,
+                            label = "Find",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showFindBar = !showFindBar },
+                        )
+                        SheetTile(
                             icon = SolarIcons.UNDO,
-                            role = EtchedBadgeRole.TERTIARY,
-                            title = "Reopen Closed Tab",
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            position = SegmentPosition.MIDDLE,
-                        ) {
-                            onReopenClosed()
-                            onDismiss()
-                        }
+                            label = "Reopen",
+                            enabled = canReopenClosed,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onReopenClosed()
+                                onDismiss()
+                            },
+                        )
+                        SheetTile(
+                            icon = SolarIcons.BOOKMARK,
+                            label = "Bookmarks",
+                            modifier = Modifier.weight(1f),
+                            onClick = { drawer = SheetSubDrawer.BOOKMARKS },
+                        )
+                        SheetTile(
+                            icon = SolarIcons.HISTORY,
+                            label = "History",
+                            modifier = Modifier.weight(1f),
+                            onClick = { drawer = SheetSubDrawer.HISTORY },
+                        )
                     }
-
-                    EtchedNavRow(
-                        icon = SolarIcons.BOOKMARK,
-                        role = EtchedBadgeRole.PRIMARY,
-                        title = "Bookmarks",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.MIDDLE,
-                    ) { drawer = SheetSubDrawer.BOOKMARKS }
-
-                    EtchedNavRow(
-                        icon = SolarIcons.HISTORY,
-                        role = EtchedBadgeRole.SECONDARY,
-                        title = "History",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.MIDDLE,
-                    ) { drawer = SheetSubDrawer.HISTORY }
-
-                    EtchedNavRow(
-                        icon = SolarIcons.DOWNLOAD,
-                        role = EtchedBadgeRole.TERTIARY,
-                        title = "Downloads",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.BOTTOM,
-                    ) { drawer = SheetSubDrawer.DOWNLOADS }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SheetTile(
+                            icon = SolarIcons.DOWNLOAD,
+                            label = "Downloads",
+                            modifier = Modifier.weight(1f),
+                            onClick = { drawer = SheetSubDrawer.DOWNLOADS },
+                        )
+                        SheetToggleTile(
+                            icon = SolarIcons.DESKTOP,
+                            label = "Desktop",
+                            checked = state.desktopMode,
+                            modifier = Modifier.weight(1f),
+                            onToggle = { onToggleDesktop(!state.desktopMode) },
+                        )
+                        SheetTile(
+                            icon = SolarIcons.SHIELD,
+                            label = "This site",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onDismiss()
+                                onOpenSitePanel()
+                            },
+                        )
+                        SheetTile(
+                            icon = SolarIcons.SETTINGS,
+                            label = "Settings",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onDismiss()
+                                onOpenSettings()
+                            },
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
 
-                EtchedFrostedSection {
-                    EtchedToggleRow(
-                        icon = SolarIcons.DESKTOP,
-                        role = EtchedBadgeRole.SECONDARY,
-                        title = "Desktop Site",
-                        checked = state.desktopMode,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.TOP,
-                        onCheckedChange = onToggleDesktop,
+                // Bottom Dock: 64dp tall, 32dp radius, glass, 16dp side margin, 6 equal 48dp buttons
+                val hasActiveExtensionBadge = extensions.any {
+                    it.enabled && (it.hasAction || !it.badgeText.isNullOrBlank())
+                }
+                val dockShape = RoundedCornerShape(32.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(64.dp)
+                        .clip(dockShape)
+                        .background(tokens.dockFill)
+                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), dockShape)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    DockButton(
+                        icon = SolarIcons.LINEAR_BACK,
+                        contentDescription = "Back",
+                        enabled = state.canGoBack,
+                        onClick = {
+                            onBack()
+                            onDismiss()
+                        },
                     )
-
-                    EtchedNavRow(
-                        icon = SolarIcons.SHIELD,
-                        role = EtchedBadgeRole.PRIMARY,
-                        title = "Site Settings",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.MIDDLE,
-                    ) {
-                        onDismiss()
-                        onOpenSitePanel()
-                    }
-
-                    EtchedNavRow(
-                        icon = SolarIcons.SETTINGS,
-                        role = EtchedBadgeRole.NEUTRAL,
-                        title = "Settings",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.BOTTOM,
-                    ) {
-                        onDismiss()
-                        onOpenSettings()
-                    }
+                    DockButton(
+                        icon = SolarIcons.LINEAR_FORWARD,
+                        contentDescription = "Forward",
+                        enabled = state.canGoForward,
+                        onClick = {
+                            onForward()
+                            onDismiss()
+                        },
+                    )
+                    DockButton(
+                        icon = if (state.isLoading) SolarIcons.LINEAR_STOP else SolarIcons.LINEAR_RELOAD,
+                        contentDescription = if (state.isLoading) "Stop" else "Reload",
+                        onClick = {
+                            onReloadOrStop()
+                            onDismiss()
+                        },
+                    )
+                    DockButton(
+                        icon = SolarIcons.LINEAR_EXTENSIONS,
+                        contentDescription = "Extensions",
+                        showBadgeDot = hasActiveExtensionBadge,
+                        onLongClick = {
+                            onDismiss()
+                            onOpenExtensions()
+                        },
+                        onClick = { drawer = SheetSubDrawer.EXTENSIONS },
+                    )
+                    DockButton(
+                        icon = SolarIcons.LINEAR_SHARE,
+                        contentDescription = "Share",
+                        onClick = {
+                            onShare()
+                            onDismiss()
+                        },
+                    )
+                    DockButton(
+                        icon = if (isBookmarked) SolarIcons.LINEAR_BOOKMARK_FILLED else SolarIcons.LINEAR_BOOKMARK,
+                        contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark",
+                        tint = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
+                        isToggle = true,
+                        checked = isBookmarked,
+                        onClick = onToggleBookmark,
+                    )
                 }
             }
         }
@@ -443,35 +578,178 @@ fun CommandSheet(
 }
 
 @Composable
-private fun SheetQuickAction(
+private fun SheetTile(
     icon: SolarIcons,
     label: String,
-    shape: Shape,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
-            .heightIn(min = 58.dp)
-            .etchedClickable(shape = shape, onClickLabel = label, onClick = onClick)
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f))
+            .height(80.dp)
+            .alpha(if (enabled) 1f else 0.38f)
+            .etchedClickable(
+                shape = shape,
+                enabled = enabled,
+                onClickLabel = label,
+                onClick = onClick,
+            )
+            .background(tokens.tileFill)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), shape)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         SolarIcon(
             icon = icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.size(20.dp),
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(24.dp),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun SheetToggleTile(
+    icon: SolarIcons,
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    val shape = RoundedCornerShape(20.dp)
+    val fill by animateColorAsState(
+        targetValue = if (checked) scheme.primaryContainer else tokens.tileFill,
+        animationSpec = tween(durationMillis = 120),
+        label = "tileToggleFill",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (checked) scheme.onPrimaryContainer else scheme.onSurface,
+        animationSpec = tween(durationMillis = 120),
+        label = "tileToggleFg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (checked) scheme.onPrimaryContainer else scheme.primary,
+        animationSpec = tween(durationMillis = 120),
+        label = "tileToggleIcon",
+    )
+
+    Column(
+        modifier = modifier
+            .height(80.dp)
+            .semantics {
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                stateDescription = if (checked) "On" else "Off"
+                contentDescription = label
+            }
+            .etchedClickable(
+                shape = shape,
+                onClickLabel = label,
+                onClick = onToggle,
+            )
+            .background(fill)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.22f), shape)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        SolarIcon(
+            icon = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DockButton(
+    icon: SolarIcons,
+    contentDescription: String,
+    enabled: Boolean = true,
+    tint: androidx.compose.ui.graphics.Color? = null,
+    showBadgeDot: Boolean = false,
+    isToggle: Boolean = false,
+    checked: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val resolvedTint = tint ?: scheme.onSurfaceVariant
+    val a11yModifier = if (isToggle) {
+        Modifier.semantics {
+            toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+            stateDescription = if (checked) "Saved" else "Not saved"
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .alpha(if (enabled) 1f else 0.38f)
+            .then(a11yModifier)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.etchedCombinedClickable(
+                        shape = CircleShape,
+                        enabled = enabled,
+                        onClickLabel = contentDescription,
+                        onLongClickLabel = "Manage extensions",
+                        onLongClick = onLongClick,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier.etchedClickable(
+                        shape = CircleShape,
+                        enabled = enabled,
+                        onClickLabel = contentDescription,
+                        onClick = onClick,
+                    )
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        SolarIcon(
+            icon = icon,
+            contentDescription = contentDescription,
+            tint = resolvedTint,
+            modifier = Modifier.size(24.dp),
+        )
+        if (showBadgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(scheme.tertiary),
+            )
+        }
     }
 }

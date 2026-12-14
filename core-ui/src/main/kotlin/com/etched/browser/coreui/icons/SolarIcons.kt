@@ -48,6 +48,14 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     TUNING(R.drawable.ic_solar_tuning),
     FIND(R.drawable.ic_solar_find),
     PHONE(R.drawable.ic_solar_phone),
+    LINEAR_BACK(R.drawable.ic_solar_linear_back),
+    LINEAR_FORWARD(R.drawable.ic_solar_linear_forward),
+    LINEAR_RELOAD(R.drawable.ic_solar_linear_reload),
+    LINEAR_STOP(R.drawable.ic_solar_linear_stop),
+    LINEAR_EXTENSIONS(R.drawable.ic_solar_linear_extensions),
+    LINEAR_SHARE(R.drawable.ic_solar_linear_share),
+    LINEAR_BOOKMARK(R.drawable.ic_solar_linear_bookmark),
+    LINEAR_BOOKMARK_FILLED(R.drawable.ic_solar_linear_bookmark_filled),
 }
 
 @Composable
