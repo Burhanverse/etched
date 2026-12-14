@@ -24,8 +24,14 @@ object CastHelper {
         val out = ArrayList<CastRouteInfo>(count)
         for (i in 0 until count) {
             val info = router.getRouteAt(i) ?: continue
+            if ((info.supportedTypes and ROUTE_TYPES) == 0) continue
             val name = info.name?.toString()?.takeIf { it.isNotBlank() } ?: continue
-            val desc = info.description?.toString().orEmpty().ifBlank { "Media route" }
+            val rawDesc = info.description?.toString().orEmpty().trim()
+            val desc = when {
+                rawDesc.isNotBlank() -> rawDesc
+                (info.supportedTypes and MediaRouter.ROUTE_TYPE_LIVE_VIDEO) != 0 -> "Wireless display"
+                else -> "Audio route"
+            }
             out.add(
                 CastRouteInfo(
                     id = i.toString(),
@@ -43,14 +49,21 @@ object CastHelper {
         val idx = routeId.toIntOrNull() ?: return
         if (idx in 0 until router.routeCount) {
             val info = router.getRouteAt(idx) ?: return
-            router.selectRoute(ROUTE_TYPES, info)
+            val types = info.supportedTypes and ROUTE_TYPES
+            runCatching {
+                router.selectRoute(if (types != 0) types else info.supportedTypes, info)
+            }
         }
     }
 
     fun openSystemCastSettings(context: Context) {
-        val intent = Intent(Settings.ACTION_CAST_SETTINGS).apply {
+        val castIntent = Intent(Settings.ACTION_CAST_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        if (runCatching { context.startActivity(castIntent) }.isSuccess) return
+        val btIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(btIntent) }
     }
 }

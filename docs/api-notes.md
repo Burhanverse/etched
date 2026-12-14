@@ -45,5 +45,9 @@
    - `WebExtensionController.ensureBuiltIn(uri, id)` + `WebExtension.setMessageDelegate(MessageDelegate, nativeApp)` + `WebExtension.Port.postMessage(JSONObject)`.
    - `MediaSession.Delegate.onActivated` / `onMetadata` / `onPlay` / `onPause` / `onStop` / `onDeactivated` + `GeckoSessionSettings.setSuspendMediaWhenInactive(boolean)`.
    - `GeckoRuntimeSettings.setTrustedRecursiveResolverMode(int)` (`TRR_MODE_OFF`, `TRR_MODE_FIRST`, `TRR_MODE_ONLY`), `setTrustedRecursiveResolverUri(String)`, `setDefaultRecursiveResolverUri(String)`.
-10. **Remaining runtime-only unverified items:**
-    - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, PiP entry, Autofill, Link Peek long-press, `etched_shield` `ensureBuiltIn`, Cast routing, and DoH TRR resolution on live sites.
+10. **Background Audio & PiP (`javap` + device verified in GV 162):**
+    - `GeckoView$Display.release()` (triggered by `GeckoView.releaseSession()` on tab switch) and `surfaceDestroyed()` (on backgrounding) both call `GeckoSession.maybeSetActive(false)`, which calls `session.setActive(false)` unless `session.sessionPictureInPicture.keepsActive()` is `true`.
+    - `GeckoSession.sessionPictureInPicture.setKeepActive(boolean)` (UI thread; returns `true` if a deactivation was deferred) keeps a backgrounded or detached media session active across tab switches, PiP transitions, and app backgrounding.
+    - `GeckoSession.compositorController.onPipModeChanged(boolean)` should only be called for fullscreen video sessions (calling it or `sessionPictureInPicture.request()` on non-fullscreen pages freezes the portrait viewport inside the PiP window).
+11. **Remaining runtime-only unverified items:**
+    - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, Autofill, Link Peek long-press, and DoH TRR resolution on live sites.

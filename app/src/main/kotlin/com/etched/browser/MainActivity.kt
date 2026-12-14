@@ -3,13 +3,18 @@
 
 package com.etched.browser
 
+import android.Manifest
 import android.app.DownloadManager
-import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
@@ -21,13 +26,12 @@ import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
 import android.os.Trace
-import android.util.Rational
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
 import com.etched.browser.browser.FaviconStore
@@ -54,8 +58,13 @@ import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.enginegecko.GeckoEngine
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -84,6 +93,24 @@ class MainActivity : ComponentActivity() {
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
+    private var videoOnlyPresentation by mutableStateOf(false)
+    private var notifPermissionRequested = false
+    private val mediaScope = MainScope()
+    private lateinit var pipController: MainActivityPictureInPictureController
+
+    private val requestNotifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_TOGGLE_PLAY -> {
+                    if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+                }
+                ACTION_PIP_NEXT -> engine.media.nextTrack()
+            }
+        }
+    }
 
     private val exportBookmarksLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
@@ -143,11 +170,60 @@ class MainActivity : ComponentActivity() {
         }
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
+        pipController = MainActivityPictureInPictureController(
+            activity = this,
+            engine = engine,
+            isVideoOnlyPresentation = { videoOnlyPresentation },
+            setVideoOnlyPresentation = { videoOnlyPresentation = it },
+            togglePlayAction = ACTION_PIP_TOGGLE_PLAY,
+            nextTrackAction = ACTION_PIP_NEXT,
+        )
         engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
         MediaPlaybackService.onTogglePlayPause = {
             if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
         }
+        MediaPlaybackService.onPlayCallback = { engine.media.play() }
+        MediaPlaybackService.onPauseCallback = { engine.media.pause() }
+        MediaPlaybackService.onNextTrack = { engine.media.nextTrack() }
+        MediaPlaybackService.onPreviousTrack = { engine.media.previousTrack() }
         MediaPlaybackService.onStopPlayback = { engine.media.stop() }
+        val pipFilter = IntentFilter().apply {
+            addAction(ACTION_PIP_TOGGLE_PLAY)
+            addAction(ACTION_PIP_NEXT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipActionReceiver, pipFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(pipActionReceiver, pipFilter)
+        }
+        mediaScope.launch {
+            combine(engine.media.state, settingsStore.state) { ms, s -> ms to s }
+                .collect { (ms, s) ->
+                    if (ms != null && ms.isActive && s.backgroundAudioEnabled) {
+                        if (ms.isPlaying) {
+                            maybeRequestNotificationPermission()
+                            MediaPlaybackService.sync(
+                                this@MainActivity,
+                                ms.title,
+                                ms.artist,
+                                ms.album,
+                                isPlaying = true,
+                            )
+                        } else if (!videoOnlyPresentation) {
+                            MediaPlaybackService.updatePaused(
+                                this@MainActivity,
+                                ms.title,
+                                ms.artist,
+                                ms.album,
+                            )
+                        }
+                    } else if (!videoOnlyPresentation) {
+                        MediaPlaybackService.stop(this@MainActivity)
+                    }
+                    pipController.updateParams(ms, tabManager.selectedTabId.value)
+                }
+        }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         faviconStore = FaviconStore(cacheDir)
@@ -224,17 +300,9 @@ class MainActivity : ComponentActivity() {
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
+            val isFullscreen by engine.isFullscreen.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
-
-            LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, mediaState?.title, settings.backgroundAudioEnabled) {
-                val ms = mediaState
-                if (ms != null && ms.isActive && ms.isPlaying && settings.backgroundAudioEnabled) {
-                    MediaPlaybackService.sync(this@MainActivity, ms.title, ms.artist, ms.isPlaying)
-                } else if (ms == null || !ms.isActive) {
-                    MediaPlaybackService.stop(this@MainActivity)
-                }
-            }
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
@@ -436,6 +504,11 @@ class MainActivity : ComponentActivity() {
                 },
                 mediaState = mediaState,
                 castRoutes = castRoutesState,
+                isInPipMode = videoOnlyPresentation,
+                isFullscreen = isFullscreen,
+                onExitFullscreen = { engine.exitFullscreen() },
+                onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
+                onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
                 onMediaTogglePlayPause = {
                     if (mediaState?.isPlaying == true) engine.media.pause() else engine.media.play()
                 },
@@ -445,13 +518,11 @@ class MainActivity : ComponentActivity() {
                     MediaPlaybackService.stop(this@MainActivity)
                 },
                 onEnterPip = {
-                    runCatching {
-                        enterPictureInPictureMode(
-                            PictureInPictureParams.Builder()
-                                .setAspectRatio(Rational(16, 9))
-                                .build(),
-                        )
-                    }
+                    pipController.requestPictureInPicture(
+                        mediaState = engine.media.state.value,
+                        selectedTabId = tabManager.selectedTabId.value,
+                        switchToTab = { tabId -> tabManager.selectTab(tabId) },
+                    )
                 },
                 onRefreshCastRoutes = {
                     castRoutesState = CastHelper.listRoutes(this@MainActivity)
@@ -648,6 +719,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mediaScope.cancel()
+        if (::pipController.isInitialized) pipController.onDestroy()
+        runCatching { unregisterReceiver(pipActionReceiver) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             wallpaperColorsListener?.let { listener ->
                 runCatching {
@@ -659,21 +733,44 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notifPermissionRequested) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionRequested = true
+            runCatching { requestNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipController.onModeChanged(isInPictureInPictureMode, newConfig, tabManager.selectedTabId.value)
+    }
+
+    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pipState)
+        pipController.onUiStateChanged(pipState, tabManager.selectedTabId.value)
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (tabManager.currentState()?.isMediaPlaying == true) {
-            runCatching {
-                enterPictureInPictureMode(
-                    PictureInPictureParams.Builder()
-                        .setAspectRatio(Rational(16, 9))
-                        .build(),
-                )
-            }
+        if (!isInPictureInPictureMode) {
+            pipController.prepareAutomaticEntry(engine.media.state.value, tabManager.selectedTabId.value)
         }
+    }
+
+    companion object {
+        private const val ACTION_PIP_TOGGLE_PLAY = "com.etched.browser.pip.TOGGLE_PLAY"
+        private const val ACTION_PIP_NEXT = "com.etched.browser.pip.NEXT"
     }
 
     override fun onResume() {
         super.onResume()
+        pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
     }
 

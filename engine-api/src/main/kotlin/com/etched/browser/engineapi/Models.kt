@@ -173,6 +173,10 @@ data class MediaPlaybackState(
     val isActive: Boolean = false,
     val isPlaying: Boolean = false,
     val isMuted: Boolean = false,
+    val hasVideo: Boolean = false,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val isFullscreen: Boolean = false,
 )
 
 data class CastRouteInfo(
