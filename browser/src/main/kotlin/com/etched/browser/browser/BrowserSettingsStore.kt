@@ -6,6 +6,8 @@ package com.etched.browser.browser
 import android.content.Context
 import android.content.SharedPreferences
 import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
+import com.etched.browser.engineapi.DohProvider
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +52,9 @@ data class BrowserSettings(
     val tabLayout: TabLayoutMode = TabLayoutMode.STACK,
     val trackingProtection: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD,
     val cookieBlockingPolicy: CookieBlockingPolicy = CookieBlockingPolicy.ISOLATE_CROSS_SITE,
+    val dohMode: DohMode = DohMode.OFF,
+    val dohProvider: DohProvider = DohProvider.CLOUDFLARE,
+    val dohCustomUrl: String = "",
     val httpsOnly: Boolean = false,
     val gpcEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
@@ -102,6 +107,13 @@ class BrowserSettingsStore(context: Context) {
                     ?: CookieBlockingPolicy.ISOLATE_CROSS_SITE.name,
             )
         }.getOrDefault(CookieBlockingPolicy.ISOLATE_CROSS_SITE),
+        dohMode = runCatching {
+            DohMode.valueOf(prefs.getString("doh_mode", DohMode.OFF.name) ?: DohMode.OFF.name)
+        }.getOrDefault(DohMode.OFF),
+        dohProvider = runCatching {
+            DohProvider.valueOf(prefs.getString("doh_provider", DohProvider.CLOUDFLARE.name) ?: DohProvider.CLOUDFLARE.name)
+        }.getOrDefault(DohProvider.CLOUDFLARE),
+        dohCustomUrl = prefs.getString("doh_custom_url", "") ?: "",
         httpsOnly = prefs.getBoolean("https_only", false),
         gpcEnabled = prefs.getBoolean("gpc_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
@@ -140,6 +152,9 @@ class BrowserSettingsStore(context: Context) {
             .putString("tab_layout", next.tabLayout.name)
             .putString("tracking_protection", next.trackingProtection.name)
             .putString("cookie_policy", next.cookieBlockingPolicy.name)
+            .putString("doh_mode", next.dohMode.name)
+            .putString("doh_provider", next.dohProvider.name)
+            .putString("doh_custom_url", next.dohCustomUrl)
             .putBoolean("https_only", next.httpsOnly)
             .putBoolean("gpc_enabled", next.gpcEnabled)
             .putString("download_location", next.downloadLocation)

@@ -63,6 +63,8 @@ import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
+import com.etched.browser.engineapi.DohProvider
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.FilterRuleConfig
@@ -109,6 +111,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
     SearchableSetting("filter_studio", "Filter Studio", "easylist easyprivacy adblock custom rules", SettingsDestination.FILTER_STUDIO, "Filter Studio", { _, _ -> "EasyList & custom rules" }),
+    SearchableSetting("doh", "DNS over HTTPS", "doh encrypted dns cloudflare quad9 mullvad adguard nextdns", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.dohMode == DohMode.OFF) "Off" else "${s.dohMode.label} · ${s.dohProvider.label}" }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
     SearchableSetting("archive_hours", "Archive Inactive Tabs", "idle tabs hours days", SettingsDestination.TABS, "Tabs & startup", { s, _ -> formatArchiveHours(s.archiveAfterHours) }),
@@ -773,6 +776,8 @@ private fun PrivacyPage(
 ) {
     val glass = settings.glassEnabled
     var showCookiePicker by remember { mutableStateOf(false) }
+    var showDohProviderPicker by remember { mutableStateOf(false) }
+    var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
 
     SettingsPageScaffold(title = "Privacy & security", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "etp") {
@@ -802,6 +807,50 @@ private fun PrivacyPage(
                 summary = "EasyList, EasyPrivacy & custom rules",
                 onClick = onOpenFilterStudio,
             )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "doh") {
+            SettingsSectionHeader("DNS over HTTPS (DoH)")
+            Spacer(Modifier.height(10.dp))
+            SettingsSegmentedChips(
+                options = DohMode.entries.map { it to it.label },
+                selected = settings.dohMode,
+                onSelect = { mode -> onUpdateSettings { it.copy(dohMode = mode) } },
+            )
+            if (settings.dohMode != DohMode.OFF) {
+                Spacer(Modifier.height(10.dp))
+                SettingsNavRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Resolver Provider",
+                    summary = settings.dohProvider.label,
+                    onClick = { showDohProviderPicker = true },
+                )
+                if (settings.dohProvider == DohProvider.CUSTOM) {
+                    val isValid = DohProvider.isValidCustomUrl(customDohDraft)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customDohDraft,
+                        onValueChange = { customDohDraft = it },
+                        singleLine = true,
+                        label = { Text("Custom DoH URL") },
+                        placeholder = { Text("https://dns.example.org/dns-query") },
+                        isError = customDohDraft.isNotBlank() && !isValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            if (isValid) {
+                                onUpdateSettings { it.copy(dohCustomUrl = customDohDraft.trim()) }
+                            }
+                        },
+                        enabled = isValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Save Custom Resolver")
+                    }
+                }
+            }
         }
 
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "https_only" || highlightedItemId == "gpc") {
@@ -845,6 +894,17 @@ private fun PrivacyPage(
             glassEnabled = glass,
             onSelect = { policy -> onUpdateSettings { it.copy(cookieBlockingPolicy = policy) } },
             onDismiss = { showCookiePicker = false },
+        )
+    }
+
+    if (showDohProviderPicker) {
+        SettingsGlassPickerSheet(
+            title = "DoH Resolver",
+            options = DohProvider.entries.map { it to it.label },
+            selected = settings.dohProvider,
+            glassEnabled = glass,
+            onSelect = { provider -> onUpdateSettings { it.copy(dohProvider = provider) } },
+            onDismiss = { showDohProviderPicker = false },
         )
     }
 }

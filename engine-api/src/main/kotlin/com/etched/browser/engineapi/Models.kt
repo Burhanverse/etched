@@ -180,6 +180,35 @@ data class CastRouteInfo(
     val isSelected: Boolean,
 )
 
+enum class DohMode(val label: String) {
+    OFF("Off"),
+    AUTOMATIC("Auto"),
+    STRICT("Strict"),
+}
+
+enum class DohProvider(val label: String, val url: String) {
+    CLOUDFLARE("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"),
+    QUAD9("Quad9", "https://dns.quad9.net/dns-query"),
+    NEXTDNS("NextDNS", "https://dns.nextdns.io/dns-query"),
+    MULLVAD("Mullvad", "https://dns.mullvad.net/dns-query"),
+    ADGUARD("AdGuard", "https://dns.adguard-dns.com/dns-query"),
+    CUSTOM("Custom", "");
+
+    fun resolveUri(customUrl: String): String =
+        if (this == CUSTOM) customUrl.trim() else url
+
+    companion object {
+        fun isValidCustomUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("https://") || trimmed.any { it.isWhitespace() }) return false
+            return runCatching {
+                val uri = java.net.URI(trimmed)
+                uri.scheme == "https" && !uri.host.isNullOrBlank()
+            }.getOrDefault(false)
+        }
+    }
+}
+
 data class SearchEngine(
     val id: String,
     val name: String,

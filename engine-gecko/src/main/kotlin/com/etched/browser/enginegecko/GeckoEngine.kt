@@ -14,6 +14,7 @@ import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
@@ -274,6 +275,20 @@ class GeckoEngine(
         override fun setBackgroundAudioEnabled(enabled: Boolean) {
             backgroundAudioEnabled = enabled
             activeSession?.session?.settings?.suspendMediaWhenInactive = !enabled
+        }
+
+        override fun setDnsOverHttps(mode: DohMode, resolverUri: String) {
+            val rt = runtime ?: return
+            val trrMode = when (mode) {
+                DohMode.OFF -> GeckoRuntimeSettings.TRR_MODE_OFF
+                DohMode.AUTOMATIC -> GeckoRuntimeSettings.TRR_MODE_FIRST
+                DohMode.STRICT -> GeckoRuntimeSettings.TRR_MODE_ONLY
+            }
+            if (mode != DohMode.OFF && resolverUri.isNotBlank()) {
+                rt.settings.setTrustedRecursiveResolverUri(resolverUri)
+                rt.settings.setDefaultRecursiveResolverUri(resolverUri)
+            }
+            rt.settings.setTrustedRecursiveResolverMode(trrMode)
         }
     }
 
