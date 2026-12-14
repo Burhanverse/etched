@@ -42,6 +42,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 7. Settings
 - [x] **Live Material You role theme, 9 presets, glass intensity & search** (`Working`) — `EtchedTheme.kt`, `SettingsScaffold.kt`, `SettingsScreen.kt`: borderless cards, cross-page search, segmented chips, glass bottom-sheet pickers, Live Preview on Appearance.
+- [x] **Themed splash & window background** (`Working`) — `app/src/main/res/values{,-night}/themes.xml` + `ic_splash.xml`: `Theme.Etched` follows system light/dark; splash mark tinted `system_accent1_600/200` on `system_neutral1_10/900` (verified on device, dark mode).
 - [x] **Toolbar position (Bottom / Top)** (`Working`) — `EtchedBrowserShell.kt:255-305` & `SettingsScreen.kt:675-683`: aligns `FloatingPillBar` at bottom or top.
 - [x] **Tabs & startup prefs (Restore, History size, New tab, Undo window)** (`Working`) — `TabManager.kt` & `SettingsScreen.kt:740-845`: all 4 preferences persisted and wired.
 - [x] **Search suggestions & custom search engine** (`Working`) — `SearchEngine.resolve` in `Models.kt`, `OmniboxOverlay.kt:85-95`, and `SettingsScreen.kt:848-925`.
