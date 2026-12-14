@@ -5,9 +5,13 @@ package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +53,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +87,7 @@ import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.launch
 
 @Composable
 fun TabSwitcherScreen(
@@ -387,6 +395,9 @@ fun TabSwitcherScreen(
                         val screenW = LocalConfiguration.current.screenWidthDp.dp
                         val cardW = (screenW * 0.72f).coerceAtMost(320.dp)
                         val density = LocalDensity.current.density
+                        val dismissThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
+                        val scope = rememberCoroutineScope()
+                        val currentOnCloseTab by rememberUpdatedState(onCloseTab)
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -403,14 +414,48 @@ fun TabSwitcherScreen(
                                 val absOffset = abs(pageOffset).coerceIn(0f, 1.5f)
                                 val scale = (1f - 0.14f * absOffset).coerceIn(0.82f, 1f)
                                 val rotY = (-18f * pageOffset).coerceIn(-24f, 24f)
-                                val cardAlpha = (1f - 0.32f * absOffset).coerceIn(0.55f, 1f)
+                                val baseAlpha = (1f - 0.32f * absOffset).coerceIn(0.55f, 1f)
+                                val dismissOffsetY = remember(tab.id) { Animatable(0f) }
+                                val dismissFraction = (abs(dismissOffsetY.value) / dismissThresholdPx).coerceIn(0f, 1f)
+                                val cardAlpha = (baseAlpha * (1f - 0.55f * dismissFraction)).coerceIn(0.25f, 1f)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .pointerInput(tab.id) {
+                                            detectVerticalDragGestures(
+                                                onVerticalDrag = { _, dragAmount ->
+                                                    scope.launch {
+                                                        val next = (dismissOffsetY.value + dragAmount).coerceAtMost(0f)
+                                                        dismissOffsetY.snapTo(next)
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    if (dismissOffsetY.value <= -dismissThresholdPx) {
+                                                        currentOnCloseTab(tab.id)
+                                                    } else {
+                                                        scope.launch {
+                                                            dismissOffsetY.animateTo(
+                                                                0f,
+                                                                spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    scope.launch {
+                                                        dismissOffsetY.animateTo(
+                                                            0f,
+                                                            spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
                                         .graphicsLayer {
                                             scaleX = scale
                                             scaleY = scale
                                             rotationY = rotY
+                                            translationY = dismissOffsetY.value
                                             alpha = cardAlpha
                                             cameraDistance = 12f * density
                                         },
@@ -706,7 +751,8 @@ private fun TabCard(
                 isGrid -> 140.dp
                 else -> 172.dp
             }
-            if (thumbnail != null && !thumbnail.isRecycled) {
+            val showThumb = tab.url != "about:blank" && thumbnail != null && !thumbnail.isRecycled
+            if (showThumb && thumbnail != null) {
                 Image(
                     bitmap = thumbnail.asImageBitmap(),
                     contentDescription = null,
@@ -778,7 +824,8 @@ private fun TabListRow(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (thumbnail != null && !thumbnail.isRecycled) {
+            val showThumb = tab.url != "about:blank" && thumbnail != null && !thumbnail.isRecycled
+            if (showThumb && thumbnail != null) {
                 Image(
                     bitmap = thumbnail.asImageBitmap(),
                     contentDescription = null,
