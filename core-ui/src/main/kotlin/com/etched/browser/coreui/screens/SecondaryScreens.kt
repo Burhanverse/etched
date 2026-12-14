@@ -52,10 +52,12 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
 import androidx.compose.ui.text.style.TextOverflow
+import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRuntimeState
@@ -306,63 +308,67 @@ private fun StartShortcut(
 fun SitePanelSheet(
     state: TabRuntimeState,
     sitePermissions: List<SitePermissionRecord> = emptyList(),
+    blockedEvents: List<BlockedRequestEvent> = emptyList(),
+    permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
+    isAllowlisted: Boolean = false,
     glassEnabled: Boolean = true,
     onSetPermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    onToggleAllowlist: (String) -> Unit = {},
+    onBlockHostRule: (String) -> Unit = {},
+    onOpenFilterStudio: () -> Unit = {},
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
     val host = UrlParser.displayHost(state.url).ifBlank { "Current page" }
-    EtchedAmbientBackdrop(hazeState = hazeState) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            EtchedHeaderBar("Site Settings", hazeState = hazeState, glassEnabled = glassEnabled, onBack = onBack)
-            EtchedFrostedSection {
-                EtchedNavRow(
-                    icon = if (state.isSecure) SolarIcons.LOCK else SolarIcons.GLOBE,
-                    role = if (state.isSecure) EtchedBadgeRole.PRIMARY else EtchedBadgeRole.DANGER,
-                    title = host,
-                    value = if (state.isSecure) "Secure" else "Not secure",
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    position = SegmentPosition.TOP,
-                    onClick = onClearSiteData,
+    SettingsPageScaffold(
+        title = "Site & Privacy X-Ray",
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        PrivacyXRayCard(
+            host = host,
+            events = blockedEvents,
+            isAllowlisted = isAllowlisted,
+            glassEnabled = glassEnabled,
+            onToggleAllowlist = { onToggleAllowlist(host) },
+            onBlockHostRule = onBlockHostRule,
+            onOpenFilterStudio = onOpenFilterStudio,
+        )
+
+        SettingsGlassCard(glassEnabled = glassEnabled) {
+            SettingsSectionHeader("Permissions for $host")
+            Spacer(Modifier.height(6.dp))
+            SitePermissionType.entries.forEach { permType ->
+                val allowed = sitePermissions.firstOrNull {
+                    it.origin == host && it.type == permType
+                }?.allowed ?: false
+                SettingsSwitchRow(
+                    icon = SolarIcons.SHIELD,
+                    title = permType.label,
+                    summary = if (allowed) "Allowed" else "Blocked",
+                    checked = allowed,
+                    onCheckedChange = { onSetPermission(host, permType, it) },
                 )
-                SitePermissionType.entries.forEachIndexed { idx, permType ->
-                    val allowed = sitePermissions.firstOrNull {
-                        it.origin == host && it.type == permType
-                    }?.allowed ?: false
-                    EtchedToggleRow(
-                        icon = SolarIcons.SHIELD,
-                        role = EtchedBadgeRole.PRIMARY,
-                        title = permType.label,
-                        checked = allowed,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.MIDDLE,
-                        onCheckedChange = { onSetPermission(host, permType, it) },
-                    )
-                }
-                EtchedFrostedCard(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    position = SegmentPosition.BOTTOM,
-                    onClick = onClearSiteData,
-                ) {
-                    Text(
-                        text = "Clear Site Data",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    )
-                }
             }
+        }
+
+        PermissionRadarCard(
+            events = permissionRadarLog.filter { it.origin == host || host == "Current page" },
+            glassEnabled = glassEnabled,
+        )
+
+        SettingsGlassCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
+            Text(
+                text = if (state.isSecure) "Connection is secure (HTTPS)" else "Connection is not secure",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Clear Site Data",
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

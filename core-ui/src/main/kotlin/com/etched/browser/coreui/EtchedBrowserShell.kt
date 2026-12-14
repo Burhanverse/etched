@@ -52,13 +52,16 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.ToolbarPosition
+import com.etched.browser.coreui.components.CastRouteSheet
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
+import com.etched.browser.coreui.components.MediaMiniPlayer
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
+import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
 import com.etched.browser.coreui.screens.SettingsDestination
@@ -74,19 +77,26 @@ import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackState
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -125,6 +135,10 @@ fun EtchedBrowserShell(
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     pendingSitePermissionPrompt: SitePermissionPrompt? = null,
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    blockedRequests: Map<String, List<BlockedRequestEvent>> = emptyMap(),
+    permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
+    filterConfig: FilterRuleConfig = FilterRuleConfig(),
+    onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
     activePopupTitle: String?,
     @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
     @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
@@ -169,6 +183,21 @@ fun EtchedBrowserShell(
     onTriggerExtensionAction: (String) -> Unit,
     onRemoveExtension: (String) -> Unit,
     onCloseAllTabs: (Boolean) -> Unit = {},
+    activeLinkPeek: LinkPeekRequest? = null,
+    peekState: TabRuntimeState = TabRuntimeState(tabId = "peek"),
+    onOpenPeekInTab: (String) -> Unit = {},
+    onOpenPeekInBackground: (String) -> Unit = {},
+    onDismissLinkPeek: () -> Unit = {},
+    peekContentSlot: @Composable () -> Unit = {},
+    mediaState: MediaPlaybackState? = null,
+    castRoutes: List<CastRouteInfo> = emptyList(),
+    onMediaTogglePlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onMediaStop: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
+    onRefreshCastRoutes: () -> Unit = {},
+    onSelectCastRoute: (String) -> Unit = {},
+    onOpenSystemCast: () -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
     engineContentSlot: @Composable () -> Unit,
@@ -179,6 +208,8 @@ fun EtchedBrowserShell(
         )
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
+    var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
+    var showCastSheet by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
@@ -258,6 +289,31 @@ fun EtchedBrowserShell(
                             .pointerInput(Unit) {},
                     )
                 }
+            }
+
+            // Media Mini-Player floating cleanly above FloatingPillBar when media is active
+            if (mediaState?.isActive == true && overlay == EtchedOverlay.NONE) {
+                val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
+                MediaMiniPlayer(
+                    state = mediaState,
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onTogglePlayPause = onMediaTogglePlayPause,
+                    onNextTrack = onMediaNext,
+                    onEnterPip = onEnterPip,
+                    onOpenCast = {
+                        onRefreshCastRoutes()
+                        showCastSheet = true
+                    },
+                    onStop = onMediaStop,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, bottom = miniBottomPad),
+                )
             }
 
             // Tier 1 Undo Snackbar above the pill (frosted)
@@ -406,6 +462,7 @@ fun EtchedBrowserShell(
                     },
                     onCloseTab = onCloseTab,
                     onTogglePinTab = onTogglePinTab,
+                    onChangeLayoutMode = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
                     onCloseAllTabs = onCloseAllTabs,
                     onUndoClose = onUndoClose,
                     onReopenClosed = {
@@ -427,7 +484,6 @@ fun EtchedBrowserShell(
                         switcherInitialArchive = false
                         overlay = EtchedOverlay.SETTINGS
                     },
-                    onChangeLayout = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
                     onCloseSwitcher = {
                         switcherInitialArchive = false
                         overlay = EtchedOverlay.NONE
@@ -449,6 +505,7 @@ fun EtchedBrowserShell(
                     downloads = downloads,
                     extensions = extensions,
                     trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
+                    blockedCountOnTab = blockedRequests[currentState.tabId].orEmpty().size,
                     canReopenClosed = closedTabs.isNotEmpty(),
                     snapshot = overlaySnapshot ?: pillBackdropSnapshot,
                     startPageHaze = if (isStartPage) pillHaze else null,
@@ -474,7 +531,10 @@ fun EtchedBrowserShell(
                     onToggleDesktop = onToggleDesktop,
                     onReopenClosed = { onReopenClosed(null) },
                     onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
-                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
+                    onOpenSettings = {
+                        settingsPageOverride = SettingsDestination.MAIN
+                        overlay = EtchedOverlay.SETTINGS
+                    },
                 )
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -483,10 +543,14 @@ fun EtchedBrowserShell(
                     extensions = extensions,
                     downloads = downloads,
                     sitePermissions = sitePermissions,
+                    filterConfig = filterConfig,
+                    totalBlockedCount = blockedRequests.values.sumOf { it.size },
+                    permissionRadarLog = permissionRadarLog,
                     archivedCount = archivedTabs.size,
                     aboutInfo = aboutInfo,
-                    initialPage = initialSettingsPage,
+                    initialPage = settingsPageOverride,
                     onUpdateSettings = onUpdateSettings,
+                    onUpdateFilterConfig = onUpdateFilterConfig,
                     onOpenArchive = {
                         switcherInitialArchive = true
                         onCaptureOverlaySnapshot()
@@ -518,17 +582,46 @@ fun EtchedBrowserShell(
                     onRemove = onRemoveExtension,
                     onBack = { overlay = EtchedOverlay.SETTINGS },
                 )
-                EtchedOverlay.SITE_PANEL -> SitePanelSheet(
-                    state = currentState,
-                    sitePermissions = sitePermissions,
-                    glassEnabled = settings.glassEnabled,
-                    onSetPermission = onSetSitePermission,
-                    onClearSiteData = {
-                        onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onBack = { overlay = EtchedOverlay.NONE },
-                )
+                EtchedOverlay.SITE_PANEL -> {
+                    val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
+                    val isAllowlisted = host.isNotEmpty() && filterConfig.allowlistedSites.any {
+                        it.equals(host, ignoreCase = true)
+                    }
+                    SitePanelSheet(
+                        state = currentState,
+                        sitePermissions = sitePermissions,
+                        blockedEvents = blockedRequests[currentState.tabId].orEmpty(),
+                        permissionRadarLog = permissionRadarLog,
+                        isAllowlisted = isAllowlisted,
+                        glassEnabled = settings.glassEnabled,
+                        onSetPermission = onSetSitePermission,
+                        onToggleAllowlist = { siteHost ->
+                            val clean = siteHost.trim().lowercase().removePrefix("www.")
+                            if (clean.isNotEmpty() && clean != "current page") {
+                                onUpdateFilterConfig { cfg ->
+                                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
+                                    else cfg.allowlistedSites + clean
+                                    cfg.copy(allowlistedSites = next)
+                                }
+                            }
+                        },
+                        onBlockHostRule = { rule ->
+                            onUpdateFilterConfig { cfg ->
+                                if (rule in cfg.customRules) cfg
+                                else cfg.copy(customRules = cfg.customRules + rule)
+                            }
+                        },
+                        onOpenFilterStudio = {
+                            settingsPageOverride = SettingsDestination.FILTER_STUDIO
+                            overlay = EtchedOverlay.SETTINGS
+                        },
+                        onClearSiteData = {
+                            onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
+                            overlay = EtchedOverlay.NONE
+                        },
+                        onBack = { overlay = EtchedOverlay.NONE },
+                    )
+                }
                 EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
                     glassEnabled = settings.glassEnabled,
                     onClear = { opts ->
@@ -544,6 +637,46 @@ fun EtchedBrowserShell(
                         onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                         overlay = EtchedOverlay.NONE
                     },
+                )
+            }
+
+            if (showCastSheet) {
+                CastRouteSheet(
+                    routes = castRoutes,
+                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onSelectRoute = onSelectCastRoute,
+                    onOpenSystemCast = onOpenSystemCast,
+                    onDismiss = { showCastSheet = false },
+                )
+            }
+
+            if (activeLinkPeek != null) {
+                LinkPeekSheet(
+                    request = activeLinkPeek,
+                    peekState = peekState,
+                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onOpenInTab = onOpenPeekInTab,
+                    onOpenInBackground = onOpenPeekInBackground,
+                    onCopyUrl = { url ->
+                        val cm = prewarmContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                        onDismissLinkPeek()
+                    },
+                    onShareUrl = { title, url ->
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                            putExtra(android.content.Intent.EXTRA_TEXT, url)
+                        }
+                        prewarmContext.startActivity(android.content.Intent.createChooser(send, title))
+                        onDismissLinkPeek()
+                    },
+                    onDismiss = onDismissLinkPeek,
+                    peekContentSlot = peekContentSlot,
                 )
             }
 

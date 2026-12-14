@@ -119,6 +119,96 @@ data class DownloadRecord(
     val completed: Boolean,
 )
 
+data class LinkPeekRequest(
+    val url: String,
+    val title: String? = null,
+    val linkText: String? = null,
+)
+
+enum class CookieBlockingPolicy(val label: String) {
+    ALLOW_ALL("Allow all cookies"),
+    BLOCK_THIRD_PARTY_TRACKERS("Block 3rd-party trackers"),
+    BLOCK_ALL_THIRD_PARTY("Block all 3rd-party"),
+    ISOLATE_CROSS_SITE("Isolate cross-site (ETP)"),
+    BLOCK_ALL("Block all cookies"),
+}
+
+enum class BlockedRequestCategory(val label: String) {
+    AD("Ads"),
+    TRACKER("Trackers"),
+    COOKIE("Cookies"),
+    FINGERPRINTER("Fingerprinting"),
+    CUSTOM_RULE("Custom"),
+}
+
+data class BlockedRequestEvent(
+    val url: String,
+    val host: String,
+    val category: BlockedRequestCategory,
+    val rule: String,
+    val timestampMs: Long,
+)
+
+data class PermissionRadarEvent(
+    val origin: String,
+    val type: SitePermissionType,
+    val granted: Boolean,
+    val timestampMs: Long,
+)
+
+data class FilterRuleConfig(
+    val easyListEnabled: Boolean = true,
+    val easyPrivacyEnabled: Boolean = true,
+    val customRules: List<String> = emptyList(),
+    val allowlistedSites: List<String> = emptyList(),
+)
+
+data class MediaPlaybackState(
+    val tabId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val isActive: Boolean = false,
+    val isPlaying: Boolean = false,
+    val isMuted: Boolean = false,
+)
+
+data class CastRouteInfo(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isSelected: Boolean,
+)
+
+enum class DohMode(val label: String) {
+    OFF("Off"),
+    AUTOMATIC("Auto"),
+    STRICT("Strict"),
+}
+
+enum class DohProvider(val label: String, val url: String) {
+    CLOUDFLARE("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"),
+    QUAD9("Quad9", "https://dns.quad9.net/dns-query"),
+    NEXTDNS("NextDNS", "https://dns.nextdns.io/dns-query"),
+    MULLVAD("Mullvad", "https://dns.mullvad.net/dns-query"),
+    ADGUARD("AdGuard", "https://dns.adguard-dns.com/dns-query"),
+    CUSTOM("Custom", "");
+
+    fun resolveUri(customUrl: String): String =
+        if (this == CUSTOM) customUrl.trim() else url
+
+    companion object {
+        fun isValidCustomUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("https://") || trimmed.any { it.isWhitespace() }) return false
+            return runCatching {
+                val uri = java.net.URI(trimmed)
+                uri.scheme == "https" && !uri.host.isNullOrBlank()
+            }.getOrDefault(false)
+        }
+    }
+}
+
 data class SearchEngine(
     val id: String,
     val name: String,

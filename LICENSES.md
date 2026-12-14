@@ -16,7 +16,12 @@
 - **Artifacts:** `androidx.compose.material3:material3`, `androidx.graphics:graphics-shapes`, `androidx.activity:activity-compose`
 - **License:** Apache License 2.0 (`Apache-2.0`)
 
-## Solar Icon Set (`BoldDuotone`)
-- **Source:** 480 Design / `https://github.com/saoudi-h/solar-icons` (`packages/core/svgs/*/BoldDuotone/*.svg`)
+## Solar Icon Set (`BoldDuotone`, `Outline`, `Broken`, `Linear`)
+- **Source:** 480 Design / `https://github.com/saoudi-h/solar-icons`
 - **License:** Creative Commons Attribution 4.0 International (`CC BY 4.0`)
 - **Usage:** `core-ui/src/main/res/drawable/ic_solar_*.xml`, attributed in About and this file.
+
+## EasyList & EasyPrivacy Core Rules
+- **Source:** EasyList / EasyPrivacy (`https://easylist.to/`)
+- **License:** Dual-licensed `GPL-3.0-or-later` / `CC BY-SA 3.0`
+- **Usage:** `app/src/main/assets/filters/easylist_core.txt`, `easyprivacy_core.txt` for local WebRequest blocking in Filter Studio.

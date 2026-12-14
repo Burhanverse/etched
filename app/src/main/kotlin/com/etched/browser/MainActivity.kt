@@ -27,6 +27,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.DownloadStore
+import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
@@ -44,8 +46,10 @@ import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.enginegecko.GeckoEngine
 import java.util.UUID
@@ -56,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabStore: TabStore
     private lateinit var thumbnailStore: ThumbnailStore
     private lateinit var downloadStore: DownloadStore
+    private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
@@ -72,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
     private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
+    private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
+    private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,9 +103,21 @@ class MainActivity : ComponentActivity() {
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
         engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
+        MediaPlaybackService.onTogglePlayPause = {
+            if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+        }
+        MediaPlaybackService.onStopPlayback = { engine.media.stop() }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         downloadStore = DownloadStore(filesDir)
+        filterRuleStore = FilterRuleStore(applicationContext, filesDir)
+        filterRuleStore.loadAsync { compiled ->
+            engine.settings.updateFilterRules(
+                compiled.blockedDomains,
+                compiled.blockedPatterns,
+                compiled.allowlistedHosts,
+            )
+        }
         tabManager = TabManager(
             engine = engine,
             store = tabStore,
@@ -120,6 +139,11 @@ class MainActivity : ComponentActivity() {
                 } else {
                     enqueueSystemDownload(url, fileName, bytes)
                 }
+            },
+            onLinkLongPressCallback = { req ->
+                captureOverlayAndThumbnail()
+                activeLinkPeek = req
+                engine.openLinkPeek(req.url, isPrivate = tabManager.currentState()?.isPrivate == true)
             },
         )
 
@@ -152,8 +176,22 @@ class MainActivity : ComponentActivity() {
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
+            val blockedRequests by engine.blockedRequests.collectAsState()
+            val permissionRadarLog by engine.permissionRadarLog.collectAsState()
+            val filterConfig by filterRuleStore.config.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
+            val peekState by engine.peekState.collectAsState()
+            val mediaState by engine.media.state.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
+
+            LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, mediaState?.title, settings.backgroundAudioEnabled) {
+                val ms = mediaState
+                if (ms != null && ms.isActive && ms.isPlaying && settings.backgroundAudioEnabled) {
+                    MediaPlaybackService.sync(this@MainActivity, ms.title, ms.artist, ms.isPlaying)
+                } else if (ms == null || !ms.isActive) {
+                    MediaPlaybackService.stop(this@MainActivity)
+                }
+            }
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
@@ -186,6 +224,18 @@ class MainActivity : ComponentActivity() {
                 pendingSitePermissionPrompt = pendingPermPrompt,
                 onSetSitePermission = { origin, type, allowed ->
                     engine.sitePermissions.setPermission(origin, type, allowed)
+                },
+                blockedRequests = blockedRequests,
+                permissionRadarLog = permissionRadarLog,
+                filterConfig = filterConfig,
+                onUpdateFilterConfig = { transform ->
+                    filterRuleStore.update(transform) { compiled ->
+                        engine.settings.updateFilterRules(
+                            compiled.blockedDomains,
+                            compiled.blockedPatterns,
+                            compiled.allowlistedHosts,
+                        )
+                    }
                 },
                 activePopupTitle = popupTitle,
                 overlaySnapshot = overlaySnapshot,
@@ -305,6 +355,57 @@ class MainActivity : ComponentActivity() {
                 onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
                 onRemoveExtension = { id -> engine.extensions.uninstall(id) },
                 onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
+                activeLinkPeek = activeLinkPeek,
+                peekState = peekState,
+                onOpenPeekInTab = { url ->
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+                },
+                onOpenPeekInBackground = { url ->
+                    val currentId = selectedId
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+                    if (currentId != null) tabManager.selectTab(currentId)
+                },
+                onDismissLinkPeek = {
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                },
+                peekContentSlot = {
+                    AndroidView(
+                        factory = { ctx -> engine.createPeekView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+                mediaState = mediaState,
+                castRoutes = castRoutesState,
+                onMediaTogglePlayPause = {
+                    if (mediaState?.isPlaying == true) engine.media.pause() else engine.media.play()
+                },
+                onMediaNext = { engine.media.nextTrack() },
+                onMediaStop = {
+                    engine.media.stop()
+                    MediaPlaybackService.stop(this@MainActivity)
+                },
+                onEnterPip = {
+                    runCatching {
+                        enterPictureInPictureMode(
+                            PictureInPictureParams.Builder()
+                                .setAspectRatio(Rational(16, 9))
+                                .build(),
+                        )
+                    }
+                },
+                onRefreshCastRoutes = {
+                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
+                },
+                onSelectCastRoute = { routeId ->
+                    CastHelper.selectRoute(this@MainActivity, routeId)
+                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
+                },
+                onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
                 onDismissPopup = {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()
@@ -373,6 +474,8 @@ class MainActivity : ComponentActivity() {
     private fun applyEngineSettings() {
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
+        engine.settings.setCookieBlockingPolicy(s.cookieBlockingPolicy)
+        engine.settings.setDnsOverHttps(s.dohMode, s.dohProvider.resolveUri(s.dohCustomUrl))
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setDarkThemePreference(
@@ -384,6 +487,7 @@ class MainActivity : ComponentActivity() {
             },
         )
         engine.settings.setTextZoomPercent(s.textZoomPercent)
+        engine.settings.setBackgroundAudioEnabled(s.backgroundAudioEnabled)
     }
 
     private fun schedulePillBackdropCapture(delayMs: Long = 160L) {

@@ -1,7 +1,7 @@
 # Etched Repository Rules
 
 ## 1. Architecture and Boundaries
-- Six Gradle modules: `:engine-api`, `:engine-gecko`, `:browser`, `:core-ui`, `:app`, `:harness`.
+- Five active Gradle modules: `:engine-api`, `:engine-gecko`, `:browser`, `:core-ui`, `:app`. **Never build, install, or use `:harness`** — always build and test `:app` directly.
 - Only `:engine-gecko` may import `org.mozilla.*`; `EtchedBoundaryTest` enforces this across all other modules.
 - `:core-ui` owns UI only and consumes `:engine-api` + `:browser` contracts without engine-specific types.
 
@@ -38,6 +38,7 @@
 - Branch per task; one commit per numbered task (`"<area>: <what>"`). Never push or trigger CI unless told.
 - Read only what each task needs; keep final answers concise.
 - Build/test command (resource-capped): `nice -n 15 ionice -c 3 ./gradlew <tasks> --max-workers=2 --no-daemon -Dorg.gradle.jvmargs="-Xmx2g"`.
+- Always build, install, and verify `:app` directly (`:app:assembleRelease` / `:app:assembleDebug`). Never build or use `:harness`.
 - Record any GeckoView API signature deviations in `docs/api-notes.md`. Ask the user only when blocked.
 
 ## 9. Definition of Done

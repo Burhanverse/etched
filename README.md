@@ -23,12 +23,6 @@ nice -n 15 ionice -c 3 ./gradlew :app:assembleRelease --max-workers=2 --no-daemo
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Build the standalone UI harness (includes live Rose/Teal/Violet × Light/Dark switcher):
-
-```bash
-nice -n 15 ionice -c 3 ./gradlew :harness:assembleDebug --max-workers=2 --no-daemon -Dorg.gradle.jvmargs="-Xmx2g"
-```
-
 ## Status
 
 - Feature inventory: [docs/FEATURES.md](docs/FEATURES.md)
