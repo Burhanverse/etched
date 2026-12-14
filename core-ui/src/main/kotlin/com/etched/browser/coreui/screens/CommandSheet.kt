@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -125,6 +128,9 @@ fun CommandSheet(
     onToggleBookmark: () -> Unit,
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
+    onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
+    onToggleReader: () -> Unit = {},
+    faviconFor: (String) -> Bitmap? = { null },
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
@@ -144,6 +150,9 @@ fun CommandSheet(
     var drawerFilter by remember { mutableStateOf("") }
     var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
     var editingBookmarkTitle by remember { mutableStateOf("") }
+    var editingBookmarkFolder by remember { mutableStateOf("") }
+    // null = all folders, "" = unsorted
+    var folderFilter by remember { mutableStateOf<String?>(null) }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -356,10 +365,44 @@ fun CommandSheet(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 )
+                                val folders = bookmarks.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
+                                if (folders.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(bottom = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        (listOf<String?>(null, "") + folders).forEach { f ->
+                                            val active = folderFilter == f
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(if (active) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                                                    .etchedClickable(CircleShape) { folderFilter = f }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            ) {
+                                                Text(
+                                                    when (f) {
+                                                        null -> "All"
+                                                        "" -> "Unsorted"
+                                                        else -> f
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 val filtered = bookmarks.filter {
-                                    drawerFilter.isBlank() ||
-                                        it.title.contains(drawerFilter, ignoreCase = true) ||
-                                        it.url.contains(drawerFilter, ignoreCase = true)
+                                    (folderFilter == null || it.folder == folderFilter) &&
+                                        (
+                                            drawerFilter.isBlank() ||
+                                                it.title.contains(drawerFilter, ignoreCase = true) ||
+                                                it.url.contains(drawerFilter, ignoreCase = true)
+                                            )
                                 }
                                 if (filtered.isEmpty()) {
                                     EtchedFrostedCard(hazeState, glassEnabled) {
@@ -378,11 +421,26 @@ fun CommandSheet(
                                         ) {
                                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                    val icon = faviconFor(b.url)
+                                                    if (icon != null && !icon.isRecycled) {
+                                                        Image(
+                                                            bitmap = icon.asImageBitmap(),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)),
+                                                        )
+                                                    } else {
+                                                        SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                    }
                                                     Spacer(Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(b.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        Text(UrlParser.displayHost(b.url), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                                                        Text(
+                                                            if (b.folder.isNotBlank() && folderFilter == null) "${b.folder} · ${UrlParser.displayHost(b.url)}"
+                                                            else UrlParser.displayHost(b.url),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = scheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                        )
                                                     }
                                                     Box(
                                                         modifier = Modifier
@@ -390,6 +448,7 @@ fun CommandSheet(
                                                             .etchedClickable(CircleShape, onClickLabel = "Edit bookmark") {
                                                                 editingBookmarkUrl = if (editingBookmarkUrl == b.url) null else b.url
                                                                 editingBookmarkTitle = b.title
+                                                                editingBookmarkFolder = b.folder
                                                             },
                                                         contentAlignment = Alignment.Center,
                                                     ) {
@@ -408,18 +467,46 @@ fun CommandSheet(
                                                 }
                                                 if (editingBookmarkUrl == b.url) {
                                                     Spacer(Modifier.height(8.dp))
+                                                    OutlinedTextField(
+                                                        value = editingBookmarkTitle,
+                                                        onValueChange = { editingBookmarkTitle = it },
+                                                        label = { Text("Name") },
+                                                        singleLine = true,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                    Spacer(Modifier.height(6.dp))
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                                         OutlinedTextField(
-                                                            value = editingBookmarkTitle,
-                                                            onValueChange = { editingBookmarkTitle = it },
+                                                            value = editingBookmarkFolder,
+                                                            onValueChange = { editingBookmarkFolder = it },
+                                                            label = { Text("Folder (empty = unsorted)") },
                                                             singleLine = true,
                                                             modifier = Modifier.weight(1f),
                                                         )
                                                         Spacer(Modifier.width(8.dp))
                                                         TextButton(onClick = {
-                                                            onRenameBookmark(b.url, editingBookmarkTitle)
+                                                            if (editingBookmarkTitle != b.title) onRenameBookmark(b.url, editingBookmarkTitle)
+                                                            if (editingBookmarkFolder.trim() != b.folder) onSetBookmarkFolder(b.url, editingBookmarkFolder)
                                                             editingBookmarkUrl = null
                                                         }) { Text("Save") }
+                                                    }
+                                                    if (folders.isNotEmpty()) {
+                                                        Row(
+                                                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            folders.forEach { f ->
+                                                                Text(
+                                                                    f,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = scheme.primary,
+                                                                    modifier = Modifier
+                                                                        .clip(CircleShape)
+                                                                        .etchedClickable(CircleShape) { editingBookmarkFolder = f }
+                                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -618,6 +705,28 @@ fun CommandSheet(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
+                    if (state.url.startsWith("http")) {
+                        // Reader view toggle (built-in extension; tap again or reload to exit)
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(scheme.secondaryContainer)
+                                .etchedClickable(CircleShape, onClickLabel = "Toggle reader view") {
+                                    onToggleReader()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Reader",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSecondaryContainer,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Row(
                         modifier = Modifier
                             .height(32.dp)

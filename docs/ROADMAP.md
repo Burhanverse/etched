@@ -13,4 +13,5 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 2. `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels()` + `onActivityResume()` multi-minute backgrounding behavior on Android 17 (`00323662L001973`).
 3. `GeckoSession.PermissionDelegate` (Camera/Mic/Location/Notifications), `MediaSession` PiP entry, `AutofillManager` virtual node IDs, and `DownloadManager` file handoff on live websites.
 4. `GeckoRuntimeSettings.setFontSizeFactor` visual scaling and `StorageController.clearData` (note: GeckoView 162 `StorageController.clearData(flags)` clears all matching storage globally without a timestamp filter; time-range filtering applies to SQLite `HistoryBookmarkDb`).
-5. Tab switcher List view and the start-page `Modifier.blur` behind the switcher (frame cost while open, Classic fallback) have not been verified on device.
+5. Favicons (`/favicon.ico` only, so sites that only declare `<link rel=icon>` fall back to the letter), Reader view heuristics on real articles, bookmark DB v1→v2 upgrade on an existing install, `bookmarks.html` import from Chrome/Firefox exports through the system file picker, and start-page shortcut pin/remove persistence.
+6. Tab switcher List view and the start-page `Modifier.blur` behind the switcher (frame cost while open, Classic fallback) have not been verified on device.

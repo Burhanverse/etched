@@ -58,6 +58,11 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 9. History and bookmarks
 - [x] **SQLite bookmarks & history store with search, rename & single delete** (`Working`) — `HistoryBookmarkDb.kt:16-100` & `CommandSheet.kt:200-310`: async `etched_places.db`, live history refresh, inline search/rename/delete.
+- [x] **Bookmark folders** (`Working`, `unverified on device`) — `HistoryBookmarkDb.kt` (DB v2 `folder` column, `setBookmarkFolder`), `CommandSheet.kt`: folder chips (All / Unsorted / each folder) in the Bookmarks drawer; folder field + quick-pick chips in the edit row.
+- [x] **Import / export bookmarks (`bookmarks.html`)** (`Working`, `unverified on device`) — `BookmarksHtml.kt`, `BookmarksHtmlTest.kt`, `SettingsScreen.kt` (Data & storage), `MainActivity.kt`: Netscape format used by Firefox/Chrome/Safari; folders kept, duplicates skipped, toast shows count.
+- [x] **Site icons (favicons)** (`Working`, `unverified on device`) — `FaviconStore.kt`: fetches `/favicon.ico` on `BgExecutors.io`, 64px disk cache, failed hosts retried after 7 days; shown on start-page shortcuts, tab cards/rows and bookmarks. Not fetched for private tabs.
+- [x] **Reader view** (`Working`, `unverified on device`) — `reader.js` + `background.js` (built-in `etched_shield`), `GeckoEngine.toggleReaderMode`, `CommandSheet.kt` "Reader" chip: strips the page to the main article in system colors with read time; tap again to restore.
+- [x] **Start-page shortcut pin / remove** (`Working`, `unverified on device`) — `SecondaryScreens.kt` (`startPageShortcuts`), `BrowserSettingsStore.kt` (`pinnedShortcuts`, `hiddenShortcutHosts`): long-press a shortcut to Pin to front / Unpin / Remove; "Restore removed" brings them back.
 
 ## 10. Data and storage
 - [x] **Clear browsing data with time-range selector** (`Working`, `unverified on device`) — `HistoryBookmarkDb.kt:92`, `GeckoEngine.kt:100-119`, `SettingsScreen.kt:1015-1090`: time-range history wipe + `StorageController.clearData`.
@@ -82,7 +87,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 47 |
+| Working (`[x]`) | 52 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |

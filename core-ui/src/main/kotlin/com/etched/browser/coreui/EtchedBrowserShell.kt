@@ -163,6 +163,11 @@ fun EtchedBrowserShell(
     onToggleBookmark: () -> Unit,
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
+    onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
+    onImportBookmarks: () -> Unit = {},
+    onExportBookmarks: () -> Unit = {},
+    onToggleReader: () -> Unit = {},
+    faviconFor: (String) -> Bitmap? = { null },
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
     pendingDownloadFileName: String? = null,
@@ -275,6 +280,28 @@ fun EtchedBrowserShell(
                         bookmarks = bookmarks,
                         history = history,
                         closedTabs = closedTabs,
+                        pinnedShortcuts = settings.pinnedShortcuts,
+                        hiddenShortcutHosts = settings.hiddenShortcutHosts,
+                        faviconFor = faviconFor,
+                        onTogglePinShortcut = { url ->
+                            onUpdateSettings { s ->
+                                s.copy(
+                                    pinnedShortcuts = if (url in s.pinnedShortcuts) s.pinnedShortcuts - url
+                                    else s.pinnedShortcuts + url,
+                                )
+                            }
+                        },
+                        onRemoveShortcut = { url ->
+                            onUpdateSettings { s ->
+                                s.copy(
+                                    pinnedShortcuts = s.pinnedShortcuts - url,
+                                    hiddenShortcutHosts = s.hiddenShortcutHosts + UrlParser.displayHost(url),
+                                )
+                            }
+                        },
+                        onRestoreShortcuts = {
+                            onUpdateSettings { it.copy(hiddenShortcutHosts = emptySet()) }
+                        },
                         onOpenUrl = onNavigate,
                         onReopenClosed = { onReopenClosed(it) },
                         onOpenOmnibox = {
@@ -452,6 +479,7 @@ fun EtchedBrowserShell(
                     layoutMode = settings.tabLayout,
                     initialShowArchive = switcherInitialArchive,
                     thumbnailProvider = thumbnailProvider,
+                    faviconFor = faviconFor,
                     snapshot = overlaySnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
@@ -521,6 +549,9 @@ fun EtchedBrowserShell(
                     onToggleBookmark = onToggleBookmark,
                     onDeleteBookmark = onDeleteBookmark,
                     onRenameBookmark = onRenameBookmark,
+                    onSetBookmarkFolder = onSetBookmarkFolder,
+                    onToggleReader = onToggleReader,
+                    faviconFor = faviconFor,
                     onDeleteHistory = onDeleteHistory,
                     onOpenSystemDownloads = onOpenSystemDownloads,
                     onOpenUrl = { onNavigate(it) },
@@ -561,6 +592,8 @@ fun EtchedBrowserShell(
                     onSetSitePermission = onSetSitePermission,
                     onClearData = onClearData,
                     onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
+                    onImportBookmarks = onImportBookmarks,
+                    onExportBookmarks = onExportBookmarks,
                     onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },
                     onOpenUrl = {
                         overlay = EtchedOverlay.NONE

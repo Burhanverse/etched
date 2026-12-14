@@ -528,6 +528,10 @@ class GeckoEngine(
         _blockedRequests.value = current + (tabId to updated)
     }
 
+    override fun toggleReaderMode() {
+        runCatching { shieldPort?.postMessage(JSONObject().put("type", "reader")) }
+    }
+
     private fun installBuiltInShield(rt: GeckoRuntime) {
         runCatching {
             rt.webExtensionController

@@ -52,6 +52,9 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
@@ -64,13 +67,19 @@ import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
-/** One site per host, bookmarks first, then most recent history. */
+/**
+ * One site per host: pinned first (pin order), then bookmarks, then most recent history.
+ * Hosts the user removed are skipped unless pinned.
+ */
 internal fun startPageShortcuts(
     bookmarks: List<BookmarkRecord>,
     history: List<HistoryRecord>,
     max: Int = 8,
+    pinned: List<String> = emptyList(),
+    hiddenHosts: Set<String> = emptySet(),
 ): List<Pair<String, String>> =
-    (bookmarks.map { it.url } + history.map { it.url })
+    (pinned + (bookmarks.map { it.url } + history.map { it.url })
+        .filter { UrlParser.displayHost(it) !in hiddenHosts })
         .filter { it.startsWith("http") }
         .distinctBy { UrlParser.displayHost(it) }
         .take(max)
@@ -84,6 +93,12 @@ fun StartPage(
     bookmarks: List<BookmarkRecord> = emptyList(),
     history: List<HistoryRecord> = emptyList(),
     closedTabs: List<ClosedTabRecord> = emptyList(),
+    pinnedShortcuts: List<String> = emptyList(),
+    hiddenShortcutHosts: Set<String> = emptySet(),
+    faviconFor: (String) -> android.graphics.Bitmap? = { null },
+    onTogglePinShortcut: (String) -> Unit = {},
+    onRemoveShortcut: (String) -> Unit = {},
+    onRestoreShortcuts: () -> Unit = {},
     onOpenOmnibox: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
@@ -91,7 +106,9 @@ fun StartPage(
     modifier: Modifier = Modifier,
 ) {
     val hazeState = rememberHazeState()
-    val shortcuts = remember(bookmarks, history) { startPageShortcuts(bookmarks, history) }
+    val shortcuts = remember(bookmarks, history, pinnedShortcuts, hiddenShortcutHosts) {
+        startPageShortcuts(bookmarks, history, pinned = pinnedShortcuts, hiddenHosts = hiddenShortcutHosts)
+    }
     val recentClosed = remember(closedTabs) {
         closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }.take(3)
     }
@@ -194,16 +211,27 @@ fun StartPage(
 
             if (!isPrivate && shortcuts.isNotEmpty()) {
                 Spacer(Modifier.height(28.dp))
-                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Shortcuts") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { EtchedSectionLabel("Shortcuts") }
+                    if (hiddenShortcutHosts.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = onRestoreShortcuts) {
+                            Text("Restore removed", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 shortcuts.chunked(4).forEach { row ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         row.forEach { (url, host) ->
                             StartShortcut(
                                 host = host,
+                                icon = faviconFor(url),
+                                pinned = url in pinnedShortcuts,
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,
                                 onClick = { onOpenUrl(url) },
+                                onTogglePin = { onTogglePinShortcut(url) },
+                                onRemove = { onRemoveShortcut(url) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -262,33 +290,89 @@ fun StartPage(
     }
 }
 
+/** Site icon if loaded, otherwise the host's first letter. */
+@Composable
+internal fun SiteIcon(host: String, icon: android.graphics.Bitmap?, size: androidx.compose.ui.unit.Dp) {
+    if (icon != null && !icon.isRecycled) {
+        Image(
+            bitmap = icon.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.size(size).clip(RoundedCornerShape(size / 4)),
+        )
+    } else {
+        Text(
+            host.firstOrNull()?.uppercase() ?: "?",
+            style = if (size >= 28.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StartShortcut(
     host: String,
+    icon: android.graphics.Bitmap?,
+    pinned: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState,
     glassEnabled: Boolean,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(
         modifier = modifier
-            .etchedClickable(RoundedCornerShape(16.dp), onClick = onClick)
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClickLabel = "Open $host",
+                onLongClickLabel = "Shortcut options",
+                onLongClick = {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
+                onClick = onClick,
+            )
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            shape = RoundedCornerShape(18.dp),
-            blurRadius = 28.dp,
-            modifier = Modifier.size(56.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    host.firstOrNull()?.uppercase() ?: "?",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+        Box {
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = RoundedCornerShape(18.dp),
+                blurRadius = 28.dp,
+                modifier = Modifier.size(56.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SiteIcon(host, icon, 32.dp)
+                }
+            }
+            if (pinned) {
+                SolarIcon(
+                    SolarIcons.OUTLINE_PIN,
+                    "Pinned",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).size(14.dp),
+                )
+            }
+            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (pinned) "Unpin" else "Pin to front") },
+                    onClick = {
+                        menuOpen = false
+                        onTogglePin()
+                    },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menuOpen = false
+                        onRemove()
+                    },
                 )
             }
         }

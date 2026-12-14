@@ -34,7 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import com.etched.browser.browser.BgExecutors
+import com.etched.browser.browser.BookmarksHtml
+import com.etched.browser.browser.FaviconStore
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.DownloadStore
@@ -59,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var engine: GeckoEngine
     private lateinit var tabStore: TabStore
     private lateinit var thumbnailStore: ThumbnailStore
+    private lateinit var faviconStore: FaviconStore
     private lateinit var downloadStore: DownloadStore
     private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
@@ -79,6 +84,42 @@ class MainActivity : ComponentActivity() {
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
+
+    private val exportBookmarksLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+            if (uri != null) exportBookmarksTo(uri)
+        }
+    private val importBookmarksLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importBookmarksFrom(uri)
+        }
+
+    private fun exportBookmarksTo(uri: Uri) {
+        BgExecutors.io.execute {
+            val ok = runCatching {
+                val html = BookmarksHtml.export(placesDb.listBookmarks())
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(html.toByteArray()) }
+            }.isSuccess
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Bookmarks exported" else "Export failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun importBookmarksFrom(uri: Uri) {
+        BgExecutors.io.execute {
+            val added = runCatching {
+                val html = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                placesDb.importBookmarks(BookmarksHtml.parse(html))
+            }.getOrNull()
+            val updated = placesDb.listBookmarks()
+            runOnUiThread {
+                bookmarksState = updated
+                val msg = if (added == null) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,6 +150,7 @@ class MainActivity : ComponentActivity() {
         MediaPlaybackService.onStopPlayback = { engine.media.stop() }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
+        faviconStore = FaviconStore(cacheDir)
         downloadStore = DownloadStore(filesDir)
         filterRuleStore = FilterRuleStore(applicationContext, filesDir)
         filterRuleStore.loadAsync { compiled ->
@@ -183,6 +225,7 @@ class MainActivity : ComponentActivity() {
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
+            val faviconsMap by faviconStore.icons.collectAsState()
 
             LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, mediaState?.title, settings.backgroundAudioEnabled) {
                 val ms = mediaState
@@ -242,6 +285,18 @@ class MainActivity : ComponentActivity() {
                 pillBackdropSnapshot = pillBackdropSnapshot,
                 overlayBackdropArgb = overlayBackdropArgb,
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
+                // Reading faviconsMap subscribes the caller, so icons appear once loaded.
+                faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
+                onToggleReader = { engine.toggleReaderMode() },
+                onImportBookmarks = { importBookmarksLauncher.launch(arrayOf("text/html", "text/plain", "application/octet-stream")) },
+                onExportBookmarks = { exportBookmarksLauncher.launch("bookmarks.html") },
+                onSetBookmarkFolder = { url, folder ->
+                    BgExecutors.io.execute {
+                        placesDb.setBookmarkFolder(url, folder)
+                        val updated = placesDb.listBookmarks()
+                        runOnUiThread { bookmarksState = updated }
+                    }
+                },
                 onCaptureOverlaySnapshot = {
                     captureOverlayAndThumbnail()
                     thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
