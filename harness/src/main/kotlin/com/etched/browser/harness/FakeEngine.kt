@@ -11,6 +11,10 @@ import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.SitePermissionPrompt
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.SitePermissionsController
 import com.etched.browser.engineapi.StorageClearController
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
@@ -86,7 +90,20 @@ class FakeEngine : BrowserEngine {
     override val settings: EngineSettingsController = object : EngineSettingsController {
         override fun setTrackingProtection(level: TrackingProtectionLevel) {}
         override fun setHttpsOnly(enabled: Boolean) {}
+        override fun setGlobalPrivacyControl(enabled: Boolean) {}
         override fun setDarkThemePreference(dark: Boolean?) {}
+        override fun setTextZoomPercent(percent: Int) {}
+    }
+
+    override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
+        private val _perms = MutableStateFlow<List<SitePermissionRecord>>(emptyList())
+        override val pendingPrompt: StateFlow<SitePermissionPrompt?> = MutableStateFlow(null)
+        override val permissions: StateFlow<List<SitePermissionRecord>> = _perms.asStateFlow()
+        override fun refresh() {}
+        override fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean) {
+            _perms.value = _perms.value.filterNot { it.origin == origin && it.type == type } +
+                SitePermissionRecord(origin, type, allowed)
+        }
     }
 
     override fun start(onReady: () -> Unit) {

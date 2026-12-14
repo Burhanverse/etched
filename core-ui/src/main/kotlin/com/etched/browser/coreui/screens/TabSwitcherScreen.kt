@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,6 +90,7 @@ fun TabSwitcherScreen(
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onTogglePinTab: (String) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
     onReopenClosed: (String) -> Unit,
@@ -100,7 +100,7 @@ fun TabSwitcherScreen(
     onChangeLayout: (TabLayoutMode) -> Unit = {},
     onCloseSwitcher: () -> Unit,
 ) {
-    val hazeState: HazeState? = null
+    val hazeState = rememberHazeState()
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
@@ -367,6 +367,7 @@ fun TabSwitcherScreen(
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
                                     onClose = { onCloseTab(tab.id) },
+                                    onTogglePin = { onTogglePinTab(tab.id) },
                                 )
                             }
                         }
@@ -423,6 +424,7 @@ fun TabSwitcherScreen(
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
+                                        onTogglePin = { onTogglePinTab(tab.id) },
                                     )
                                 }
                             }
@@ -433,30 +435,37 @@ fun TabSwitcherScreen(
 
             // Bottom Dock: 64dp tall, 32dp radius glass pill [Private Toggle] [Search Tabs] [+]
             val dockShape = RoundedCornerShape(32.dp)
-            Row(
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                glassIntensity = glassIntensity,
+                shape = dockShape,
+                blurRadius = 38.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .height(64.dp)
-                    .clip(dockShape)
-                    .background(if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), dockShape)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(64.dp),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
-                            privateFilter = !privateFilter
-                        }
-                        .then(
-                            if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
-                            else Modifier,
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
+                                else Modifier,
+                            )
+                            .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
+                                privateFilter = !privateFilter
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                     SolarIcon(
                         SolarIcons.PRIVATE,
                         "Toggle Private Tabs",
@@ -507,16 +516,17 @@ fun TabSwitcherScreen(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(
-                        SolarIcons.ADD,
-                        "New Tab",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
+                        SolarIcon(
+                            SolarIcons.ADD,
+                            "New Tab",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
-        }
+    }
     }
     if (privateFilter) {
         EtchedTheme(settings = settings, isPrivate = true, syncSystemBars = true, content = content)
@@ -621,6 +631,7 @@ private fun TabCard(
     glassEnabled: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    onTogglePin: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(20.dp)
 
@@ -629,10 +640,9 @@ private fun TabCard(
         glassEnabled = glassEnabled,
         shape = shape,
         blurRadius = 36.dp,
-        elevated = isSelected,
-        modifier = Modifier
-            .fillMaxWidth()
-            .etchedClickable(shape, onClick = onSelect),
+        elevated = true,
+        innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -658,6 +668,23 @@ private fun TabCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .etchedClickable(
+                            CircleShape,
+                            onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
+                            onClick = onTogglePin,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        SolarIcons.OUTLINE_PIN,
+                        if (tab.pinned) "Unpin tab" else "Pin tab",
+                        tint = if (tab.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)

@@ -97,6 +97,7 @@ class HarnessActivity : ComponentActivity() {
             val archivedTabs by tabManager.archivedTabs.collectAsState()
             val undoTab by tabManager.undoBannerTab.collectAsState()
             val extensions by engine.extensions.extensions.collectAsState()
+            val sitePermissions by engine.sitePermissions.permissions.collectAsState()
 
             val currentState = (selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")).copy(
                 url = "https://encyclopedia.example/article/printing-press",
@@ -128,6 +129,11 @@ class HarnessActivity : ComponentActivity() {
                     downloads = listOf(DownloadRecord("1", "sample.xpi", "https://encyclopedia.example/sample.xpi", 42_000L, true)),
                     extensions = extensions,
                     pendingExtensionPrompt = null,
+                    sitePermissions = sitePermissions,
+                    pendingSitePermissionPrompt = null,
+                    onSetSitePermission = { origin, type, allowed ->
+                        engine.sitePermissions.setPermission(origin, type, allowed)
+                    },
                     activePopupTitle = null,
                     coldStartThumb = null,
                     showColdStartThumb = false,
@@ -136,10 +142,11 @@ class HarnessActivity : ComponentActivity() {
                     onCaptureOverlaySnapshot = {},
                     onSelectTab = { tabManager.selectTab(it) },
                     onCloseTab = { tabManager.closeTab(it) },
+                    onTogglePinTab = { tabManager.togglePinTab(it) },
                     onUndoClose = { tabManager.undoLastClose() },
                     onReopenClosed = { tabManager.reopenClosedTab(it) },
                     onRestoreArchived = { tabManager.restoreArchivedTab(it) },
-                    onNewTab = { tabManager.openNewTab("about:blank", it) },
+                    onNewTab = { tabManager.openNewTab(tabManager.defaultNewTabUrl(), it) },
                     onNavigate = { tabManager.navigateCurrent(it) },
                     onBack = {},
                     onForward = {},
@@ -151,7 +158,7 @@ class HarnessActivity : ComponentActivity() {
                     onClearFind = {},
                     onToggleDesktop = { tabManager.currentSession()?.setDesktopMode(it) },
                     onUpdateSettings = { settingsStore.update(it) },
-                    onClearData = {},
+                    onClearData = { _, _ -> },
                     onInstallUBlock = { cb -> engine.extensions.installUBlockOrigin(cb) },
                     onInstallExtensionUrl = { u, cb -> engine.extensions.installFromUrl(u, cb) },
                     onSetExtensionEnabled = { id, en -> engine.extensions.setEnabled(id, en) },

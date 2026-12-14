@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.coreui.R
@@ -105,63 +105,50 @@ fun AboutScreen(
         am?.memoryClass ?: 0
     }
 
-    SettingsPageScaffold(title = "About Etched", glassEnabled = glassEnabled, onBack = onBack) {
-        // Header card
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.ic_etched_logo),
-                    contentDescription = "Etched",
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.size(64.dp),
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Etched",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        text = "Version ${aboutInfo.versionName} (${aboutInfo.versionCode}) · ${aboutInfo.buildType}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = "commit ${aboutInfo.commitHash}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = scheme.onPrimaryContainer,
-                        )
-                    }
-                }
-            }
+    SettingsPageScaffold(title = "About", glassEnabled = glassEnabled, onBack = onBack) {
+        // Minimalist centered identity header
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_etched_logo),
+                contentDescription = "Etched",
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.size(68.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Etched",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "v${aboutInfo.versionName} (${aboutInfo.versionCode}) · ${aboutInfo.buildType} · ${aboutInfo.commitHash}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
 
-        // Engine card
+        // Engine & Device in two clean minimalist cards
         SettingsGlassCard(glassEnabled = glassEnabled) {
             SettingsSectionHeader("Engine")
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             AboutKeyValue("GeckoView", aboutInfo.geckoViewVersion)
-            AboutKeyValue("Gecko / Firefox compat", "Firefox ${aboutInfo.firefoxCompatVersion} (Lite)")
-            AboutKeyValue("WebExtensions API", "${aboutInfo.extensionsApiStatus} · $extensionCount installed")
+            AboutKeyValue("Firefox compat", "Firefox ${aboutInfo.firefoxCompatVersion} (Lite)")
+            AboutKeyValue("WebExtensions", "${aboutInfo.extensionsApiStatus} · $extensionCount installed")
         }
 
-        // Device and diagnostics card
         SettingsGlassCard(glassEnabled = glassEnabled) {
             SettingsSectionHeader("Device & Diagnostics")
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             AboutKeyValue("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            AboutKeyValue("Primary ABI", abi)
-            AboutKeyValue("Web runtime", "Independent of system WebView (GeckoView)")
-            AboutKeyValue("App memory class", "${memoryMb} MB")
-            Spacer(Modifier.height(12.dp))
+            AboutKeyValue("ABI", abi)
+            AboutKeyValue("Runtime", "Independent of system WebView")
+            AboutKeyValue("Memory class", "${memoryMb} MB")
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
                     val report = buildString {
@@ -182,12 +169,11 @@ fun AboutScreen(
             }
         }
 
-        // What's new & Open-source licenses (from bundled assets)
         SettingsGlassCard(glassEnabled = glassEnabled) {
             SettingsNavRow(
                 icon = SolarIcons.SUN,
                 title = "What's new",
-                summary = "Changelog for v${aboutInfo.versionName} and earlier",
+                summary = "Changelog for v${aboutInfo.versionName}",
                 onClick = { subPage = AboutSubPage.CHANGELOG },
             )
             SettingsNavRow(
@@ -196,23 +182,6 @@ fun AboutScreen(
                 summary = "GPL-3.0, GeckoView MPL-2.0, Solar Icons CC BY 4.0",
                 onClick = { subPage = AboutSubPage.LICENSES },
             )
-        }
-
-        // Privacy statement
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Privacy")
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Etched collects zero telemetry, zero analytics, and zero sponsored content. All browsing data stays on your device in local app storage (tabs.json, closed.json, archive.json, etched_places.db, and WebP thumbnails).",
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-
-        // Links
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Links")
-            Spacer(Modifier.height(6.dp))
             SettingsNavRow(
                 icon = SolarIcons.GLOBE,
                 title = "Source repository",
@@ -220,25 +189,24 @@ fun AboutScreen(
                 onClick = { onOpenUrl("https://github.com/burhancodes/etched") },
             )
             SettingsNavRow(
-                icon = SolarIcons.SHIELD,
+                icon = SolarIcons.BROKEN_SHIELD,
                 title = "Issue tracker",
                 summary = "github.com/burhancodes/etched/issues",
                 onClick = { onOpenUrl("https://github.com/burhancodes/etched/issues") },
             )
         }
 
-        // Legal & Credits
         SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Legal & Credits")
-            Spacer(Modifier.height(8.dp))
+            SettingsSectionHeader("Privacy & Legal")
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Built on GeckoView. Etched is not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation.",
+                text = "Zero telemetry, zero analytics, zero sponsored content. All browsing data stays local (tabs.json, closed.json, archive.json, etched_places.db, WebP thumbnails).",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Credits: Mozilla GeckoView (MPL-2.0) · Solar Icons BoldDuotone & Linear by 480 Design (CC BY 4.0) · Haze (Apache-2.0) · AndroidX & Material 3 Expressive (Apache-2.0).",
+                text = "Built on GeckoView. Etched is not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation. Credits: GeckoView (MPL-2.0), Solar Icons by 480 Design (CC BY 4.0), Haze & AndroidX (Apache-2.0).",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -250,19 +218,19 @@ fun AboutScreen(
 private fun AboutKeyValue(label: String, value: String) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurface,
         )
     }

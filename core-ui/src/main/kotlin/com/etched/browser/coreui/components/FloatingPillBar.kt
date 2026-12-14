@@ -11,7 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +75,7 @@ fun FloatingPillBar(
     searchEngineName: String = "DuckDuckGo",
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
+    backdropSnapshot: android.graphics.Bitmap? = null,
     glassEnabled: Boolean,
     glassIntensity: Float = 0.78f,
     onOpenTabSwitcher: () -> Unit,
@@ -102,20 +101,19 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
-            showBorder = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedCombinedClickable(
-                    shape = CircleShape,
-                    onClick = onNewTab,
-                    onClickLabel = "New Tab",
-                ),
+            innerModifier = Modifier.etchedCombinedClickable(
+                shape = CircleShape,
+                onClick = onNewTab,
+                onClickLabel = "New Tab",
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
-                    icon = SolarIcons.ADD,
+                    icon = SolarIcons.OUTLINE_ADD,
                     contentDescription = "New Tab",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -221,12 +219,10 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 40.dp,
             elevated = true,
-            showBorder = true,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
+            innerModifier = Modifier
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -255,6 +251,9 @@ fun FloatingPillBar(
                     onClickLabel = "Search or enter URL",
                 )
                 .then(cometModifier),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -315,36 +314,33 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
-            showBorder = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedCombinedClickable(
-                    shape = CircleShape,
-                    onClick = onOpenTabSwitcher,
-                    onLongClick = onLongPressTabs,
-                    onClickLabel = "Open Tabs",
-                    onLongClickLabel = "Reopen closed tab",
-                ),
+            innerModifier = Modifier.etchedCombinedClickable(
+                shape = CircleShape,
+                onClick = onOpenTabSwitcher,
+                onLongClick = onLongPressTabs,
+                onClickLabel = "Open Tabs",
+                onLongClickLabel = "Reopen closed tab",
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val boxShape = RoundedCornerShape(6.dp)
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .border(1.75.dp, MaterialTheme.colorScheme.primary, boxShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = tabCount.coerceAtLeast(1).toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                SolarIcon(
+                    icon = SolarIcons.OUTLINE_TABS,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = tabCount.coerceAtLeast(1).toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
 
@@ -355,20 +351,19 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
-            showBorder = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedClickable(
-                    shape = CircleShape,
-                    onClickLabel = "Command sheet",
-                    onClick = onOpenMenu,
-                ),
+            innerModifier = Modifier.etchedClickable(
+                shape = CircleShape,
+                onClickLabel = "Command sheet",
+                onClick = onOpenMenu,
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
-                    icon = SolarIcons.MENU_VERTICAL,
+                    icon = SolarIcons.OUTLINE_MENU_VERTICAL,
                     contentDescription = "Command sheet",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),

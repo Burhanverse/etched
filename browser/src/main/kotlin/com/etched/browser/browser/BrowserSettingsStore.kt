@@ -22,6 +22,23 @@ enum class TabLayoutMode {
     LIST,
 }
 
+enum class ToolbarPosition {
+    BOTTOM,
+    TOP,
+}
+
+enum class NewTabBehavior {
+    START_PAGE,
+    BLANK,
+}
+
+enum class ClearTimeRange(val label: String, val windowMs: Long?) {
+    LAST_HOUR("Last hour", 3_600_000L),
+    LAST_24H("Last 24 hours", 86_400_000L),
+    LAST_7D("Last 7 days", 7 * 86_400_000L),
+    ALL_TIME("All time", null),
+}
+
 data class BrowserSettings(
     val accentIndex: Int = 0,
     val useMaterialYou: Boolean = true,
@@ -31,8 +48,23 @@ data class BrowserSettings(
     val tabLayout: TabLayoutMode = TabLayoutMode.STACK,
     val trackingProtection: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD,
     val httpsOnly: Boolean = false,
+    val gpcEnabled: Boolean = true,
+    val downloadLocation: String = "Downloads",
+    val downloadAskEachTime: Boolean = false,
     val searchEngineId: String = "ddg",
+    val searchSuggestionsEnabled: Boolean = true,
+    val customSearchName: String = "",
+    val customSearchUrlTemplate: String = "",
     val archiveAfterHours: Int = 24,
+    val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
+    val restoreTabsOnLaunch: Boolean = true,
+    val closedTabHistoryLimit: Int = 25,
+    val newTabBehavior: NewTabBehavior = NewTabBehavior.START_PAGE,
+    val undoCloseWindowSeconds: Int = 6,
+    val desktopByDefault: Boolean = false,
+    val forceDarkWeb: Boolean = false,
+    val textZoomPercent: Int = 100,
+    val showDebugOverlay: Boolean = false,
     val onboardingCompleted: Boolean = false,
 )
 
@@ -61,8 +93,27 @@ class BrowserSettingsStore(context: Context) {
             )
         }.getOrDefault(TrackingProtectionLevel.STANDARD),
         httpsOnly = prefs.getBoolean("https_only", false),
+        gpcEnabled = prefs.getBoolean("gpc_enabled", true),
+        downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
+        downloadAskEachTime = prefs.getBoolean("download_ask", false),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
+        searchSuggestionsEnabled = prefs.getBoolean("search_suggestions", true),
+        customSearchName = prefs.getString("custom_search_name", "") ?: "",
+        customSearchUrlTemplate = prefs.getString("custom_search_tpl", "") ?: "",
         archiveAfterHours = prefs.getInt("archive_hours", 24),
+        toolbarPosition = runCatching {
+            ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
+        }.getOrDefault(ToolbarPosition.BOTTOM),
+        restoreTabsOnLaunch = prefs.getBoolean("restore_launch", true),
+        closedTabHistoryLimit = prefs.getInt("closed_limit", 25),
+        newTabBehavior = runCatching {
+            NewTabBehavior.valueOf(prefs.getString("new_tab_behavior", NewTabBehavior.START_PAGE.name) ?: NewTabBehavior.START_PAGE.name)
+        }.getOrDefault(NewTabBehavior.START_PAGE),
+        undoCloseWindowSeconds = prefs.getInt("undo_seconds", 6),
+        desktopByDefault = prefs.getBoolean("desktop_default", false),
+        forceDarkWeb = prefs.getBoolean("force_dark_web", false),
+        textZoomPercent = prefs.getInt("text_zoom", 100),
+        showDebugOverlay = prefs.getBoolean("debug_overlay", false),
         onboardingCompleted = prefs.getBoolean("onboarding_done", false),
     )
 
@@ -78,8 +129,23 @@ class BrowserSettingsStore(context: Context) {
             .putString("tab_layout", next.tabLayout.name)
             .putString("tracking_protection", next.trackingProtection.name)
             .putBoolean("https_only", next.httpsOnly)
+            .putBoolean("gpc_enabled", next.gpcEnabled)
+            .putString("download_location", next.downloadLocation)
+            .putBoolean("download_ask", next.downloadAskEachTime)
             .putString("search_engine", next.searchEngineId)
+            .putBoolean("search_suggestions", next.searchSuggestionsEnabled)
+            .putString("custom_search_name", next.customSearchName)
+            .putString("custom_search_tpl", next.customSearchUrlTemplate)
             .putInt("archive_hours", next.archiveAfterHours)
+            .putString("toolbar_pos", next.toolbarPosition.name)
+            .putBoolean("restore_launch", next.restoreTabsOnLaunch)
+            .putInt("closed_limit", next.closedTabHistoryLimit)
+            .putString("new_tab_behavior", next.newTabBehavior.name)
+            .putInt("undo_seconds", next.undoCloseWindowSeconds)
+            .putBoolean("desktop_default", next.desktopByDefault)
+            .putBoolean("force_dark_web", next.forceDarkWeb)
+            .putInt("text_zoom", next.textZoomPercent)
+            .putBoolean("debug_overlay", next.showDebugOverlay)
             .putBoolean("onboarding_done", next.onboardingCompleted)
             .apply()
     }
