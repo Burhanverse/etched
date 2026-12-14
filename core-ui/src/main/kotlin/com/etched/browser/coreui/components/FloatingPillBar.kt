@@ -4,11 +4,14 @@
 package com.etched.browser.coreui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -32,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +51,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +62,7 @@ import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -123,6 +130,17 @@ fun FloatingPillBar(
         }
 
         // 2. Center: High-frost URL / Search Pill with nested initial badge + perimeter comet
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
+        val horizontalThresholdPx = with(density) { 42.dp.toPx() }
+        val verticalThresholdPx = with(density) { 30.dp.toPx() }
+        val maxDragVisualX = with(density) { 18.dp.toPx() }
+        val maxDragVisualY = with(density) { 12.dp.toPx() }
+        val pillOffsetX = remember { Animatable(0f) }
+        val pillOffsetY = remember { Animatable(0f) }
+        val currentOnSwipeTab by rememberUpdatedState(onSwipeTab)
+        val currentOnOpenTabSwitcher by rememberUpdatedState(onOpenTabSwitcher)
+        val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -214,6 +232,61 @@ fun FloatingPillBar(
             source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
         }
 
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragX = 0f
+                            dragY = 0f
+                        },
+                        onDrag = { _, amount ->
+                            dragX += amount.x
+                            dragY += amount.y
+                            scope.launch {
+                                if (abs(dragX) >= abs(dragY)) {
+                                    pillOffsetX.snapTo((dragX * 0.22f).coerceIn(-maxDragVisualX, maxDragVisualX))
+                                    pillOffsetY.snapTo(0f)
+                                } else {
+                                    pillOffsetY.snapTo((dragY * 0.22f).coerceIn(-maxDragVisualY, maxDragVisualY))
+                                    pillOffsetX.snapTo(0f)
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            val dx = dragX
+                            val dy = dragY
+                            dragX = 0f
+                            dragY = 0f
+                            scope.launch {
+                                pillOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                            }
+                            scope.launch {
+                                pillOffsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                            }
+                            when {
+                                abs(dx) > horizontalThresholdPx && abs(dx) >= abs(dy) -> {
+                                    currentOnSwipeTab(if (dx < 0) 1 else -1)
+                                }
+                                dy < -verticalThresholdPx && abs(dy) > abs(dx) -> currentOnOpenTabSwitcher()
+                                dy > verticalThresholdPx && abs(dy) > abs(dx) -> currentOnOpenMenu()
+                            }
+                        },
+                        onDragCancel = {
+                            dragX = 0f
+                            dragY = 0f
+                            scope.launch {
+                                pillOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                            }
+                            scope.launch {
+                                pillOffsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                            }
+                        },
+                    )
+                },
+        ) {
         GlassSurface(
             hazeState = hazeState,
             glassEnabled = glassEnabled,
@@ -224,28 +297,6 @@ fun FloatingPillBar(
             blurRadius = 40.dp,
             elevated = true,
             innerModifier = Modifier
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDrag = { _, amount ->
-                            dragX += amount.x
-                            dragY += amount.y
-                        },
-                        onDragEnd = {
-                            val threshold = 70f
-                            when {
-                                abs(dragX) > threshold && abs(dragX) > abs(dragY) -> {
-                                    onSwipeTab(if (dragX < 0) 1 else -1)
-                                }
-                                dragY < -threshold -> onOpenTabSwitcher()
-                                dragY > threshold -> onOpenMenu()
-                            }
-                        },
-                    )
-                }
                 .etchedCombinedClickable(
                     shape = CircleShape,
                     onClick = onOpenOmnibox,
@@ -253,10 +304,10 @@ fun FloatingPillBar(
                 )
                 .then(cometModifier),
             modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
+                .fillMaxSize()
                 .graphicsLayer {
-                    translationX = (dragX * 0.18f).coerceIn(-28f, 28f)
+                    translationX = pillOffsetX.value
+                    translationY = pillOffsetY.value
                 },
         ) {
             Row(
@@ -309,6 +360,7 @@ fun FloatingPillBar(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
         }
 
         // 3. Right-of-center: Tab Count Pill ([1])
