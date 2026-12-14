@@ -80,6 +80,25 @@ enum class ClearDataOption {
     SITE_SETTINGS,
 }
 
+enum class SitePermissionType(val label: String) {
+    CAMERA("Camera"),
+    MICROPHONE("Microphone"),
+    LOCATION("Location"),
+    NOTIFICATIONS("Notifications"),
+}
+
+data class SitePermissionRecord(
+    val origin: String,
+    val type: SitePermissionType,
+    val allowed: Boolean,
+)
+
+data class SitePermissionPrompt(
+    val origin: String,
+    val types: List<SitePermissionType>,
+    val onResult: (allow: Boolean) -> Unit,
+)
+
 data class BookmarkRecord(
     val url: String,
     val title: String,
@@ -120,5 +139,12 @@ data class SearchEngine(
 
         fun byId(id: String): SearchEngine =
             BUILT_IN.firstOrNull { it.id == id } ?: BUILT_IN.first()
+
+        fun resolve(id: String, customName: String, customUrlTemplate: String): SearchEngine {
+            if (id == "custom" && customUrlTemplate.contains("{q}")) {
+                return SearchEngine("custom", customName.ifBlank { "Custom" }, customUrlTemplate)
+            }
+            return byId(id)
+        }
     }
 }

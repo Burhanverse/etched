@@ -83,6 +83,17 @@ interface EngineSettingsController {
     fun setGlobalPrivacyControl(enabled: Boolean)
 
     fun setDarkThemePreference(dark: Boolean?)
+
+    fun setTextZoomPercent(percent: Int)
+}
+
+interface SitePermissionsController {
+    val pendingPrompt: StateFlow<SitePermissionPrompt?>
+    val permissions: StateFlow<List<SitePermissionRecord>>
+
+    fun refresh()
+
+    fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean)
 }
 
 interface BrowserEngine {
@@ -90,6 +101,7 @@ interface BrowserEngine {
     val extensions: ExtensionsController
     val storage: StorageClearController
     val settings: EngineSettingsController
+    val sitePermissions: SitePermissionsController
 
     fun start(onReady: () -> Unit)
 

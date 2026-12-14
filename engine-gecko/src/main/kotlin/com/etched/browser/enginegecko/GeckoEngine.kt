@@ -14,9 +14,16 @@ import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.SitePermissionPrompt
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.SitePermissionsController
 import com.etched.browser.engineapi.StorageClearController
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.Autofill
 import org.mozilla.geckoview.ContentBlocking
@@ -72,6 +79,39 @@ class GeckoEngine(
     override val isStarted: Boolean
         get() = runtime != null
 
+    private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
+    private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
+    private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
+
+    override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
+        override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
+        override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
+
+        override fun refresh() {
+            _sitePermissions.value = readSavedPermissions()
+        }
+
+        override fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean) {
+            val host = UrlParser.displayHost(origin).ifBlank { origin }
+            permPrefs.edit().putBoolean("${host}|${type.name}", allowed).apply()
+            _sitePermissions.value = readSavedPermissions()
+        }
+    }
+
+    private fun readSavedPermissions(): List<SitePermissionRecord> =
+        permPrefs.all.mapNotNull { (key, value) ->
+            val parts = key.split('|')
+            if (parts.size != 2 || value !is Boolean) return@mapNotNull null
+            val type = runCatching { SitePermissionType.valueOf(parts[1]) }.getOrNull() ?: return@mapNotNull null
+            SitePermissionRecord(parts[0], type, value)
+        }.sortedBy { it.origin }
+
+    private fun lookupSavedPermission(origin: String, type: SitePermissionType): Boolean? {
+        val host = UrlParser.displayHost(origin).ifBlank { origin }
+        val key = "${host}|${type.name}"
+        return if (permPrefs.contains(key)) permPrefs.getBoolean(key, false) else null
+    }
+
     override val extensions: ExtensionsController
         get() = extensionsManager
 
@@ -125,6 +165,12 @@ class GeckoEngine(
                 false -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 null -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
             }
+        }
+
+        override fun setTextZoomPercent(percent: Int) {
+            val rt = runtime ?: return
+            rt.settings.setAutomaticFontSizeAdjustment(percent == 100)
+            rt.settings.setFontSizeFactor((percent.coerceIn(75, 200)) / 100f)
         }
     }
 
@@ -224,7 +270,26 @@ class GeckoEngine(
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
-        return GeckoSessionWrapper(tabId, isPrivate, rt, listener, autofillViewProvider = { geckoView })
+        return GeckoSessionWrapper(
+            tabId = tabId,
+            isPrivate = isPrivate,
+            runtime = rt,
+            listener = listener,
+            autofillViewProvider = { geckoView },
+            permissionHandler = { origin, types, onDecision ->
+                val host = UrlParser.displayHost(origin).ifBlank { origin }
+                val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
+                if (cached.size == types.size) {
+                    onDecision(cached.all { it.second })
+                } else {
+                    _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
+                        _pendingPermPrompt.value = null
+                        types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
+                        onDecision(allow)
+                    }
+                }
+            },
+        )
     }
 
     override fun attachSession(session: EngineTabSession?) {
@@ -282,6 +347,7 @@ private class GeckoSessionWrapper(
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
+    private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -466,6 +532,49 @@ private class GeckoSessionWrapper(
             override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
                 val view = autofillViewProvider() ?: return
                 view.context.getSystemService(AutofillManager::class.java)?.notifyViewExited(view, data.id)
+            }
+        }
+
+        session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission,
+            ): GeckoResult<Int> {
+                val type = when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> SitePermissionType.LOCATION
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> SitePermissionType.NOTIFICATIONS
+                    else -> return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                }
+                val result = GeckoResult<Int>()
+                permissionHandler(perm.uri, listOf(type)) { allow ->
+                    val valInt = if (allow) {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                    } else {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    }
+                    result.complete(valInt)
+                }
+                return result
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession,
+                uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback,
+            ) {
+                val types = ArrayList<SitePermissionType>()
+                if (!video.isNullOrEmpty()) types.add(SitePermissionType.CAMERA)
+                if (!audio.isNullOrEmpty()) types.add(SitePermissionType.MICROPHONE)
+                if (types.isEmpty()) {
+                    callback.reject()
+                    return
+                }
+                permissionHandler(uri, types) { allow ->
+                    if (allow) callback.grant(video?.firstOrNull(), audio?.firstOrNull())
+                    else callback.reject()
+                }
             }
         }
     }

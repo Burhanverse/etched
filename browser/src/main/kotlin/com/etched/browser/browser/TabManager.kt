@@ -71,8 +71,8 @@ class TabManager(
         BgExecutors.io.execute {
             Trace.beginSection("etched.tab.restore")
             val snap = store.readSnapshot()
-            val tabs = if (snap.tabs.isEmpty()) {
-                listOf(newRecord("https://example.org", "Example", isPrivate = false))
+            val tabs = if (!settings.state.value.restoreTabsOnLaunch || snap.tabs.isEmpty()) {
+                listOf(newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false))
             } else {
                 snap.tabs
             }
@@ -82,7 +82,7 @@ class TabManager(
             mainHandler.post {
                 _tabs.value = tabs
                 _selectedTabId.value = selectedId
-                _closedTabs.value = snap.closed
+                _closedTabs.value = snap.closed.takeLast(settings.state.value.closedTabHistoryLimit)
                 _archivedTabs.value = snap.archived
                 val map = HashMap<String, TabRuntimeState>(tabs.size)
                 for (t in tabs) {
@@ -127,9 +127,9 @@ class TabManager(
         engine.setTabActiveForExtensions(session, true)
     }
 
-    fun openNewTab(url: String = "about:blank", isPrivate: Boolean = false): String {
-        val parsed = if (url == "about:blank") url else UrlParser.parseOrSearch(url, currentSearchEngine())
-        val rec = newRecord(parsed, if (parsed == "about:blank") "New Tab" else UrlParser.displayHost(parsed), isPrivate)
+    fun openNewTab(url: String = defaultNewTabUrl(), isPrivate: Boolean = false): String {
+        val parsed = if (url == "about:blank" || url == "about:empty") url else UrlParser.parseOrSearch(url, currentSearchEngine())
+        val rec = newRecord(parsed, if (parsed.startsWith("about:")) "New Tab" else UrlParser.displayHost(parsed), isPrivate)
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
             rec.id to TabRuntimeState(
@@ -195,7 +195,8 @@ class TabManager(
         val r = Runnable { finalizeClose(tabId) }
         pendingCloses[tabId] = PendingClose(rec, live, latestStates[tabId], r)
         _undoBannerTab.value = rec
-        mainHandler.postDelayed(r, UNDO_WINDOW_MS)
+        val delayMs = settings.state.value.undoCloseWindowSeconds.coerceAtLeast(1) * 1000L
+        mainHandler.postDelayed(r, delayMs)
         schedulePersistTabs()
     }
 
@@ -280,7 +281,8 @@ class TabManager(
         pending.session?.close()
 
         val entry = ClosedTabRecord(pending.record, stateStr, System.currentTimeMillis())
-        val updated = (_closedTabs.value + entry).takeLast(TabStore.MAX_CLOSED)
+        val cap = settings.state.value.closedTabHistoryLimit.coerceIn(5, TabStore.MAX_CLOSED)
+        val updated = (_closedTabs.value + entry).takeLast(cap)
         _closedTabs.value = updated
         persistClosedAsync()
     }
@@ -331,6 +333,9 @@ class TabManager(
 
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
         val session = engine.createSession(rec.id, rec.isPrivate, this)
+        if (settings.state.value.desktopByDefault) {
+            session.setDesktopMode(true)
+        }
         val cached = latestStates[rec.id]
         if (cached != null) {
             session.restoreState(cached)
@@ -341,7 +346,7 @@ class TabManager(
                     if (diskState != null) {
                         latestStates[rec.id] = diskState
                         session.restoreState(diskState)
-                    } else if (rec.url != "about:blank") {
+                    } else if (!rec.url.startsWith("about:")) {
                         session.load(rec.url)
                     }
                 }
@@ -388,8 +393,15 @@ class TabManager(
         onDownload(url, fileName, totalBytes)
     }
 
-    private fun currentSearchEngine(): SearchEngine =
-        SearchEngine.byId(settings.state.value.searchEngineId)
+    private fun currentSearchEngine(): SearchEngine {
+        val s = settings.state.value
+        return SearchEngine.resolve(s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate)
+    }
+
+    fun defaultNewTabUrl(): String = when (settings.state.value.newTabBehavior) {
+        NewTabBehavior.START_PAGE -> "about:blank"
+        NewTabBehavior.BLANK -> "about:empty"
+    }
 
     private fun schedulePersistTabs() {
         persistRunnable?.let { mainHandler.removeCallbacks(it) }

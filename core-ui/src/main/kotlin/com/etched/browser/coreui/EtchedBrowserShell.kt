@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.screens.ClearDataScreen
@@ -78,6 +80,9 @@ import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.SitePermissionPrompt
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
 
@@ -113,6 +118,9 @@ fun EtchedBrowserShell(
     downloads: List<DownloadRecord>,
     extensions: List<ExtensionInfo>,
     pendingExtensionPrompt: ExtensionInstallPrompt?,
+    sitePermissions: List<SitePermissionRecord> = emptyList(),
+    pendingSitePermissionPrompt: SitePermissionPrompt? = null,
+    onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     activePopupTitle: String?,
     coldStartThumb: Bitmap?,
     showColdStartThumb: Boolean,
@@ -145,7 +153,7 @@ fun EtchedBrowserShell(
     onClearFind: () -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onClearData: (Set<ClearDataOption>) -> Unit,
+    onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetExtensionEnabled: (String, Boolean) -> Unit,
@@ -169,6 +177,12 @@ fun EtchedBrowserShell(
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val isStartPage = currentState.url == "about:blank"
+    val isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP
+    val resolvedSearchEngine = SearchEngine.resolve(
+        settings.searchEngineId,
+        settings.customSearchName,
+        settings.customSearchUrlTemplate,
+    )
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
 
@@ -264,7 +278,7 @@ fun EtchedBrowserShell(
                 }
             }
 
-            // Floating Glass Pill
+            // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
             if (overlay == EtchedOverlay.NONE) {
                 FloatingPillBar(
                     url = currentState.url,
@@ -273,7 +287,7 @@ fun EtchedBrowserShell(
                     isLoading = currentState.isLoading,
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
-                    searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
+                    searchEngineName = resolvedSearchEngine.name,
                     hazeState = null,
                     hasHazeSource = false,
                     glassEnabled = settings.glassEnabled,
@@ -301,8 +315,30 @@ fun EtchedBrowserShell(
                             onSelectTab(activeTabs[next].id)
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier
+                        .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
+                        .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier),
                 )
+            }
+
+            if (settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {
+                val rt = Runtime.getRuntime()
+                val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = if (isTopToolbar) 72.dp else 8.dp, end = 12.dp),
+                ) {
+                    Text(
+                        text = "Tabs: ${tabs.size} · SurfaceView · ${usedMb}MB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
@@ -315,8 +351,9 @@ fun EtchedBrowserShell(
             ) {
                 OmniboxOverlay(
                     initialUrl = currentState.url,
-                    searchEngine = SearchEngine.byId(settings.searchEngineId),
+                    searchEngine = resolvedSearchEngine,
                     historySuggestions = history,
+                    suggestionsEnabled = settings.searchSuggestionsEnabled,
                     snapshot = overlaySnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
@@ -428,6 +465,7 @@ fun EtchedBrowserShell(
                     extensionCount = extensions.size,
                     extensions = extensions,
                     downloads = downloads,
+                    sitePermissions = sitePermissions,
                     archivedCount = archivedTabs.size,
                     aboutInfo = aboutInfo,
                     initialPage = initialSettingsPage,
@@ -439,6 +477,7 @@ fun EtchedBrowserShell(
                     },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                     onInstallUBlock = onInstallUBlock,
+                    onSetSitePermission = onSetSitePermission,
                     onClearData = onClearData,
                     onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
                     onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },
@@ -464,9 +503,11 @@ fun EtchedBrowserShell(
                 )
                 EtchedOverlay.SITE_PANEL -> SitePanelSheet(
                     state = currentState,
+                    sitePermissions = sitePermissions,
                     glassEnabled = settings.glassEnabled,
+                    onSetPermission = onSetSitePermission,
                     onClearSiteData = {
-                        onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA))
+                        onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
                         overlay = EtchedOverlay.NONE
                     },
                     onBack = { overlay = EtchedOverlay.NONE },
@@ -474,7 +515,7 @@ fun EtchedBrowserShell(
                 EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
                     glassEnabled = settings.glassEnabled,
                     onClear = { opts ->
-                        onClearData(opts)
+                        onClearData(opts, ClearTimeRange.ALL_TIME)
                         overlay = EtchedOverlay.SETTINGS
                     },
                     onBack = { overlay = EtchedOverlay.SETTINGS },
@@ -522,6 +563,21 @@ fun EtchedBrowserShell(
 
             if (pendingExtensionPrompt != null) {
                 ExtensionInstallPromptDialog(prompt = pendingExtensionPrompt)
+            }
+
+            if (pendingSitePermissionPrompt != null) {
+                val permNames = pendingSitePermissionPrompt.types.joinToString(" & ") { it.label }
+                AlertDialog(
+                    onDismissRequest = { pendingSitePermissionPrompt.onResult(false) },
+                    title = { Text("Allow ${pendingSitePermissionPrompt.origin}?") },
+                    text = { Text("This site is requesting access to: $permNames.") },
+                    confirmButton = {
+                        Button(onClick = { pendingSitePermissionPrompt.onResult(true) }) { Text("Allow") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingSitePermissionPrompt.onResult(false) }) { Text("Block") }
+                    },
+                )
             }
 
             if (pendingDownloadFileName != null) {

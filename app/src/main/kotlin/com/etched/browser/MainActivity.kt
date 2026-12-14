@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.DownloadStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.TabManager
@@ -154,6 +155,8 @@ class MainActivity : ComponentActivity() {
             val undoTab by tabManager.undoBannerTab.collectAsState()
             val extensions by engine.extensions.extensions.collectAsState()
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
+            val sitePermissions by engine.sitePermissions.permissions.collectAsState()
+            val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
 
@@ -184,6 +187,11 @@ class MainActivity : ComponentActivity() {
                 downloads = downloadsState,
                 extensions = extensions,
                 pendingExtensionPrompt = pendingPrompt,
+                sitePermissions = sitePermissions,
+                pendingSitePermissionPrompt = pendingPermPrompt,
+                onSetSitePermission = { origin, type, allowed ->
+                    engine.sitePermissions.setPermission(origin, type, allowed)
+                },
                 activePopupTitle = popupTitle,
                 coldStartThumb = coldStartThumb,
                 showColdStartThumb = showColdStartThumb,
@@ -203,7 +211,7 @@ class MainActivity : ComponentActivity() {
                 onUndoClose = { tabManager.undoLastClose() },
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
                 onRestoreArchived = { tabManager.restoreArchivedTab(it) },
-                onNewTab = { priv -> tabManager.openNewTab("about:blank", priv) },
+                onNewTab = { priv -> tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv) },
                 onNavigate = { tabManager.navigateCurrent(it) },
                 onBack = { tabManager.currentSession()?.goBack() },
                 onForward = { tabManager.currentSession()?.goForward() },
@@ -271,12 +279,18 @@ class MainActivity : ComponentActivity() {
                     settingsStore.update(transform)
                     applyEngineSettings()
                 },
-                onClearData = { opts ->
+                onClearData = { opts, range ->
                     engine.storage.clear(opts) {
                         if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
                             BgExecutors.io.execute {
-                                placesDb.clearHistory()
-                                runOnUiThread { historyState = emptyList() }
+                                val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
+                                if (cutoff == null) {
+                                    placesDb.clearHistory()
+                                } else {
+                                    placesDb.clearHistorySince(cutoff)
+                                }
+                                val remaining = placesDb.listHistory(50)
+                                runOnUiThread { historyState = remaining }
                             }
                         }
                     }
@@ -362,12 +376,14 @@ class MainActivity : ComponentActivity() {
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setDarkThemePreference(
-            when (s.themeMode) {
+            if (s.forceDarkWeb) true
+            else when (s.themeMode) {
                 com.etched.browser.browser.ThemeMode.DARK -> true
                 com.etched.browser.browser.ThemeMode.LIGHT -> false
                 com.etched.browser.browser.ThemeMode.SYSTEM -> null
             },
         )
+        engine.settings.setTextZoomPercent(s.textZoomPercent)
     }
 
     private fun captureOverlayAndThumbnail() {

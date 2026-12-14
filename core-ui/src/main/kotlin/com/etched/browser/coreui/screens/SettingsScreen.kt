@@ -25,7 +25,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.NewTabBehavior
 import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
+import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
@@ -59,6 +64,8 @@ import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
@@ -93,25 +100,25 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
     SearchableSetting("tab_layout", "Tab Switcher Style", "stack grid layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label() }),
-    SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { _, _ -> "Bottom · Soon" }),
+    SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
     SearchableSetting("archive_hours", "Archive Inactive Tabs", "idle tabs hours days", SettingsDestination.TABS, "Tabs & startup", { s, _ -> formatArchiveHours(s.archiveAfterHours) }),
-    SearchableSetting("restore_launch", "Restore Tabs on Launch", "startup session lazy", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "Always on · Soon" }),
-    SearchableSetting("closed_size", "Closed-Tab History Size", "reopen buffer 25", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "25 tabs · Soon" }),
-    SearchableSetting("new_tab_behavior", "New Tab Behavior", "start page blank", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "Start page · Soon" }),
-    SearchableSetting("undo_window", "Undo Close Window", "snackbar timer 6s", SettingsDestination.TABS, "Tabs & startup", { _, _ -> "6s · Soon" }),
-    SearchableSetting("search_engine", "Default Search Engine", "duckduckgo google brave startpage kagi ecosia", SettingsDestination.SEARCH, "Search", { s, _ -> SearchEngine.byId(s.searchEngineId).name }),
-    SearchableSetting("search_suggestions", "Search Suggestions", "autocomplete omnibox", SettingsDestination.SEARCH, "Search", { _, _ -> "Off · Soon" }),
-    SearchableSetting("custom_engine", "Custom Search Engine", "url template", SettingsDestination.SEARCH, "Search", { _, _ -> "Built-in only · Soon" }),
+    SearchableSetting("restore_launch", "Restore Tabs on Launch", "startup session lazy", SettingsDestination.TABS, "Tabs & startup", { s, _ -> if (s.restoreTabsOnLaunch) "On" else "Off" }),
+    SearchableSetting("closed_size", "Closed-Tab History Size", "reopen buffer 25", SettingsDestination.TABS, "Tabs & startup", { s, _ -> "${s.closedTabHistoryLimit} tabs" }),
+    SearchableSetting("new_tab_behavior", "New Tab Behavior", "start page blank", SettingsDestination.TABS, "Tabs & startup", { s, _ -> if (s.newTabBehavior == NewTabBehavior.START_PAGE) "Start page" else "Blank" }),
+    SearchableSetting("undo_window", "Undo Close Window", "snackbar timer 6s", SettingsDestination.TABS, "Tabs & startup", { s, _ -> "${s.undoCloseWindowSeconds}s" }),
+    SearchableSetting("search_engine", "Default Search Engine", "duckduckgo google brave startpage kagi ecosia", SettingsDestination.SEARCH, "Search", { s, _ -> SearchEngine.resolve(s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate).name }),
+    SearchableSetting("search_suggestions", "Search Suggestions", "autocomplete omnibox", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.searchSuggestionsEnabled) "On" else "Off" }),
+    SearchableSetting("custom_engine", "Custom Search Engine", "url template", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.customSearchUrlTemplate.contains("{q}")) s.customSearchName.ifBlank { "Configured" } else "Not set" }),
     SearchableSetting("extensions", "Installed Extensions", "ublock xpi addons", SettingsDestination.EXTENSIONS, "Extensions", { _, extCount -> "$extCount installed" }),
     SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { s, _ -> s.downloadLocation }),
-    SearchableSetting("site_perms", "Site Permissions", "camera microphone location notifications", SettingsDestination.SITE_SETTINGS, "Site settings", { _, _ -> "Clear site data · Per-site Soon" }),
-    SearchableSetting("clear_data", "Clear Browsing Data", "cookies cache history storage", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "Select categories" }),
-    SearchableSetting("desktop_default", "Desktop Site by Default", "user agent", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Off · Soon" }),
-    SearchableSetting("force_dark", "Force Dark Web Pages", "night shade", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Off · Soon" }),
-    SearchableSetting("text_zoom", "Text Zoom", "font size accessibility", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "100% · Soon" }),
+    SearchableSetting("site_perms", "Site Permissions", "camera microphone location notifications", SettingsDestination.SITE_SETTINGS, "Site settings", { _, _ -> "Per-site permissions" }),
+    SearchableSetting("clear_data", "Clear Browsing Data", "cookies cache history storage", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "Select categories & range" }),
+    SearchableSetting("desktop_default", "Desktop Site by Default", "user agent", SettingsDestination.ADVANCED, "Advanced", { s, _ -> if (s.desktopByDefault) "On" else "Off" }),
+    SearchableSetting("force_dark", "Force Dark Web Pages", "night shade", SettingsDestination.ADVANCED, "Advanced", { s, _ -> if (s.forceDarkWeb) "On" else "Off" }),
+    SearchableSetting("text_zoom", "Text Zoom", "font size accessibility", SettingsDestination.ADVANCED, "Advanced", { s, _ -> "${s.textZoomPercent}%" }),
     SearchableSetting("onboarding", "Show Onboarding", "welcome setup", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Replay intro" }),
     SearchableSetting("about", "About Etched", "version geckoview licenses changelog debug", SettingsDestination.ABOUT, "About", { _, _ -> "Version & diagnostics" }),
 )
@@ -123,6 +130,7 @@ fun SettingsScreen(
     extensionCount: Int,
     extensions: List<ExtensionInfo> = emptyList(),
     downloads: List<DownloadRecord> = emptyList(),
+    sitePermissions: List<SitePermissionRecord> = emptyList(),
     archivedCount: Int = 0,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     initialPage: SettingsDestination = SettingsDestination.MAIN,
@@ -130,7 +138,8 @@ fun SettingsScreen(
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
-    onClearData: (Set<ClearDataOption>) -> Unit = {},
+    onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
     onOpenClearData: () -> Unit = {},
     onOpenOnboarding: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
@@ -207,7 +216,9 @@ fun SettingsScreen(
         SettingsDestination.SITE_SETTINGS -> SiteSettingsPage(
             settings = settings,
             state = currentState,
-            onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA)) },
+            sitePermissions = sitePermissions,
+            onSetPermission = onSetSitePermission,
+            onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME) },
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.DATA_STORAGE -> DataStoragePage(
@@ -219,6 +230,7 @@ fun SettingsScreen(
         )
         SettingsDestination.ADVANCED -> AdvancedSettingsPage(
             settings = settings,
+            onUpdateSettings = onUpdateSettings,
             onOpenOnboarding = onOpenOnboarding,
             onOpenAbout = { page = SettingsDestination.ABOUT },
             onBack = { page = SettingsDestination.MAIN },
@@ -719,22 +731,13 @@ private fun AppearancePage(
             )
         }
 
-        // PLACEHOLDER(RM-12): Top toolbar placement option
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "toolbar_pos") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                SettingsSectionHeader("Toolbar Position")
-                SoonTag()
-            }
+            SettingsSectionHeader("Toolbar Position")
             Spacer(Modifier.height(10.dp))
             SettingsSegmentedChips(
-                options = listOf("bottom" to "Bottom", "top" to "Top"),
-                selected = "bottom",
-                enabled = false,
-                onSelect = {},
+                options = listOf(ToolbarPosition.BOTTOM to "Bottom", ToolbarPosition.TOP to "Top"),
+                selected = settings.toolbarPosition,
+                onSelect = { pos -> onUpdateSettings { it.copy(toolbarPosition = pos) } },
             )
         }
     }
@@ -810,6 +813,8 @@ private fun TabsStartupPage(
 ) {
     val glass = settings.glassEnabled
     var showArchivePicker by remember { mutableStateOf(false) }
+    var showClosedLimitPicker by remember { mutableStateOf(false) }
+    var showUndoWindowPicker by remember { mutableStateOf(false) }
 
     SettingsPageScaffold(title = "Tabs & startup", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "archive_hours") {
@@ -828,41 +833,36 @@ private fun TabsStartupPage(
         }
 
         SettingsGlassCard(glassEnabled = glass) {
-            // PLACEHOLDER(RM-13): Configurable restore-on-launch behavior
             SettingsSwitchRow(
                 icon = SolarIcons.UNDO,
                 title = "Restore Tabs on Launch",
-                summary = "Lazy restore enabled by default",
-                checked = true,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.restoreTabsOnLaunch) "Lazy restore previous session" else "Start with a fresh tab",
+                checked = settings.restoreTabsOnLaunch,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(restoreTabsOnLaunch = it) } },
             )
-            // PLACEHOLDER(RM-14): Configurable closed-tab history buffer size
             SettingsNavRow(
                 icon = SolarIcons.HISTORY,
                 title = "Closed-Tab History Size",
-                summary = "25 tabs (fixed ring buffer)",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+                summary = "${settings.closedTabHistoryLimit} tabs",
+                onClick = { showClosedLimitPicker = true },
             )
-            // PLACEHOLDER(RM-15): Configurable new tab destination
-            SettingsNavRow(
-                icon = SolarIcons.ADD,
-                title = "New Tab Behavior",
-                summary = "Etched Start Page",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+            Spacer(Modifier.height(8.dp))
+            SettingsSectionHeader("New Tab Behavior")
+            Spacer(Modifier.height(8.dp))
+            SettingsSegmentedChips(
+                options = listOf(
+                    NewTabBehavior.START_PAGE to "Start Page",
+                    NewTabBehavior.BLANK to "Blank",
+                ),
+                selected = settings.newTabBehavior,
+                onSelect = { b -> onUpdateSettings { it.copy(newTabBehavior = b) } },
             )
-            // PLACEHOLDER(RM-16): Configurable Tier-1 undo snackbar duration
+            Spacer(Modifier.height(8.dp))
             SettingsNavRow(
                 icon = SolarIcons.INFO,
                 title = "Undo Close Window",
-                summary = "6 seconds",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+                summary = "${settings.undoCloseWindowSeconds} seconds",
+                onClick = { showUndoWindowPicker = true },
             )
         }
     }
@@ -883,6 +883,28 @@ private fun TabsStartupPage(
             onDismiss = { showArchivePicker = false },
         )
     }
+
+    if (showClosedLimitPicker) {
+        SettingsGlassPickerSheet(
+            title = "Closed-Tab History Size",
+            options = listOf(10 to "10 tabs", 25 to "25 tabs", 50 to "50 tabs", 100 to "100 tabs"),
+            selected = settings.closedTabHistoryLimit,
+            glassEnabled = glass,
+            onSelect = { limit -> onUpdateSettings { it.copy(closedTabHistoryLimit = limit) } },
+            onDismiss = { showClosedLimitPicker = false },
+        )
+    }
+
+    if (showUndoWindowPicker) {
+        SettingsGlassPickerSheet(
+            title = "Undo Close Window",
+            options = listOf(3 to "3 seconds", 6 to "6 seconds", 10 to "10 seconds", 15 to "15 seconds"),
+            selected = settings.undoCloseWindowSeconds,
+            glassEnabled = glass,
+            onSelect = { sec -> onUpdateSettings { it.copy(undoCloseWindowSeconds = sec) } },
+            onDismiss = { showUndoWindowPicker = false },
+        )
+    }
 }
 
 @Composable
@@ -894,7 +916,14 @@ private fun SearchPage(
 ) {
     val glass = settings.glassEnabled
     var showEnginePicker by remember { mutableStateOf(false) }
-    val currentEngine = SearchEngine.byId(settings.searchEngineId)
+    var showCustomEngineEditor by remember { mutableStateOf(false) }
+    var customName by remember(settings.customSearchName) { mutableStateOf(settings.customSearchName) }
+    var customTemplate by remember(settings.customSearchUrlTemplate) { mutableStateOf(settings.customSearchUrlTemplate) }
+    val currentEngine = SearchEngine.resolve(
+        settings.searchEngineId,
+        settings.customSearchName,
+        settings.customSearchUrlTemplate,
+    )
 
     SettingsPageScaffold(title = "Search", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "search_engine") {
@@ -907,31 +936,68 @@ private fun SearchPage(
         }
 
         SettingsGlassCard(glassEnabled = glass) {
-            // PLACEHOLDER(RM-17): Live search suggestions toggle
             SettingsSwitchRow(
                 icon = SolarIcons.FIND,
                 title = "Search Suggestions",
-                summary = "Local history suggestions active",
-                checked = false,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.searchSuggestionsEnabled) "History suggestions shown in Omnibox" else "Suggestions hidden",
+                checked = settings.searchSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(searchSuggestionsEnabled = it) } },
             )
-            // PLACEHOLDER(RM-18): Custom search engine template entry
             SettingsNavRow(
                 icon = SolarIcons.GLOBE,
                 title = "Custom Search Engine",
-                summary = "Add {q} URL template",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+                summary = if (settings.customSearchUrlTemplate.contains("{q}")) settings.customSearchName.ifBlank { "Custom" } else "Add {q} URL template",
+                onClick = { showCustomEngineEditor = !showCustomEngineEditor },
             )
+            if (showCustomEngineEditor) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = customName,
+                    onValueChange = { customName = it },
+                    label = { Text("Engine name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = customTemplate,
+                    onValueChange = { customTemplate = it },
+                    label = { Text("URL template (must include {q})") },
+                    placeholder = { Text("https://example.org/search?q={q}") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showCustomEngineEditor = false }) { Text("Cancel") }
+                    Button(
+                        enabled = customTemplate.contains("{q}"),
+                        onClick = {
+                            onUpdateSettings {
+                                it.copy(
+                                    searchEngineId = "custom",
+                                    customSearchName = customName.trim().ifBlank { "Custom" },
+                                    customSearchUrlTemplate = customTemplate.trim(),
+                                )
+                            }
+                            showCustomEngineEditor = false
+                        },
+                    ) { Text("Save & Select") }
+                }
+            }
         }
     }
 
     if (showEnginePicker) {
+        val base = SearchEngine.BUILT_IN.map { it.id to it.name }
+        val all = if (settings.customSearchUrlTemplate.contains("{q}")) {
+            base + ("custom" to settings.customSearchName.ifBlank { "Custom" })
+        } else {
+            base
+        }
         SettingsGlassPickerSheet(
             title = "Default Search Engine",
-            options = SearchEngine.BUILT_IN.map { it.id to it.name },
+            options = all,
             selected = settings.searchEngineId,
             glassEnabled = glass,
             onSelect = { id -> onUpdateSettings { it.copy(searchEngineId = id) } },
@@ -1074,6 +1140,8 @@ private fun DownloadsSettingsPage(
 private fun SiteSettingsPage(
     settings: BrowserSettings,
     state: TabRuntimeState,
+    sitePermissions: List<SitePermissionRecord>,
+    onSetPermission: (String, SitePermissionType, Boolean) -> Unit,
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1110,18 +1178,19 @@ private fun SiteSettingsPage(
             }
         }
 
-        // PLACEHOLDER(RM-08): Per-site permission overrides (GeckoSession.PermissionDelegate)
         SettingsGlassCard(glassEnabled = glass) {
-            SettingsSectionHeader("Permissions")
+            SettingsSectionHeader("Permissions for $host")
             Spacer(Modifier.height(6.dp))
-            listOf("Camera", "Microphone", "Location", "Notifications").forEach { perm ->
-                SettingsNavRow(
+            SitePermissionType.entries.forEach { permType ->
+                val allowed = sitePermissions.firstOrNull {
+                    it.origin == host && it.type == permType
+                }?.allowed ?: false
+                SettingsSwitchRow(
                     icon = SolarIcons.SHIELD,
-                    title = perm,
-                    summary = "Prompt per request",
-                    enabled = false,
-                    showSoon = true,
-                    onClick = {},
+                    title = permType.label,
+                    summary = if (allowed) "Allowed for $host" else "Blocked / prompt",
+                    checked = allowed,
+                    onCheckedChange = { onSetPermission(host, permType, it) },
                 )
             }
         }
@@ -1132,7 +1201,7 @@ private fun SiteSettingsPage(
 private fun DataStoragePage(
     settings: BrowserSettings,
     highlightedItemId: String?,
-    onClearData: (Set<ClearDataOption>) -> Unit,
+    onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
     @Suppress("UNUSED_PARAMETER") onOpenLegacyClearData: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1140,6 +1209,8 @@ private fun DataStoragePage(
     val scheme = MaterialTheme.colorScheme
     val glass = settings.glassEnabled
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    var timeRange by remember { mutableStateOf(ClearTimeRange.ALL_TIME) }
+    var showTimeRangePicker by remember { mutableStateOf(false) }
     var selected by remember {
         mutableStateOf(setOf(ClearDataOption.HISTORY, ClearDataOption.CACHE))
     }
@@ -1164,14 +1235,11 @@ private fun DataStoragePage(
         }
 
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "clear_data") {
-            // PLACEHOLDER(RM-10): Time-range filtering for data deletion
             SettingsNavRow(
                 icon = SolarIcons.HISTORY,
                 title = "Time Range",
-                summary = "All time",
-                enabled = false,
-                showSoon = true,
-                onClick = {},
+                summary = timeRange.label,
+                onClick = { showTimeRangePicker = true },
             )
             ClearDataOption.entries.forEach { opt ->
                 val label = when (opt) {
@@ -1196,7 +1264,7 @@ private fun DataStoragePage(
             Button(
                 enabled = selected.isNotEmpty(),
                 onClick = {
-                    onClearData(selected)
+                    onClearData(selected, timeRange)
                     clearedFeedback = true
                     BgExecutors.io.execute { cacheBytes = directorySizeBytes(context.cacheDir) }
                 },
@@ -1206,15 +1274,27 @@ private fun DataStoragePage(
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text(if (clearedFeedback) "Cleared selected data" else "Clear selected data")
+                Text(if (clearedFeedback) "Cleared selected data (${timeRange.label})" else "Clear selected data")
             }
         }
+    }
+
+    if (showTimeRangePicker) {
+        SettingsGlassPickerSheet(
+            title = "Time Range",
+            options = ClearTimeRange.entries.map { it to it.label },
+            selected = timeRange,
+            glassEnabled = glass,
+            onSelect = { timeRange = it },
+            onDismiss = { showTimeRangePicker = false },
+        )
     }
 }
 
 @Composable
 private fun AdvancedSettingsPage(
     settings: BrowserSettings,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenOnboarding: () -> Unit,
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
@@ -1222,42 +1302,34 @@ private fun AdvancedSettingsPage(
     val glass = settings.glassEnabled
     SettingsPageScaffold(title = "Advanced", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass) {
-            // PLACEHOLDER(RM-19): Default desktop user-agent for new tabs
             SettingsSwitchRow(
                 icon = SolarIcons.DESKTOP,
                 title = "Desktop Site by Default",
-                summary = "Per-tab toggle available in Command Sheet",
-                checked = false,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.desktopByDefault) "New tabs request desktop site" else "Mobile user-agent",
+                checked = settings.desktopByDefault,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(desktopByDefault = it) } },
             )
-            // PLACEHOLDER(RM-20): Force dark content override (Night Shade)
             SettingsSwitchRow(
                 icon = SolarIcons.MOON,
                 title = "Force Dark Web Pages",
-                summary = "System/theme dark preference active",
-                checked = false,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.forceDarkWeb) "Always prefer dark content" else "Follow app theme",
+                checked = settings.forceDarkWeb,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(forceDarkWeb = it) } },
             )
-            // PLACEHOLDER(RM-21): Custom page text zoom level
             SettingsSliderRow(
                 icon = SolarIcons.TUNING,
                 title = "Text Zoom",
-                valueLabel = "100%",
-                value = 100f,
+                valueLabel = "${settings.textZoomPercent}%",
+                value = settings.textZoomPercent.toFloat().coerceIn(75f, 200f),
                 valueRange = 75f..200f,
-                enabled = false,
-                onValueChange = {},
+                onValueChange = { z -> onUpdateSettings { s -> s.copy(textZoomPercent = (z / 5f).roundToInt() * 5) } },
             )
-            // PLACEHOLDER(RM-22): In-app debug metrics overlay toggle
             SettingsSwitchRow(
                 icon = SolarIcons.INFO,
                 title = "Debug Info Overlay",
-                summary = "View diagnostics in About",
-                checked = false,
-                enabled = false,
-                onCheckedChange = {},
+                summary = if (settings.showDebugOverlay) "Showing live tab/memory HUD" else "Hidden",
+                checked = settings.showDebugOverlay,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(showDebugOverlay = it) } },
             )
         }
 

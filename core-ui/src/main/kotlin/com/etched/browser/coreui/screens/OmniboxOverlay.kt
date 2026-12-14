@@ -65,6 +65,7 @@ fun OmniboxOverlay(
     initialUrl: String,
     searchEngine: SearchEngine,
     historySuggestions: List<HistoryRecord>,
+    suggestionsEnabled: Boolean = true,
     snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
@@ -83,12 +84,15 @@ fun OmniboxOverlay(
         focusRequester.requestFocus()
     }
 
-    val filteredHistory = remember(field.text, historySuggestions) {
-        val q = field.text.trim()
-        if (q.isEmpty()) historySuggestions.take(5)
-        else historySuggestions.filter {
-            it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
-        }.take(5)
+    val filteredHistory = remember(field.text, historySuggestions, suggestionsEnabled) {
+        if (!suggestionsEnabled) emptyList()
+        else {
+            val q = field.text.trim()
+            if (q.isEmpty()) historySuggestions.take(5)
+            else historySuggestions.filter {
+                it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+            }.take(5)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

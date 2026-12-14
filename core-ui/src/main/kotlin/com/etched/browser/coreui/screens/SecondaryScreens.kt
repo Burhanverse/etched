@@ -52,6 +52,8 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
@@ -148,11 +150,14 @@ fun StartPage(
 @Composable
 fun SitePanelSheet(
     state: TabRuntimeState,
+    sitePermissions: List<SitePermissionRecord> = emptyList(),
     glassEnabled: Boolean = true,
+    onSetPermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
     val hazeState = rememberHazeState()
+    val host = UrlParser.displayHost(state.url).ifBlank { "Current page" }
     EtchedAmbientBackdrop(hazeState = hazeState) {
         Column(
             modifier = Modifier
@@ -165,14 +170,28 @@ fun SitePanelSheet(
                 EtchedNavRow(
                     icon = if (state.isSecure) SolarIcons.LOCK else SolarIcons.GLOBE,
                     role = if (state.isSecure) EtchedBadgeRole.PRIMARY else EtchedBadgeRole.DANGER,
-                    title = UrlParser.displayHost(state.url),
+                    title = host,
                     value = if (state.isSecure) "Secure" else "Not secure",
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
                     position = SegmentPosition.TOP,
-                    // PLACEHOLDER(RM-08): Per-site permission details & toggles
-                    onClick = {},
+                    onClick = onClearSiteData,
                 )
+                SitePermissionType.entries.forEachIndexed { idx, permType ->
+                    val allowed = sitePermissions.firstOrNull {
+                        it.origin == host && it.type == permType
+                    }?.allowed ?: false
+                    EtchedToggleRow(
+                        icon = SolarIcons.SHIELD,
+                        role = EtchedBadgeRole.PRIMARY,
+                        title = permType.label,
+                        checked = allowed,
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.MIDDLE,
+                        onCheckedChange = { onSetPermission(host, permType, it) },
+                    )
+                }
                 EtchedFrostedCard(
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
