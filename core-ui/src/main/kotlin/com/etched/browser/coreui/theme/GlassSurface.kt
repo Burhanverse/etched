@@ -24,7 +24,6 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,19 +42,21 @@ import dev.chrisbanes.haze.hazeSource
 
 /**
  * Smart-Launcher-style high-frost glass surface (36dp–40dp blur, micro-grain noise,
- * accent-harmonized translucent tint, and physical specular rim) with automatic
+ * accent-harmonized translucent tint, and subtle internal frost sheen) with automatic
  * solid fallback when Classic mode, battery saver, or reduce-transparency is active (RULE-05).
  */
 @Composable
 fun GlassSurface(
     hazeState: HazeState?,
     glassEnabled: Boolean,
-    @Suppress("UNUSED_PARAMETER") glassIntensity: Float = 0.78f,
+    glassIntensity: Float = 0.78f,
     shape: Shape = RoundedCornerShape(20.dp),
     hasHazeSource: Boolean = true,
     blurRadius: Dp = 36.dp,
-    elevated: Boolean = false,
-    showBorder: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") elevated: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
+    tintOverride: Color? = null,
+    innerModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -64,52 +65,59 @@ fun GlassSurface(
         glassEnabled && hazeState != null && hasHazeSource && !isReduceTransparencyOrPowerSave(context)
     }
     val tokens = EtchedThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
     val tintColor = tokens.glassTint
-    val tintBase = remember(tintColor) { tintColor.copy(alpha = 1f) }
-    val fallbackBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val fallbackBg = scheme.surfaceContainerHigh
+    val sheenBrush = remember(scheme.surface, tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                scheme.surface.copy(alpha = if (tokens.isDark) 0.08f else 0.22f),
+                Color.Transparent,
+            ),
+        )
+    }
 
     val styled = when {
         allowBlur && hazeState != null -> {
-            val baseMod = if (elevated) {
-                modifier.shadow(
-                    elevation = 14.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                )
-            } else {
-                modifier
-            }
-            baseMod
+            val effectiveTint = tintOverride ?: tintColor.copy(
+                alpha = (glassIntensity - 0.06f).coerceIn(0.58f, 0.72f),
+            )
+            val tintBase = effectiveTint.copy(alpha = 1f)
+            modifier
                 .clip(shape)
                 .hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = tintBase,
-                        tint = HazeTint(tintColor),
+                        tint = HazeTint(effectiveTint),
                         blurRadius = blurRadius,
-                        noiseFactor = 0.14f,
+                        noiseFactor = 0.16f,
                         fallbackTint = HazeTint(fallbackBg),
                     ),
                 )
+                .background(sheenBrush)
+                .then(innerModifier)
         }
         glassEnabled -> {
-            val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
-            baseMod
+            val effectiveTint = tintOverride ?: tintColor.copy(
+                alpha = (glassIntensity + 0.14f).coerceIn(0.84f, 0.92f),
+            )
+            modifier
                 .clip(shape)
-                .background(tintColor)
+                .background(effectiveTint)
+                .background(sheenBrush)
+                .then(innerModifier)
         }
         else -> {
-            val baseMod = if (elevated) modifier.shadow(6.dp, shape, clip = false) else modifier
-            baseMod
+            modifier
                 .clip(shape)
                 .background(fallbackBg)
+                .then(innerModifier)
         }
     }
 
     Box(modifier = styled) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
             content()
         }
     }
@@ -122,7 +130,7 @@ fun GlassSurface(
  */
 @Composable
 fun EtchedAmbientBackdrop(
-    hazeState: HazeState,
+    hazeState: HazeState?,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
@@ -131,7 +139,7 @@ fun EtchedAmbientBackdrop(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState)
+                .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)
                 .background(tokens.canvas)
                 .drawWithCache {
                     val w = size.width
@@ -169,13 +177,16 @@ fun EtchedAmbientBackdrop(
 }
 
 /**
- * Renders the 1/4-scale captured GeckoView snapshot bitmap blurred once on the GPU via
- * RenderEffect (`Modifier.blur`), cross-fading in over 120ms when ready so sheet open never waits.
+ * Renders the 1/4-scale captured GeckoView snapshot bitmap inside a `HazeState` source:
+ * - For fullscreen overlays (`blurFullScreen = true`), applies 24dp GPU RenderEffect blur + scrim
+ *   and feeds `hazeState` so cards on top get genuine Smart-Launcher frosted depth.
+ * - For bottom sheets (`blurFullScreen = false`), keeps the dimmed webpage clean above the sheet
+ *   while feeding `hazeState` so the sheet itself blurs the webpage behind it.
  */
 @Composable
 fun SnapshotBlurBackdrop(
     snapshot: Bitmap?,
-    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
+    hazeState: HazeState? = null,
     blurFullScreen: Boolean = false,
     glassEnabled: Boolean = true,
     scrimAlpha: Float? = null,
@@ -205,7 +216,11 @@ fun SnapshotBlurBackdrop(
         return
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (hazeState != null && allowBlur) Modifier.hazeSource(hazeState) else Modifier),
+    ) {
         if (imageBitmap != null && allowBlur) {
             Box(
                 modifier = Modifier
@@ -219,9 +234,17 @@ fun SnapshotBlurBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .blur(radius = 18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                        .then(
+                            if (blurFullScreen) {
+                                Modifier.blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
+        } else if (blurFullScreen && allowBlur) {
+            EtchedAmbientBackdrop(hazeState = null)
         }
         if (blurFullScreen) {
             val effectiveScrim = scrimAlpha ?: if (EtchedThemeTokens.colors.isDark) 0.44f else 0.36f

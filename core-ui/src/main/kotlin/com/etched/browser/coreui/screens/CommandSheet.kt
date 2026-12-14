@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -80,6 +79,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.BookmarkRecord
@@ -111,9 +111,10 @@ fun CommandSheet(
     trackingProtectionEnabled: Boolean = true,
     canReopenClosed: Boolean,
     snapshot: Bitmap?,
+    startPageHaze: dev.chrisbanes.haze.HazeState? = null,
     backdropArgb: Int? = null,
     glassEnabled: Boolean,
-    @Suppress("UNUSED_PARAMETER") glassIntensity: Float,
+    glassIntensity: Float,
     onDismiss: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
@@ -220,6 +221,7 @@ fun CommandSheet(
         scheme.surfaceContainerHigh
     }
     val scrimColor = scheme.scrim
+    val effectiveHaze = if (snapshot != null) hazeState else startPageHaze
 
     Box(modifier = Modifier.fillMaxSize()) {
         SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState, glassEnabled = glassEnabled)
@@ -238,7 +240,14 @@ fun CommandSheet(
                 ),
         )
 
-        Box(
+        GlassSurface(
+            hazeState = effectiveHaze,
+            hasHazeSource = effectiveHaze != null,
+            glassEnabled = glassEnabled,
+            glassIntensity = glassIntensity,
+            shape = sheetShape,
+            blurRadius = 40.dp,
+            tintOverride = sheetFill,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -302,10 +311,7 @@ fun CommandSheet(
                             }
                         }
                     },
-                )
-                .shadow(16.dp, sheetShape, clip = false)
-                .clip(sheetShape)
-                .background(sheetFill),
+                ),
         ) {
             Column(
                 modifier = Modifier
@@ -761,7 +767,6 @@ fun CommandSheet(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .height(64.dp)
-                        .shadow(8.dp, dockShape, clip = false)
                         .clip(dockShape)
                         .background(tokens.dockFill)
                         .padding(horizontal = 8.dp),

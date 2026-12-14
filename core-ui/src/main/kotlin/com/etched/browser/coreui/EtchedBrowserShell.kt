@@ -85,6 +85,8 @@ import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 enum class EtchedOverlay {
     NONE,
@@ -176,6 +178,7 @@ fun EtchedBrowserShell(
     var switcherInitialArchive by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
+    val pillHaze = rememberHazeState()
     val isStartPage = currentState.url == "about:blank"
     val isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP
     val resolvedSearchEngine = SearchEngine.resolve(
@@ -233,6 +236,7 @@ fun EtchedBrowserShell(
                         onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                         modifier = Modifier
                             .fillMaxSize()
+                            .hazeSource(pillHaze)
                             .pointerInput(Unit) {},
                     )
                 }
@@ -251,11 +255,12 @@ fun EtchedBrowserShell(
             // Tier 1 Undo Snackbar above the pill (frosted)
             if (undoTab != null && overlay == EtchedOverlay.NONE) {
                 GlassSurface(
-                    hazeState = null,
-                    hasHazeSource = false,
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
                     glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
                     shape = RoundedCornerShape(20.dp),
-                    elevated = true,
+                    elevated = false,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -288,8 +293,8 @@ fun EtchedBrowserShell(
                     progress = currentState.progress,
                     isPrivate = currentState.isPrivate,
                     searchEngineName = resolvedSearchEngine.name,
-                    hazeState = null,
-                    hasHazeSource = false,
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {
@@ -435,6 +440,7 @@ fun EtchedBrowserShell(
                     trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
                     canReopenClosed = closedTabs.isNotEmpty(),
                     snapshot = overlaySnapshot,
+                    startPageHaze = if (isStartPage) pillHaze else null,
                     backdropArgb = overlayBackdropArgb,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,

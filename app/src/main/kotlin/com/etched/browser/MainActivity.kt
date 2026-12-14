@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var showColdStartThumb by mutableStateOf(false)
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
+    private var overlayCaptureSeq = 0L
     private var themeRefreshTick by mutableStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
@@ -121,12 +122,13 @@ class MainActivity : ComponentActivity() {
         tabManager.loadInitialSnapshotAsync { selected ->
             tabManager.attachSelectedIfReady()
             thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
-            if (selected != null) {
+            if (selected != null && selected.url != "about:blank") {
                 thumbnailStore.loadAsync(selected.id) { bmp ->
                     if (bmp != null) {
                         runOnUiThread {
                             coldStartThumb = bmp
                             showColdStartThumb = true
+                            window.decorView.postDelayed({ showColdStartThumb = false }, 1500L)
                         }
                     }
                 }
@@ -203,6 +205,7 @@ class MainActivity : ComponentActivity() {
                     thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
                 },
                 onSelectTab = { id ->
+                    showColdStartThumb = false
                     captureCurrentThumbnail()
                     tabManager.selectTab(id)
                 },
@@ -211,8 +214,14 @@ class MainActivity : ComponentActivity() {
                 onUndoClose = { tabManager.undoLastClose() },
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
                 onRestoreArchived = { tabManager.restoreArchivedTab(it) },
-                onNewTab = { priv -> tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv) },
-                onNavigate = { tabManager.navigateCurrent(it) },
+                onNewTab = { priv ->
+                    showColdStartThumb = false
+                    tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
+                },
+                onNavigate = {
+                    showColdStartThumb = false
+                    tabManager.navigateCurrent(it)
+                },
                 onBack = { tabManager.currentSession()?.goBack() },
                 onForward = { tabManager.currentSession()?.goForward() },
                 onReloadOrStop = {
@@ -366,6 +375,7 @@ class MainActivity : ComponentActivity() {
     private fun handleViewIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val url = intent.dataString ?: return
+            showColdStartThumb = false
             tabManager.openNewTab(url, isPrivate = false)
         }
     }
@@ -387,6 +397,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureOverlayAndThumbnail() {
+        val seq = ++overlayCaptureSeq
+        val activeUrl = tabManager.currentState()?.url
+        if (activeUrl == "about:blank") {
+            overlaySnapshot = null
+            overlayBackdropArgb = null
+            return
+        }
         val id = tabManager.selectedTabId.value
         val requestStartMs = SystemClock.uptimeMillis()
         overlaySnapshot = null
@@ -401,10 +418,12 @@ class MainActivity : ComponentActivity() {
                 val dh = (bmp.height / 4).coerceAtLeast(1)
                 val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
                 val avgArgb = sampleBottomHalfAverageArgb(downscaled)
-                if (SystemClock.uptimeMillis() - requestStartMs <= 300L) {
+                if (SystemClock.uptimeMillis() - requestStartMs <= 1500L) {
                     runOnUiThread {
-                        overlaySnapshot = downscaled
-                        overlayBackdropArgb = avgArgb
+                        if (seq == overlayCaptureSeq) {
+                            overlaySnapshot = downscaled
+                            overlayBackdropArgb = avgArgb
+                        }
                     }
                 }
             }

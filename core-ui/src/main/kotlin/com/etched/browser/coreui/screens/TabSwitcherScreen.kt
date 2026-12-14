@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -100,7 +99,7 @@ fun TabSwitcherScreen(
     onOpenSettings: () -> Unit,
     onCloseSwitcher: () -> Unit,
 ) {
-    val hazeState: HazeState? = null
+    val hazeState = rememberHazeState()
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
@@ -394,30 +393,37 @@ fun TabSwitcherScreen(
 
             // Bottom Dock: 64dp tall, 32dp radius glass pill [Private Toggle] [Search Tabs] [+]
             val dockShape = RoundedCornerShape(32.dp)
-            Row(
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                glassIntensity = glassIntensity,
+                shape = dockShape,
+                blurRadius = 38.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .height(64.dp)
-                    .shadow(10.dp, dockShape, clip = false)
-                    .clip(dockShape)
-                    .background(if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(64.dp),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
-                            privateFilter = !privateFilter
-                        }
-                        .then(
-                            if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
-                            else Modifier,
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
+                                else Modifier,
+                            )
+                            .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
+                                privateFilter = !privateFilter
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                     SolarIcon(
                         SolarIcons.PRIVATE,
                         "Toggle Private Tabs",
@@ -468,16 +474,17 @@ fun TabSwitcherScreen(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(
-                        SolarIcons.ADD,
-                        "New Tab",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
+                        SolarIcon(
+                            SolarIcons.ADD,
+                            "New Tab",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
-        }
+    }
     }
     if (privateFilter) {
         EtchedTheme(settings = settings, isPrivate = true, syncSystemBars = true, content = content)

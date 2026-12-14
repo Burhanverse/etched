@@ -185,9 +185,8 @@ fun GlassIconButton(
         glassEnabled = glassEnabled,
         shape = CircleShape,
         elevated = false,
-        modifier = modifier
-            .size(48.dp)
-            .etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
+        innerModifier = Modifier.etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
+        modifier = modifier.size(48.dp),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val resolvedTint = tint ?: if (enabled) {
@@ -298,9 +297,8 @@ fun EtchedFrostedCard(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         shape = shape,
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickMod),
+        innerModifier = clickMod,
+        modifier = modifier.fillMaxWidth(),
         content = content,
     )
 }
