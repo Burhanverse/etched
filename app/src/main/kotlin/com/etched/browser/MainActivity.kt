@@ -59,11 +59,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
-    private var coldStartThumb by mutableStateOf<Bitmap?>(null)
-    private var showColdStartThumb by mutableStateOf(false)
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
+    private var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayCaptureSeq = 0L
+    private var pillCaptureSeq = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pillCaptureRunnable: Runnable? = null
     private var themeRefreshTick by mutableStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
         }
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
+        engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         downloadStore = DownloadStore(filesDir)
@@ -102,13 +105,14 @@ class MainActivity : ComponentActivity() {
             thumbnails = thumbnailStore,
             settings = settingsStore,
             onFirstContentPaint = {
-                showColdStartThumb = false
                 window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
+                schedulePillBackdropCapture(80L)
             },
             onVisitRecorded = { url, title ->
                 placesDb.recordVisit(url, title)
                 val updatedHistory = placesDb.listHistory(50)
                 runOnUiThread { historyState = updatedHistory }
+                schedulePillBackdropCapture(100L)
             },
             onDownload = { url, fileName, bytes ->
                 if (settingsStore.state.value.downloadAskEachTime) {
@@ -122,17 +126,6 @@ class MainActivity : ComponentActivity() {
         tabManager.loadInitialSnapshotAsync { selected ->
             tabManager.attachSelectedIfReady()
             thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
-            if (selected != null && selected.url != "about:blank") {
-                thumbnailStore.loadAsync(selected.id) { bmp ->
-                    if (bmp != null) {
-                        runOnUiThread {
-                            coldStartThumb = bmp
-                            showColdStartThumb = true
-                            window.decorView.postDelayed({ showColdStartThumb = false }, 1500L)
-                        }
-                    }
-                }
-            }
             handleViewIntent(intent)
         }
 
@@ -195,9 +188,8 @@ class MainActivity : ComponentActivity() {
                     engine.sitePermissions.setPermission(origin, type, allowed)
                 },
                 activePopupTitle = popupTitle,
-                coldStartThumb = coldStartThumb,
-                showColdStartThumb = showColdStartThumb,
                 overlaySnapshot = overlaySnapshot,
+                pillBackdropSnapshot = pillBackdropSnapshot,
                 overlayBackdropArgb = overlayBackdropArgb,
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 onCaptureOverlaySnapshot = {
@@ -205,9 +197,9 @@ class MainActivity : ComponentActivity() {
                     thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
                 },
                 onSelectTab = { id ->
-                    showColdStartThumb = false
                     captureCurrentThumbnail()
                     tabManager.selectTab(id)
+                    schedulePillBackdropCapture(120L)
                 },
                 onCloseTab = { tabManager.closeTab(it) },
                 onTogglePinTab = { tabManager.togglePinTab(it) },
@@ -215,11 +207,10 @@ class MainActivity : ComponentActivity() {
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
                 onRestoreArchived = { tabManager.restoreArchivedTab(it) },
                 onNewTab = { priv ->
-                    showColdStartThumb = false
+                    pillBackdropSnapshot = null
                     tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
                 },
                 onNavigate = {
-                    showColdStartThumb = false
                     tabManager.navigateCurrent(it)
                 },
                 onBack = { tabManager.currentSession()?.goBack() },
@@ -375,7 +366,6 @@ class MainActivity : ComponentActivity() {
     private fun handleViewIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val url = intent.dataString ?: return
-            showColdStartThumb = false
             tabManager.openNewTab(url, isPrivate = false)
         }
     }
@@ -394,6 +384,34 @@ class MainActivity : ComponentActivity() {
             },
         )
         engine.settings.setTextZoomPercent(s.textZoomPercent)
+    }
+
+    private fun schedulePillBackdropCapture(delayMs: Long = 160L) {
+        pillCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            val activeUrl = tabManager.currentState()?.url
+            if (activeUrl == null || activeUrl == "about:blank") {
+                pillBackdropSnapshot = null
+                return@Runnable
+            }
+            val seq = ++pillCaptureSeq
+            engine.captureVisiblePixels { bmp ->
+                if (bmp == null) return@captureVisiblePixels
+                BgExecutors.io.execute {
+                    val dw = (bmp.width / 4).coerceAtLeast(1)
+                    val dh = (bmp.height / 4).coerceAtLeast(1)
+                    val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
+                    if (downscaled !== bmp) bmp.recycle()
+                    runOnUiThread {
+                        if (seq == pillCaptureSeq) {
+                            pillBackdropSnapshot = downscaled
+                        }
+                    }
+                }
+            }
+        }
+        pillCaptureRunnable = r
+        mainHandler.postDelayed(r, delayMs)
     }
 
     private fun captureOverlayAndThumbnail() {

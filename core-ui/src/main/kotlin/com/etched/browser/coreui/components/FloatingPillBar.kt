@@ -75,6 +75,7 @@ fun FloatingPillBar(
     searchEngineName: String = "DuckDuckGo",
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
+    backdropSnapshot: android.graphics.Bitmap? = null,
     glassEnabled: Boolean,
     glassIntensity: Float = 0.78f,
     onOpenTabSwitcher: () -> Unit,
@@ -100,6 +101,7 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedCombinedClickable(
@@ -217,6 +219,7 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 40.dp,
             elevated = true,
             innerModifier = Modifier
@@ -311,6 +314,7 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedCombinedClickable(
@@ -347,6 +351,7 @@ fun FloatingPillBar(
             glassIntensity = glassIntensity,
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
+            backdropSnapshot = backdropSnapshot,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedClickable(

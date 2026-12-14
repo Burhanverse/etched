@@ -297,6 +297,7 @@ fun EtchedFrostedCard(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         shape = shape,
+        elevated = true,
         innerModifier = clickMod,
         modifier = modifier.fillMaxWidth(),
         content = content,

@@ -114,6 +114,7 @@ fun SettingsPageScaffold(
                             glassEnabled = glassEnabled,
                             shape = CircleShape,
                             blurRadius = 36.dp,
+                            elevated = true,
                             innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Back", onClick = onBack),
                             modifier = Modifier.size(48.dp),
                         ) {
@@ -143,6 +144,7 @@ fun SettingsPageScaffold(
                             glassEnabled = glassEnabled,
                             shape = CircleShape,
                             blurRadius = 36.dp,
+                            elevated = true,
                             innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Close", onClick = onClose),
                             modifier = Modifier.size(48.dp),
                         ) {
@@ -187,6 +189,7 @@ fun SettingsGlassCard(
         glassEnabled = glassEnabled,
         shape = shape,
         blurRadius = 36.dp,
+        elevated = true,
         tintOverride = if (highlighted) scheme.primaryContainer.copy(alpha = 0.65f) else null,
         innerModifier = clickMod,
         modifier = modifier.fillMaxWidth(),
