@@ -6,7 +6,9 @@
     <application
         android:name=".EtchedApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="Etched"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

@@ -42,6 +42,7 @@ class GeckoEngine(
     private var popupGeckoView: GeckoView? = null
     private var activeSession: GeckoSessionWrapper? = null
     private var pendingPopupSession: GeckoSession? = null
+    private var wasBackgrounded = false
 
     private val extensionsManager = GeckoExtensionsManager(
         runtimeProvider = { runtime },
@@ -243,6 +244,27 @@ class GeckoEngine(
         val gecko = (session as? GeckoSessionWrapper)?.session ?: return
         rt.webExtensionController.setTabActive(gecko, active)
     }
+
+    fun onActivityStop() {
+        wasBackgrounded = true
+        activeSession?.setActive(false)
+    }
+
+    fun onActivityResume() {
+        if (!wasBackgrounded) return
+        wasBackgrounded = false
+        val view = geckoView ?: return
+        val wrapper = activeSession ?: return
+        view.post {
+            wrapper.ensureOpen()
+            view.releaseSession()
+            view.setSession(wrapper.session)
+            wrapper.setActive(true)
+            wrapper.session.setFocused(true)
+            view.invalidate()
+            view.requestLayout()
+        }
+    }
 }
 
 private class GeckoSessionWrapper(
@@ -384,6 +406,19 @@ private class GeckoSessionWrapper(
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
+            }
+        }
+    }
+
+    fun ensureOpen() {
+        if (isClosed) return
+        if (!session.isOpen) {
+            session.open(runtime)
+            val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
+            if (saved != null) {
+                session.restoreState(saved)
+            } else if (lastUrl != "about:blank") {
+                session.loadUri(lastUrl)
             }
         }
     }

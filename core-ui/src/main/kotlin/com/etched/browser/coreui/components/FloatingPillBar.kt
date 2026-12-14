@@ -10,6 +10,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -56,9 +59,10 @@ import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
 
 /**
- * Smart-Launcher-frosted floating bottom pill with Etched's unique perimeter comet +
- * morphing M3 Expressive LoadingIndicator (zero horizontal progress bar), bounded
- * rounded spring press feedback, and swipe gestures.
+ * 4-pill Smart-Launcher-frosted floating bottom bar matching the Etched concept:
+ * `[+]  [ (badge) domain ]  [ [count] ]  [⋮]`
+ * with perimeter comet + morphing M3 Expressive LoadingIndicator, bounded rounded spring ripples,
+ * and swipe gestures on the center pill.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -69,6 +73,7 @@ fun FloatingPillBar(
     isLoading: Boolean,
     @Suppress("UNUSED_PARAMETER") progress: Int,
     isPrivate: Boolean,
+    searchEngineName: String = "DuckDuckGo",
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
     glassEnabled: Boolean,
@@ -87,42 +92,37 @@ fun FloatingPillBar(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Left: Tab count squircle (long-press reopens closed tab)
-        val tabShape = RoundedCornerShape(18.dp)
+        // 1. Far Left: New Tab (+)
         GlassSurface(
             hazeState = hazeState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
-            shape = tabShape,
+            shape = CircleShape,
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
             showBorder = true,
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .etchedCombinedClickable(
-                    shape = tabShape,
-                    onClick = onOpenTabSwitcher,
-                    onLongClick = onLongPressTabs,
-                    onClickLabel = "Open Tabs",
-                    onLongClickLabel = "Reopen closed tab",
+                    shape = CircleShape,
+                    onClick = onNewTab,
+                    onClickLabel = "New Tab",
                 ),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = tabCount.coerceAtLeast(1).toString(),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                SolarIcon(
+                    icon = SolarIcons.ADD,
+                    contentDescription = "New Tab",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
 
-        // Center: High-frost floating pill with perimeter comet + morphing loader
+        // 2. Center: High-frost URL / Search Pill with nested initial badge + perimeter comet
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -195,6 +195,13 @@ fun FloatingPillBar(
             Modifier
         }
 
+        val isStartPage = url == "about:blank"
+        val host = if (isStartPage) "" else UrlParser.displayHost(url)
+        val badgeLetter = remember(url, searchEngineName) {
+            val source = if (isStartPage) searchEngineName else host
+            source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
+        }
+
         GlassSurface(
             hazeState = hazeState,
             glassEnabled = glassEnabled,
@@ -206,7 +213,7 @@ fun FloatingPillBar(
             showBorder = true,
             modifier = Modifier
                 .weight(1f)
-                .height(52.dp)
+                .height(48.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -239,55 +246,56 @@ fun FloatingPillBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 14.dp, end = 6.dp),
+                    .padding(start = 6.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AnimatedContent(targetState = isLoading, label = "pillLoaderMorph") { loading ->
-                    if (loading) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else {
-                        SolarIcon(
-                            icon = if (isPrivate) SolarIcons.PRIVATE else SolarIcons.SHIELD,
-                            contentDescription = if (isPrivate) "Private tab" else "Tracking protection",
-                            tint = if (isSecure) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(targetState = isLoading, label = "pillLoaderMorph") { loading ->
+                        if (loading) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else if (isPrivate) {
+                            SolarIcon(
+                                icon = SolarIcons.PRIVATE,
+                                contentDescription = "Private tab",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Text(
+                                text = badgeLetter,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                ),
+                                color = if (isSecure || isStartPage) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = UrlParser.displayHost(url),
+                    text = if (isStartPage) "Search $searchEngineName" else host,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isStartPage) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .etchedClickable(
-                            shape = CircleShape,
-                            onClickLabel = "Command sheet",
-                            onClick = onOpenMenu,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        icon = SolarIcons.MENU,
-                        contentDescription = "Command sheet",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
         }
 
-        // Right: New Tab button
+        // 3. Right-of-center: Tab Count Pill ([1])
         GlassSurface(
             hazeState = hazeState,
             glassEnabled = glassEnabled,
@@ -298,19 +306,59 @@ fun FloatingPillBar(
             elevated = true,
             showBorder = true,
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .etchedCombinedClickable(
                     shape = CircleShape,
-                    onClick = onNewTab,
-                    onClickLabel = "New Tab",
+                    onClick = onOpenTabSwitcher,
+                    onLongClick = onLongPressTabs,
+                    onClickLabel = "Open Tabs",
+                    onLongClickLabel = "Reopen closed tab",
+                ),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val boxShape = RoundedCornerShape(6.dp)
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .border(1.75.dp, MaterialTheme.colorScheme.primary, boxShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tabCount.coerceAtLeast(1).toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        // 4. Far Right: Vertical Menu Pill (⋮)
+        GlassSurface(
+            hazeState = hazeState,
+            glassEnabled = glassEnabled,
+            glassIntensity = glassIntensity,
+            shape = CircleShape,
+            hasHazeSource = hasHazeSource,
+            blurRadius = 38.dp,
+            elevated = true,
+            showBorder = true,
+            modifier = Modifier
+                .size(46.dp)
+                .etchedClickable(
+                    shape = CircleShape,
+                    onClickLabel = "Command sheet",
+                    onClick = onOpenMenu,
                 ),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
-                    icon = SolarIcons.ADD,
-                    contentDescription = "New Tab",
+                    icon = SolarIcons.MENU_VERTICAL,
+                    contentDescription = "Command sheet",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

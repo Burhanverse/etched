@@ -34,6 +34,7 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     INFO(R.drawable.ic_solar_info),
     LOCK(R.drawable.ic_solar_lock),
     MENU(R.drawable.ic_solar_menu),
+    MENU_VERTICAL(R.drawable.ic_solar_menu_vertical),
     MOON(R.drawable.ic_solar_moon),
     SUN(R.drawable.ic_solar_sun),
     PRIVATE(R.drawable.ic_solar_private),
