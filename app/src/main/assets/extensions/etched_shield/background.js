@@ -1,0 +1,87 @@
+let blockedDomains = new Set();
+let blockedPatterns = [];
+let allowlistedHosts = new Set();
+let nativePort = null;
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch (_) {
+    return "";
+  }
+}
+
+function domainMatches(host, domainSet) {
+  let cur = host;
+  while (cur) {
+    if (domainSet.has(cur)) return cur;
+    const idx = cur.indexOf(".");
+    if (idx < 0) break;
+    cur = cur.slice(idx + 1);
+  }
+  return null;
+}
+
+function connectNative() {
+  try {
+    nativePort = browser.runtime.connectNative("etched_shield");
+    nativePort.onMessage.addListener((msg) => {
+      if (!msg || msg.type !== "rules") return;
+      blockedDomains = new Set(Array.isArray(msg.domains) ? msg.domains : []);
+      blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
+      allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+    });
+    nativePort.onDisconnect.addListener(() => {
+      nativePort = null;
+    });
+  } catch (_) {
+    nativePort = null;
+  }
+}
+
+connectNative();
+
+browser.webRequest.onBeforeRequest.addListener(
+  (details) => {
+    if (details.type === "main_frame") return {};
+    const pageHost = hostOf(details.originUrl || details.documentUrl || "");
+    if (pageHost && domainMatches(pageHost, allowlistedHosts)) return {};
+
+    const reqHost = hostOf(details.url);
+    if (reqHost && domainMatches(reqHost, allowlistedHosts)) return {};
+
+    // Never block first-party subresources by domain list alone
+    let matchedRule = null;
+    if (reqHost && reqHost !== pageHost) {
+      const hit = domainMatches(reqHost, blockedDomains);
+      if (hit) matchedRule = "||" + hit + "^";
+    }
+    if (!matchedRule) {
+      const lower = (details.url || "").toLowerCase();
+      for (let i = 0; i < blockedPatterns.length; i++) {
+        if (lower.includes(blockedPatterns[i])) {
+          matchedRule = blockedPatterns[i];
+          break;
+        }
+      }
+    }
+
+    if (matchedRule) {
+      if (nativePort) {
+        try {
+          nativePort.postMessage({
+            type: "blocked",
+            url: details.url,
+            host: reqHost || pageHost,
+            rule: matchedRule,
+            category: matchedRule.startsWith("||") ? "AD" : "TRACKER"
+          });
+        } catch (_) {}
+      }
+      return { cancel: true };
+    }
+    return {};
+  },
+  { urls: ["<all_urls>"] },
+  ["blocking"]
+);

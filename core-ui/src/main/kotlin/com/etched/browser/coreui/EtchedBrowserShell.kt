@@ -73,20 +73,24 @@ import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -125,6 +129,10 @@ fun EtchedBrowserShell(
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     pendingSitePermissionPrompt: SitePermissionPrompt? = null,
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    blockedRequests: Map<String, List<BlockedRequestEvent>> = emptyMap(),
+    permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
+    filterConfig: FilterRuleConfig = FilterRuleConfig(),
+    onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
     activePopupTitle: String?,
     @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
     @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
@@ -185,6 +193,7 @@ fun EtchedBrowserShell(
         )
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
+    var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
@@ -440,6 +449,7 @@ fun EtchedBrowserShell(
                     downloads = downloads,
                     extensions = extensions,
                     trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
+                    blockedCountOnTab = blockedRequests[currentState.tabId].orEmpty().size,
                     canReopenClosed = closedTabs.isNotEmpty(),
                     snapshot = overlaySnapshot ?: pillBackdropSnapshot,
                     startPageHaze = if (isStartPage) pillHaze else null,
@@ -465,7 +475,10 @@ fun EtchedBrowserShell(
                     onToggleDesktop = onToggleDesktop,
                     onReopenClosed = { onReopenClosed(null) },
                     onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
-                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
+                    onOpenSettings = {
+                        settingsPageOverride = SettingsDestination.MAIN
+                        overlay = EtchedOverlay.SETTINGS
+                    },
                 )
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -474,10 +487,14 @@ fun EtchedBrowserShell(
                     extensions = extensions,
                     downloads = downloads,
                     sitePermissions = sitePermissions,
+                    filterConfig = filterConfig,
+                    totalBlockedCount = blockedRequests.values.sumOf { it.size },
+                    permissionRadarLog = permissionRadarLog,
                     archivedCount = archivedTabs.size,
                     aboutInfo = aboutInfo,
-                    initialPage = initialSettingsPage,
+                    initialPage = settingsPageOverride,
                     onUpdateSettings = onUpdateSettings,
+                    onUpdateFilterConfig = onUpdateFilterConfig,
                     onOpenArchive = {
                         switcherInitialArchive = true
                         onCaptureOverlaySnapshot()
@@ -509,17 +526,46 @@ fun EtchedBrowserShell(
                     onRemove = onRemoveExtension,
                     onBack = { overlay = EtchedOverlay.SETTINGS },
                 )
-                EtchedOverlay.SITE_PANEL -> SitePanelSheet(
-                    state = currentState,
-                    sitePermissions = sitePermissions,
-                    glassEnabled = settings.glassEnabled,
-                    onSetPermission = onSetSitePermission,
-                    onClearSiteData = {
-                        onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onBack = { overlay = EtchedOverlay.NONE },
-                )
+                EtchedOverlay.SITE_PANEL -> {
+                    val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
+                    val isAllowlisted = host.isNotEmpty() && filterConfig.allowlistedSites.any {
+                        it.equals(host, ignoreCase = true)
+                    }
+                    SitePanelSheet(
+                        state = currentState,
+                        sitePermissions = sitePermissions,
+                        blockedEvents = blockedRequests[currentState.tabId].orEmpty(),
+                        permissionRadarLog = permissionRadarLog,
+                        isAllowlisted = isAllowlisted,
+                        glassEnabled = settings.glassEnabled,
+                        onSetPermission = onSetSitePermission,
+                        onToggleAllowlist = { siteHost ->
+                            val clean = siteHost.trim().lowercase().removePrefix("www.")
+                            if (clean.isNotEmpty() && clean != "current page") {
+                                onUpdateFilterConfig { cfg ->
+                                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
+                                    else cfg.allowlistedSites + clean
+                                    cfg.copy(allowlistedSites = next)
+                                }
+                            }
+                        },
+                        onBlockHostRule = { rule ->
+                            onUpdateFilterConfig { cfg ->
+                                if (rule in cfg.customRules) cfg
+                                else cfg.copy(customRules = cfg.customRules + rule)
+                            }
+                        },
+                        onOpenFilterStudio = {
+                            settingsPageOverride = SettingsDestination.FILTER_STUDIO
+                            overlay = EtchedOverlay.SETTINGS
+                        },
+                        onClearSiteData = {
+                            onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
+                            overlay = EtchedOverlay.NONE
+                        },
+                        onBack = { overlay = EtchedOverlay.NONE },
+                    )
+                }
                 EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
                     glassEnabled = settings.glassEnabled,
                     onClear = { opts ->
