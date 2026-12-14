@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
@@ -253,7 +254,10 @@ fun FloatingPillBar(
                 .then(cometModifier),
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp),
+                .height(48.dp)
+                .graphicsLayer {
+                    translationX = (dragX * 0.18f).coerceIn(-28f, 28f)
+                },
         ) {
             Row(
                 modifier = Modifier

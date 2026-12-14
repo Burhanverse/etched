@@ -30,6 +30,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,10 +56,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.coreui.components.GlassIconButton
@@ -91,6 +98,7 @@ fun TabSwitcherScreen(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onTogglePinTab: (String) -> Unit = {},
+    onChangeLayoutMode: (TabLayoutMode) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
     onReopenClosed: (String) -> Unit,
@@ -217,6 +225,46 @@ fun TabSwitcherScreen(
                     )
                 }
 
+                // Compact layout mode switcher: Cover Flow / Grid / List / Stack
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TabLayoutMode.entries.forEach { mode ->
+                        val active = mode == layoutMode
+                        GlassSurface(
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            glassIntensity = glassIntensity,
+                            shape = CircleShape,
+                            blurRadius = 32.dp,
+                            tintOverride = if (active) scheme.primaryContainer.copy(alpha = 0.86f) else null,
+                            innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = mode.label) {
+                                onChangeLayoutMode(mode)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = mode.shortLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
             if (undoTab != null) {
                 GlassSurface(
                     hazeState = hazeState,
@@ -330,6 +378,87 @@ fun TabSwitcherScreen(
                                     "Private tabs aren't saved to your history or disk.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                        }
+                    }
+                    layoutMode == TabLayoutMode.COVER_FLOW -> {
+                        val initialPage = filtered.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
+                        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { filtered.size })
+                        val screenW = LocalConfiguration.current.screenWidthDp.dp
+                        val cardW = (screenW * 0.72f).coerceAtMost(320.dp)
+                        val density = LocalDensity.current.density
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                pageSize = PageSize.Fixed(cardW),
+                                contentPadding = PaddingValues(horizontal = ((screenW - cardW) / 2f).coerceAtLeast(16.dp)),
+                                pageSpacing = 12.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { page ->
+                                val tab = filtered[page]
+                                val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                val absOffset = abs(pageOffset).coerceIn(0f, 1.5f)
+                                val scale = (1f - 0.14f * absOffset).coerceIn(0.82f, 1f)
+                                val rotY = (-18f * pageOffset).coerceIn(-24f, 24f)
+                                val cardAlpha = (1f - 0.32f * absOffset).coerceIn(0.55f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            rotationY = rotY
+                                            alpha = cardAlpha
+                                            cameraDistance = 12f * density
+                                        },
+                                ) {
+                                    TabCard(
+                                        tab = tab,
+                                        isSelected = tab.id == selectedTabId,
+                                        isGrid = false,
+                                        isCoverFlow = true,
+                                        thumbnail = thumbnailProvider(tab.id),
+                                        hazeState = hazeState,
+                                        glassEnabled = glassEnabled,
+                                        onSelect = { onSelectTab(tab.id) },
+                                        onClose = { onCloseTab(tab.id) },
+                                        onTogglePin = { onTogglePinTab(tab.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    layoutMode == TabLayoutMode.LIST -> {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filtered, key = { it.id }) { tab ->
+                                val dismissState = rememberSwipeToDismissBoxState()
+                                LaunchedEffect(dismissState.currentValue) {
+                                    if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+                                        onCloseTab(tab.id)
+                                    }
+                                }
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    backgroundContent = {},
+                                ) {
+                                    TabListRow(
+                                        tab = tab,
+                                        isSelected = tab.id == selectedTabId,
+                                        thumbnail = thumbnailProvider(tab.id),
+                                        hazeState = hazeState,
+                                        glassEnabled = glassEnabled,
+                                        onSelect = { onSelectTab(tab.id) },
+                                        onClose = { onCloseTab(tab.id) },
+                                        onTogglePin = { onTogglePinTab(tab.id) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -498,6 +627,7 @@ private fun TabCard(
     tab: TabRecord,
     isSelected: Boolean,
     isGrid: Boolean,
+    isCoverFlow: Boolean = false,
     thumbnail: Bitmap?,
     hazeState: HazeState?,
     glassEnabled: Boolean,
@@ -571,7 +701,11 @@ private fun TabCard(
                     )
                 }
             }
-            val previewHeight = if (isGrid) 140.dp else 172.dp
+            val previewHeight = when {
+                isCoverFlow -> 280.dp
+                isGrid -> 140.dp
+                else -> 172.dp
+            }
             if (thumbnail != null && !thumbnail.isRecycled) {
                 Image(
                     bitmap = thumbnail.asImageBitmap(),
@@ -611,6 +745,109 @@ private fun TabCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun TabListRow(
+    tab: TabRecord,
+    isSelected: Boolean,
+    thumbnail: Bitmap?,
+    hazeState: HazeState?,
+    glassEnabled: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+    onTogglePin: () -> Unit = {},
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val scheme = MaterialTheme.colorScheme
+    GlassSurface(
+        hazeState = hazeState,
+        glassEnabled = glassEnabled,
+        shape = shape,
+        blurRadius = 36.dp,
+        elevated = true,
+        tintOverride = if (isSelected) scheme.primaryContainer.copy(alpha = 0.55f) else null,
+        innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (thumbnail != null && !thumbnail.isRecycled) {
+                Image(
+                    bitmap = thumbnail.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 48.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.primaryContainer.copy(alpha = 0.35f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tab.title.ifBlank { "New Tab" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = UrlParser.displayHost(tab.url),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .etchedClickable(CircleShape, onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab", onClick = onTogglePin),
+                contentAlignment = Alignment.Center,
+            ) {
+                SolarIcon(
+                    SolarIcons.OUTLINE_PIN,
+                    if (tab.pinned) "Unpin tab" else "Pin tab",
+                    tint = if (tab.pinned) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                SolarIcon(
+                    SolarIcons.CLOSE,
+                    "Close tab",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }

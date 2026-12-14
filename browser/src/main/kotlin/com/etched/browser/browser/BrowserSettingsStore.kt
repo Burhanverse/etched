@@ -16,9 +16,11 @@ enum class ThemeMode {
     DARK,
 }
 
-enum class TabLayoutMode {
-    STACK,
-    GRID,
+enum class TabLayoutMode(val label: String, val shortLabel: String) {
+    COVER_FLOW("Cover Flow", "Cover"),
+    GRID("Grid", "Grid"),
+    LIST("List", "List"),
+    STACK("Stack", "Stack"),
 }
 
 enum class ToolbarPosition {
