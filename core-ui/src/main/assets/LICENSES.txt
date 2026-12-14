@@ -26,3 +26,8 @@ Etched Browser — Open-Source Licenses & Attributions
 6. Kotlin & Kotlinx Coroutines
    Artifacts: org.jetbrains.kotlin.*, org.jetbrains.kotlinx:kotlinx-coroutines-android
    License: Apache License 2.0 (Apache-2.0)
+
+7. EasyList & EasyPrivacy Core Filter Lists
+   Source: https://easylist.to/
+   License: GPL-3.0-or-later / CC BY-SA 3.0
+   Usage: Bundled local ad/tracker network filter rules in Filter Studio.
