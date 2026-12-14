@@ -50,10 +50,12 @@ import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
+import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
+import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.coreui.screens.SettingsScreen
 import com.etched.browser.coreui.screens.SitePanelSheet
 import com.etched.browser.coreui.screens.StartPage
@@ -97,6 +99,8 @@ fun EtchedBrowserShell(
     paletteOverride: EtchedRolePalette? = null,
     themeRefreshKey: Int = 0,
     initialOverlay: EtchedOverlay? = null,
+    initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
+    aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     tabs: List<TabRecord>,
     selectedTabId: String?,
     currentState: TabRuntimeState,
@@ -412,8 +416,13 @@ fun EtchedBrowserShell(
                 )
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,
+                    currentState = currentState,
                     extensionCount = extensions.size,
+                    extensions = extensions,
+                    downloads = downloads,
                     archivedCount = archivedTabs.size,
+                    aboutInfo = aboutInfo,
+                    initialPage = initialSettingsPage,
                     onUpdateSettings = onUpdateSettings,
                     onOpenArchive = {
                         switcherInitialArchive = true
@@ -421,8 +430,14 @@ fun EtchedBrowserShell(
                         overlay = EtchedOverlay.TAB_SWITCHER
                     },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onInstallUBlock = onInstallUBlock,
+                    onClearData = onClearData,
                     onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
                     onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },
+                    onOpenUrl = {
+                        overlay = EtchedOverlay.NONE
+                        onNavigate(it)
+                    },
                     onClose = { overlay = EtchedOverlay.NONE },
                 )
                 EtchedOverlay.EXTENSIONS -> ExtensionsScreen(

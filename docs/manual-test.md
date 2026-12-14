@@ -22,3 +22,9 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 13. **Reopen & Header Copy:** Close a tab, open menu, verify **Reopen** tile is enabled and restores it; tap header row (`encyclopedia.example`) to copy link.
 14. **Dock buttons & Extension badge:** Verify **Back / Forward / Reload (Stop while loading) / Extensions / Share / Bookmark** (`primary` filled when saved); confirm `tertiary` dot badge on **Extensions** when uBlock has an active badge, tap = extensions sheet, long-press = extension manager.
 15. **Live theme refresh:** With Etched open, change device wallpaper colors and toggle system Dark/Light mode; confirm icons, glass tint, and text contrast update immediately.
+
+## Settings & About Checklist
+16. **Settings hero preview & live intensity:** Open Settings -> Appearance; drag **Glass Intensity** (`66%–78%`) and switch **Material You** / seed swatches / **Theme**; verify the Live Preview card updates immediately.
+17. **Settings search:** Type `"https"` or `"zoom"` in the Settings search pill; tap a result and verify it opens the exact sibling page with the matching card highlighted.
+18. **Sibling pages & Soon tags:** Visit Privacy & security, Tabs & startup (glass bottom-sheet Archive picker), Search (glass bottom-sheet Engine picker), Extensions, Downloads, Site settings, Data & storage (async cache size + Clear data), and Advanced; verify `"Soon"` tags on disabled placeholders.
+19. **About page:** Open About Etched; verify version/commit/GeckoView 162, tap **Copy debug info** (confirm no URLs/personal data in clipboard), open **What's new** and **Open-source licenses** (verify GeckoView `MPL-2.0` and Solar Icons `CC BY 4.0` by 480 Design).

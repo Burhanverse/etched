@@ -40,6 +40,7 @@ import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
 import com.etched.browser.coreui.EtchedOverlay
+import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.SampleAccentSeed
 import com.etched.browser.engineapi.BookmarkRecord
@@ -60,6 +61,14 @@ class HarnessActivity : ComponentActivity() {
         }
         val initialDark = intent?.getBooleanExtra("dark", false) ?: false
         val openMenuOnStart = intent?.getBooleanExtra("open_menu", false) ?: false
+        val openSettingsOnStart = intent?.getBooleanExtra("open_settings", false) ?: false
+        val settingsPageArg = intent?.getStringExtra("settings_page")?.lowercase()
+        val initialSettingsPage = when (settingsPageArg) {
+            "appearance" -> SettingsDestination.APPEARANCE
+            "privacy" -> SettingsDestination.PRIVACY
+            "about" -> SettingsDestination.ABOUT
+            else -> SettingsDestination.MAIN
+        }
         val hideSwitcher = intent?.getBooleanExtra("hide_switcher", false) ?: false
 
         var activeSeed by mutableStateOf(initialSeed)
@@ -101,7 +110,12 @@ class HarnessActivity : ComponentActivity() {
                 EtchedBrowserShell(
                     settings = settings,
                     paletteOverride = paletteOverride,
-                    initialOverlay = if (openMenuOnStart) EtchedOverlay.MENU else null,
+                    initialOverlay = when {
+                        openSettingsOnStart -> EtchedOverlay.SETTINGS
+                        openMenuOnStart -> EtchedOverlay.MENU
+                        else -> null
+                    },
+                    initialSettingsPage = initialSettingsPage,
                     tabs = tabs,
                     selectedTabId = selectedId,
                     currentState = currentState,

@@ -170,6 +170,7 @@ fun SitePanelSheet(
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
                     position = SegmentPosition.TOP,
+                    // PLACEHOLDER(RM-08): Per-site permission details & toggles
                     onClick = {},
                 )
                 EtchedFrostedCard(
