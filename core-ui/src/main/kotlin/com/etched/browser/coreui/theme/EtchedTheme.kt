@@ -4,8 +4,10 @@
 package com.etched.browser.coreui.theme
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -15,15 +17,15 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -34,10 +36,195 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+enum class SampleAccentSeed(val label: String) {
+    ROSE("Rose"),
+    TEAL("Teal"),
+    VIOLET("Violet"),
+}
+
+data class EtchedRolePalette(
+    val primary: Int,
+    val onPrimary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val secondary: Int,
+    val onSecondary: Int,
+    val secondaryContainer: Int,
+    val onSecondaryContainer: Int,
+    val tertiary: Int,
+    val onTertiary: Int,
+    val tertiaryContainer: Int,
+    val onTertiaryContainer: Int,
+    val surface: Int,
+    val surfaceContainer: Int,
+    val surfaceContainerHigh: Int,
+    val surfaceContainerHighest: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+    val outline: Int,
+    val outlineVariant: Int,
+    val scrim: Int,
+    val error: Int,
+    val onError: Int,
+    val errorContainer: Int,
+    val onErrorContainer: Int,
+    val isDark: Boolean,
+) {
+    fun toColorScheme(): ColorScheme = if (isDark) {
+        darkColorScheme(
+            primary = Color(primary),
+            onPrimary = Color(onPrimary),
+            primaryContainer = Color(primaryContainer),
+            onPrimaryContainer = Color(onPrimaryContainer),
+            secondary = Color(secondary),
+            onSecondary = Color(onSecondary),
+            secondaryContainer = Color(secondaryContainer),
+            onSecondaryContainer = Color(onSecondaryContainer),
+            tertiary = Color(tertiary),
+            onTertiary = Color(onTertiary),
+            tertiaryContainer = Color(tertiaryContainer),
+            onTertiaryContainer = Color(onTertiaryContainer),
+            background = Color(surface),
+            onBackground = Color(onSurface),
+            surface = Color(surface),
+            onSurface = Color(onSurface),
+            surfaceVariant = Color(surfaceContainerHighest),
+            onSurfaceVariant = Color(onSurfaceVariant),
+            surfaceContainerLowest = Color(surface),
+            surfaceContainerLow = Color(surfaceContainer),
+            surfaceContainer = Color(surfaceContainer),
+            surfaceContainerHigh = Color(surfaceContainerHigh),
+            surfaceContainerHighest = Color(surfaceContainerHighest),
+            outline = Color(outline),
+            outlineVariant = Color(outlineVariant),
+            scrim = Color(scrim),
+            error = Color(error),
+            onError = Color(onError),
+            errorContainer = Color(errorContainer),
+            onErrorContainer = Color(onErrorContainer),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(primary),
+            onPrimary = Color(onPrimary),
+            primaryContainer = Color(primaryContainer),
+            onPrimaryContainer = Color(onPrimaryContainer),
+            secondary = Color(secondary),
+            onSecondary = Color(onSecondary),
+            secondaryContainer = Color(secondaryContainer),
+            onSecondaryContainer = Color(onSecondaryContainer),
+            tertiary = Color(tertiary),
+            onTertiary = Color(onTertiary),
+            tertiaryContainer = Color(tertiaryContainer),
+            onTertiaryContainer = Color(onTertiaryContainer),
+            background = Color(surface),
+            onBackground = Color(onSurface),
+            surface = Color(surface),
+            onSurface = Color(onSurface),
+            surfaceVariant = Color(surfaceContainerHighest),
+            onSurfaceVariant = Color(onSurfaceVariant),
+            surfaceContainerLowest = Color(surface),
+            surfaceContainerLow = Color(surfaceContainer),
+            surfaceContainer = Color(surfaceContainer),
+            surfaceContainerHigh = Color(surfaceContainerHigh),
+            surfaceContainerHighest = Color(surfaceContainerHighest),
+            outline = Color(outline),
+            outlineVariant = Color(outlineVariant),
+            scrim = Color(scrim),
+            error = Color(error),
+            onError = Color(onError),
+            errorContainer = Color(errorContainer),
+            onErrorContainer = Color(onErrorContainer),
+        )
+    }
+
+    fun toEtchedColors(): EtchedColors = EtchedColors(
+        canvas = Color(surface),
+        card = Color(surfaceContainerHigh),
+        glassTint = Color(surfaceContainerHigh).copy(alpha = 0.70f),
+        tileFill = Color(surfaceContainerHighest).copy(alpha = if (isDark) 0.55f else 0.72f),
+        dockFill = Color(surfaceContainerHigh).copy(alpha = 0.72f),
+        glassRimTop = Color(outlineVariant).copy(alpha = 0.25f),
+        glassRimBottom = Color(outlineVariant).copy(alpha = 0.20f),
+        ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.24f else 0.20f),
+        ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.18f else 0.16f),
+        ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.30f else 0.42f),
+        isDark = isDark,
+    )
+
+    companion object {
+        @RequiresApi(Build.VERSION_CODES.S)
+        fun fromSystemTones(context: Context, dark: Boolean): EtchedRolePalette {
+            fun c(resId: Int): Int = context.getColor(resId)
+            return if (dark) {
+                EtchedRolePalette(
+                    primary = c(android.R.color.system_accent1_200),
+                    onPrimary = c(android.R.color.system_accent1_800),
+                    primaryContainer = c(android.R.color.system_accent1_700),
+                    onPrimaryContainer = c(android.R.color.system_accent1_100),
+                    secondary = c(android.R.color.system_accent2_200),
+                    onSecondary = c(android.R.color.system_accent2_800),
+                    secondaryContainer = c(android.R.color.system_accent2_700),
+                    onSecondaryContainer = c(android.R.color.system_accent2_100),
+                    tertiary = c(android.R.color.system_accent3_200),
+                    onTertiary = c(android.R.color.system_accent3_800),
+                    tertiaryContainer = c(android.R.color.system_accent3_700),
+                    onTertiaryContainer = c(android.R.color.system_accent3_100),
+                    surface = c(android.R.color.system_neutral1_900),
+                    surfaceContainer = c(android.R.color.system_neutral1_800),
+                    surfaceContainerHigh = c(android.R.color.system_neutral1_800),
+                    surfaceContainerHighest = c(android.R.color.system_neutral1_700),
+                    onSurface = c(android.R.color.system_neutral1_100),
+                    onSurfaceVariant = c(android.R.color.system_neutral2_200),
+                    outline = c(android.R.color.system_neutral2_400),
+                    outlineVariant = c(android.R.color.system_neutral2_700),
+                    scrim = 0xFF000000.toInt(),
+                    error = 0xFFF2B8B5.toInt(),
+                    onError = 0xFF601410.toInt(),
+                    errorContainer = 0xFF8C1D18.toInt(),
+                    onErrorContainer = 0xFFF9DEDC.toInt(),
+                    isDark = true,
+                )
+            } else {
+                EtchedRolePalette(
+                    primary = c(android.R.color.system_accent1_600),
+                    onPrimary = c(android.R.color.system_accent1_0),
+                    primaryContainer = c(android.R.color.system_accent1_100),
+                    onPrimaryContainer = c(android.R.color.system_accent1_900),
+                    secondary = c(android.R.color.system_accent2_600),
+                    onSecondary = c(android.R.color.system_accent2_0),
+                    secondaryContainer = c(android.R.color.system_accent2_100),
+                    onSecondaryContainer = c(android.R.color.system_accent2_900),
+                    tertiary = c(android.R.color.system_accent3_600),
+                    onTertiary = c(android.R.color.system_accent3_0),
+                    tertiaryContainer = c(android.R.color.system_accent3_100),
+                    onTertiaryContainer = c(android.R.color.system_accent3_900),
+                    surface = c(android.R.color.system_neutral1_10),
+                    surfaceContainer = c(android.R.color.system_neutral1_50),
+                    surfaceContainerHigh = c(android.R.color.system_neutral1_100),
+                    surfaceContainerHighest = c(android.R.color.system_neutral1_100),
+                    onSurface = c(android.R.color.system_neutral1_900),
+                    onSurfaceVariant = c(android.R.color.system_neutral2_700),
+                    outline = c(android.R.color.system_neutral2_500),
+                    outlineVariant = c(android.R.color.system_neutral2_200),
+                    scrim = 0xFF000000.toInt(),
+                    error = 0xFFB3261E.toInt(),
+                    onError = 0xFFFFFFFF.toInt(),
+                    errorContainer = 0xFFF9DEDC.toInt(),
+                    onErrorContainer = 0xFF410E0B.toInt(),
+                    isDark = false,
+                )
+            }
+        }
+    }
+}
+
 data class EtchedColors(
     val canvas: Color,
     val card: Color,
     val glassTint: Color,
+    val tileFill: Color,
+    val dockFill: Color,
     val glassRimTop: Color,
     val glassRimBottom: Color,
     val ambientOrb1: Color,
@@ -46,21 +233,15 @@ data class EtchedColors(
     val isDark: Boolean,
 )
 
-private val LocalEtchedColors = staticCompositionLocalOf {
-    EtchedColors(
-        canvas = Color(0xFFF3E6EA),
-        card = Color.White,
-        glassTint = Color(0xFFFDF7F9).copy(alpha = 0.42f),
-        glassRimTop = Color.White.copy(alpha = 0.85f),
-        glassRimBottom = Color(0xFFB86B7E).copy(alpha = 0.24f),
-        ambientOrb1 = Color(0xFFB86B7E).copy(alpha = 0.28f),
-        ambientOrb2 = Color(0xFFD99E32).copy(alpha = 0.18f),
-        ambientOrb3 = Color(0xFF6B77BA).copy(alpha = 0.20f),
-        isDark = false,
-    )
-}
+private val DefaultRolePalette = EtchedPalette.sampleRolePalette(SampleAccentSeed.ROSE, dark = false)
+
+private val LocalEtchedRoles = staticCompositionLocalOf { DefaultRolePalette }
+private val LocalEtchedColors = staticCompositionLocalOf { DefaultRolePalette.toEtchedColors() }
 
 object EtchedThemeTokens {
+    val roles: EtchedRolePalette
+        @Composable get() = LocalEtchedRoles.current
+
     val colors: EtchedColors
         @Composable get() = LocalEtchedColors.current
 }
@@ -74,25 +255,309 @@ data class AccentPreset(
 
 object EtchedPalette {
     val PRESETS = listOf(
-        AccentPreset("Rose", 0xFFB86B7E.toInt(), 0xFFF3E6EA.toInt(), 0xFF1D171A.toInt()),
-        AccentPreset("Ocean", 0xFF4F88B8.toInt(), 0xFFE9F0F6.toInt(), 0xFF151B21.toInt()),
-        AccentPreset("Indigo", 0xFF6B77BA.toInt(), 0xFFECEEF7.toInt(), 0xFF171822.toInt()),
-        AccentPreset("Coral", 0xFFC77185.toInt(), 0xFFF6EAED.toInt(), 0xFF20171A.toInt()),
-        AccentPreset("Crimson", 0xFFBA5151.toInt(), 0xFFF5E9E9.toInt(), 0xFF211616.toInt()),
-        AccentPreset("Terracotta", 0xFFCC6E4B.toInt(), 0xFFF6ECE8.toInt(), 0xFF211815.toInt()),
-        AccentPreset("Amber", 0xFFD99E32.toInt(), 0xFFF6F1E5.toInt(), 0xFF201C14.toInt()),
-        AccentPreset("Emerald", 0xFF3DA678.toInt(), 0xFFE8F4EE.toInt(), 0xFF141E19.toInt()),
-        AccentPreset("Slate", 0xFF83898E.toInt(), 0xFFEDF0F2.toInt(), 0xFF17191B.toInt()),
+        AccentPreset("Rose", 0xFF984061.toInt(), 0xFFFFF8F8.toInt(), 0xFF1A1114.toInt()),
+        AccentPreset("Ocean", 0xFF2D628C.toInt(), 0xFFF8F9FF.toInt(), 0xFF111418.toInt()),
+        AccentPreset("Indigo", 0xFF4F5B92.toInt(), 0xFFFAF8FF.toInt(), 0xFF12131A.toInt()),
+        AccentPreset("Coral", 0xFF9C4146.toInt(), 0xFFFFF8F7.toInt(), 0xFF1A1111.toInt()),
+        AccentPreset("Crimson", 0xFF9E3A3B.toInt(), 0xFFFFF8F7.toInt(), 0xFF1A1111.toInt()),
+        AccentPreset("Terracotta", 0xFF96492B.toInt(), 0xFFFFF8F6.toInt(), 0xFF1A120E.toInt()),
+        AccentPreset("Amber", 0xFF7D5700.toInt(), 0xFFFFF8F0.toInt(), 0xFF17130B.toInt()),
+        AccentPreset("Emerald", 0xFF196B48.toInt(), 0xFFF5FBF6.toInt(), 0xFF0E1511.toInt()),
+        AccentPreset("Slate", 0xFF535F66.toInt(), 0xFFF8F9FA.toInt(), 0xFF121415.toInt()),
     )
 
     fun preset(index: Int): AccentPreset = PRESETS.getOrElse(index) { PRESETS.first() }
+
+    fun sampleRolePalette(seed: SampleAccentSeed, dark: Boolean): EtchedRolePalette = when (seed) {
+        SampleAccentSeed.ROSE -> if (dark) {
+            EtchedRolePalette(
+                primary = 0xFFFFB0C8.toInt(),
+                onPrimary = 0xFF5E1133.toInt(),
+                primaryContainer = 0xFF7B2949.toInt(),
+                onPrimaryContainer = 0xFFFFD9E2.toInt(),
+                secondary = 0xFFE2BDC6.toInt(),
+                onSecondary = 0xFF422931.toInt(),
+                secondaryContainer = 0xFF5A3F47.toInt(),
+                onSecondaryContainer = 0xFFFFD9E2.toInt(),
+                tertiary = 0xFFF0BC94.toInt(),
+                onTertiary = 0xFF48290C.toInt(),
+                tertiaryContainer = 0xFF623F20.toInt(),
+                onTertiaryContainer = 0xFFFFDCC2.toInt(),
+                surface = 0xFF191114.toInt(),
+                surfaceContainer = 0xFF22191C.toInt(),
+                surfaceContainerHigh = 0xFF2D2226.toInt(),
+                surfaceContainerHighest = 0xFF392C30.toInt(),
+                onSurface = 0xFFEFDFE2.toInt(),
+                onSurfaceVariant = 0xFFD5C2C7.toInt(),
+                outline = 0xFF9D8C91.toInt(),
+                outlineVariant = 0xFF514347.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFF2B8B5.toInt(),
+                onError = 0xFF601410.toInt(),
+                errorContainer = 0xFF8C1D18.toInt(),
+                onErrorContainer = 0xFFF9DEDC.toInt(),
+                isDark = true,
+            )
+        } else {
+            EtchedRolePalette(
+                primary = 0xFF984061.toInt(),
+                onPrimary = 0xFFFFFFFF.toInt(),
+                primaryContainer = 0xFFFFD9E2.toInt(),
+                onPrimaryContainer = 0xFF3E001D.toInt(),
+                secondary = 0xFF74565F.toInt(),
+                onSecondary = 0xFFFFFFFF.toInt(),
+                secondaryContainer = 0xFFFFD9E2.toInt(),
+                onSecondaryContainer = 0xFF2B151C.toInt(),
+                tertiary = 0xFF7C5635.toInt(),
+                onTertiary = 0xFFFFFFFF.toInt(),
+                tertiaryContainer = 0xFFFFDCC2.toInt(),
+                onTertiaryContainer = 0xFF2E1500.toInt(),
+                surface = 0xFFFFF8F8.toInt(),
+                surfaceContainer = 0xFFFAECEF.toInt(),
+                surfaceContainerHigh = 0xFFF4E6E9.toInt(),
+                surfaceContainerHighest = 0xFFEEE0E3.toInt(),
+                onSurface = 0xFF22191C.toInt(),
+                onSurfaceVariant = 0xFF514347.toInt(),
+                outline = 0xFF837377.toInt(),
+                outlineVariant = 0xFFD5C2C7.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFB3261E.toInt(),
+                onError = 0xFFFFFFFF.toInt(),
+                errorContainer = 0xFFF9DEDC.toInt(),
+                onErrorContainer = 0xFF410E0B.toInt(),
+                isDark = false,
+            )
+        }
+        SampleAccentSeed.TEAL -> if (dark) {
+            EtchedRolePalette(
+                primary = 0xFF80D5D4.toInt(),
+                onPrimary = 0xFF003737.toInt(),
+                primaryContainer = 0xFF004F50.toInt(),
+                onPrimaryContainer = 0xFF9CF1F0.toInt(),
+                secondary = 0xFFB0CCCB.toInt(),
+                onSecondary = 0xFF1B3534.toInt(),
+                secondaryContainer = 0xFF324B4B.toInt(),
+                onSecondaryContainer = 0xFFCCE8E7.toInt(),
+                tertiary = 0xFFB3C8E8.toInt(),
+                onTertiary = 0xFF1C314B.toInt(),
+                tertiaryContainer = 0xFF334863.toInt(),
+                onTertiaryContainer = 0xFFD3E4FF.toInt(),
+                surface = 0xFF0E1515.toInt(),
+                surfaceContainer = 0xFF161D1D.toInt(),
+                surfaceContainerHigh = 0xFF202828.toInt(),
+                surfaceContainerHighest = 0xFF2B3333.toInt(),
+                onSurface = 0xFFDDE4E3.toInt(),
+                onSurfaceVariant = 0xFFBEC9C8.toInt(),
+                outline = 0xFF889392.toInt(),
+                outlineVariant = 0xFF3F4949.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFF2B8B5.toInt(),
+                onError = 0xFF601410.toInt(),
+                errorContainer = 0xFF8C1D18.toInt(),
+                onErrorContainer = 0xFFF9DEDC.toInt(),
+                isDark = true,
+            )
+        } else {
+            EtchedRolePalette(
+                primary = 0xFF006A6A.toInt(),
+                onPrimary = 0xFFFFFFFF.toInt(),
+                primaryContainer = 0xFF9CF1F0.toInt(),
+                onPrimaryContainer = 0xFF002020.toInt(),
+                secondary = 0xFF4A6363.toInt(),
+                onSecondary = 0xFFFFFFFF.toInt(),
+                secondaryContainer = 0xFFCCE8E7.toInt(),
+                onSecondaryContainer = 0xFF051F1F.toInt(),
+                tertiary = 0xFF4B607C.toInt(),
+                onTertiary = 0xFFFFFFFF.toInt(),
+                tertiaryContainer = 0xFFD3E4FF.toInt(),
+                onTertiaryContainer = 0xFF041C35.toInt(),
+                surface = 0xFFF4FBF9.toInt(),
+                surfaceContainer = 0xFFE8F1F0.toInt(),
+                surfaceContainerHigh = 0xFFE2ECEB.toInt(),
+                surfaceContainerHighest = 0xFFDCE6E5.toInt(),
+                onSurface = 0xFF161D1D.toInt(),
+                onSurfaceVariant = 0xFF3F4949.toInt(),
+                outline = 0xFF6F7979.toInt(),
+                outlineVariant = 0xFFBEC9C8.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFB3261E.toInt(),
+                onError = 0xFFFFFFFF.toInt(),
+                errorContainer = 0xFFF9DEDC.toInt(),
+                onErrorContainer = 0xFF410E0B.toInt(),
+                isDark = false,
+            )
+        }
+        SampleAccentSeed.VIOLET -> if (dark) {
+            EtchedRolePalette(
+                primary = 0xFFCDBDFE.toInt(),
+                onPrimary = 0xFF34275E.toInt(),
+                primaryContainer = 0xFF4B3E76.toInt(),
+                onPrimaryContainer = 0xFFE8DDFF.toInt(),
+                secondary = 0xFFCBC3DC.toInt(),
+                onSecondary = 0xFF322E41.toInt(),
+                secondaryContainer = 0xFF494458.toInt(),
+                onSecondaryContainer = 0xFFE7DFF8.toInt(),
+                tertiary = 0xFFEFB8C8.toInt(),
+                onTertiary = 0xFF492532.toInt(),
+                tertiaryContainer = 0xFF633B48.toInt(),
+                onTertiaryContainer = 0xFFFFD9E3.toInt(),
+                surface = 0xFF141218.toInt(),
+                surfaceContainer = 0xFF1D1A22.toInt(),
+                surfaceContainerHigh = 0xFF27242D.toInt(),
+                surfaceContainerHighest = 0xFF322F38.toInt(),
+                onSurface = 0xFFE6E0E9.toInt(),
+                onSurfaceVariant = 0xFFCAC4D0.toInt(),
+                outline = 0xFF938F99.toInt(),
+                outlineVariant = 0xFF49454E.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFF2B8B5.toInt(),
+                onError = 0xFF601410.toInt(),
+                errorContainer = 0xFF8C1D18.toInt(),
+                onErrorContainer = 0xFFF9DEDC.toInt(),
+                isDark = true,
+            )
+        } else {
+            EtchedRolePalette(
+                primary = 0xFF63568F.toInt(),
+                onPrimary = 0xFFFFFFFF.toInt(),
+                primaryContainer = 0xFFE8DDFF.toInt(),
+                onPrimaryContainer = 0xFF1F1047.toInt(),
+                secondary = 0xFF615B71.toInt(),
+                onSecondary = 0xFFFFFFFF.toInt(),
+                secondaryContainer = 0xFFE7DFF8.toInt(),
+                onSecondaryContainer = 0xFF1D192B.toInt(),
+                tertiary = 0xFF7D5260.toInt(),
+                onTertiary = 0xFFFFFFFF.toInt(),
+                tertiaryContainer = 0xFFFFD9E3.toInt(),
+                onTertiaryContainer = 0xFF31101D.toInt(),
+                surface = 0xFFFEF7FF.toInt(),
+                surfaceContainer = 0xFFF2ECF4.toInt(),
+                surfaceContainerHigh = 0xFFECE6EE.toInt(),
+                surfaceContainerHighest = 0xFFE6E0E9.toInt(),
+                onSurface = 0xFF1D1B20.toInt(),
+                onSurfaceVariant = 0xFF49454E.toInt(),
+                outline = 0xFF7A757F.toInt(),
+                outlineVariant = 0xFFCAC4D0.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFB3261E.toInt(),
+                onError = 0xFFFFFFFF.toInt(),
+                errorContainer = 0xFFF9DEDC.toInt(),
+                onErrorContainer = 0xFF410E0B.toInt(),
+                isDark = false,
+            )
+        }
+    }
+
+    fun presetRolePalette(index: Int, dark: Boolean): EtchedRolePalette {
+        val preset = preset(index)
+        val companion = preset((index + 2) % PRESETS.size)
+        val accent = Color(preset.accentArgb)
+        val tertiaryAccent = Color(companion.accentArgb)
+        return if (dark) {
+            val surface = Color(preset.darkCanvasArgb)
+            EtchedRolePalette(
+                primary = Color.White.lerpWith(accent, 0.30f).toArgb(),
+                onPrimary = Color.Black.lerpWith(accent, 0.25f).toArgb(),
+                primaryContainer = surface.lerpWith(accent, 0.42f).toArgb(),
+                onPrimaryContainer = Color.White.lerpWith(accent, 0.14f).toArgb(),
+                secondary = Color.White.lerpWith(accent, 0.45f).toArgb(),
+                onSecondary = Color.Black.lerpWith(accent, 0.25f).toArgb(),
+                secondaryContainer = surface.lerpWith(accent, 0.30f).toArgb(),
+                onSecondaryContainer = Color.White.lerpWith(accent, 0.14f).toArgb(),
+                tertiary = Color.White.lerpWith(tertiaryAccent, 0.32f).toArgb(),
+                onTertiary = Color.Black.lerpWith(tertiaryAccent, 0.25f).toArgb(),
+                tertiaryContainer = surface.lerpWith(tertiaryAccent, 0.40f).toArgb(),
+                onTertiaryContainer = Color.White.lerpWith(tertiaryAccent, 0.14f).toArgb(),
+                surface = surface.toArgb(),
+                surfaceContainer = surface.lerpWith(Color.White, 0.04f).toArgb(),
+                surfaceContainerHigh = surface.lerpWith(Color.White, 0.08f).toArgb(),
+                surfaceContainerHighest = surface.lerpWith(Color.White, 0.13f).toArgb(),
+                onSurface = 0xFFEDE8EC.toInt(),
+                onSurfaceVariant = 0xFFCFC7CD.toInt(),
+                outline = 0xFF968E94.toInt(),
+                outlineVariant = 0xFF4C454A.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFF2B8B5.toInt(),
+                onError = 0xFF601410.toInt(),
+                errorContainer = 0xFF8C1D18.toInt(),
+                onErrorContainer = 0xFFF9DEDC.toInt(),
+                isDark = true,
+            )
+        } else {
+            val surface = Color(preset.lightCanvasArgb)
+            EtchedRolePalette(
+                primary = accent.toArgb(),
+                onPrimary = Color.White.toArgb(),
+                primaryContainer = Color.White.lerpWith(accent, 0.22f).toArgb(),
+                onPrimaryContainer = Color.Black.lerpWith(accent, 0.35f).toArgb(),
+                secondary = Color(0xFF4A4448).lerpWith(accent, 0.30f).toArgb(),
+                onSecondary = Color.White.toArgb(),
+                secondaryContainer = Color.White.lerpWith(accent, 0.18f).toArgb(),
+                onSecondaryContainer = Color.Black.lerpWith(accent, 0.35f).toArgb(),
+                tertiary = tertiaryAccent.toArgb(),
+                onTertiary = Color.White.toArgb(),
+                tertiaryContainer = Color.White.lerpWith(tertiaryAccent, 0.22f).toArgb(),
+                onTertiaryContainer = Color.Black.lerpWith(tertiaryAccent, 0.35f).toArgb(),
+                surface = surface.toArgb(),
+                surfaceContainer = surface.lerpWith(Color.Black, 0.04f).toArgb(),
+                surfaceContainerHigh = surface.lerpWith(Color.Black, 0.06f).toArgb(),
+                surfaceContainerHighest = surface.lerpWith(Color.Black, 0.09f).toArgb(),
+                onSurface = 0xFF1B191B.toInt(),
+                onSurfaceVariant = 0xFF4E474C.toInt(),
+                outline = 0xFF7D747A.toInt(),
+                outlineVariant = 0xFFCDC4CA.toInt(),
+                scrim = 0xFF000000.toInt(),
+                error = 0xFFB3261E.toInt(),
+                onError = 0xFFFFFFFF.toInt(),
+                errorContainer = 0xFFF9DEDC.toInt(),
+                onErrorContainer = 0xFF410E0B.toInt(),
+                isDark = false,
+            )
+        }
+    }
+
+    fun privateRolePalette(): EtchedRolePalette = sampleRolePalette(SampleAccentSeed.VIOLET, dark = true)
 }
+
+private fun Color.lerpWith(other: Color, fraction: Float): Color =
+    androidx.compose.ui.graphics.lerp(this, other, fraction)
 
 object EtchedContrast {
     fun contrastRatio(fgArgb: Int, bgArgb: Int): Double {
         val l1 = relativeLuminance(fgArgb)
         val l2 = relativeLuminance(bgArgb)
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    fun compositeOver(fgArgb: Int, bgArgb: Int, alpha: Float): Int {
+        val a = alpha.coerceIn(0f, 1f)
+        val inv = 1f - a
+        val fr = (fgArgb ushr 16) and 0xFF
+        val fg = (fgArgb ushr 8) and 0xFF
+        val fb = fgArgb and 0xFF
+        val br = (bgArgb ushr 16) and 0xFF
+        val bg = (bgArgb ushr 8) and 0xFF
+        val bb = bgArgb and 0xFF
+        val r = (fr * a + br * inv).toInt().coerceIn(0, 255)
+        val g = (fg * a + bg * inv).toInt().coerceIn(0, 255)
+        val b = (fb * a + bb * inv).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    fun safeGlassAlpha(
+        textArgb: Int,
+        glassBaseArgb: Int,
+        backdropArgb: Int,
+        baseAlpha: Float = 0.70f,
+        minRatio: Double = 4.5,
+    ): Float {
+        var alpha = baseAlpha.coerceIn(0.66f, 0.96f)
+        while (alpha < 0.96f) {
+            val blended = compositeOver(glassBaseArgb, backdropArgb, alpha)
+            if (contrastRatio(textArgb, blended) >= minRatio) return alpha
+            alpha = (alpha + 0.04f).coerceAtMost(0.96f)
+        }
+        return 0.96f
     }
 
     fun ensureContrast(fgArgb: Int, bgArgb: Int, darkSurface: Boolean): Int {
@@ -117,180 +582,40 @@ fun EtchedTheme(
     settings: BrowserSettings,
     isPrivate: Boolean = false,
     syncSystemBars: Boolean = true,
+    paletteOverride: EtchedRolePalette? = null,
+    refreshKey: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    val dark = isPrivate || when (settings.themeMode) {
+    val dark = paletteOverride?.isDark ?: (isPrivate || when (settings.themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> systemDark
-    }
+    })
 
     val context = LocalContext.current
-    val scheme: ColorScheme
-    val etchedColors: EtchedColors
-    when {
-        isPrivate -> {
-            val primary = Color(0xFFC4B0FF)
-            val secondary = Color(0xFF9F8CE0)
-            val tertiary = Color(0xFFE29CEB)
-            val canvas = Color(0xFF14101D)
-            val card = Color(0xFF211B2E)
-            scheme = darkColorScheme(
-                primary = primary,
-                onPrimary = Color(0xFF1C1333),
-                primaryContainer = Color(0xFF3E2E63),
-                onPrimaryContainer = Color(0xFFECE4FF),
-                secondary = secondary,
-                onSecondary = Color(0xFF1A132B),
-                secondaryContainer = Color(0xFF32274A),
-                onSecondaryContainer = Color(0xFFE3DCFF),
-                tertiary = tertiary,
-                onTertiary = Color(0xFF2E1233),
-                tertiaryContainer = Color(0xFF4A2552),
-                onTertiaryContainer = Color(0xFFFCE2FF),
-                background = canvas,
-                surface = card,
-                surfaceContainer = Color(0xFF1D1829),
-                surfaceContainerHigh = Color(0xFF282138),
-                surfaceContainerHighest = Color(0xFF332B47),
-                onSurface = Color(0xFFF4EFF9),
-                onSurfaceVariant = Color(0xFFBDB3CC),
-                outlineVariant = Color(0x4DFFFFFF),
-            )
-            etchedColors = EtchedColors(
-                canvas = canvas,
-                card = card,
-                glassTint = lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.22f).copy(alpha = 0.46f),
-                glassRimTop = Color.White.copy(alpha = 0.28f),
-                glassRimBottom = primary.copy(alpha = 0.22f),
-                ambientOrb1 = primary.copy(alpha = 0.26f),
-                ambientOrb2 = tertiary.copy(alpha = 0.20f),
-                ambientOrb3 = Color(0xFF6B5CE7).copy(alpha = 0.22f),
-                isDark = true,
-            )
-        }
-        settings.useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val dynamic = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            scheme = dynamic
-            etchedColors = if (dark) {
-                EtchedColors(
-                    canvas = dynamic.surfaceContainerLowest,
-                    card = dynamic.surfaceContainerHigh,
-                    glassTint = lerp(dynamic.surfaceContainerHigh, dynamic.primaryContainer, 0.18f).copy(alpha = 0.46f),
-                    glassRimTop = Color.White.copy(alpha = 0.26f),
-                    glassRimBottom = dynamic.primary.copy(alpha = 0.20f),
-                    ambientOrb1 = dynamic.primary.copy(alpha = 0.24f),
-                    ambientOrb2 = dynamic.tertiary.copy(alpha = 0.18f),
-                    ambientOrb3 = dynamic.secondaryContainer.copy(alpha = 0.30f),
-                    isDark = true,
-                )
-            } else {
-                EtchedColors(
-                    canvas = dynamic.surfaceContainer,
-                    card = dynamic.surfaceContainerLowest,
-                    glassTint = lerp(Color.White, dynamic.primaryContainer, 0.24f).copy(alpha = 0.42f),
-                    glassRimTop = Color.White.copy(alpha = 0.85f),
-                    glassRimBottom = dynamic.primary.copy(alpha = 0.22f),
-                    ambientOrb1 = dynamic.primary.copy(alpha = 0.22f),
-                    ambientOrb2 = dynamic.tertiary.copy(alpha = 0.16f),
-                    ambientOrb3 = dynamic.secondaryContainer.copy(alpha = 0.45f),
-                    isDark = false,
-                )
+    val configuration = LocalConfiguration.current
+    val roles = remember(
+        paletteOverride,
+        isPrivate,
+        settings.useMaterialYou,
+        settings.accentIndex,
+        dark,
+        refreshKey,
+        configuration.uiMode,
+    ) {
+        when {
+            paletteOverride != null -> paletteOverride
+            isPrivate -> EtchedPalette.privateRolePalette()
+            settings.useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                EtchedRolePalette.fromSystemTones(context, dark)
             }
-        }
-        else -> {
-            val preset = EtchedPalette.preset(settings.accentIndex)
-            val companion = EtchedPalette.preset((settings.accentIndex + 2) % EtchedPalette.PRESETS.size)
-            val accent = Color(preset.accentArgb)
-            val tertiaryAccent = Color(companion.accentArgb)
-            if (dark) {
-                val canvas = Color(preset.darkCanvasArgb)
-                val card = lerp(canvas, Color.White, 0.06f)
-                val primary = lerp(accent, Color.White, 0.30f)
-                val primaryContainer = lerp(accent, canvas, 0.56f)
-                val secondary = lerp(accent, Color.White, 0.18f)
-                val secondaryContainer = lerp(accent, canvas, 0.68f)
-                val tertiary = lerp(tertiaryAccent, Color.White, 0.28f)
-                val tertiaryContainer = lerp(tertiaryAccent, canvas, 0.58f)
-                scheme = darkColorScheme(
-                    primary = primary,
-                    onPrimary = lerp(accent, Color.Black, 0.72f),
-                    primaryContainer = primaryContainer,
-                    onPrimaryContainer = lerp(accent, Color.White, 0.86f),
-                    secondary = secondary,
-                    onSecondary = lerp(accent, Color.Black, 0.72f),
-                    secondaryContainer = secondaryContainer,
-                    onSecondaryContainer = lerp(accent, Color.White, 0.84f),
-                    tertiary = tertiary,
-                    onTertiary = lerp(tertiaryAccent, Color.Black, 0.72f),
-                    tertiaryContainer = tertiaryContainer,
-                    onTertiaryContainer = lerp(tertiaryAccent, Color.White, 0.86f),
-                    background = canvas,
-                    surface = card,
-                    surfaceContainer = lerp(canvas, Color.White, 0.04f),
-                    surfaceContainerHigh = lerp(canvas, Color.White, 0.08f),
-                    surfaceContainerHighest = lerp(canvas, Color.White, 0.13f),
-                    onSurface = Color(0xFFF3EFF6),
-                    onSurfaceVariant = lerp(Color(0xFFB8B2C0), accent, 0.14f),
-                    outlineVariant = Color(0x45FFFFFF),
-                )
-                etchedColors = EtchedColors(
-                    canvas = canvas,
-                    card = card,
-                    glassTint = lerp(scheme.surfaceContainerHigh, primaryContainer, 0.18f).copy(alpha = 0.46f),
-                    glassRimTop = Color.White.copy(alpha = 0.26f),
-                    glassRimBottom = primary.copy(alpha = 0.22f),
-                    ambientOrb1 = primary.copy(alpha = 0.24f),
-                    ambientOrb2 = tertiary.copy(alpha = 0.18f),
-                    ambientOrb3 = primaryContainer.copy(alpha = 0.32f),
-                    isDark = true,
-                )
-            } else {
-                val canvas = Color(preset.lightCanvasArgb)
-                val card = Color.White
-                val primary = accent
-                val primaryContainer = lerp(accent, Color.White, 0.76f)
-                val secondary = lerp(accent, Color(0xFF44404A), 0.28f)
-                val secondaryContainer = lerp(accent, Color.White, 0.82f)
-                val tertiary = tertiaryAccent
-                val tertiaryContainer = lerp(tertiaryAccent, Color.White, 0.78f)
-                scheme = lightColorScheme(
-                    primary = primary,
-                    onPrimary = Color.White,
-                    primaryContainer = primaryContainer,
-                    onPrimaryContainer = lerp(accent, Color.Black, 0.62f),
-                    secondary = secondary,
-                    onSecondary = Color.White,
-                    secondaryContainer = secondaryContainer,
-                    onSecondaryContainer = lerp(accent, Color.Black, 0.60f),
-                    tertiary = tertiary,
-                    onTertiary = Color.White,
-                    tertiaryContainer = tertiaryContainer,
-                    onTertiaryContainer = lerp(tertiaryAccent, Color.Black, 0.62f),
-                    background = canvas,
-                    surface = card,
-                    surfaceContainer = canvas,
-                    surfaceContainerHigh = lerp(canvas, Color.White, 0.45f),
-                    surfaceContainerHighest = lerp(canvas, accent, 0.10f),
-                    onSurface = Color(0xFF19181C),
-                    onSurfaceVariant = lerp(Color(0xFF625C68), accent, 0.14f),
-                    outlineVariant = accent.copy(alpha = 0.28f),
-                )
-                etchedColors = EtchedColors(
-                    canvas = canvas,
-                    card = card,
-                    glassTint = lerp(Color.White, primaryContainer, 0.24f).copy(alpha = 0.42f),
-                    glassRimTop = Color.White.copy(alpha = 0.86f),
-                    glassRimBottom = primary.copy(alpha = 0.22f),
-                    ambientOrb1 = primary.copy(alpha = 0.24f),
-                    ambientOrb2 = tertiary.copy(alpha = 0.18f),
-                    ambientOrb3 = secondaryContainer.copy(alpha = 0.55f),
-                    isDark = false,
-                )
-            }
+            else -> EtchedPalette.presetRolePalette(settings.accentIndex, dark)
         }
     }
+
+    val scheme = remember(roles) { roles.toColorScheme() }
+    val etchedColors = remember(roles) { roles.toEtchedColors() }
 
     val view = LocalView.current
     if (syncSystemBars && !view.isInEditMode) {
@@ -318,9 +643,9 @@ fun EtchedTheme(
     val expressiveShapes = Shapes(
         extraSmall = RoundedCornerShape(10.dp),
         small = RoundedCornerShape(16.dp),
-        medium = RoundedCornerShape(22.dp),
+        medium = RoundedCornerShape(20.dp),
         large = RoundedCornerShape(28.dp),
-        extraLarge = RoundedCornerShape(34.dp),
+        extraLarge = RoundedCornerShape(32.dp),
     )
 
     MaterialExpressiveTheme(
@@ -330,6 +655,7 @@ fun EtchedTheme(
     ) {
         CompositionLocalProvider(
             LocalContentColor provides scheme.onSurface,
+            LocalEtchedRoles provides roles,
             LocalEtchedColors provides etchedColors,
         ) {
             content()

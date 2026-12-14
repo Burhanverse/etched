@@ -123,21 +123,21 @@ fun ExtensionsScreen(
                                 Row(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                        .background(MaterialTheme.colorScheme.tertiaryContainer)
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     SolarIcon(
                                         SolarIcons.CHECK,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         "Installed",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     )
                                 }
                             } else {
@@ -229,7 +229,7 @@ fun ExtensionsScreen(
                             )
                             EtchedToggleRow(
                                 icon = SolarIcons.PRIVATE,
-                                role = EtchedBadgeRole.TERTIARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Allow in Private",
                                 checked = ext.allowedInPrivate,
                                 hazeState = hazeState,
@@ -239,7 +239,7 @@ fun ExtensionsScreen(
                             )
                             EtchedToggleRow(
                                 icon = SolarIcons.BOOKMARK,
-                                role = EtchedBadgeRole.SECONDARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Pin to Toolbar",
                                 checked = ext.pinned,
                                 hazeState = hazeState,
@@ -260,7 +260,7 @@ fun ExtensionsScreen(
                             if (!ext.optionsPageUrl.isNullOrBlank()) {
                                 EtchedNavRow(
                                     SolarIcons.SETTINGS,
-                                    EtchedBadgeRole.NEUTRAL,
+                                    EtchedBadgeRole.PRIMARY,
                                     "Options",
                                     hazeState = hazeState,
                                     glassEnabled = glassEnabled,

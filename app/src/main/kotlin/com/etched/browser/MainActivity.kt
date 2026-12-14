@@ -3,13 +3,19 @@
 
 package com.etched.browser
 
+import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.StrictMode
+import android.os.SystemClock
 import android.os.Trace
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -47,6 +53,9 @@ class MainActivity : ComponentActivity() {
     private var coldStartThumb by mutableStateOf<Bitmap?>(null)
     private var showColdStartThumb by mutableStateOf(false)
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
+    private var overlayBackdropArgb by mutableStateOf<Int?>(null)
+    private var themeRefreshTick by mutableStateOf(0)
+    private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
     private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
@@ -61,6 +70,16 @@ class MainActivity : ComponentActivity() {
         }
 
         Trace.beginSection("etched.shell")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                val wm = WallpaperManager.getInstance(applicationContext)
+                val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
+                    themeRefreshTick++
+                }
+                wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+                wallpaperColorsListener = listener
+            }
+        }
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
         tabStore = TabStore(filesDir)
@@ -129,6 +148,7 @@ class MainActivity : ComponentActivity() {
 
             EtchedBrowserShell(
                 settings = settings,
+                themeRefreshKey = themeRefreshTick,
                 tabs = tabs,
                 selectedTabId = selectedId,
                 currentState = currentState,
@@ -145,6 +165,7 @@ class MainActivity : ComponentActivity() {
                 coldStartThumb = coldStartThumb,
                 showColdStartThumb = showColdStartThumb,
                 overlaySnapshot = overlaySnapshot,
+                overlayBackdropArgb = overlayBackdropArgb,
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 onCaptureOverlaySnapshot = {
                     captureOverlayAndThumbnail()
@@ -276,12 +297,55 @@ class MainActivity : ComponentActivity() {
 
     private fun captureOverlayAndThumbnail() {
         val id = tabManager.selectedTabId.value
+        val requestStartMs = SystemClock.uptimeMillis()
+        overlaySnapshot = null
+        overlayBackdropArgb = null
         engine.captureVisiblePixels { bmp ->
-            overlaySnapshot = bmp
-            if (id != null && bmp != null) {
-                tabManager.saveThumbnail(id, bmp)
+            if (bmp == null) return@captureVisiblePixels
+            BgExecutors.io.execute {
+                if (id != null) {
+                    tabManager.saveThumbnail(id, bmp)
+                }
+                val dw = (bmp.width / 4).coerceAtLeast(1)
+                val dh = (bmp.height / 4).coerceAtLeast(1)
+                val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
+                val avgArgb = sampleBottomHalfAverageArgb(downscaled)
+                if (SystemClock.uptimeMillis() - requestStartMs <= 300L) {
+                    runOnUiThread {
+                        overlaySnapshot = downscaled
+                        overlayBackdropArgb = avgArgb
+                    }
+                }
             }
         }
+    }
+
+    private fun sampleBottomHalfAverageArgb(bmp: Bitmap): Int? {
+        val startY = bmp.height / 2
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        val stepX = (bmp.width / 8).coerceAtLeast(1)
+        val stepY = ((bmp.height - startY) / 8).coerceAtLeast(1)
+        var y = startY
+        while (y < bmp.height) {
+            var x = 0
+            while (x < bmp.width) {
+                val px = bmp.getPixel(x, y)
+                rSum += (px ushr 16) and 0xFF
+                gSum += (px ushr 8) and 0xFF
+                bSum += px and 0xFF
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (count == 0L) return null
+        val r = (rSum / count).toInt().coerceIn(0, 255)
+        val g = (gSum / count).toInt().coerceIn(0, 255)
+        val b = (bSum / count).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun captureCurrentThumbnail() {
@@ -289,6 +353,23 @@ class MainActivity : ComponentActivity() {
         engine.captureVisiblePixels { bmp ->
             if (bmp != null) tabManager.saveThumbnail(id, bmp)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        themeRefreshTick++
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            wallpaperColorsListener?.let { listener ->
+                runCatching {
+                    WallpaperManager.getInstance(applicationContext).removeOnColorsChangedListener(listener)
+                }
+            }
+            wallpaperColorsListener = null
+        }
+        super.onDestroy()
     }
 
     override fun onResume() {

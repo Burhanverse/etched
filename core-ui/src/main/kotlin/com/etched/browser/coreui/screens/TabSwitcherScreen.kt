@@ -65,6 +65,7 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.engineapi.ArchivedTabRecord
@@ -98,7 +99,7 @@ fun TabSwitcherScreen(
     onOpenSettings: () -> Unit,
     onCloseSwitcher: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState: HazeState? = null
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
@@ -129,7 +130,9 @@ fun TabSwitcherScreen(
         }
     }
 
-    EtchedTheme(settings = settings, isPrivate = privateFilter, syncSystemBars = true) {
+    val content: @Composable () -> Unit = {
+        val tokens = EtchedThemeTokens.colors
+        val scheme = MaterialTheme.colorScheme
         Box(modifier = Modifier.fillMaxSize()) {
             SnapshotBlurBackdrop(
                 snapshot = snapshot,
@@ -251,18 +254,23 @@ fun TabSwitcherScreen(
                                 TextButton(onClick = { showRecentlyClosed = false }) { Text("← Back to Tabs") }
                             }
                             items(closedTabs.reversed(), key = { it.record.id }) { closed ->
-                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(18.dp)) {
+                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
+                                            .etchedClickable(RoundedCornerShape(20.dp)) {
                                                 onReopenClosed(closed.record.id)
                                                 showRecentlyClosed = false
                                             }
                                             .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        SolarIcon(SolarIcons.UNDO, null, modifier = Modifier.size(18.dp))
+                                        SolarIcon(
+                                            SolarIcons.UNDO,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(closed.record.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -279,18 +287,23 @@ fun TabSwitcherScreen(
                                 TextButton(onClick = { showArchive = false }) { Text("← Back to Tabs") }
                             }
                             items(archivedTabs, key = { it.id }) { item ->
-                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(18.dp)) {
+                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
+                                            .etchedClickable(RoundedCornerShape(20.dp)) {
                                                 onRestoreArchived(item.id)
                                                 showArchive = false
                                             }
                                             .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        SolarIcon(SolarIcons.ARCHIVE, null, modifier = Modifier.size(18.dp))
+                                        SolarIcon(
+                                            SolarIcons.ARCHIVE,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -376,110 +389,97 @@ fun TabSwitcherScreen(
                 }
             }
 
-            // Bottom Dock: [Private Toggle] [Search Tabs] [+]
+            // Bottom Dock: 64dp tall, 32dp radius glass pill [Private Toggle] [Search Tabs] [+]
+            val dockShape = RoundedCornerShape(32.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .height(64.dp)
+                    .clip(dockShape)
+                    .background(if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh)
+                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), dockShape)
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    glassIntensity = glassIntensity,
-                    shape = CircleShape,
-                    blurRadius = 38.dp,
-                    elevated = true,
-                    showBorder = true,
+                Box(
                     modifier = Modifier
                         .size(48.dp)
                         .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
                             privateFilter = !privateFilter
-                        },
+                        }
+                        .then(
+                            if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
+                            else Modifier,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (privateFilter) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                else Modifier,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            SolarIcons.PRIVATE,
-                            "Toggle Private Tabs",
-                            tint = if (privateFilter) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    SolarIcon(
+                        SolarIcons.PRIVATE,
+                        "Toggle Private Tabs",
+                        tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
 
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    glassIntensity = glassIntensity,
-                    shape = CircleShape,
-                    blurRadius = 38.dp,
-                    elevated = true,
-                    showBorder = true,
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.56f))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SolarIcon(
-                            SolarIcons.SEARCH,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.weight(1f),
-                            decorationBox = { inner ->
-                                if (searchQuery.isEmpty()) {
-                                    Text("Search Tabs", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                inner()
-                            },
-                        )
-                    }
+                    SolarIcon(
+                        SolarIcons.SEARCH,
+                        null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = scheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (searchQuery.isEmpty()) {
+                                Text("Search Tabs", color = scheme.onSurfaceVariant)
+                            }
+                            inner()
+                        },
+                    )
                 }
 
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    glassIntensity = glassIntensity,
-                    shape = CircleShape,
-                    blurRadius = 38.dp,
-                    elevated = true,
-                    showBorder = true,
+                Box(
                     modifier = Modifier
                         .size(48.dp)
                         .etchedClickable(CircleShape, onClickLabel = "New Tab") {
                             onNewTab(privateFilter)
                         },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        SolarIcon(SolarIcons.ADD, "New Tab", modifier = Modifier.size(22.dp))
-                    }
+                    SolarIcon(
+                        SolarIcons.ADD,
+                        "New Tab",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }
         }
+    }
+    if (privateFilter) {
+        EtchedTheme(settings = settings, isPrivate = true, syncSystemBars = true, content = content)
+    } else {
+        content()
     }
 }
 
@@ -489,12 +489,12 @@ private fun TabCard(
     isSelected: Boolean,
     isGrid: Boolean,
     thumbnail: Bitmap?,
-    hazeState: HazeState,
+    hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     GlassSurface(
         hazeState = hazeState,
@@ -532,7 +532,7 @@ private fun TabCard(
                 )
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -556,7 +556,7 @@ private fun TabCard(
                         .fillMaxWidth()
                         .height(previewHeight)
                         .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(16.dp)),
+                        .clip(RoundedCornerShape(14.dp)),
                 )
             } else {
                 Box(
@@ -564,7 +564,7 @@ private fun TabCard(
                         .fillMaxWidth()
                         .height(if (isGrid) 100.dp else 96.dp)
                         .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center,
                 ) {
