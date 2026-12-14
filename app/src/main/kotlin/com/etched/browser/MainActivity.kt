@@ -37,6 +37,7 @@ import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.DownloadStore
+import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabStore: TabStore
     private lateinit var thumbnailStore: ThumbnailStore
     private lateinit var downloadStore: DownloadStore
+    private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
@@ -101,6 +103,14 @@ class MainActivity : ComponentActivity() {
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         downloadStore = DownloadStore(filesDir)
+        filterRuleStore = FilterRuleStore(applicationContext, filesDir)
+        filterRuleStore.loadAsync { compiled ->
+            engine.settings.updateFilterRules(
+                compiled.blockedDomains,
+                compiled.blockedPatterns,
+                compiled.allowlistedHosts,
+            )
+        }
         tabManager = TabManager(
             engine = engine,
             store = tabStore,
@@ -159,6 +169,9 @@ class MainActivity : ComponentActivity() {
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
+            val blockedRequests by engine.blockedRequests.collectAsState()
+            val permissionRadarLog by engine.permissionRadarLog.collectAsState()
+            val filterConfig by filterRuleStore.config.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val peekState by engine.peekState.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
@@ -194,6 +207,18 @@ class MainActivity : ComponentActivity() {
                 pendingSitePermissionPrompt = pendingPermPrompt,
                 onSetSitePermission = { origin, type, allowed ->
                     engine.sitePermissions.setPermission(origin, type, allowed)
+                },
+                blockedRequests = blockedRequests,
+                permissionRadarLog = permissionRadarLog,
+                filterConfig = filterConfig,
+                onUpdateFilterConfig = { transform ->
+                    filterRuleStore.update(transform) { compiled ->
+                        engine.settings.updateFilterRules(
+                            compiled.blockedDomains,
+                            compiled.blockedPatterns,
+                            compiled.allowlistedHosts,
+                        )
+                    }
                 },
                 activePopupTitle = popupTitle,
                 overlaySnapshot = overlaySnapshot,
@@ -405,6 +430,7 @@ class MainActivity : ComponentActivity() {
     private fun applyEngineSettings() {
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
+        engine.settings.setCookieBlockingPolicy(s.cookieBlockingPolicy)
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setDarkThemePreference(

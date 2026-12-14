@@ -9,13 +9,17 @@ import android.os.Trace
 import android.util.Base64
 import android.view.MotionEvent
 import android.view.autofill.AutofillManager
+import com.etched.browser.engineapi.BlockedRequestCategory
+import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.CookieBlockingPolicy
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
@@ -38,7 +42,10 @@ import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.StorageController
+import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
+import org.json.JSONArray
+import org.json.JSONObject
 import org.mozilla.geckoview.WebResponse
 
 /**
@@ -89,6 +96,16 @@ class GeckoEngine(
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
+    private val _blockedRequests = MutableStateFlow<Map<String, List<BlockedRequestEvent>>>(emptyMap())
+    override val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>> = _blockedRequests.asStateFlow()
+    private val _permissionRadarLog = MutableStateFlow<List<PermissionRadarEvent>>(emptyList())
+    override val permissionRadarLog: StateFlow<List<PermissionRadarEvent>> = _permissionRadarLog.asStateFlow()
+
+    @Volatile
+    private var shieldPort: WebExtension.Port? = null
+
+    @Volatile
+    private var pendingFilterPayload: JSONObject? = null
 
     override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
         override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
@@ -182,6 +199,34 @@ class GeckoEngine(
                 rt.settings.setAutomaticFontSizeAdjustment(false)
                 rt.settings.setFontSizeFactor(percent.coerceIn(75, 200) / 100f)
             }
+        }
+
+        override fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {
+            val rt = runtime ?: return
+            val behavior = when (policy) {
+                CookieBlockingPolicy.ALLOW_ALL -> ContentBlocking.CookieBehavior.ACCEPT_ALL
+                CookieBlockingPolicy.BLOCK_THIRD_PARTY_TRACKERS -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
+                CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
+                CookieBlockingPolicy.ISOLATE_CROSS_SITE -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
+            }
+            rt.settings.contentBlocking.setCookieBehavior(behavior)
+            rt.settings.contentBlocking.setCookieBehaviorPrivateMode(behavior)
+        }
+
+        override fun updateFilterRules(
+            blockedDomains: Set<String>,
+            blockedPatterns: List<String>,
+            allowlistedHosts: Set<String>,
+        ) {
+            val payload = JSONObject().apply {
+                put("type", "rules")
+                put("domains", JSONArray(blockedDomains.toList()))
+                put("patterns", JSONArray(blockedPatterns))
+                put("allowlist", JSONArray(allowlistedHosts.toList()))
+            }
+            pendingFilterPayload = payload
+            runCatching { shieldPort?.postMessage(payload) }
         }
     }
 
@@ -355,6 +400,7 @@ class GeckoEngine(
             }
             runtime = created
             extensionsManager.attachRuntime(created)
+            installBuiltInShield(created)
             onReady()
         } finally {
             Trace.endSection()
@@ -374,20 +420,89 @@ class GeckoEngine(
             runtime = rt,
             listener = listener,
             autofillViewProvider = { geckoView },
+            onContentBlockedCallback = { blockedTabId, event ->
+                recordBlockedEvent(blockedTabId, event)
+            },
             permissionHandler = { origin, types, onDecision ->
                 val host = UrlParser.displayHost(origin).ifBlank { origin }
                 val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
                 if (cached.size == types.size) {
-                    onDecision(cached.all { it.second })
+                    val granted = cached.all { it.second }
+                    recordPermissionRadar(host, types, granted)
+                    onDecision(granted)
                 } else {
                     _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
                         _pendingPermPrompt.value = null
                         types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
+                        recordPermissionRadar(host, types, allow)
                         onDecision(allow)
                     }
                 }
             },
         )
+    }
+
+    private fun recordPermissionRadar(origin: String, types: List<SitePermissionType>, granted: Boolean) {
+        val now = System.currentTimeMillis()
+        val entries = types.map { t -> PermissionRadarEvent(origin, t, granted, now) }
+        _permissionRadarLog.value = (entries + _permissionRadarLog.value).take(100)
+    }
+
+    private fun recordBlockedEvent(tabId: String, event: BlockedRequestEvent) {
+        val current = _blockedRequests.value
+        val existing = current[tabId].orEmpty()
+        val updated = (listOf(event) + existing).take(120)
+        _blockedRequests.value = current + (tabId to updated)
+    }
+
+    private fun installBuiltInShield(rt: GeckoRuntime) {
+        runCatching {
+            rt.webExtensionController
+                .ensureBuiltIn(
+                    "resource://android/assets/extensions/etched_shield/",
+                    "etched-shield@etched.browser",
+                )
+                .accept(
+                    { ext ->
+                        ext?.setMessageDelegate(
+                            object : WebExtension.MessageDelegate {
+                                override fun onConnect(port: WebExtension.Port) {
+                                    shieldPort = port
+                                    port.setDelegate(object : WebExtension.PortDelegate {
+                                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                                            val obj = message as? JSONObject ?: return
+                                            if (obj.optString("type") == "blocked") {
+                                                val url = obj.optString("url")
+                                                val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
+                                                val rule = obj.optString("rule")
+                                                val cat = when (obj.optString("category")) {
+                                                    "AD" -> BlockedRequestCategory.AD
+                                                    "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
+                                                    else -> BlockedRequestCategory.TRACKER
+                                                }
+                                                val tabId = activeSession?.tabId ?: return
+                                                recordBlockedEvent(
+                                                    tabId,
+                                                    BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
+                                                )
+                                            }
+                                        }
+
+                                        override fun onDisconnect(p: WebExtension.Port) {
+                                            if (shieldPort === p) shieldPort = null
+                                        }
+                                    })
+                                    pendingFilterPayload?.let { payload ->
+                                        runCatching { port.postMessage(payload) }
+                                    }
+                                }
+                            },
+                            "etched_shield",
+                        )
+                    },
+                    {},
+                )
+        }
     }
 
     override fun attachSession(session: EngineTabSession?) {
@@ -450,6 +565,7 @@ private class GeckoSessionWrapper(
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
+    private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
@@ -605,6 +721,33 @@ private class GeckoSessionWrapper(
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
+            }
+        }
+
+        session.contentBlockingDelegate = object : ContentBlocking.Delegate {
+            override fun onContentBlocked(
+                session: GeckoSession,
+                event: ContentBlocking.BlockEvent,
+            ) {
+                val cat = when {
+                    event.cookieBehaviorCategory != 0 -> BlockedRequestCategory.COOKIE
+                    (event.antiTrackingCategory and ContentBlocking.AntiTracking.FINGERPRINTING) != 0 ->
+                        BlockedRequestCategory.FINGERPRINTER
+                    (event.antiTrackingCategory and ContentBlocking.AntiTracking.AD) != 0 ->
+                        BlockedRequestCategory.AD
+                    else -> BlockedRequestCategory.TRACKER
+                }
+                val host = UrlParser.displayHost(event.uri).ifBlank { event.uri }
+                onContentBlockedCallback(
+                    tabId,
+                    BlockedRequestEvent(
+                        url = event.uri,
+                        host = host,
+                        category = cat,
+                        rule = "ETP",
+                        timestampMs = System.currentTimeMillis(),
+                    ),
+                )
             }
         }
 

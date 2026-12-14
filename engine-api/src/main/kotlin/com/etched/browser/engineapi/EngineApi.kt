@@ -87,6 +87,14 @@ interface EngineSettingsController {
     fun setDarkThemePreference(dark: Boolean?)
 
     fun setTextZoomPercent(percent: Int)
+
+    fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {}
+
+    fun updateFilterRules(
+        blockedDomains: Set<String>,
+        blockedPatterns: List<String>,
+        allowlistedHosts: Set<String>,
+    ) {}
 }
 
 interface SitePermissionsController {
@@ -104,6 +112,8 @@ interface BrowserEngine {
     val storage: StorageClearController
     val settings: EngineSettingsController
     val sitePermissions: SitePermissionsController
+    val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>>
+    val permissionRadarLog: StateFlow<List<PermissionRadarEvent>>
 
     fun start(onReady: () -> Unit)
 

@@ -109,6 +109,7 @@ fun CommandSheet(
     downloads: List<DownloadRecord>,
     extensions: List<ExtensionInfo> = emptyList(),
     trackingProtectionEnabled: Boolean = true,
+    blockedCountOnTab: Int = 0,
     canReopenClosed: Boolean,
     snapshot: Bitmap?,
     startPageHaze: dev.chrisbanes.haze.HazeState? = null,
@@ -555,9 +556,10 @@ fun CommandSheet(
                 // Header (52dp, horizontal margin 20dp): whole row is one button = copy link
                 val host = UrlParser.displayHost(state.url).ifBlank { state.title }
                 val initial = host.firstOrNull { it.isLetterOrDigit() }?.lowercaseChar()?.toString() ?: "e"
-                val blockedCount = extensions
+                val extBlocked = extensions
                     .filter { it.enabled }
                     .sumOf { it.badgeText?.toIntOrNull() ?: 0 }
+                val blockedCount = blockedCountOnTab + extBlocked
                 val chipLabel = when {
                     blockedCount > 0 -> blockedCount.toString()
                     trackingProtectionEnabled -> "On"
@@ -621,6 +623,10 @@ fun CommandSheet(
                             .height(32.dp)
                             .clip(CircleShape)
                             .background(scheme.tertiaryContainer)
+                            .etchedClickable(CircleShape, onClickLabel = "Open Privacy X-Ray") {
+                                onDismiss()
+                                onOpenSitePanel()
+                            }
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

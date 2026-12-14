@@ -125,6 +125,44 @@ data class LinkPeekRequest(
     val linkText: String? = null,
 )
 
+enum class CookieBlockingPolicy(val label: String) {
+    ALLOW_ALL("Allow all cookies"),
+    BLOCK_THIRD_PARTY_TRACKERS("Block 3rd-party trackers"),
+    BLOCK_ALL_THIRD_PARTY("Block all 3rd-party"),
+    ISOLATE_CROSS_SITE("Isolate cross-site (ETP)"),
+    BLOCK_ALL("Block all cookies"),
+}
+
+enum class BlockedRequestCategory(val label: String) {
+    AD("Ads"),
+    TRACKER("Trackers"),
+    COOKIE("Cookies"),
+    FINGERPRINTER("Fingerprinting"),
+    CUSTOM_RULE("Custom"),
+}
+
+data class BlockedRequestEvent(
+    val url: String,
+    val host: String,
+    val category: BlockedRequestCategory,
+    val rule: String,
+    val timestampMs: Long,
+)
+
+data class PermissionRadarEvent(
+    val origin: String,
+    val type: SitePermissionType,
+    val granted: Boolean,
+    val timestampMs: Long,
+)
+
+data class FilterRuleConfig(
+    val easyListEnabled: Boolean = true,
+    val easyPrivacyEnabled: Boolean = true,
+    val customRules: List<String> = emptyList(),
+    val allowlistedSites: List<String> = emptyList(),
+)
+
 data class SearchEngine(
     val id: String,
     val name: String,
