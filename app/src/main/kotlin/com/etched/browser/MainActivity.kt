@@ -46,6 +46,7 @@ import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.enginegecko.GeckoEngine
 import java.util.UUID
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
     private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
+    private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +123,11 @@ class MainActivity : ComponentActivity() {
                     enqueueSystemDownload(url, fileName, bytes)
                 }
             },
+            onLinkLongPressCallback = { req ->
+                captureOverlayAndThumbnail()
+                activeLinkPeek = req
+                engine.openLinkPeek(req.url, isPrivate = tabManager.currentState()?.isPrivate == true)
+            },
         )
 
         tabManager.loadInitialSnapshotAsync { selected ->
@@ -153,6 +160,7 @@ class MainActivity : ComponentActivity() {
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
+            val peekState by engine.peekState.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
@@ -305,6 +313,30 @@ class MainActivity : ComponentActivity() {
                 onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
                 onRemoveExtension = { id -> engine.extensions.uninstall(id) },
                 onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
+                activeLinkPeek = activeLinkPeek,
+                peekState = peekState,
+                onOpenPeekInTab = { url ->
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+                },
+                onOpenPeekInBackground = { url ->
+                    val currentId = selectedId
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+                    if (currentId != null) tabManager.selectTab(currentId)
+                },
+                onDismissLinkPeek = {
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                },
+                peekContentSlot = {
+                    AndroidView(
+                        factory = { ctx -> engine.createPeekView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
                 onDismissPopup = {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()

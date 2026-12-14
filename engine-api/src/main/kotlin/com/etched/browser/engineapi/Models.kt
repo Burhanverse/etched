@@ -119,6 +119,12 @@ data class DownloadRecord(
     val completed: Boolean,
 )
 
+data class LinkPeekRequest(
+    val url: String,
+    val title: String? = null,
+    val linkText: String? = null,
+)
+
 data class SearchEngine(
     val id: String,
     val name: String,

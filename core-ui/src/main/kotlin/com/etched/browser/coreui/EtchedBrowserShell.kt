@@ -57,6 +57,7 @@ import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
+import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
 import com.etched.browser.coreui.screens.SettingsDestination
@@ -79,6 +80,7 @@ import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
@@ -167,6 +169,12 @@ fun EtchedBrowserShell(
     onTriggerExtensionAction: (String) -> Unit,
     onRemoveExtension: (String) -> Unit,
     onCloseAllTabs: (Boolean) -> Unit = {},
+    activeLinkPeek: LinkPeekRequest? = null,
+    peekState: TabRuntimeState = TabRuntimeState(tabId = "peek"),
+    onOpenPeekInTab: (String) -> Unit = {},
+    onOpenPeekInBackground: (String) -> Unit = {},
+    onDismissLinkPeek: () -> Unit = {},
+    peekContentSlot: @Composable () -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
     engineContentSlot: @Composable () -> Unit,
@@ -527,6 +535,34 @@ fun EtchedBrowserShell(
                         onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                         overlay = EtchedOverlay.NONE
                     },
+                )
+            }
+
+            if (activeLinkPeek != null) {
+                LinkPeekSheet(
+                    request = activeLinkPeek,
+                    peekState = peekState,
+                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onOpenInTab = onOpenPeekInTab,
+                    onOpenInBackground = onOpenPeekInBackground,
+                    onCopyUrl = { url ->
+                        val cm = prewarmContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                        onDismissLinkPeek()
+                    },
+                    onShareUrl = { title, url ->
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                            putExtra(android.content.Intent.EXTRA_TEXT, url)
+                        }
+                        prewarmContext.startActivity(android.content.Intent.createChooser(send, title))
+                        onDismissLinkPeek()
+                    },
+                    onDismiss = onDismissLinkPeek,
+                    peekContentSlot = peekContentSlot,
                 )
             }
 

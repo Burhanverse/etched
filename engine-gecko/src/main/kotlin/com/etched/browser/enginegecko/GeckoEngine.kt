@@ -15,11 +15,13 @@ import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.SitePermissionsController
 import com.etched.browser.engineapi.StorageClearController
+import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +53,10 @@ class GeckoEngine(
     private var runtime: GeckoRuntime? = null
     private var geckoView: GeckoView? = null
     private var popupGeckoView: GeckoView? = null
+    private var peekGeckoView: GeckoView? = null
+    private var peekSession: GeckoSession? = null
+    private val _peekState = MutableStateFlow(TabRuntimeState(tabId = "peek"))
+    val peekState: StateFlow<TabRuntimeState> = _peekState.asStateFlow()
     private var activeSession: GeckoSessionWrapper? = null
     private var pendingPopupSession: GeckoSession? = null
     private var wasBackgrounded = false
@@ -201,6 +207,76 @@ class GeckoEngine(
 
     fun clearPopupView() {
         bindPopupView(null)
+    }
+
+    fun createPeekView(context: Context): android.view.View {
+        val view = GeckoView(context)
+        peekGeckoView = view
+        val current = peekSession
+        if (current != null && view.session !== current) {
+            view.releaseSession()
+            view.setSession(current)
+        }
+        return view
+    }
+
+    fun openLinkPeek(url: String, isPrivate: Boolean = false) {
+        val rt = runtime ?: return
+        closeLinkPeek()
+        _peekState.value = TabRuntimeState(
+            tabId = "peek",
+            url = url,
+            title = UrlParser.displayHost(url),
+            isLoading = true,
+            progress = 10,
+            isPrivate = isPrivate,
+        )
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(isPrivate)
+            .useTrackingProtection(true)
+            .build()
+        val session = GeckoSession(settings)
+        session.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(s: GeckoSession, pageUrl: String) {
+                _peekState.value = _peekState.value.copy(url = pageUrl, isLoading = true, progress = 10)
+            }
+
+            override fun onPageStop(s: GeckoSession, success: Boolean) {
+                _peekState.value = _peekState.value.copy(isLoading = false, progress = if (success) 100 else 0)
+            }
+
+            override fun onProgressChange(s: GeckoSession, progress: Int) {
+                _peekState.value = _peekState.value.copy(progress = progress, isLoading = progress in 1..99)
+            }
+
+            override fun onSecurityChange(
+                s: GeckoSession,
+                securityInfo: GeckoSession.ProgressDelegate.SecurityInformation,
+            ) {
+                _peekState.value = _peekState.value.copy(isSecure = securityInfo.isSecure)
+            }
+        }
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(s: GeckoSession, title: String?) {
+                val clean = title?.takeIf { it.isNotBlank() } ?: UrlParser.displayHost(_peekState.value.url)
+                _peekState.value = _peekState.value.copy(title = clean)
+            }
+        }
+        session.open(rt)
+        session.loadUri(url)
+        peekSession = session
+        peekGeckoView?.let { v ->
+            v.releaseSession()
+            v.setSession(session)
+        }
+    }
+
+    fun closeLinkPeek() {
+        peekGeckoView?.releaseSession()
+        peekGeckoView = null
+        peekSession?.close()
+        peekSession = null
+        _peekState.value = TabRuntimeState(tabId = "peek")
     }
 
     private fun bindView(view: GeckoView) {
@@ -454,6 +530,22 @@ private class GeckoSessionWrapper(
 
             override fun onKill(session: GeckoSession) {
                 recoverFromKillOrCrash()
+            }
+
+            override fun onContextMenu(
+                session: GeckoSession,
+                screenX: Int,
+                screenY: Int,
+                element: GeckoSession.ContentDelegate.ContextElement,
+            ) {
+                val uri = element.linkUri?.takeIf { it.isNotBlank() } ?: return
+                listener.onLinkLongPress(
+                    LinkPeekRequest(
+                        url = uri,
+                        title = element.title,
+                        linkText = element.linkText,
+                    ),
+                )
             }
         }
 
