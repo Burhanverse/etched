@@ -1,0 +1,14 @@
+# Etched Changelog
+
+## 0.2.0 (2026-12-14)
+- Redesigned Settings with a live Hero Preview, cross-page search, segmented chips, glass bottom-sheet pickers, and all sibling pages.
+- Rebuilt Command Sheet with 4x2 Solar BoldDuotone tile grid, copy-link header, and 64dp Solar Linear 6-button bottom dock.
+- Unified Material You dynamic color role table (system_accent1..3 / system_neutral1..2) with live uiMode & wallpaper refresh and WCAG ContrastTest.
+- Added spring/drag Command Sheet motion, off-thread 1/4-scale RenderEffect snapshot blur, and zero-allocation draw paths (release jank 12.48% -> 4.60%).
+- Added detailed in-app About page with offline licenses, changelog, and privacy-safe debug info export.
+
+## 0.1.0 (2026-12-13)
+- Initial GeckoView 162 Lite (arm64-v8a) browser shell with 4-pill floating bottom bar.
+- Lazy tab restore, Tier 1 6-second Undo banner, Tier 2 closed-tab RingBuffer, and Idle Tab Archive.
+- WebExtensions support with one-tap uBlock Origin install, signed .xpi install, and extension popup sheet.
+- Tracking Protection (Off / Standard / Strict), HTTPS-Only mode, and Private Tabs (zero disk persistence).

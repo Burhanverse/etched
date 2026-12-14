@@ -18,6 +18,13 @@ android {
         versionCode = 2
         versionName = "0.2.0"
 
+        val gitCommit = providers.exec {
+            commandLine("git", "rev-parse", "--short", "HEAD")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }.getOrElse("unknown")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        buildConfigField("String", "GECKO_VERSION", "\"162.0.20261204170453\"")
+
         ndk {
             abiFilters += "arm64-v8a"
         }

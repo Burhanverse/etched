@@ -35,6 +35,7 @@ import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
+import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.HistoryRecord
@@ -149,6 +150,15 @@ class MainActivity : ComponentActivity() {
             EtchedBrowserShell(
                 settings = settings,
                 themeRefreshKey = themeRefreshTick,
+                aboutInfo = EtchedAboutInfo(
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE,
+                    buildType = BuildConfig.BUILD_TYPE,
+                    commitHash = BuildConfig.GIT_COMMIT,
+                    geckoViewVersion = BuildConfig.GECKO_VERSION,
+                    firefoxCompatVersion = BuildConfig.GECKO_VERSION.substringBefore('.'),
+                    extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
+                ),
                 tabs = tabs,
                 selectedTabId = selectedId,
                 currentState = currentState,

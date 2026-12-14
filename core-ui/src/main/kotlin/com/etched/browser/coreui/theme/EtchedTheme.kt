@@ -138,19 +138,22 @@ data class EtchedRolePalette(
         )
     }
 
-    fun toEtchedColors(): EtchedColors = EtchedColors(
-        canvas = Color(surface),
-        card = Color(surfaceContainerHigh),
-        glassTint = Color(surfaceContainerHigh).copy(alpha = 0.70f),
-        tileFill = Color(surfaceContainerHighest).copy(alpha = if (isDark) 0.55f else 0.72f),
-        dockFill = Color(surfaceContainerHigh).copy(alpha = 0.72f),
-        glassRimTop = Color(outlineVariant).copy(alpha = 0.25f),
-        glassRimBottom = Color(outlineVariant).copy(alpha = 0.20f),
-        ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.24f else 0.20f),
-        ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.18f else 0.16f),
-        ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.30f else 0.42f),
-        isDark = isDark,
-    )
+    fun toEtchedColors(glassAlpha: Float = 0.70f): EtchedColors {
+        val clampedGlass = glassAlpha.coerceIn(0.66f, 0.78f)
+        return EtchedColors(
+            canvas = Color(surface),
+            card = Color(surfaceContainerHigh),
+            glassTint = Color(surfaceContainerHigh).copy(alpha = clampedGlass),
+            tileFill = Color(surfaceContainerHighest).copy(alpha = if (isDark) 0.55f else 0.72f),
+            dockFill = Color(surfaceContainerHigh).copy(alpha = (clampedGlass + 0.02f).coerceIn(0.66f, 0.78f)),
+            glassRimTop = Color(outlineVariant).copy(alpha = 0.25f),
+            glassRimBottom = Color(outlineVariant).copy(alpha = 0.20f),
+            ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.24f else 0.20f),
+            ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.18f else 0.16f),
+            ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.30f else 0.42f),
+            isDark = isDark,
+        )
+    }
 
     companion object {
         @RequiresApi(Build.VERSION_CODES.S)
@@ -615,7 +618,9 @@ fun EtchedTheme(
     }
 
     val scheme = remember(roles) { roles.toColorScheme() }
-    val etchedColors = remember(roles) { roles.toEtchedColors() }
+    val etchedColors = remember(roles, settings.glassIntensity) {
+        roles.toEtchedColors(settings.glassIntensity)
+    }
 
     val view = LocalView.current
     if (syncSystemBars && !view.isInEditMode) {
