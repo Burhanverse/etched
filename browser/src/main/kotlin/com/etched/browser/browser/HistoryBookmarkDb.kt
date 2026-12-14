@@ -41,6 +41,13 @@ class HistoryBookmarkDb(context: Context) :
         writableDatabase.delete("bookmarks", "url = ?", arrayOf(url))
     }
 
+    fun updateBookmarkTitle(url: String, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val cv = ContentValues().apply { put("title", clean) }
+        writableDatabase.update("bookmarks", cv, "url = ?", arrayOf(url))
+    }
+
     fun isBookmarked(url: String): Boolean {
         readableDatabase.rawQuery("SELECT 1 FROM bookmarks WHERE url = ? LIMIT 1", arrayOf(url)).use {
             return it.moveToFirst()
@@ -76,6 +83,14 @@ class HistoryBookmarkDb(context: Context) :
                 }
             }
         return out
+    }
+
+    fun deleteHistory(url: String) {
+        writableDatabase.delete("history", "url = ?", arrayOf(url))
+    }
+
+    fun clearHistorySince(cutoffEpochMs: Long) {
+        writableDatabase.delete("history", "visited_at >= ?", arrayOf(cutoffEpochMs.toString()))
     }
 
     fun clearHistory() {

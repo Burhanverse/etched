@@ -65,6 +65,7 @@ fun OmniboxOverlay(
     initialUrl: String,
     searchEngine: SearchEngine,
     historySuggestions: List<HistoryRecord>,
+    suggestionsEnabled: Boolean = true,
     snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
@@ -72,7 +73,7 @@ fun OmniboxOverlay(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val hazeState: dev.chrisbanes.haze.HazeState? = null
+    val hazeState = rememberHazeState()
     val focusRequester = remember { FocusRequester() }
     val initialText = if (initialUrl == "about:blank") "" else initialUrl
     var field by remember {
@@ -83,12 +84,15 @@ fun OmniboxOverlay(
         focusRequester.requestFocus()
     }
 
-    val filteredHistory = remember(field.text, historySuggestions) {
-        val q = field.text.trim()
-        if (q.isEmpty()) historySuggestions.take(5)
-        else historySuggestions.filter {
-            it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
-        }.take(5)
+    val filteredHistory = remember(field.text, historySuggestions, suggestionsEnabled) {
+        if (!suggestionsEnabled) emptyList()
+        else {
+            val q = field.text.trim()
+            if (q.isEmpty()) historySuggestions.take(5)
+            else historySuggestions.filter {
+                it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+            }.take(5)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -152,7 +156,6 @@ fun OmniboxOverlay(
                 shape = RoundedCornerShape(32.dp),
                 blurRadius = 40.dp,
                 elevated = true,
-                showBorder = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),

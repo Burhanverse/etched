@@ -2,12 +2,6 @@
 
 A frosted-glass, Material You Android browser built on Mozilla GeckoView.
 
-## Screenshots
-
-| Command Sheet | Settings | Appearance |
-| :---: | :---: | :---: |
-| ![Command Sheet](docs/screens/menu-rose-light.png) | ![Settings](docs/screens/settings-main.png) | ![Appearance](docs/screens/settings-appearance.png) |
-
 ## Overview
 
 - **Engine:** Pinned **GeckoView 162** Lite (`arm64-v8a`) with WebExtensions (`uBlock Origin` / `.xpi`), Tracking Protection, and HTTPS-Only mode.

@@ -4,36 +4,55 @@
 package com.etched.browser.coreui.theme
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -41,90 +60,214 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlin.math.roundToInt
+
+/**
+ * Draws a soft outer drop shadow with the shape interior clipped out (`ClipOp.Difference`),
+ * so zero shadow bleeds through translucent glass and zero outlines/borders are used.
+ */
+fun Modifier.etchedSoftShadow(
+    shape: Shape,
+    elevation: Dp = 8.dp,
+    yOffset: Dp = 3.dp,
+    shadowColor: Color? = null,
+): Modifier = composed {
+    val isDark = EtchedThemeTokens.colors.isDark
+    val baseColor = shadowColor ?: MaterialTheme.colorScheme.scrim
+    val alpha = if (isDark) 0.30f else 0.13f
+    val resolvedColor = baseColor.copy(alpha = alpha).toArgb()
+
+    this.drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val clipPath = Path().apply { addOutline(outline) }
+        val nativeShadowPath = android.graphics.Path()
+        val rect = android.graphics.RectF(0f, 0f, size.width, size.height)
+        when (outline) {
+            is androidx.compose.ui.graphics.Outline.Rounded -> {
+                val rr = outline.roundRect
+                val radii = floatArrayOf(
+                    rr.topLeftCornerRadius.x, rr.topLeftCornerRadius.y,
+                    rr.topRightCornerRadius.x, rr.topRightCornerRadius.y,
+                    rr.bottomRightCornerRadius.x, rr.bottomRightCornerRadius.y,
+                    rr.bottomLeftCornerRadius.x, rr.bottomLeftCornerRadius.y,
+                )
+                nativeShadowPath.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
+            }
+            is androidx.compose.ui.graphics.Outline.Rectangle -> {
+                nativeShadowPath.addRect(rect, android.graphics.Path.Direction.CW)
+            }
+            is androidx.compose.ui.graphics.Outline.Generic -> {
+                nativeShadowPath.addRect(rect, android.graphics.Path.Direction.CW)
+            }
+        }
+        val blurPx = elevation.toPx().coerceAtLeast(1f)
+        val dy = yOffset.toPx()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = resolvedColor
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        onDrawBehind {
+            clipPath(clipPath, clipOp = ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.save()
+                    canvas.nativeCanvas.translate(0f, dy)
+                    canvas.nativeCanvas.drawPath(nativeShadowPath, paint)
+                    canvas.nativeCanvas.restore()
+                }
+            }
+        }
+    }
+}
 
 /**
  * Smart-Launcher-style high-frost glass surface (36dp–40dp blur, micro-grain noise,
- * accent-harmonized translucent tint, and physical specular rim) with automatic
- * solid fallback when Classic mode, battery saver, or reduce-transparency is active (RULE-05).
+ * accent-harmonized translucent tint, soft outer shadow, and subtle internal frost sheen)
+ * with automatic solid fallback when Classic mode, battery saver, or reduce-transparency
+ * is active (RULE-05).
  */
 @Composable
 fun GlassSurface(
     hazeState: HazeState?,
     glassEnabled: Boolean,
-    @Suppress("UNUSED_PARAMETER") glassIntensity: Float = 0.78f,
+    glassIntensity: Float = 0.78f,
     shape: Shape = RoundedCornerShape(20.dp),
     hasHazeSource: Boolean = true,
     blurRadius: Dp = 36.dp,
     elevated: Boolean = false,
-    showBorder: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
+    tintOverride: Color? = null,
+    backdropSnapshot: Bitmap? = null,
+    innerModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
-    val allowBlur = remember(glassEnabled, hazeState, hasHazeSource) {
-        glassEnabled && hazeState != null && hasHazeSource && !isReduceTransparencyOrPowerSave(context)
+    val animationsEnabled = rememberAnimationsEnabled()
+    val reduceTransparency = remember(glassEnabled) {
+        !glassEnabled || isReduceTransparencyOrPowerSave(context)
     }
+    val allowHazeBlur = !reduceTransparency && hazeState != null && hasHazeSource
+    val hasValidSnapshot = backdropSnapshot != null && !backdropSnapshot.isRecycled
+    val allowSnapshotBlur = !reduceTransparency && !allowHazeBlur && hasValidSnapshot
+
     val tokens = EtchedThemeTokens.colors
-    val rimBrush = remember(tokens.glassRimTop, tokens.glassRimBottom) {
-        Brush.linearGradient(
-            colors = listOf(tokens.glassRimTop, tokens.glassRimBottom),
-            start = Offset.Zero,
-            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+    val scheme = MaterialTheme.colorScheme
+    val tintColor = tokens.glassTint
+    val fallbackBg = scheme.surfaceContainerHigh
+    val sheenBrush = remember(scheme.surface, tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                scheme.surface.copy(alpha = if (tokens.isDark) 0.10f else 0.28f),
+                Color.Transparent,
+            ),
         )
     }
-    val tintColor = tokens.glassTint
-    val tintBase = remember(tintColor) { tintColor.copy(alpha = 1f) }
-    val fallbackBg = MaterialTheme.colorScheme.surfaceContainerHigh
 
-    val styled = when {
-        allowBlur && hazeState != null -> {
-            val baseMod = if (elevated) {
-                modifier.shadow(
-                    elevation = 14.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                )
-            } else {
-                modifier
-            }
-            baseMod
-                .clip(shape)
-                .hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = tintBase,
-                        tint = HazeTint(tintColor),
-                        blurRadius = blurRadius,
-                        noiseFactor = 0.14f,
-                        fallbackTint = HazeTint(fallbackBg),
-                    ),
-                )
-                .then(if (showBorder) Modifier.border(1.dp, rimBrush, shape) else Modifier)
-        }
-        glassEnabled -> {
-            val baseMod = if (elevated) modifier.shadow(10.dp, shape, clip = false) else modifier
-            baseMod
-                .clip(shape)
-                .background(tintColor)
-                .then(if (showBorder) Modifier.border(1.dp, rimBrush, shape) else Modifier)
-        }
-        else -> {
-            val baseMod = if (elevated) modifier.shadow(6.dp, shape, clip = false) else modifier
-            baseMod
-                .clip(shape)
-                .background(fallbackBg)
-                .then(
-                    if (showBorder) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
-                    else Modifier,
-                )
-        }
+    val shadowMod = if (elevated && (!animationsEnabled || glassEnabled)) {
+        Modifier.etchedSoftShadow(shape = shape, elevation = 8.dp, yOffset = 3.dp)
+    } else if (elevated) {
+        Modifier.etchedSoftShadow(shape = shape, elevation = 6.dp, yOffset = 2.dp)
+    } else {
+        Modifier
     }
 
-    Box(modifier = styled) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            content()
+    var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    val rootView = LocalView.current
+    val density = LocalDensity.current
+
+    Box(
+        modifier = modifier
+            .then(shadowMod)
+            .onGloballyPositioned { coords ->
+                if (allowSnapshotBlur) {
+                    posInRoot = coords.positionInRoot()
+                }
+            }
+            .clip(shape),
+    ) {
+        when {
+            allowHazeBlur && hazeState != null -> {
+                val effectiveTint = tintOverride ?: tintColor.copy(
+                    alpha = (glassIntensity - 0.06f).coerceIn(0.58f, 0.72f),
+                )
+                val tintBase = effectiveTint.copy(alpha = 1f)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = tintBase,
+                                tint = HazeTint(effectiveTint),
+                                blurRadius = blurRadius,
+                                noiseFactor = 0.16f,
+                                fallbackTint = HazeTint(fallbackBg),
+                            ),
+                        )
+                        .background(sheenBrush),
+                )
+            }
+            allowSnapshotBlur && backdropSnapshot != null -> {
+                val effectiveTint = tintOverride ?: tintColor.copy(
+                    alpha = (glassIntensity - 0.04f).coerceIn(0.60f, 0.74f),
+                )
+                val imageBitmap = remember(backdropSnapshot) {
+                    backdropSnapshot.asImageBitmap()
+                }
+                val statusTopPx = WindowInsets.statusBars.getTop(density)
+                val rootW = rootView.width.coerceAtLeast(1)
+                val geckoH = (rootView.height - statusTopPx).coerceAtLeast(1)
+                val rootWDp = with(density) { rootW.toDp() }
+                val geckoHDp = with(density) { geckoH.toDp() }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .wrapContentSize(align = Alignment.TopStart, unbounded = true),
+                ) {
+                    Image(
+                        bitmap = imageBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = rootWDp, height = geckoHDp)
+                            .graphicsLayer {
+                                translationX = -posInRoot.x
+                                translationY = -(posInRoot.y - statusTopPx)
+                            }
+                            .blur(radius = 22.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(effectiveTint)
+                        .background(sheenBrush),
+                )
+            }
+            glassEnabled -> {
+                val effectiveTint = tintOverride ?: tintColor.copy(
+                    alpha = (glassIntensity + 0.14f).coerceIn(0.84f, 0.92f),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(effectiveTint)
+                        .background(sheenBrush),
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(fallbackBg),
+                )
+            }
+        }
+
+        Box(modifier = innerModifier) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+                content()
+            }
         }
     }
 }
@@ -136,7 +279,7 @@ fun GlassSurface(
  */
 @Composable
 fun EtchedAmbientBackdrop(
-    hazeState: HazeState,
+    hazeState: HazeState?,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
@@ -145,7 +288,7 @@ fun EtchedAmbientBackdrop(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState)
+                .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)
                 .background(tokens.canvas)
                 .drawWithCache {
                     val w = size.width
@@ -183,13 +326,14 @@ fun EtchedAmbientBackdrop(
 }
 
 /**
- * Renders the 1/4-scale captured GeckoView snapshot bitmap blurred once on the GPU via
- * RenderEffect (`Modifier.blur`), cross-fading in over 120ms when ready so sheet open never waits.
+ * Renders the 1/4-scale captured GeckoView snapshot bitmap inside a `HazeState` source
+ * for fullscreen overlays (`OmniboxOverlay`, `TabSwitcherScreen`), applying 24dp GPU
+ * RenderEffect blur + scrim so cards on top get genuine Smart-Launcher frosted depth.
  */
 @Composable
 fun SnapshotBlurBackdrop(
     snapshot: Bitmap?,
-    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
+    hazeState: HazeState? = null,
     blurFullScreen: Boolean = false,
     glassEnabled: Boolean = true,
     scrimAlpha: Float? = null,
@@ -219,7 +363,11 @@ fun SnapshotBlurBackdrop(
         return
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (hazeState != null && allowBlur) Modifier.hazeSource(hazeState) else Modifier),
+    ) {
         if (imageBitmap != null && allowBlur) {
             Box(
                 modifier = Modifier
@@ -233,9 +381,17 @@ fun SnapshotBlurBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .blur(radius = 18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                        .then(
+                            if (blurFullScreen) {
+                                Modifier.blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
+        } else if (blurFullScreen && allowBlur) {
+            EtchedAmbientBackdrop(hazeState = null)
         }
         if (blurFullScreen) {
             val effectiveScrim = scrimAlpha ?: if (EtchedThemeTokens.colors.isDark) 0.44f else 0.36f
