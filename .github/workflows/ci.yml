@@ -16,5 +16,5 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Run unit tests
         run: ./gradlew :engine-api:test :browser:testDebugUnitTest :core-ui:testDebugUnitTest --no-daemon --max-workers=2
-      - name: Build debug APKs
-        run: ./gradlew :app:assembleDebug :harness:assembleDebug --no-daemon --max-workers=2
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --max-workers=2
