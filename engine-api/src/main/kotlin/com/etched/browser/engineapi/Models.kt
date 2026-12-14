@@ -103,6 +103,8 @@ data class BookmarkRecord(
     val url: String,
     val title: String,
     val createdAtEpochMs: Long,
+    /** Folder name; empty = unsorted. Flat (one level), matching the import/export format. */
+    val folder: String = "",
 )
 
 data class HistoryRecord(

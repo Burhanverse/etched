@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Etched Shield",
-  "version": "1.0.0",
-  "description": "Local EasyList/EasyPrivacy and custom rule enforcement for Etched",
+  "version": "1.1.0",
+  "description": "Local EasyList/EasyPrivacy and custom rule enforcement, plus reader view, for Etched",
   "browser_specific_settings": {
     "gecko": {
       "id": "etched-shield@etched.browser"
@@ -11,6 +11,7 @@
   "permissions": [
     "webRequest",
     "webRequestBlocking",
+    "tabs",
     "<all_urls>",
     "geckoViewAddons",
     "nativeMessaging"

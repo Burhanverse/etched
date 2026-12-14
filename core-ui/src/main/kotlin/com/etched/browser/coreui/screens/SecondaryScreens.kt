@@ -51,8 +51,15 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import com.etched.browser.engineapi.BlockedRequestEvent
+import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.ClosedTabRecord
+import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
@@ -60,45 +67,205 @@ import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
+/**
+ * One site per host: pinned first (pin order), then bookmarks, then most recent history.
+ * Hosts the user removed are skipped unless pinned.
+ */
+internal fun startPageShortcuts(
+    bookmarks: List<BookmarkRecord>,
+    history: List<HistoryRecord>,
+    max: Int = 8,
+    pinned: List<String> = emptyList(),
+    hiddenHosts: Set<String> = emptySet(),
+): List<Pair<String, String>> =
+    (pinned + (bookmarks.map { it.url } + history.map { it.url })
+        .filter { UrlParser.displayHost(it) !in hiddenHosts })
+        .filter { it.startsWith("http") }
+        .distinctBy { UrlParser.displayHost(it) }
+        .take(max)
+        .map { it to UrlParser.displayHost(it) }
+
 @Composable
 fun StartPage(
     glassEnabled: Boolean = true,
+    isPrivate: Boolean = false,
+    searchEngineName: String = "",
+    bookmarks: List<BookmarkRecord> = emptyList(),
+    history: List<HistoryRecord> = emptyList(),
+    closedTabs: List<ClosedTabRecord> = emptyList(),
+    pinnedShortcuts: List<String> = emptyList(),
+    hiddenShortcutHosts: Set<String> = emptySet(),
+    faviconFor: (String) -> android.graphics.Bitmap? = { null },
+    onTogglePinShortcut: (String) -> Unit = {},
+    onRemoveShortcut: (String) -> Unit = {},
+    onRestoreShortcuts: () -> Unit = {},
     onOpenOmnibox: () -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
+    onReopenClosed: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val hazeState = rememberHazeState()
+    val shortcuts = remember(bookmarks, history, pinnedShortcuts, hiddenShortcutHosts) {
+        startPageShortcuts(bookmarks, history, pinned = pinnedShortcuts, hiddenHosts = hiddenShortcutHosts)
+    }
+    val recentClosed = remember(closedTabs) {
+        closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }.take(3)
+    }
+    val greeting = remember {
+        when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+
     EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                // Leave room for the floating pill bar.
+                .padding(top = 56.dp, bottom = 120.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(28.dp),
                 blurRadius = 38.dp,
                 elevated = true,
-                modifier = Modifier.size(104.dp),
+                modifier = Modifier.size(84.dp),
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_etched_logo),
-                        contentDescription = "Etched",
-                        modifier = Modifier.size(68.dp),
-                    )
+                    if (isPrivate) {
+                        SolarIcon(
+                            SolarIcons.PRIVATE,
+                            "Private tab",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.ic_etched_logo),
+                            contentDescription = "Etched",
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.size(56.dp),
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                if (isPrivate) "Private tab" else greeting,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            if (isPrivate) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "History, cookies and tabs from this tab are not saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             Spacer(Modifier.height(22.dp))
+
+            // Search field (opens the omnibox overlay).
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 shape = CircleShape,
                 blurRadius = 34.dp,
                 elevated = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .etchedClickable(CircleShape, onClick = onOpenOmnibox),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SolarIcon(
+                        SolarIcons.SEARCH,
+                        null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (searchEngineName.isBlank()) "Search or enter URL"
+                        else "Search $searchEngineName or enter URL",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!isPrivate && shortcuts.isNotEmpty()) {
+                Spacer(Modifier.height(28.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { EtchedSectionLabel("Shortcuts") }
+                    if (hiddenShortcutHosts.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = onRestoreShortcuts) {
+                            Text("Restore removed", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                shortcuts.chunked(4).forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { (url, host) ->
+                            StartShortcut(
+                                host = host,
+                                icon = faviconFor(url),
+                                pinned = url in pinnedShortcuts,
+                                hazeState = hazeState,
+                                glassEnabled = glassEnabled,
+                                onClick = { onOpenUrl(url) },
+                                onTogglePin = { onTogglePinShortcut(url) },
+                                onRemove = { onRemoveShortcut(url) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+
+            if (!isPrivate && recentClosed.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Recently closed") }
+                Spacer(Modifier.height(8.dp))
+                EtchedFrostedSection {
+                    recentClosed.forEachIndexed { i, closed ->
+                        EtchedNavRow(
+                            SolarIcons.UNDO,
+                            EtchedBadgeRole.PRIMARY,
+                            closed.record.title.ifBlank { UrlParser.displayHost(closed.record.url) },
+                            UrlParser.displayHost(closed.record.url),
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            position = segmentPositionFor(i, recentClosed.size),
+                        ) { onReopenClosed(closed.record.id) }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = CircleShape,
+                blurRadius = 32.dp,
                 modifier = Modifier.etchedClickable(CircleShape, onClick = onOpenExtensions),
             ) {
                 Row(
@@ -119,33 +286,105 @@ fun StartPage(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+/** Site icon if loaded, otherwise the host's first letter. */
+@Composable
+internal fun SiteIcon(host: String, icon: android.graphics.Bitmap?, size: androidx.compose.ui.unit.Dp) {
+    if (icon != null && !icon.isRecycled) {
+        Image(
+            bitmap = icon.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.size(size).clip(RoundedCornerShape(size / 4)),
+        )
+    } else {
+        Text(
+            host.firstOrNull()?.uppercase() ?: "?",
+            style = if (size >= 28.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun StartShortcut(
+    host: String,
+    icon: android.graphics.Bitmap?,
+    pinned: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    glassEnabled: Boolean,
+    onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClickLabel = "Open $host",
+                onLongClickLabel = "Shortcut options",
+                onLongClick = {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
+                onClick = onClick,
+            )
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 32.dp,
-                modifier = Modifier.etchedClickable(CircleShape, onClick = onOpenOmnibox),
+                shape = RoundedCornerShape(18.dp),
+                blurRadius = 28.dp,
+                modifier = Modifier.size(56.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SolarIcon(
-                        SolarIcons.SEARCH,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Search or enter URL",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SiteIcon(host, icon, 32.dp)
                 }
             }
+            if (pinned) {
+                SolarIcon(
+                    SolarIcons.OUTLINE_PIN,
+                    "Pinned",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).size(14.dp),
+                )
+            }
+            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (pinned) "Unpin" else "Pin to front") },
+                    onClick = {
+                        menuOpen = false
+                        onTogglePin()
+                    },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menuOpen = false
+                        onRemove()
+                    },
+                )
+            }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            host.substringBeforeLast('.').substringAfterLast('.').ifBlank { host },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }
 
@@ -286,10 +525,12 @@ fun ClearDataScreen(
 @Composable
 fun OnboardingScreen(
     glassEnabled: Boolean = true,
-    onInstallUBlock: () -> Unit,
+    onInstallUBlock: ((Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit) -> Unit,
     onFinish: () -> Unit,
 ) {
     var step by remember { mutableIntStateOf(0) }
+    // "Tap" → "Installing…" → "Installed" / "Retry"
+    var uBlockStatus by remember { mutableStateOf("Tap") }
     val hazeState = rememberHazeState()
 
     EtchedAmbientBackdrop(hazeState = hazeState) {
@@ -319,6 +560,7 @@ fun OnboardingScreen(
                                 Image(
                                     painter = painterResource(R.drawable.ic_etched_logo),
                                     contentDescription = "Etched",
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
                                     modifier = Modifier.size(72.dp),
                                 )
                             }
@@ -351,11 +593,18 @@ fun OnboardingScreen(
                                 SolarIcons.EXTENSIONS,
                                 EtchedBadgeRole.PRIMARY,
                                 "Install uBlock Origin",
-                                "Tap",
+                                uBlockStatus,
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,
                                 position = SegmentPosition.BOTTOM,
-                                onClick = onInstallUBlock,
+                                onClick = {
+                                    if (uBlockStatus == "Tap" || uBlockStatus == "Retry") {
+                                        uBlockStatus = "Installing…"
+                                        onInstallUBlock { res ->
+                                            uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
+                                        }
+                                    }
+                                },
                             )
                         }
                         Spacer(Modifier.height(16.dp))
