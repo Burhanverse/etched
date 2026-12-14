@@ -124,9 +124,10 @@ fun EtchedBrowserShell(
     pendingSitePermissionPrompt: SitePermissionPrompt? = null,
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     activePopupTitle: String?,
-    coldStartThumb: Bitmap?,
-    showColdStartThumb: Boolean,
+    @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
+    @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
     overlaySnapshot: Bitmap?,
+    pillBackdropSnapshot: Bitmap? = null,
     overlayBackdropArgb: Int? = null,
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
@@ -240,16 +241,6 @@ fun EtchedBrowserShell(
                             .pointerInput(Unit) {},
                     )
                 }
-
-                // Cold-start stored thumbnail cross-fade before first Gecko paint
-                if (!isStartPage && showColdStartThumb && coldStartThumb != null && !coldStartThumb.isRecycled) {
-                    Image(
-                        bitmap = coldStartThumb.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-                    )
-                }
             }
 
             // Tier 1 Undo Snackbar above the pill (frosted)
@@ -257,10 +248,11 @@ fun EtchedBrowserShell(
                 GlassSurface(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     shape = RoundedCornerShape(20.dp),
-                    elevated = false,
+                    elevated = true,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -295,6 +287,7 @@ fun EtchedBrowserShell(
                     searchEngineName = resolvedSearchEngine.name,
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {
@@ -439,7 +432,7 @@ fun EtchedBrowserShell(
                     extensions = extensions,
                     trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
                     canReopenClosed = closedTabs.isNotEmpty(),
-                    snapshot = overlaySnapshot,
+                    snapshot = overlaySnapshot ?: pillBackdropSnapshot,
                     startPageHaze = if (isStartPage) pillHaze else null,
                     backdropArgb = overlayBackdropArgb,
                     glassEnabled = settings.glassEnabled,

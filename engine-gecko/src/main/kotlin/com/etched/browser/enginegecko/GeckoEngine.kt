@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Trace
 import android.util.Base64
+import android.view.MotionEvent
 import android.view.autofill.AutofillManager
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
@@ -178,8 +179,16 @@ class GeckoEngine(
         }
     }
 
+    var onViewportTouchUp: (() -> Unit)? = null
+
     fun createMainView(context: Context): android.view.View {
         val view = GeckoView(context)
+        view.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                onViewportTouchUp?.invoke()
+            }
+            false
+        }
         bindView(view)
         return view
     }

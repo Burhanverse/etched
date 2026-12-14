@@ -549,6 +549,7 @@ private fun SettingsSearchPill(
         glassEnabled = glassEnabled,
         shape = shape,
         blurRadius = 36.dp,
+        elevated = true,
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp),

@@ -221,11 +221,8 @@ fun CommandSheet(
         scheme.surfaceContainerHigh
     }
     val scrimColor = scheme.scrim
-    val effectiveHaze = if (snapshot != null) hazeState else startPageHaze
 
     Box(modifier = Modifier.fillMaxSize()) {
-        SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState, glassEnabled = glassEnabled)
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -241,12 +238,14 @@ fun CommandSheet(
         )
 
         GlassSurface(
-            hazeState = effectiveHaze,
-            hasHazeSource = effectiveHaze != null,
+            hazeState = startPageHaze,
+            hasHazeSource = startPageHaze != null,
+            backdropSnapshot = if (startPageHaze == null) snapshot else null,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,
             blurRadius = 40.dp,
+            elevated = true,
             tintOverride = sheetFill,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

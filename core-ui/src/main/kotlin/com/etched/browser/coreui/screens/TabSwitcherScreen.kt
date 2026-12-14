@@ -512,10 +512,9 @@ private fun TabCard(
         glassEnabled = glassEnabled,
         shape = shape,
         blurRadius = 36.dp,
-        elevated = isSelected,
-        modifier = Modifier
-            .fillMaxWidth()
-            .etchedClickable(shape, onClick = onSelect),
+        elevated = true,
+        innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
