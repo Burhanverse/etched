@@ -112,6 +112,7 @@ fun AboutScreen(
                 Image(
                     painter = painterResource(R.drawable.ic_etched_logo),
                     contentDescription = "Etched",
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.size(64.dp),
                 )
                 Spacer(Modifier.width(16.dp))
