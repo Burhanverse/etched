@@ -475,6 +475,7 @@ class MainActivity : ComponentActivity() {
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
         engine.settings.setCookieBlockingPolicy(s.cookieBlockingPolicy)
+        engine.settings.setDnsOverHttps(s.dohMode, s.dohProvider.resolveUri(s.dohCustomUrl))
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setDarkThemePreference(

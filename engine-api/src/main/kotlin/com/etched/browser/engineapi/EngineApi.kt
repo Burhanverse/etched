@@ -97,6 +97,8 @@ interface EngineSettingsController {
     ) {}
 
     fun setBackgroundAudioEnabled(enabled: Boolean) {}
+
+    fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}
 }
 
 interface MediaPlaybackController {
