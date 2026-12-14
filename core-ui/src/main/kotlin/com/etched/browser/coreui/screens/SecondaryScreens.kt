@@ -261,10 +261,12 @@ fun ClearDataScreen(
 @Composable
 fun OnboardingScreen(
     glassEnabled: Boolean = true,
-    onInstallUBlock: () -> Unit,
+    onInstallUBlock: ((Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit) -> Unit,
     onFinish: () -> Unit,
 ) {
     var step by remember { mutableIntStateOf(0) }
+    // "Tap" → "Installing…" → "Installed" / "Retry"
+    var uBlockStatus by remember { mutableStateOf("Tap") }
     val hazeState = rememberHazeState()
 
     EtchedAmbientBackdrop(hazeState = hazeState) {
@@ -326,11 +328,18 @@ fun OnboardingScreen(
                                 SolarIcons.EXTENSIONS,
                                 EtchedBadgeRole.PRIMARY,
                                 "Install uBlock Origin",
-                                "Tap",
+                                uBlockStatus,
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,
                                 position = SegmentPosition.BOTTOM,
-                                onClick = onInstallUBlock,
+                                onClick = {
+                                    if (uBlockStatus == "Tap" || uBlockStatus == "Retry") {
+                                        uBlockStatus = "Installing…"
+                                        onInstallUBlock { res ->
+                                            uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
+                                        }
+                                    }
+                                },
                             )
                         }
                         Spacer(Modifier.height(16.dp))

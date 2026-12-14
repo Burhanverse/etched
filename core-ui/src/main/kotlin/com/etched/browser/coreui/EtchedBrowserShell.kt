@@ -473,7 +473,7 @@ fun EtchedBrowserShell(
                 )
                 EtchedOverlay.ONBOARDING -> OnboardingScreen(
                     glassEnabled = settings.glassEnabled,
-                    onInstallUBlock = { onInstallUBlock {} },
+                    onInstallUBlock = onInstallUBlock,
                     onFinish = {
                         onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                         overlay = EtchedOverlay.NONE
