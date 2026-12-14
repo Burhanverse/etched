@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -91,6 +91,7 @@ fun TabSwitcherScreen(
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onTogglePinTab: (String) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
     onReopenClosed: (String) -> Unit,
@@ -351,6 +352,7 @@ fun TabSwitcherScreen(
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
                                     onClose = { onCloseTab(tab.id) },
+                                    onTogglePin = { onTogglePinTab(tab.id) },
                                 )
                             }
                         }
@@ -381,6 +383,7 @@ fun TabSwitcherScreen(
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
+                                        onTogglePin = { onTogglePinTab(tab.id) },
                                     )
                                 }
                             }
@@ -396,9 +399,9 @@ fun TabSwitcherScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .height(64.dp)
+                    .shadow(10.dp, dockShape, clip = false)
                     .clip(dockShape)
                     .background(if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh)
-                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.24f), dockShape)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -493,6 +496,7 @@ private fun TabCard(
     glassEnabled: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    onTogglePin: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(20.dp)
 
@@ -530,6 +534,23 @@ private fun TabCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .etchedClickable(
+                            CircleShape,
+                            onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
+                            onClick = onTogglePin,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        SolarIcons.OUTLINE_PIN,
+                        if (tab.pinned) "Unpin tab" else "Pin tab",
+                        tint = if (tab.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)

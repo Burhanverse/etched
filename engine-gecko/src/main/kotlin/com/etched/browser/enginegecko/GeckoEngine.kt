@@ -7,16 +7,25 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Trace
 import android.util.Base64
+import android.view.autofill.AutofillManager
 import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.SitePermissionPrompt
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.SitePermissionsController
 import com.etched.browser.engineapi.StorageClearController
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.Autofill
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -24,6 +33,7 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
@@ -45,6 +55,7 @@ class GeckoEngine(
     private var wasBackgrounded = false
 
     private val extensionsManager = GeckoExtensionsManager(
+        context = appContext,
         runtimeProvider = { runtime },
         onOpenTab = { url -> activeListener?.onOpenNewTab(url, false) },
         onAttachPopup = { session ->
@@ -67,6 +78,39 @@ class GeckoEngine(
 
     override val isStarted: Boolean
         get() = runtime != null
+
+    private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
+    private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
+    private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
+
+    override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
+        override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
+        override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
+
+        override fun refresh() {
+            _sitePermissions.value = readSavedPermissions()
+        }
+
+        override fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean) {
+            val host = UrlParser.displayHost(origin).ifBlank { origin }
+            permPrefs.edit().putBoolean("${host}|${type.name}", allowed).apply()
+            _sitePermissions.value = readSavedPermissions()
+        }
+    }
+
+    private fun readSavedPermissions(): List<SitePermissionRecord> =
+        permPrefs.all.mapNotNull { (key, value) ->
+            val parts = key.split('|')
+            if (parts.size != 2 || value !is Boolean) return@mapNotNull null
+            val type = runCatching { SitePermissionType.valueOf(parts[1]) }.getOrNull() ?: return@mapNotNull null
+            SitePermissionRecord(parts[0], type, value)
+        }.sortedBy { it.origin }
+
+    private fun lookupSavedPermission(origin: String, type: SitePermissionType): Boolean? {
+        val host = UrlParser.displayHost(origin).ifBlank { origin }
+        val key = "${host}|${type.name}"
+        return if (permPrefs.contains(key)) permPrefs.getBoolean(key, false) else null
+    }
 
     override val extensions: ExtensionsController
         get() = extensionsManager
@@ -109,12 +153,27 @@ class GeckoEngine(
                 if (enabled) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
         }
 
+        override fun setGlobalPrivacyControl(enabled: Boolean) {
+            val rt = runtime ?: return
+            rt.settings.setGlobalPrivacyControl(enabled)
+        }
+
         override fun setDarkThemePreference(dark: Boolean?) {
             val rt = runtime ?: return
             rt.settings.preferredColorScheme = when (dark) {
                 true -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
                 false -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 null -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
+            }
+        }
+
+        override fun setTextZoomPercent(percent: Int) {
+            val rt = runtime ?: return
+            if (percent == 100) {
+                rt.settings.setAutomaticFontSizeAdjustment(true)
+            } else {
+                rt.settings.setAutomaticFontSizeAdjustment(false)
+                rt.settings.setFontSizeFactor(percent.coerceIn(75, 200) / 100f)
             }
         }
     }
@@ -136,9 +195,9 @@ class GeckoEngine(
     }
 
     private fun bindView(view: GeckoView) {
-        // Use TextureView so Gecko renders into Compose's hardware RenderNode and Haze
-        // can GPU-blur live scrolling web pages directly behind frosted glass pills/sheets.
-        view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+        // Use SurfaceView for direct SurfaceFlinger composition and smooth native scrolling;
+        // overlays use off-thread 1/4-scale capturePixels() + GPU RenderEffect blur.
+        view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
         geckoView = view
         val current = activeSession?.session
         if (current != null && view.session !== current) {
@@ -149,7 +208,7 @@ class GeckoEngine(
 
     private fun bindPopupView(view: GeckoView?) {
         if (view != null) {
-            view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+            view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
             popupGeckoView = view
             val pending = pendingPopupSession
             if (pending != null && view.session !== pending) {
@@ -215,7 +274,26 @@ class GeckoEngine(
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
-        return GeckoSessionWrapper(tabId, isPrivate, rt, listener)
+        return GeckoSessionWrapper(
+            tabId = tabId,
+            isPrivate = isPrivate,
+            runtime = rt,
+            listener = listener,
+            autofillViewProvider = { geckoView },
+            permissionHandler = { origin, types, onDecision ->
+                val host = UrlParser.displayHost(origin).ifBlank { origin }
+                val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
+                if (cached.size == types.size) {
+                    onDecision(cached.all { it.second })
+                } else {
+                    _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
+                        _pendingPermPrompt.value = null
+                        types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
+                        onDecision(allow)
+                    }
+                }
+            },
+        )
     }
 
     override fun attachSession(session: EngineTabSession?) {
@@ -272,6 +350,8 @@ private class GeckoSessionWrapper(
     private val isPrivate: Boolean,
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
+    private val autofillViewProvider: () -> GeckoView? = { null },
+    private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -400,12 +480,105 @@ private class GeckoSessionWrapper(
                 val html = """
                     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                     <style>body{font-family:sans-serif;background:#16151a;color:#f3eff4;padding:32px;text-align:center}
-                    h2{margin-top:48px;font-size:20px}p{opacity:.75;font-size:14px}</style></head>
-                    <body><h2>Page didn't load</h2><p>$msg</p></body></html>
+                    h2{margin-top:48px;font-size:20px}p{opacity:.78;font-size:14px}
+                    button{margin-top:18px;padding:12px 24px;border:none;border-radius:24px;background:#efb8c8;color:#492532;font-weight:600;font-size:14px}</style></head>
+                    <body><h2>Page didn't load</h2><p id="s">$msg</p>
+                    <button onclick="location.reload()">Try again</button>
+                    <script>if(!navigator.onLine){document.getElementById('s').textContent="You appear to be offline. "+document.getElementById('s').textContent;}</script>
+                    </body></html>
                 """.trimIndent()
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
+            }
+        }
+
+        session.mediaSessionDelegate = object : MediaSession.Delegate {
+            override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
+            }
+
+            override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+
+            override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+
+            override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+            }
+        }
+
+        session.autofillDelegate = object : Autofill.Delegate {
+            override fun onSessionStart(session: GeckoSession) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.requestAutofill(view)
+            }
+
+            override fun onSessionCommit(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.commit()
+            }
+
+            override fun onSessionCancel(session: GeckoSession) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.cancel()
+            }
+
+            override fun onNodeFocus(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                val bounds = android.graphics.Rect(0, 0, view.width, view.height)
+                view.context.getSystemService(AutofillManager::class.java)?.notifyViewEntered(view, data.id, bounds)
+            }
+
+            override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
+                val view = autofillViewProvider() ?: return
+                view.context.getSystemService(AutofillManager::class.java)?.notifyViewExited(view, data.id)
+            }
+        }
+
+        session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission,
+            ): GeckoResult<Int> {
+                val type = when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> SitePermissionType.LOCATION
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> SitePermissionType.NOTIFICATIONS
+                    else -> return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                }
+                val result = GeckoResult<Int>()
+                permissionHandler(perm.uri, listOf(type)) { allow ->
+                    val valInt = if (allow) {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                    } else {
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    }
+                    result.complete(valInt)
+                }
+                return result
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession,
+                uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback,
+            ) {
+                val types = ArrayList<SitePermissionType>()
+                if (!video.isNullOrEmpty()) types.add(SitePermissionType.CAMERA)
+                if (!audio.isNullOrEmpty()) types.add(SitePermissionType.MICROPHONE)
+                if (types.isEmpty()) {
+                    callback.reject()
+                    return
+                }
+                permissionHandler(uri, types) { allow ->
+                    if (allow) callback.grant(video?.firstOrNull(), audio?.firstOrNull())
+                    else callback.reject()
+                }
             }
         }
     }
@@ -467,15 +640,25 @@ private class GeckoSessionWrapper(
 
     override fun findInPage(query: String, forward: Boolean) {
         if (query.isBlank()) {
-            session.finder.clear()
+            clearFind()
             return
         }
-        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else GeckoSession.FINDER_FIND_BACKWARDS
-        session.finder.find(query, flags)
+        val flags = if (forward) 0 else GeckoSession.FINDER_FIND_BACKWARDS
+        session.finder.find(query, flags).accept(
+            { res ->
+                listener.onStateChanged(tabId) {
+                    it.copy(findCurrent = res?.current ?: 0, findTotal = res?.total ?: 0)
+                }
+            },
+            {
+                listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
+            },
+        )
     }
 
     override fun clearFind() {
         session.finder.clear()
+        listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
     }
 
     override fun close() {

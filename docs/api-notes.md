@@ -33,6 +33,11 @@
 6. **`GeckoRuntimeSettings.Builder`:**
    - Verified: `consoleOutput(boolean)`, `remoteDebuggingEnabled(boolean)`, `aboutConfigEnabled(boolean)`, `globalPrivacyControlEnabled(boolean)`, `lowMemoryDetection(boolean)`, `extensionsProcessEnabled(boolean)`, `extensionsWebAPIEnabled(boolean)`, `allowInsecureConnections(int)`, `contentBlocking(ContentBlocking.Settings)`, `preferredColorScheme(int)`.
 7. **`StorageController`:**
-   - `clearData(long)` using `StorageController.ClearFlags.{COOKIES, ALL_CACHES, SITE_DATA, SITE_SETTINGS, ALL}`.
-8. **Remaining runtime-only unverified items:**
-   - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior on a live phone (tested in manual phone checklist).
+   - `clearData(long)` using `StorageController.ClearFlags.{COOKIES, ALL_CACHES, SITE_DATA, SITE_SETTINGS, ALL}` (global clear; no timestamp parameter in GV 162).
+8. **Added in `features-and-ui-fixes` (`javap` verified):**
+   - `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels() -> GeckoResult<Bitmap>`.
+   - `SessionFinder.find(String, int) -> GeckoResult<GeckoSession.FinderResult>` (`FinderResult.current`, `FinderResult.total`).
+   - `GeckoRuntimeSettings.setGlobalPrivacyControl(boolean)`, `setAutomaticFontSizeAdjustment(boolean)`, `setFontSizeFactor(float)` (`setFontSizeFactor` throws `IllegalStateException` if `automaticFontSizeAdjustment` is `true`, so only call `setFontSizeFactor` when `percent != 100` after `setAutomaticFontSizeAdjustment(false)`).
+   - `GeckoSession.PermissionDelegate` (`onContentPermissionRequest`, `onMediaPermissionRequest`), `MediaSession.Delegate` (`onPlay`, `onPause`, `onStop`, `onDeactivated`), `Autofill.Delegate` (`onSessionStart`, `onSessionCommit`, `onSessionCancel`, `onNodeFocus`, `onNodeBlur`).
+9. **Remaining runtime-only unverified items:**
+   - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, PiP entry, Autofill, and `PermissionDelegate` prompts on live sites on a physical phone.
