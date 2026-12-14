@@ -100,7 +100,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("theme", "Theme", "dark light system appearance", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.themeMode.label() }),
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
-    SearchableSetting("tab_layout", "Tab Switcher Style", "stack grid layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label() }),
+    SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
@@ -312,7 +312,7 @@ private fun SettingsMainPage(
                 append(settings.themeMode.label())
             }
             val privacySummary = "${settings.trackingProtection.label()} · HTTPS-Only ${if (settings.httpsOnly) "on" else "off"}"
-            val tabsSummary = "${formatArchiveHours(settings.archiveAfterHours)} · ${settings.tabLayout.label()}"
+            val tabsSummary = "${formatArchiveHours(settings.archiveAfterHours)} · ${settings.tabLayout.label}"
             val searchSummary = SearchEngine.byId(settings.searchEngineId).name
             val extSummary = "$extensionCount installed"
             val downloadsSummary = if (downloadsCount > 0) "$downloadsCount in session" else "System Downloads"
@@ -724,10 +724,7 @@ private fun AppearancePage(
             SettingsSectionHeader("Tab Switcher Style")
             Spacer(Modifier.height(10.dp))
             SettingsSegmentedChips(
-                options = listOf(
-                    TabLayoutMode.STACK to "Stack",
-                    TabLayoutMode.GRID to "Grid",
-                ),
+                options = TabLayoutMode.entries.map { it to it.shortLabel },
                 selected = settings.tabLayout,
                 onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
             )
@@ -1353,7 +1350,6 @@ private fun AdvancedSettingsPage(
 }
 
 private fun ThemeMode.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
-private fun TabLayoutMode.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
 private fun TrackingProtectionLevel.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
 
 private fun formatArchiveHours(hours: Int): String = when {

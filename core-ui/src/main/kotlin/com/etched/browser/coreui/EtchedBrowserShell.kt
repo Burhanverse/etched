@@ -389,6 +389,7 @@ fun EtchedBrowserShell(
                     },
                     onCloseTab = onCloseTab,
                     onTogglePinTab = onTogglePinTab,
+                    onChangeLayoutMode = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
                     onCloseAllTabs = onCloseAllTabs,
                     onUndoClose = onUndoClose,
                     onReopenClosed = {
