@@ -5,6 +5,12 @@ package com.etched.browser.coreui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,15 +29,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,10 +60,13 @@ import com.etched.browser.coreui.screens.SettingsScreen
 import com.etched.browser.coreui.screens.SitePanelSheet
 import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
+import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
@@ -100,6 +115,7 @@ fun EtchedBrowserShell(
     coldStartThumb: Bitmap?,
     showColdStartThumb: Boolean,
     overlaySnapshot: Bitmap?,
+    overlayBackdropArgb: Int? = null,
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -144,6 +160,15 @@ fun EtchedBrowserShell(
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
     val isStartPage = currentState.url == "about:blank"
+    val haptic = LocalHapticFeedback.current
+    val animationsEnabled = rememberAnimationsEnabled()
+
+    // Pre-warm overlay icon drawables on the first idle frame after launch
+    val prewarmContext = LocalContext.current
+    LaunchedEffect(prewarmContext) {
+        withFrameNanos { }
+        SolarIcons.entries.forEach { runCatching { prewarmContext.getDrawable(it.resId) } }
+    }
 
     EtchedTheme(
         settings = settings,
@@ -265,6 +290,7 @@ fun EtchedBrowserShell(
                     onNewTab = { onNewTab(currentState.isPrivate) },
                     onSwipeTab = { delta ->
                         if (activeTabs.size > 1) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val idx = activeTabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
                             val next = (idx + delta + activeTabs.size) % activeTabs.size
                             onSelectTab(activeTabs[next].id)
@@ -274,10 +300,15 @@ fun EtchedBrowserShell(
                 )
             }
 
-            // Fullscreen & Sheet Overlays
-            when (overlay) {
-                EtchedOverlay.NONE -> {}
-                EtchedOverlay.OMNIBOX -> OmniboxOverlay(
+            val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
+
+            // Animated Tab Switcher & Omnibox (translationY + alpha only)
+            AnimatedVisibility(
+                visible = overlay == EtchedOverlay.OMNIBOX,
+                enter = slideInVertically(tween(overlayDuration)) { it / 6 } + fadeIn(tween(overlayDuration)),
+                exit = slideOutVertically(tween(overlayDuration)) { it / 6 } + fadeOut(tween(overlayDuration)),
+            ) {
+                OmniboxOverlay(
                     initialUrl = currentState.url,
                     searchEngine = SearchEngine.byId(settings.searchEngineId),
                     historySuggestions = history,
@@ -291,36 +322,14 @@ fun EtchedBrowserShell(
                     },
                     onDismiss = { overlay = EtchedOverlay.NONE },
                 )
-                EtchedOverlay.MENU -> CommandSheet(
-                    state = currentState,
-                    isBookmarked = isBookmarked,
-                    bookmarks = bookmarks,
-                    history = history,
-                    downloads = downloads,
-                    extensions = extensions,
-                    trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
-                    canReopenClosed = closedTabs.isNotEmpty(),
-                    snapshot = overlaySnapshot,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onDismiss = { overlay = EtchedOverlay.NONE },
-                    onBack = onBack,
-                    onForward = onForward,
-                    onReloadOrStop = onReloadOrStop,
-                    onCopyLink = onCopyLink,
-                    onShare = onShare,
-                    onToggleBookmark = onToggleBookmark,
-                    onOpenUrl = { onNavigate(it) },
-                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
-                    onTriggerExtensionAction = onTriggerExtensionAction,
-                    onFindInPage = onFindInPage,
-                    onClearFind = onClearFind,
-                    onToggleDesktop = onToggleDesktop,
-                    onReopenClosed = { onReopenClosed(null) },
-                    onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
-                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
-                )
-                EtchedOverlay.TAB_SWITCHER -> TabSwitcherScreen(
+            }
+
+            AnimatedVisibility(
+                visible = overlay == EtchedOverlay.TAB_SWITCHER,
+                enter = slideInVertically(tween(overlayDuration)) { it / 8 } + fadeIn(tween(overlayDuration)),
+                exit = slideOutVertically(tween(overlayDuration)) { it / 8 } + fadeOut(tween(overlayDuration)),
+            ) {
+                TabSwitcherScreen(
                     settings = settings,
                     tabs = tabs,
                     selectedTabId = selectedTabId,
@@ -364,6 +373,44 @@ fun EtchedBrowserShell(
                         switcherInitialArchive = false
                         overlay = EtchedOverlay.NONE
                     },
+                )
+            }
+
+            // Fullscreen & Sheet Overlays
+            when (overlay) {
+                EtchedOverlay.NONE,
+                EtchedOverlay.OMNIBOX,
+                EtchedOverlay.TAB_SWITCHER,
+                -> {}
+                EtchedOverlay.MENU -> CommandSheet(
+                    state = currentState,
+                    isBookmarked = isBookmarked,
+                    bookmarks = bookmarks,
+                    history = history,
+                    downloads = downloads,
+                    extensions = extensions,
+                    trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
+                    canReopenClosed = closedTabs.isNotEmpty(),
+                    snapshot = overlaySnapshot,
+                    backdropArgb = overlayBackdropArgb,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onDismiss = { overlay = EtchedOverlay.NONE },
+                    onBack = onBack,
+                    onForward = onForward,
+                    onReloadOrStop = onReloadOrStop,
+                    onCopyLink = onCopyLink,
+                    onShare = onShare,
+                    onToggleBookmark = onToggleBookmark,
+                    onOpenUrl = { onNavigate(it) },
+                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onTriggerExtensionAction = onTriggerExtensionAction,
+                    onFindInPage = onFindInPage,
+                    onClearFind = onClearFind,
+                    onToggleDesktop = onToggleDesktop,
+                    onReopenClosed = { onReopenClosed(null) },
+                    onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
+                    onOpenSettings = { overlay = EtchedOverlay.SETTINGS },
                 )
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,

@@ -3,9 +3,7 @@
 
 package com.etched.browser.coreui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
 
 enum class SegmentPosition {
@@ -91,19 +92,27 @@ fun Modifier.etchedClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "etchedPressScale",
-    )
+    val animationsEnabled = rememberAnimationsEnabled()
+    val targetScale = if (pressed && enabled) 0.96f else 1f
+    val scale = if (!animationsEnabled) {
+        targetScale
+    } else {
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = if (pressed) {
+                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
+            } else {
+                EtchedMotion.PressReleaseSpring
+            },
+            label = "etchedPressScale",
+        ).value
+    }
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         }
         .clip(shape)
         .clickable(
@@ -126,19 +135,27 @@ fun Modifier.etchedCombinedClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "etchedCombinedPressScale",
-    )
+    val animationsEnabled = rememberAnimationsEnabled()
+    val targetScale = if (pressed && enabled) 0.96f else 1f
+    val scale = if (!animationsEnabled) {
+        targetScale
+    } else {
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = if (pressed) {
+                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
+            } else {
+                EtchedMotion.PressReleaseSpring
+            },
+            label = "etchedCombinedPressScale",
+        ).value
+    }
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         }
         .clip(shape)
         .combinedClickable(

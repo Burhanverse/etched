@@ -6,10 +6,15 @@ package com.etched.browser.coreui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,14 +39,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,8 +75,11 @@ import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedContrast
+import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
@@ -72,6 +87,7 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.launch
 
 private enum class SheetSubDrawer {
     MAIN,
@@ -92,6 +108,7 @@ fun CommandSheet(
     trackingProtectionEnabled: Boolean = true,
     canReopenClosed: Boolean,
     snapshot: Bitmap?,
+    backdropArgb: Int? = null,
     glassEnabled: Boolean,
     @Suppress("UNUSED_PARAMETER") glassIntensity: Float,
     onDismiss: () -> Unit,
@@ -112,17 +129,65 @@ fun CommandSheet(
     onOpenSettings: () -> Unit,
 ) {
     val hazeState = rememberHazeState()
+    val animationsEnabled = rememberAnimationsEnabled()
+    val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    var isDismissing by remember { mutableStateOf(false) }
+    val sheetOffsetY = remember { Animatable(if (animationsEnabled) 1200f else 0f) }
+    val scrimAlpha = remember { Animatable(if (animationsEnabled) 0f else EtchedMotion.SCRIM_ALPHA) }
+    var openStarted by remember { mutableStateOf(!animationsEnabled) }
 
-    BackHandler(enabled = drawer != SheetSubDrawer.MAIN || showFindBar) {
+    fun dismissAnimated() {
+        if (isDismissing) return
+        isDismissing = true
+        if (!animationsEnabled) {
+            onDismiss()
+            return
+        }
+        scope.launch {
+            val target = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else 1200f
+            launch {
+                scrimAlpha.animateTo(
+                    0f,
+                    tween(durationMillis = EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing),
+                )
+            }
+            sheetOffsetY.animateTo(
+                target,
+                tween(durationMillis = EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing),
+            )
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(sheetHeightPx) {
+        if (!openStarted && sheetHeightPx > 0) {
+            openStarted = true
+            sheetOffsetY.snapTo(sheetHeightPx.toFloat())
+            launch {
+                scrimAlpha.animateTo(
+                    EtchedMotion.SCRIM_ALPHA,
+                    tween(durationMillis = EtchedMotion.SCRIM_FADE_MS),
+                )
+            }
+            launch {
+                sheetOffsetY.animateTo(0f, animationSpec = EtchedMotion.SheetOpenSpring)
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
         if (drawer != SheetSubDrawer.MAIN) {
             drawer = SheetSubDrawer.MAIN
-        } else {
+        } else if (showFindBar) {
             showFindBar = false
             findQuery = ""
             onClearFind()
+        } else {
+            dismissAnimated()
         }
     }
 
@@ -131,11 +196,22 @@ fun CommandSheet(
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val sheetFill = if (glassEnabled) {
-        tokens.glassTint
+        val adaptedAlpha = if (backdropArgb != null) {
+            EtchedContrast.safeGlassAlpha(
+                textArgb = scheme.onSurface.toArgb(),
+                glassBaseArgb = scheme.surfaceContainerHigh.toArgb(),
+                backdropArgb = backdropArgb,
+                baseAlpha = tokens.glassTint.alpha,
+            )
+        } else {
+            tokens.glassTint.alpha
+        }
+        tokens.glassTint.copy(alpha = adaptedAlpha)
     } else {
         scheme.surfaceContainerHigh
     }
     val sheetRim = scheme.outlineVariant.copy(alpha = 0.24f)
+    val isAnimatingSheet = sheetOffsetY.isRunning || isDismissing || sheetOffsetY.value > 0.5f
 
     Box(modifier = Modifier.fillMaxSize()) {
         SnapshotBlurBackdrop(snapshot = snapshot, hazeState = hazeState, glassEnabled = glassEnabled)
@@ -143,11 +219,11 @@ fun CommandSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scheme.scrim.copy(alpha = 0.36f))
+                .background(scheme.scrim.copy(alpha = scrimAlpha.value))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = { dismissAnimated() },
                 ),
         )
 
@@ -156,6 +232,66 @@ fun CommandSheet(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
+                .onSizeChanged { sheetHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = sheetOffsetY.value
+                    compositingStrategy = if (isAnimatingSheet) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
+                }
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        if (!isDismissing) {
+                            scope.launch {
+                                val next = (sheetOffsetY.value + delta).coerceAtLeast(0f)
+                                sheetOffsetY.snapTo(next)
+                                val h = sheetHeightPx.coerceAtLeast(1).toFloat()
+                                val frac = (1f - (next / h)).coerceIn(0f, 1f)
+                                scrimAlpha.snapTo(EtchedMotion.SCRIM_ALPHA * frac)
+                            }
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        if (!isDismissing) {
+                            val h = sheetHeightPx.coerceAtLeast(1).toFloat()
+                            val shouldDismiss = sheetOffsetY.value > h * 0.28f || velocity > 900f
+                            if (shouldDismiss) {
+                                isDismissing = true
+                                scope.launch {
+                                    launch {
+                                        scrimAlpha.animateTo(
+                                            0f,
+                                            tween(durationMillis = EtchedMotion.DISMISS_EASE_MS),
+                                        )
+                                    }
+                                    sheetOffsetY.animateTo(
+                                        targetValue = h,
+                                        animationSpec = EtchedMotion.SheetOpenSpring,
+                                        initialVelocity = velocity,
+                                    )
+                                    onDismiss()
+                                }
+                            } else {
+                                scope.launch {
+                                    launch {
+                                        scrimAlpha.animateTo(
+                                            EtchedMotion.SCRIM_ALPHA,
+                                            tween(durationMillis = EtchedMotion.SCRIM_FADE_MS),
+                                        )
+                                    }
+                                    sheetOffsetY.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = EtchedMotion.SheetOpenSpring,
+                                        initialVelocity = velocity,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
                 .clip(sheetShape)
                 .background(sheetFill)
                 .border(1.dp, sheetRim, sheetShape),
@@ -633,19 +769,21 @@ private fun SheetToggleTile(
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
     val shape = RoundedCornerShape(20.dp)
+    val animationsEnabled = rememberAnimationsEnabled()
+    val duration = if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0
     val fill by animateColorAsState(
         targetValue = if (checked) scheme.primaryContainer else tokens.tileFill,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = duration),
         label = "tileToggleFill",
     )
     val fg by animateColorAsState(
         targetValue = if (checked) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = duration),
         label = "tileToggleFg",
     )
     val iconTint by animateColorAsState(
         targetValue = if (checked) scheme.onPrimaryContainer else scheme.primary,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = duration),
         label = "tileToggleIcon",
     )
 
