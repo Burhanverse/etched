@@ -323,7 +323,7 @@ fun OnboardingScreen(
                             ) {}
                             EtchedNavRow(
                                 SolarIcons.EXTENSIONS,
-                                EtchedBadgeRole.SECONDARY,
+                                EtchedBadgeRole.PRIMARY,
                                 "Install uBlock Origin",
                                 "Tap",
                                 hazeState = hazeState,
@@ -352,7 +352,7 @@ fun OnboardingScreen(
                             ) {}
                             EtchedNavRow(
                                 SolarIcons.TABS,
-                                EtchedBadgeRole.SECONDARY,
+                                EtchedBadgeRole.PRIMARY,
                                 "Swipe pill up for Tabs",
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,
@@ -360,7 +360,7 @@ fun OnboardingScreen(
                             ) {}
                             EtchedNavRow(
                                 SolarIcons.UNDO,
-                                EtchedBadgeRole.TERTIARY,
+                                EtchedBadgeRole.PRIMARY,
                                 "Long-press tab count to reopen",
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,

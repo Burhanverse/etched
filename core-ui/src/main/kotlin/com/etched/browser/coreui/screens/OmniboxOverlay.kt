@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,7 +72,7 @@ fun OmniboxOverlay(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState: dev.chrisbanes.haze.HazeState? = null
     val focusRequester = remember { FocusRequester() }
     val initialText = if (initialUrl == "about:blank") "" else initialUrl
     var field by remember {
@@ -148,12 +149,13 @@ fun OmniboxOverlay(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
-                shape = CircleShape,
+                shape = RoundedCornerShape(32.dp),
                 blurRadius = 40.dp,
                 elevated = true,
+                showBorder = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
+                    .height(56.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -201,7 +203,7 @@ fun OmniboxOverlay(
                     if (field.text.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(48.dp)
                                 .etchedClickable(CircleShape, onClickLabel = "Clear") {
                                     field = TextFieldValue("")
                                 },

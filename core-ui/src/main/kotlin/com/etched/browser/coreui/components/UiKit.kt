@@ -3,9 +3,7 @@
 
 package com.etched.browser.coreui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
 
 enum class SegmentPosition {
@@ -57,10 +59,10 @@ enum class SegmentPosition {
 }
 
 fun segmentShape(position: SegmentPosition): RoundedCornerShape = when (position) {
-    SegmentPosition.SINGLE -> RoundedCornerShape(24.dp)
-    SegmentPosition.TOP -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    SegmentPosition.SINGLE -> RoundedCornerShape(20.dp)
+    SegmentPosition.TOP -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
     SegmentPosition.MIDDLE -> RoundedCornerShape(8.dp)
-    SegmentPosition.BOTTOM -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    SegmentPosition.BOTTOM -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
 }
 
 fun segmentPositionFor(index: Int, count: Int): SegmentPosition = when {
@@ -90,19 +92,27 @@ fun Modifier.etchedClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "etchedPressScale",
-    )
+    val animationsEnabled = rememberAnimationsEnabled()
+    val targetScale = if (pressed && enabled) 0.96f else 1f
+    val scale = if (!animationsEnabled) {
+        targetScale
+    } else {
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = if (pressed) {
+                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
+            } else {
+                EtchedMotion.PressReleaseSpring
+            },
+            label = "etchedPressScale",
+        ).value
+    }
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         }
         .clip(shape)
         .clickable(
@@ -125,19 +135,27 @@ fun Modifier.etchedCombinedClickable(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "etchedCombinedPressScale",
-    )
+    val animationsEnabled = rememberAnimationsEnabled()
+    val targetScale = if (pressed && enabled) 0.96f else 1f
+    val scale = if (!animationsEnabled) {
+        targetScale
+    } else {
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = if (pressed) {
+                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
+            } else {
+                EtchedMotion.PressReleaseSpring
+            },
+            label = "etchedCombinedPressScale",
+        ).value
+    }
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         }
         .clip(shape)
         .combinedClickable(
@@ -168,7 +186,7 @@ fun GlassIconButton(
         shape = CircleShape,
         elevated = false,
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -292,25 +310,20 @@ fun EtchedBadge(icon: SolarIcons, role: EtchedBadgeRole, contentDescription: Str
     val container: Color
     val iconTint: Color
     when (role) {
-        EtchedBadgeRole.PRIMARY -> {
-            container = MaterialTheme.colorScheme.primaryContainer
-            iconTint = MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        EtchedBadgeRole.SECONDARY -> {
-            container = MaterialTheme.colorScheme.secondaryContainer
-            iconTint = MaterialTheme.colorScheme.onSecondaryContainer
-        }
         EtchedBadgeRole.TERTIARY -> {
             container = MaterialTheme.colorScheme.tertiaryContainer
             iconTint = MaterialTheme.colorScheme.onTertiaryContainer
         }
-        EtchedBadgeRole.NEUTRAL -> {
-            container = MaterialTheme.colorScheme.surfaceContainerHighest
-            iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-        }
         EtchedBadgeRole.DANGER -> {
             container = MaterialTheme.colorScheme.errorContainer
             iconTint = MaterialTheme.colorScheme.onErrorContainer
+        }
+        EtchedBadgeRole.PRIMARY,
+        EtchedBadgeRole.SECONDARY,
+        EtchedBadgeRole.NEUTRAL,
+        -> {
+            container = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+            iconTint = MaterialTheme.colorScheme.primary
         }
     }
     Box(
@@ -427,7 +440,18 @@ fun EtchedToggleRow(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedBorderColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+            )
         }
     }
 }

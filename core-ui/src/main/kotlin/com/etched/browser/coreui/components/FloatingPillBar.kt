@@ -38,7 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
@@ -126,69 +127,81 @@ fun FloatingPillBar(
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
 
-        val cometTransition = rememberInfiniteTransition(label = "etchedComet")
-        val cometFraction by cometTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1350, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "cometFraction",
-        )
-        val auraAlpha by cometTransition.animateFloat(
-            initialValue = 0.08f,
-            targetValue = 0.20f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "auraAlpha",
-        )
+        val animationsEnabled = rememberAnimationsEnabled()
         val primary = MaterialTheme.colorScheme.primary
         val tertiary = MaterialTheme.colorScheme.tertiary
 
+        val cometFraction: Float
+        val auraAlpha: Float
+        if (isLoading && animationsEnabled) {
+            val cometTransition = rememberInfiniteTransition(label = "etchedComet")
+            cometFraction = cometTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1350, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "cometFraction",
+            ).value
+            auraAlpha = cometTransition.animateFloat(
+                initialValue = 0.08f,
+                targetValue = 0.20f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 900),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "auraAlpha",
+            ).value
+        } else {
+            cometFraction = 0f
+            auraAlpha = if (isLoading) 0.14f else 0f
+        }
+
+        val outlinePath = remember { Path() }
+        val segPath = remember { Path() }
+        val pathMeasure = remember { PathMeasure() }
+
         val cometModifier = if (isLoading) {
-            Modifier.drawWithContent {
-                drawContent()
+            Modifier.drawWithCache {
                 val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(
-                    color = primary.copy(alpha = auraAlpha),
-                    cornerRadius = corner,
-                )
                 val strokePx = 2.5.dp.toPx()
                 val inset = strokePx / 2f
-                val outline = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = inset,
-                            top = inset,
-                            right = size.width - inset,
-                            bottom = size.height - inset,
-                            cornerRadius = corner,
-                        ),
+                outlinePath.reset()
+                outlinePath.addRoundRect(
+                    RoundRect(
+                        left = inset,
+                        top = inset,
+                        right = size.width - inset,
+                        bottom = size.height - inset,
+                        cornerRadius = corner,
+                    ),
+                )
+                pathMeasure.setPath(outlinePath, forceClosed = true)
+                val totalLen = pathMeasure.length
+                val cometBrush = Brush.linearGradient(
+                    colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
+                )
+                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = primary.copy(alpha = auraAlpha),
+                        cornerRadius = corner,
                     )
-                }
-                val pm = PathMeasure().apply { setPath(outline, forceClosed = true) }
-                val totalLen = pm.length
-                if (totalLen > 0f) {
-                    val segLen = totalLen * 0.26f
-                    val start = (cometFraction * totalLen) % totalLen
-                    val end = start + segLen
-                    val segPath = Path()
-                    if (end <= totalLen) {
-                        pm.getSegment(start, end, segPath, startWithMoveTo = true)
-                    } else {
-                        pm.getSegment(start, totalLen, segPath, startWithMoveTo = true)
-                        pm.getSegment(0f, end - totalLen, segPath, startWithMoveTo = true)
+                    if (totalLen > 0f && animationsEnabled) {
+                        val segLen = totalLen * 0.26f
+                        val start = (cometFraction * totalLen) % totalLen
+                        val end = start + segLen
+                        segPath.reset()
+                        if (end <= totalLen) {
+                            pathMeasure.getSegment(start, end, segPath, startWithMoveTo = true)
+                        } else {
+                            pathMeasure.getSegment(start, totalLen, segPath, startWithMoveTo = true)
+                            pathMeasure.getSegment(0f, end - totalLen, segPath, startWithMoveTo = true)
+                        }
+                        drawPath(path = segPath, brush = cometBrush, style = stroke)
                     }
-                    drawPath(
-                        path = segPath,
-                        brush = Brush.linearGradient(
-                            colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
-                        ),
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
                 }
             }
         } else {
