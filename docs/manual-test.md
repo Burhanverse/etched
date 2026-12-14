@@ -13,6 +13,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 6. **Close + Reopen after 30s (Tier 2):** Close a tab, wait >30s, then long-press the pill's tab count (or open Switcher -> overflow -> Recently Closed) and reopen it; verify history/scroll restore.
 7. **Private tab:** Open a Private tab via Tab Switcher; verify dark Haze glass theme, then force-stop & relaunch to confirm the Private tab was never written to disk.
 8. **uBlock Origin & extension popup:** Open Settings -> Extensions -> Install **uBlock Origin**, accept the permission prompt, load a test ad page to confirm blocking, and open its browser-action popup sheet.
+8a. **Start page:** Fresh install opens the start page (not a website). Verify greeting, full-width search field, up to 8 Shortcuts (bookmarks first, then recent sites, one per host), up to 3 Recently closed rows that reopen the tab, and the Extensions chip. A Private tab shows the private notice and no shortcuts/closed tabs. During onboarding, the uBlock row pill reads `Installing…` then `Installed` (or `Retry`).
+8b. **Tab switcher views & backdrop:** Open the switcher; confirm the page/start page behind it is blurred (Glass on) or plain (Classic). Tap Stack / Grid / List under the header; layout switches instantly and persists after relaunch (Settings -> Appearance -> Tab Switcher Style matches). In List, swipe a row to close it. Start-page tabs show a "Start page" preview, not a blank grey capture.
 9. **Haze frosted glass & Classic fallback:** Toggle Glass vs Classic in Settings -> Appearance; confirm frosted sheets/omnibox/switcher render over the `capturePixels()` snapshot and Classic mode switches cleanly to solid `surfaceContainerHigh`.
 
 ## Command Sheet & Motion Checklist

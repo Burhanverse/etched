@@ -14,7 +14,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 
 ## 2. Tabs and sessions
 - [x] **Lazy tab snapshot & disk persistence** (`Working`) — `TabManager.kt:70-107`, `TabStore.kt:21-200`, `TabStoreTest.kt`: `tabs.json` + per-tab `<id>.state`, active tab only opened on launch.
-- [x] **Stack & Grid tab switcher + live search** (`Working`) — `TabSwitcherScreen.kt:78-484`: Stack (swipe-to-dismiss) and 2-column Grid, search filter, 64dp bottom dock.
+- [x] **Stack / Grid / List tab switcher + live search** (`Working`, List `unverified on device`) — `TabSwitcherScreen.kt`: Stack (swipe-to-dismiss), 2-column Grid, compact List (swipe-to-dismiss); in-switcher Stack/Grid/List toggle persisted to `tabLayout`; page behind switcher blurred (`Modifier.blur`, `EtchedBrowserShell.kt`); start-page tabs show a "Start page" preview instead of a blank capture; search filter, 64dp bottom dock.
 - [x] **Idle tab archiving** (`Working`, `unverified on device`) — `TabManager.kt:278-314` & `MainActivity.kt:304`: archives non-pinned, non-private tabs older than `archiveAfterHours` on `onStop`.
 - [x] **WebP 960px thumbnail store** (`Working`) — `ThumbnailStore.kt:20-108`: async top-cropped 960px `thumbs_v2` WebP write + LRU cache.
 - [ ] **Tab pinning UI** (`Missing` -> `RM-02`) — `Models.kt:11` & `TabManager.kt:284`: `TabRecord.pinned` is persisted and respected by archiver, but no UI toggle exists to pin a tab.

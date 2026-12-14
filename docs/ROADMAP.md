@@ -57,4 +57,5 @@ Ordered by user value and technical risk: finish partial core flows, performance
 ## Known Unverified Assumptions (Device Verification Needed)
 1. Live AMO `latest.xpi` download + WebExtension popup rendering (`uBlock Origin`) has only been verified with `FakeEngine` in `:harness`, not end-to-end on physical phone network.
 2. `GeckoSession.finder.find()` visual highlight and `StorageController.clearData()` completion timing under heavy cache have not been verified on device.
-3. `GeckoEngine.onActivityResume()` black-screen recovery on `BACKEND_TEXTURE_VIEW` vs `BACKEND_SURFACE_VIEW` needs multi-minute backgrounding verification on Android 17 (`00323662L001973`).
+3. Tab switcher backdrop `Modifier.blur` over the live `TextureView` GeckoView: frame cost while the switcher is open is unmeasured; re-check under `RM-01` (a `SurfaceView` backend will not be blurred by `RenderEffect`, so switch to snapshot blur there).
+4. `GeckoEngine.onActivityResume()` black-screen recovery on `BACKEND_TEXTURE_VIEW` vs `BACKEND_SURFACE_VIEW` needs multi-minute backgrounding verification on Android 17 (`00323662L001973`).

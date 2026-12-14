@@ -19,6 +19,7 @@ enum class ThemeMode {
 enum class TabLayoutMode {
     STACK,
     GRID,
+    LIST,
 }
 
 data class BrowserSettings(
