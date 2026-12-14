@@ -59,10 +59,10 @@ enum class SegmentPosition {
 }
 
 fun segmentShape(position: SegmentPosition): RoundedCornerShape = when (position) {
-    SegmentPosition.SINGLE -> RoundedCornerShape(24.dp)
-    SegmentPosition.TOP -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    SegmentPosition.SINGLE -> RoundedCornerShape(20.dp)
+    SegmentPosition.TOP -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
     SegmentPosition.MIDDLE -> RoundedCornerShape(8.dp)
-    SegmentPosition.BOTTOM -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    SegmentPosition.BOTTOM -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
 }
 
 fun segmentPositionFor(index: Int, count: Int): SegmentPosition = when {
@@ -186,7 +186,7 @@ fun GlassIconButton(
         shape = CircleShape,
         elevated = false,
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

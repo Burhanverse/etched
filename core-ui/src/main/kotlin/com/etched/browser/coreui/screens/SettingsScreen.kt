@@ -178,7 +178,7 @@ fun SettingsScreen(
 
                             EtchedToggleRow(
                                 icon = SolarIcons.GLOBE,
-                                role = EtchedBadgeRole.TERTIARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Material You",
                                 checked = settings.useMaterialYou,
                                 hazeState = hazeState,
@@ -188,7 +188,7 @@ fun SettingsScreen(
 
                             EtchedNavRow(
                                 icon = SolarIcons.EXTENSIONS,
-                                role = EtchedBadgeRole.SECONDARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Extensions",
                                 value = "$extensionCount installed",
                                 hazeState = hazeState,
@@ -199,7 +199,7 @@ fun SettingsScreen(
 
                             EtchedNavRow(
                                 icon = SolarIcons.PHONE,
-                                role = EtchedBadgeRole.NEUTRAL,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Default Browser",
                                 hazeState = hazeState,
                                 glassEnabled = glass,
@@ -226,7 +226,7 @@ fun SettingsScreen(
 
                             EtchedNavRow(
                                 icon = SolarIcons.ARCHIVE,
-                                role = EtchedBadgeRole.SECONDARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Archive Inactive Tabs",
                                 value = formatArchiveHours(settings.archiveAfterHours),
                                 hazeState = hazeState,
@@ -256,7 +256,7 @@ fun SettingsScreen(
 
                             EtchedToggleRow(
                                 icon = SolarIcons.LOCK,
-                                role = EtchedBadgeRole.TERTIARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "HTTPS-Only Mode",
                                 checked = settings.httpsOnly,
                                 hazeState = hazeState,
@@ -279,7 +279,7 @@ fun SettingsScreen(
                         EtchedFrostedSection {
                             EtchedNavRow(
                                 icon = SolarIcons.SUN,
-                                role = EtchedBadgeRole.TERTIARY,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "Show Onboarding",
                                 hazeState = hazeState,
                                 glassEnabled = glass,
@@ -289,7 +289,7 @@ fun SettingsScreen(
 
                             EtchedNavRow(
                                 icon = SolarIcons.INFO,
-                                role = EtchedBadgeRole.NEUTRAL,
+                                role = EtchedBadgeRole.PRIMARY,
                                 title = "About Etched",
                                 hazeState = hazeState,
                                 glassEnabled = glass,
@@ -463,7 +463,7 @@ fun SettingsScreen(
                             ) {}
                             EtchedNavRow(
                                 SolarIcons.SHIELD,
-                                EtchedBadgeRole.SECONDARY,
+                                EtchedBadgeRole.PRIMARY,
                                 "GeckoView 162 (MPL-2.0)",
                                 hazeState = hazeState,
                                 glassEnabled = glass,
@@ -471,7 +471,7 @@ fun SettingsScreen(
                             ) {}
                             EtchedNavRow(
                                 SolarIcons.SUN,
-                                EtchedBadgeRole.TERTIARY,
+                                EtchedBadgeRole.PRIMARY,
                                 "Solar Icons BoldDuotone (CC BY 4.0)",
                                 hazeState = hazeState,
                                 glassEnabled = glass,

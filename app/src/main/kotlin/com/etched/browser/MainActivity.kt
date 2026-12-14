@@ -320,7 +320,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sampleBottomHalfAverageArgb(bmp: Bitmap): Int {
+    private fun sampleBottomHalfAverageArgb(bmp: Bitmap): Int? {
         val startY = bmp.height / 2
         var rSum = 0L
         var gSum = 0L
@@ -341,7 +341,7 @@ class MainActivity : ComponentActivity() {
             }
             y += stepY
         }
-        if (count == 0L) return 0xFF808080.toInt()
+        if (count == 0L) return null
         val r = (rSum / count).toInt().coerceIn(0, 255)
         val g = (gSum / count).toInt().coerceIn(0, 255)
         val b = (bSum / count).toInt().coerceIn(0, 255)
