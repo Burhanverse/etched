@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +60,7 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
@@ -473,7 +474,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(pillFill),
                 contentAlignment = Alignment.Center,
@@ -484,7 +484,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
                 modifier = Modifier
                     .weight(1f)
                     .height(34.dp)
-                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(pillFill)
                     .padding(horizontal = 6.dp),
@@ -515,7 +514,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(pillFill),
                 contentAlignment = Alignment.Center,
@@ -525,7 +523,6 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .shadow(4.dp, CircleShape, clip = false)
                     .clip(CircleShape)
                     .background(pillFill),
                 contentAlignment = Alignment.Center,
@@ -544,20 +541,24 @@ private fun SettingsSearchPill(
     onClear: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
+    val hazeState = LocalSettingsHazeState.current
     val shape = CircleShape
-    val fill = if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh
 
-    Row(
+    GlassSurface(
+        hazeState = hazeState,
+        glassEnabled = glassEnabled,
+        shape = shape,
+        blurRadius = 36.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .shadow(4.dp, shape, clip = false)
-            .clip(shape)
-            .background(fill)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(52.dp),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         SolarIcon(
             icon = SolarIcons.SEARCH,
             contentDescription = null,
@@ -579,14 +580,15 @@ private fun SettingsSearchPill(
                 inner()
             },
         )
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .etchedClickable(CircleShape, onClickLabel = "Clear search", onClick = onClear),
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(SolarIcons.LINEAR_STOP, "Clear search", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .etchedClickable(CircleShape, onClickLabel = "Clear search", onClick = onClear),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(SolarIcons.LINEAR_STOP, "Clear search", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -678,11 +680,10 @@ private fun AppearancePage(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .shadow(if (selected) 6.dp else 2.dp, CircleShape, clip = false)
+                            .background(Color(preset.accentArgb), CircleShape)
                             .etchedClickable(CircleShape, onClickLabel = preset.name) {
                                 onUpdateSettings { s -> s.copy(useMaterialYou = false, accentIndex = idx) }
-                            }
-                            .background(Color(preset.accentArgb), CircleShape),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (selected) {

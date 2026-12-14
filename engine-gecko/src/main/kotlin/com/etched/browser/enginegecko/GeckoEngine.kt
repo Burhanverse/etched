@@ -195,9 +195,10 @@ class GeckoEngine(
     }
 
     private fun bindView(view: GeckoView) {
-        // Use SurfaceView for direct SurfaceFlinger composition and smooth native scrolling;
-        // overlays use off-thread 1/4-scale capturePixels() + GPU RenderEffect blur.
-        view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
+        // GeckoView(context) already defaults to SurfaceView with its SurfaceHolder.Callback
+        // registered. Never call setViewBackend(BACKEND_SURFACE_VIEW) here: in GeckoView 162,
+        // SurfaceViewWrapper.useSurfaceView() creates a new MagnifiableSurfaceView without
+        // re-adding mListenerWrapper to its SurfaceHolder, leaving the SurfaceView black.
         geckoView = view
         val current = activeSession?.session
         if (current != null && view.session !== current) {
@@ -208,7 +209,6 @@ class GeckoEngine(
 
     private fun bindPopupView(view: GeckoView?) {
         if (view != null) {
-            view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)
             popupGeckoView = view
             val pending = pendingPopupSession
             if (pending != null && view.session !== pending) {
@@ -258,7 +258,16 @@ class GeckoEngine(
                 .contentBlocking(cbSettings)
                 .build()
 
-            val created = GeckoRuntime.create(appContext, rtSettings)
+            val existing = sharedRuntime
+            val created = if (existing != null) {
+                existing
+            } else {
+                try {
+                    GeckoRuntime.create(appContext, rtSettings)
+                } catch (_: IllegalStateException) {
+                    GeckoRuntime.getDefault(appContext)
+                }.also { sharedRuntime = it }
+            }
             runtime = created
             extensionsManager.attachRuntime(created)
             onReady()
@@ -342,6 +351,11 @@ class GeckoEngine(
             view.invalidate()
             view.requestLayout()
         }
+    }
+
+    companion object {
+        @Volatile
+        private var sharedRuntime: GeckoRuntime? = null
     }
 }
 

@@ -148,9 +148,9 @@ data class EtchedRolePalette(
             dockFill = Color(surfaceContainerHigh).copy(alpha = (clampedGlass + 0.02f).coerceIn(0.66f, 0.78f)),
             glassRimTop = Color(outlineVariant).copy(alpha = 0.25f),
             glassRimBottom = Color(outlineVariant).copy(alpha = 0.20f),
-            ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.24f else 0.20f),
-            ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.18f else 0.16f),
-            ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.30f else 0.42f),
+            ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.34f else 0.28f),
+            ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.26f else 0.22f),
+            ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.42f else 0.46f),
             isDark = isDark,
         )
     }

@@ -102,13 +102,12 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedCombinedClickable(
-                    shape = CircleShape,
-                    onClick = onNewTab,
-                    onClickLabel = "New Tab",
-                ),
+            innerModifier = Modifier.etchedCombinedClickable(
+                shape = CircleShape,
+                onClick = onNewTab,
+                onClickLabel = "New Tab",
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
@@ -220,9 +219,7 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 40.dp,
             elevated = true,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
+            innerModifier = Modifier
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -251,6 +248,9 @@ fun FloatingPillBar(
                     onClickLabel = "Search or enter URL",
                 )
                 .then(cometModifier),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -313,15 +313,14 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedCombinedClickable(
-                    shape = CircleShape,
-                    onClick = onOpenTabSwitcher,
-                    onLongClick = onLongPressTabs,
-                    onClickLabel = "Open Tabs",
-                    onLongClickLabel = "Reopen closed tab",
-                ),
+            innerModifier = Modifier.etchedCombinedClickable(
+                shape = CircleShape,
+                onClick = onOpenTabSwitcher,
+                onLongClick = onLongPressTabs,
+                onClickLabel = "Open Tabs",
+                onLongClickLabel = "Reopen closed tab",
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
@@ -350,13 +349,12 @@ fun FloatingPillBar(
             hasHazeSource = hasHazeSource,
             blurRadius = 38.dp,
             elevated = true,
-            modifier = Modifier
-                .size(46.dp)
-                .etchedClickable(
-                    shape = CircleShape,
-                    onClickLabel = "Command sheet",
-                    onClick = onOpenMenu,
-                ),
+            innerModifier = Modifier.etchedClickable(
+                shape = CircleShape,
+                onClickLabel = "Command sheet",
+                onClick = onOpenMenu,
+            ),
+            modifier = Modifier.size(46.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(

@@ -35,7 +35,7 @@
 7. **`StorageController`:**
    - `clearData(long)` using `StorageController.ClearFlags.{COOKIES, ALL_CACHES, SITE_DATA, SITE_SETTINGS, ALL}` (global clear; no timestamp parameter in GV 162).
 8. **Added in `features-and-ui-fixes` (`javap` verified):**
-   - `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels() -> GeckoResult<Bitmap>`.
+   - `GeckoView` defaults to `SurfaceView` in `init()` with its `SurfaceHolder.Callback` registered. **Pitfall:** Do NOT call `view.setViewBackend(GeckoView.BACKEND_SURFACE_VIEW)` on a freshly constructed `GeckoView` — in GV 162, `SurfaceViewWrapper.useSurfaceView()` replaces `mSurfaceView` without re-adding `mListenerWrapper` to the new `SurfaceHolder`, leaving webpages black and blocking `onFirstContentfulPaint()`. Also `capturePixels() -> GeckoResult<Bitmap>` works directly on the default `SurfaceView`.
    - `SessionFinder.find(String, int) -> GeckoResult<GeckoSession.FinderResult>` (`FinderResult.current`, `FinderResult.total`).
    - `GeckoRuntimeSettings.setGlobalPrivacyControl(boolean)`, `setAutomaticFontSizeAdjustment(boolean)`, `setFontSizeFactor(float)` (`setFontSizeFactor` throws `IllegalStateException` if `automaticFontSizeAdjustment` is `true`, so only call `setFontSizeFactor` when `percent != 100` after `setAutomaticFontSizeAdjustment(false)`).
    - `GeckoSession.PermissionDelegate` (`onContentPermissionRequest`, `onMediaPermissionRequest`), `MediaSession.Delegate` (`onPlay`, `onPause`, `onStop`, `onDeactivated`), `Autofill.Delegate` (`onSessionStart`, `onSessionCommit`, `onSessionCancel`, `onNodeFocus`, `onNodeBlur`).

@@ -37,7 +37,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,11 +69,14 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+val LocalSettingsHazeState = compositionLocalOf<HazeState?> { null }
 
 @Composable
 fun SettingsPageScaffold(
@@ -85,72 +89,76 @@ fun SettingsPageScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    val headerBtnBg = if (glassEnabled) tokens.dockFill else scheme.surfaceContainerHigh
 
     EtchedAmbientBackdrop(hazeState = hazeState) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .statusBarsPadding()
-                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
+        CompositionLocalProvider(LocalSettingsHazeState provides hazeState) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (onBack != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .shadow(6.dp, CircleShape, clip = false)
-                            .etchedClickable(CircleShape, onClickLabel = "Back", onClick = onBack)
-                            .background(headerBtnBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.LINEAR_BACK,
-                            contentDescription = "Back",
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(22.dp),
-                        )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) {
+                        GlassSurface(
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            shape = CircleShape,
+                            blurRadius = 36.dp,
+                            innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Back", onClick = onBack),
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                SolarIcon(
+                                    icon = SolarIcons.LINEAR_BACK,
+                                    contentDescription = "Back",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
                     }
-                    Spacer(Modifier.width(12.dp))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onClose != null && onBack == null) {
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .shadow(6.dp, CircleShape, clip = false)
-                            .etchedClickable(CircleShape, onClickLabel = "Close", onClick = onClose)
-                            .background(headerBtnBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.OUTLINE_CLOSE,
-                            contentDescription = "Close",
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onClose != null && onBack == null) {
+                        Spacer(Modifier.width(12.dp))
+                        GlassSurface(
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            shape = CircleShape,
+                            blurRadius = 36.dp,
+                            innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Close", onClick = onClose),
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                SolarIcon(
+                                    icon = SolarIcons.OUTLINE_CLOSE,
+                                    contentDescription = "Close",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
+                content()
             }
-            content()
         }
     }
 }
@@ -165,13 +173,8 @@ fun SettingsGlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
+    val hazeState = LocalSettingsHazeState.current
     val shape = RoundedCornerShape(24.dp)
-    val fill = when {
-        highlighted -> scheme.primaryContainer.copy(alpha = 0.55f)
-        glassEnabled -> tokens.glassTint
-        else -> scheme.surfaceContainerHigh
-    }
 
     val clickMod = if (onClick != null) {
         Modifier.etchedClickable(shape = shape, onClickLabel = onClickLabel, onClick = onClick)
@@ -179,22 +182,22 @@ fun SettingsGlassCard(
         Modifier
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (highlighted) 10.dp else 4.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = scheme.primary.copy(alpha = 0.14f),
-                spotColor = scheme.primary.copy(alpha = 0.12f),
-            )
-            .clip(shape)
-            .then(clickMod)
-            .background(fill)
-            .padding(16.dp),
-        content = content,
-    )
+    GlassSurface(
+        hazeState = hazeState,
+        glassEnabled = glassEnabled,
+        shape = shape,
+        blurRadius = 36.dp,
+        tintOverride = if (highlighted) scheme.primaryContainer.copy(alpha = 0.65f) else null,
+        innerModifier = clickMod,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -573,7 +576,6 @@ fun <T> SettingsGlassPickerSheet(
                         CompositingStrategy.Auto
                     }
                 }
-                .shadow(16.dp, sheetShape, clip = false)
                 .clip(sheetShape)
                 .background(sheetFill)
                 .verticalScroll(rememberScrollState())
