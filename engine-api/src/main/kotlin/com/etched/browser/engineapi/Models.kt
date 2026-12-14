@@ -163,6 +163,23 @@ data class FilterRuleConfig(
     val allowlistedSites: List<String> = emptyList(),
 )
 
+data class MediaPlaybackState(
+    val tabId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val isActive: Boolean = false,
+    val isPlaying: Boolean = false,
+    val isMuted: Boolean = false,
+)
+
+data class CastRouteInfo(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isSelected: Boolean,
+)
+
 data class SearchEngine(
     val id: String,
     val name: String,

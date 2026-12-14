@@ -50,8 +50,10 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.ToolbarPosition
+import com.etched.browser.coreui.components.CastRouteSheet
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
+import com.etched.browser.coreui.components.MediaMiniPlayer
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
@@ -75,6 +77,7 @@ import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.DownloadRecord
@@ -83,6 +86,7 @@ import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.SitePermissionPrompt
@@ -183,6 +187,15 @@ fun EtchedBrowserShell(
     onOpenPeekInBackground: (String) -> Unit = {},
     onDismissLinkPeek: () -> Unit = {},
     peekContentSlot: @Composable () -> Unit = {},
+    mediaState: MediaPlaybackState? = null,
+    castRoutes: List<CastRouteInfo> = emptyList(),
+    onMediaTogglePlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onMediaStop: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
+    onRefreshCastRoutes: () -> Unit = {},
+    onSelectCastRoute: (String) -> Unit = {},
+    onOpenSystemCast: () -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
     engineContentSlot: @Composable () -> Unit,
@@ -194,6 +207,7 @@ fun EtchedBrowserShell(
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
     var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
+    var showCastSheet by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
@@ -258,6 +272,31 @@ fun EtchedBrowserShell(
                             .pointerInput(Unit) {},
                     )
                 }
+            }
+
+            // Media Mini-Player floating cleanly above FloatingPillBar when media is active
+            if (mediaState?.isActive == true && overlay == EtchedOverlay.NONE) {
+                val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
+                MediaMiniPlayer(
+                    state = mediaState,
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onTogglePlayPause = onMediaTogglePlayPause,
+                    onNextTrack = onMediaNext,
+                    onEnterPip = onEnterPip,
+                    onOpenCast = {
+                        onRefreshCastRoutes()
+                        showCastSheet = true
+                    },
+                    onStop = onMediaStop,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, bottom = miniBottomPad),
+                )
             }
 
             // Tier 1 Undo Snackbar above the pill (frosted)
@@ -581,6 +620,18 @@ fun EtchedBrowserShell(
                         onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                         overlay = EtchedOverlay.NONE
                     },
+                )
+            }
+
+            if (showCastSheet) {
+                CastRouteSheet(
+                    routes = castRoutes,
+                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onSelectRoute = onSelectCastRoute,
+                    onOpenSystemCast = onOpenSystemCast,
+                    onDismiss = { showCastSheet = false },
                 )
             }
 

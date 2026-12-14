@@ -95,6 +95,24 @@ interface EngineSettingsController {
         blockedPatterns: List<String>,
         allowlistedHosts: Set<String>,
     ) {}
+
+    fun setBackgroundAudioEnabled(enabled: Boolean) {}
+}
+
+interface MediaPlaybackController {
+    val state: StateFlow<MediaPlaybackState?>
+
+    fun play()
+
+    fun pause()
+
+    fun stop()
+
+    fun nextTrack()
+
+    fun previousTrack()
+
+    fun toggleMute()
 }
 
 interface SitePermissionsController {
@@ -114,6 +132,7 @@ interface BrowserEngine {
     val sitePermissions: SitePermissionsController
     val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>>
     val permissionRadarLog: StateFlow<List<PermissionRadarEvent>>
+    val media: MediaPlaybackController
 
     fun start(onReady: () -> Unit)
 

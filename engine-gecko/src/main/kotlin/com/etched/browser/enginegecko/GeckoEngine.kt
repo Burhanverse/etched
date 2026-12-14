@@ -19,6 +19,8 @@ import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionsController
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackController
+import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
@@ -100,6 +102,46 @@ class GeckoEngine(
     override val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>> = _blockedRequests.asStateFlow()
     private val _permissionRadarLog = MutableStateFlow<List<PermissionRadarEvent>>(emptyList())
     override val permissionRadarLog: StateFlow<List<PermissionRadarEvent>> = _permissionRadarLog.asStateFlow()
+
+    @Volatile
+    private var backgroundAudioEnabled: Boolean = true
+
+    @Volatile
+    private var activeMediaSession: MediaSession? = null
+    private val _mediaState = MutableStateFlow<MediaPlaybackState?>(null)
+
+    override val media: MediaPlaybackController = object : MediaPlaybackController {
+        override val state: StateFlow<MediaPlaybackState?> = _mediaState.asStateFlow()
+
+        override fun play() {
+            activeMediaSession?.play()
+        }
+
+        override fun pause() {
+            activeMediaSession?.pause()
+        }
+
+        override fun stop() {
+            activeMediaSession?.stop()
+            _mediaState.value = null
+            activeMediaSession = null
+        }
+
+        override fun nextTrack() {
+            activeMediaSession?.nextTrack()
+        }
+
+        override fun previousTrack() {
+            activeMediaSession?.previousTrack()
+        }
+
+        override fun toggleMute() {
+            val cur = _mediaState.value ?: return
+            val nextMuted = !cur.isMuted
+            activeMediaSession?.muteAudio(nextMuted)
+            _mediaState.value = cur.copy(isMuted = nextMuted)
+        }
+    }
 
     @Volatile
     private var shieldPort: WebExtension.Port? = null
@@ -227,6 +269,11 @@ class GeckoEngine(
             }
             pendingFilterPayload = payload
             runCatching { shieldPort?.postMessage(payload) }
+        }
+
+        override fun setBackgroundAudioEnabled(enabled: Boolean) {
+            backgroundAudioEnabled = enabled
+            activeSession?.session?.settings?.suspendMediaWhenInactive = !enabled
         }
     }
 
@@ -417,11 +464,22 @@ class GeckoEngine(
         return GeckoSessionWrapper(
             tabId = tabId,
             isPrivate = isPrivate,
+            suspendMediaWhenInactive = !backgroundAudioEnabled,
             runtime = rt,
             listener = listener,
             autofillViewProvider = { geckoView },
             onContentBlockedCallback = { blockedTabId, event ->
                 recordBlockedEvent(blockedTabId, event)
+            },
+            onMediaEvent = { session, updater ->
+                activeMediaSession = session
+                _mediaState.value = updater(_mediaState.value ?: MediaPlaybackState(tabId = tabId))
+            },
+            onMediaDeactivated = { session ->
+                if (activeMediaSession === session) {
+                    activeMediaSession = null
+                    _mediaState.value = null
+                }
             },
             permissionHandler = { origin, types, onDecision ->
                 val host = UrlParser.displayHost(origin).ifBlank { origin }
@@ -562,10 +620,13 @@ class GeckoEngine(
 private class GeckoSessionWrapper(
     override val tabId: String,
     private val isPrivate: Boolean,
+    suspendMediaWhenInactive: Boolean = false,
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
+    private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
+    private val onMediaDeactivated: (MediaSession) -> Unit = {},
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
 ) : EngineTabSession {
 
@@ -577,7 +638,7 @@ private class GeckoSessionWrapper(
     init {
         val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(isPrivate)
-            .suspendMediaWhenInactive(true)
+            .suspendMediaWhenInactive(suspendMediaWhenInactive)
             .useTrackingProtection(true)
             .build()
         session = GeckoSession(settings)
@@ -752,20 +813,57 @@ private class GeckoSessionWrapper(
         }
 
         session.mediaSessionDelegate = object : MediaSession.Delegate {
+            override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        title = it.title.ifBlank { UrlParser.displayHost(lastUrl).ifBlank { "Playing media" } },
+                    )
+                }
+            }
+
+            override fun onMetadata(
+                session: GeckoSession,
+                mediaSession: MediaSession,
+                meta: MediaSession.Metadata,
+            ) {
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        title = meta.title?.takeIf { t -> t.isNotBlank() } ?: it.title,
+                        artist = meta.artist.orEmpty(),
+                        album = meta.album.orEmpty(),
+                    )
+                }
+            }
+
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
+                onMediaEvent(mediaSession) {
+                    it.copy(
+                        tabId = tabId,
+                        isActive = true,
+                        isPlaying = true,
+                        title = it.title.ifBlank { UrlParser.displayHost(lastUrl).ifBlank { "Playing media" } },
+                    )
+                }
             }
 
             override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaEvent(mediaSession) { it.copy(isPlaying = false) }
             }
 
             override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaDeactivated(mediaSession)
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
+                onMediaDeactivated(mediaSession)
             }
         }
 

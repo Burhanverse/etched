@@ -12,6 +12,8 @@ import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.MediaPlaybackController
+import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionPrompt
 import com.etched.browser.engineapi.SitePermissionRecord
@@ -33,6 +35,15 @@ class FakeEngine : BrowserEngine {
 
     override val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>> = MutableStateFlow(emptyMap())
     override val permissionRadarLog: StateFlow<List<PermissionRadarEvent>> = MutableStateFlow(emptyList())
+    override val media: MediaPlaybackController = object : MediaPlaybackController {
+        override val state: StateFlow<MediaPlaybackState?> = MutableStateFlow(null)
+        override fun play() {}
+        override fun pause() {}
+        override fun stop() {}
+        override fun nextTrack() {}
+        override fun previousTrack() {}
+        override fun toggleMute() {}
+    }
 
     override val extensions: ExtensionsController = object : ExtensionsController {
         private val _list = MutableStateFlow(
