@@ -790,11 +790,22 @@ fun EtchedBrowserShell(
                         },
                         onNewTab = { onNewTab(currentState.isPrivate) },
                         onSwipeTab = { delta ->
-                            if (activeTabs.size > 1) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val idx = activeTabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
-                                val next = (idx + delta + activeTabs.size) % activeTabs.size
-                                onSelectTab(activeTabs[next].id)
+                            when (
+                                val action = com.etched.browser.coreui.components.resolvePillTabSwipe(
+                                    tabIds = activeTabs.map { it.id },
+                                    selectedTabId = selectedTabId,
+                                    delta = delta,
+                                )
+                            ) {
+                                is com.etched.browser.coreui.components.PillTabSwipeAction.SelectTab -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectTab(action.tabId)
+                                }
+                                com.etched.browser.coreui.components.PillTabSwipeAction.OpenNewTab -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNewTab(currentState.isPrivate)
+                                }
+                                com.etched.browser.coreui.components.PillTabSwipeAction.None -> Unit
                             }
                         },
                         modifier = Modifier

@@ -799,14 +799,30 @@ class MainActivity : ComponentActivity() {
             }
             BgExecutors.io.execute {
                 if (bmp.isRecycled) return@execute
+                // Copy full-resolution capture for the tab switcher BEFORE downscaling to 1/4 for blur.
+                val fullThumbCopy = if (tabId != null) {
+                    val spec = com.etched.browser.browser.ThumbnailStore.computePortraitDimensions(bmp.width, bmp.height)
+                    val cropped = if (spec.cropHeight < bmp.height) {
+                        Bitmap.createBitmap(bmp, 0, 0, bmp.width, spec.cropHeight)
+                    } else {
+                        bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
+                    }
+                    if (cropped !== null && spec.targetWidth < cropped.width) {
+                        val scaled = Bitmap.createScaledBitmap(cropped, spec.targetWidth, spec.targetHeight, true)
+                        if (scaled !== cropped && !cropped.isRecycled) cropped.recycle()
+                        scaled
+                    } else {
+                        cropped
+                    }
+                } else {
+                    null
+                }
                 val dw = (bmp.width / 4).coerceAtLeast(1)
                 val dh = (bmp.height / 4).coerceAtLeast(1)
                 val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
                 if (downscaled !== bmp) bmp.recycle()
-                if (tabId != null && !downscaled.isRecycled) {
-                    downscaled.copy(downscaled.config ?: Bitmap.Config.ARGB_8888, false)?.let { thumbCopy ->
-                        tabManager.saveThumbnail(tabId, thumbCopy)
-                    }
+                if (tabId != null && fullThumbCopy != null && !fullThumbCopy.isRecycled) {
+                    tabManager.saveThumbnail(tabId, fullThumbCopy)
                 }
                 val avgArgb = sampleBottomHalfAverageArgb(downscaled)
                 if (SystemClock.uptimeMillis() - requestStartMs <= 1500L) {

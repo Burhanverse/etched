@@ -38,7 +38,10 @@ sleep 0.5
 adb -s "$ADB_SERIAL" shell am start -W -n "$PKG/.MainActivity" >/dev/null
 sleep 2
 
-TOP_ACT="$(adb -s "$ADB_SERIAL" shell dumpsys activity top | grep -E "ACTIVITY $PKG/" | head -n1 || true)"
+TOP_ACT="$(adb -s "$ADB_SERIAL" shell dumpsys window | grep -E "m(CurrentFocus|FocusedApp).*$PKG/" | head -n1 || true)"
+if [[ -z "$TOP_ACT" ]]; then
+    TOP_ACT="$(adb -s "$ADB_SERIAL" shell dumpsys activity top | grep -E "ACTIVITY $PKG/" | head -n1 || true)"
+fi
 if [[ -z "$TOP_ACT" ]]; then
     echo "smoke.sh:1 [SMOKE-TOP] $PKG/.MainActivity not active after relaunch"
     exit 1

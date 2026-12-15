@@ -94,29 +94,36 @@ fun EtchedPage(
     glassEnabled: Boolean,
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    showHeader: Boolean = true,
+    scrollEnabled: Boolean = true,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     EtchedAmbientBackdrop(hazeState = hazeState) {
         CompositionLocalProvider(LocalEtchedPageHazeState provides hazeState) {
+            val baseMod = if (scrollEnabled) {
+                Modifier.fillMaxSize().verticalScroll(scrollState)
+            } else {
+                Modifier.fillMaxSize()
+            }
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
+                modifier = baseMod
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                EtchedHeader(
-                    title = title,
-                    glassEnabled = glassEnabled,
-                    hazeState = hazeState,
-                    onBack = onBack,
-                    onClose = onClose,
-                )
+                if (showHeader) {
+                    EtchedHeader(
+                        title = title,
+                        glassEnabled = glassEnabled,
+                        hazeState = hazeState,
+                        onBack = onBack,
+                        onClose = onClose,
+                    )
+                }
                 content()
             }
         }

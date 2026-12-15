@@ -439,3 +439,41 @@ fun FloatingPillBar(
         }
     }
 }
+
+sealed interface PillTabSwipeAction {
+    data class SelectTab(val tabId: String) : PillTabSwipeAction
+    data object OpenNewTab : PillTabSwipeAction
+    data object None : PillTabSwipeAction
+}
+
+/**
+ * Resolves a horizontal swipe on the pill bar without wrapping around:
+ * - Swipe right (`delta < 0`): previous tab, or [PillTabSwipeAction.None] at the first tab.
+ * - Swipe left (`delta > 0`): next tab, or [PillTabSwipeAction.OpenNewTab] past the last tab.
+ */
+fun resolvePillTabSwipe(
+    tabIds: List<String>,
+    selectedTabId: String?,
+    delta: Int,
+): PillTabSwipeAction {
+    if (delta == 0) return PillTabSwipeAction.None
+    val currentIndex = tabIds.indexOfFirst { it == selectedTabId }.let { idx ->
+        if (idx >= 0) idx else if (tabIds.isNotEmpty()) 0 else -1
+    }
+    return when {
+        delta < 0 -> {
+            if (currentIndex > 0) {
+                PillTabSwipeAction.SelectTab(tabIds[currentIndex - 1])
+            } else {
+                PillTabSwipeAction.None
+            }
+        }
+        else -> {
+            if (currentIndex >= 0 && currentIndex + 1 < tabIds.size) {
+                PillTabSwipeAction.SelectTab(tabIds[currentIndex + 1])
+            } else {
+                PillTabSwipeAction.OpenNewTab
+            }
+        }
+    }
+}
