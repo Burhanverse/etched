@@ -33,7 +33,24 @@ function connectNative() {
         });
         return;
       }
-      if (!msg || msg.type !== "rules") return;
+      if (!msg) return;
+      if (msg.type === "rules_begin") {
+        blockedDomains = new Set();
+        blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
+        allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+        return;
+      }
+      if (msg.type === "rules_chunk") {
+        if (typeof msg.domains === "string" && msg.domains.length > 0) {
+          const lines = msg.domains.split("\n");
+          for (let i = 0; i < lines.length; i++) {
+            const h = lines[i];
+            if (h) blockedDomains.add(h);
+          }
+        }
+        return;
+      }
+      if (msg.type !== "rules") return;
       blockedDomains = new Set(Array.isArray(msg.domains) ? msg.domains : []);
       blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
       allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);

@@ -297,6 +297,7 @@ class MainActivity : ComponentActivity() {
             val blockedRequests by engine.blockedRequests.collectAsState()
             val permissionRadarLog by engine.permissionRadarLog.collectAsState()
             val filterConfig by filterRuleStore.config.collectAsState()
+            val syncingRemoteIds by filterRuleStore.syncingListIds.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
@@ -339,8 +340,61 @@ class MainActivity : ComponentActivity() {
                 blockedRequests = blockedRequests,
                 permissionRadarLog = permissionRadarLog,
                 filterConfig = filterConfig,
+                syncingRemoteIds = syncingRemoteIds,
                 onUpdateFilterConfig = { transform ->
                     filterRuleStore.update(transform) { compiled ->
+                        engine.settings.updateFilterRules(
+                            compiled.blockedDomains,
+                            compiled.blockedPatterns,
+                            compiled.allowlistedHosts,
+                        )
+                    }
+                },
+                onAddRemoteList = { url, name, onError ->
+                    filterRuleStore.addRemoteList(url, name) { result, compiled ->
+                        if (compiled != null) {
+                            engine.settings.updateFilterRules(
+                                compiled.blockedDomains,
+                                compiled.blockedPatterns,
+                                compiled.allowlistedHosts,
+                            )
+                        }
+                        runOnUiThread {
+                            onError(result.exceptionOrNull()?.message)
+                        }
+                    }
+                },
+                onToggleRemoteList = { id, enabled ->
+                    filterRuleStore.toggleRemoteList(id, enabled) { compiled ->
+                        engine.settings.updateFilterRules(
+                            compiled.blockedDomains,
+                            compiled.blockedPatterns,
+                            compiled.allowlistedHosts,
+                        )
+                    }
+                },
+                onRefreshRemoteList = { id ->
+                    filterRuleStore.refreshRemoteList(id) { _, compiled ->
+                        if (compiled != null) {
+                            engine.settings.updateFilterRules(
+                                compiled.blockedDomains,
+                                compiled.blockedPatterns,
+                                compiled.allowlistedHosts,
+                            )
+                        }
+                    }
+                },
+                onRefreshAllRemoteLists = {
+                    filterRuleStore.refreshAllRemoteLists { compiled ->
+                        engine.settings.updateFilterRules(
+                            compiled.blockedDomains,
+                            compiled.blockedPatterns,
+                            compiled.allowlistedHosts,
+                        )
+                    }
+                },
+                onRemoveRemoteList = { id ->
+                    filterRuleStore.removeRemoteList(id) { compiled ->
                         engine.settings.updateFilterRules(
                             compiled.blockedDomains,
                             compiled.blockedPatterns,

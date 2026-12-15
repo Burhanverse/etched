@@ -186,7 +186,31 @@ class GeckoEngine(
     private var mediaPort: WebExtension.Port? = null
 
     @Volatile
-    private var pendingFilterPayload: JSONObject? = null
+    private var pendingFilterPayloads: List<JSONObject> = emptyList()
+
+    private fun buildFilterPayloads(
+        blockedDomains: Set<String>,
+        blockedPatterns: List<String>,
+        allowlistedHosts: Set<String>,
+    ): List<JSONObject> {
+        val list = ArrayList<JSONObject>()
+        list.add(
+            JSONObject().apply {
+                put("type", "rules_begin")
+                put("patterns", JSONArray(blockedPatterns))
+                put("allowlist", JSONArray(allowlistedHosts.toList()))
+            },
+        )
+        blockedDomains.asSequence().chunked(15_000).forEach { chunk ->
+            list.add(
+                JSONObject().apply {
+                    put("type", "rules_chunk")
+                    put("domains", chunk.joinToString("\n"))
+                },
+            )
+        }
+        return list
+    }
 
     @Volatile
     private var currentTrackingProtectionLevel: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD
@@ -332,14 +356,12 @@ class GeckoEngine(
         ) {
             currentAllowlistedHosts = allowlistedHosts
             reconcileSessionTrackingProtection()
-            val payload = JSONObject().apply {
-                put("type", "rules")
-                put("domains", JSONArray(blockedDomains.toList()))
-                put("patterns", JSONArray(blockedPatterns))
-                put("allowlist", JSONArray(allowlistedHosts.toList()))
+            val payloads = buildFilterPayloads(blockedDomains, blockedPatterns, allowlistedHosts)
+            pendingFilterPayloads = payloads
+            val port = shieldPort ?: return
+            payloads.forEach { payload ->
+                runCatching { port.postMessage(payload) }
             }
-            pendingFilterPayload = payload
-            runCatching { shieldPort?.postMessage(payload) }
         }
 
         override fun setBackgroundAudioEnabled(enabled: Boolean) {
@@ -852,7 +874,7 @@ class GeckoEngine(
                                             if (shieldPort === p) shieldPort = null
                                         }
                                     })
-                                    pendingFilterPayload?.let { payload ->
+                                    pendingFilterPayloads.forEach { payload ->
                                         runCatching { port.postMessage(payload) }
                                     }
                                 }

@@ -158,11 +158,22 @@ data class PermissionRadarEvent(
     val timestampMs: Long,
 )
 
+data class RemoteFilterList(
+    val id: String,
+    val name: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val ruleCount: Int = 0,
+    val lastUpdatedMs: Long = 0L,
+    val lastError: String? = null,
+)
+
 data class FilterRuleConfig(
     val easyListEnabled: Boolean = true,
     val easyPrivacyEnabled: Boolean = true,
     val customRules: List<String> = emptyList(),
     val allowlistedSites: List<String> = emptyList(),
+    val remoteLists: List<RemoteFilterList> = emptyList(),
 )
 
 data class MediaPlaybackState(

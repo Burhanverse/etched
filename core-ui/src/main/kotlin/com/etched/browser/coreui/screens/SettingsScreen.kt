@@ -110,7 +110,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
-    SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & custom rules" }),
+    SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules hosts github remote subscription list", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & remote hosts" }),
     SearchableSetting("doh", "DNS over HTTPS", "doh encrypted dns cloudflare quad9 mullvad adguard nextdns", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.dohMode == DohMode.OFF) "Off" else "${s.dohMode.label} · ${s.dohProvider.label}" }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
@@ -144,12 +144,18 @@ fun SettingsScreen(
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     filterConfig: FilterRuleConfig = FilterRuleConfig(),
     totalBlockedCount: Int = 0,
+    syncingRemoteIds: Set<String> = emptySet(),
     permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
     archivedCount: Int = 0,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     initialPage: SettingsDestination = SettingsDestination.MAIN,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
+    onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onRefreshRemoteList: (id: String) -> Unit = {},
+    onRefreshAllRemoteLists: () -> Unit = {},
+    onRemoveRemoteList: (id: String) -> Unit = {},
     onTestShieldUrl: (String) -> String? = { null },
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
@@ -246,8 +252,14 @@ fun SettingsScreen(
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
             glassEnabled = settings.glassEnabled,
+            syncingRemoteIds = syncingRemoteIds,
             onTestUrl = onTestShieldUrl,
             onUpdateConfig = onUpdateFilterConfig,
+            onAddRemoteList = onAddRemoteList,
+            onToggleRemoteList = onToggleRemoteList,
+            onRefreshRemoteList = onRefreshRemoteList,
+            onRefreshAllRemoteLists = onRefreshAllRemoteLists,
+            onRemoveRemoteList = onRemoveRemoteList,
             onBack = { page = SettingsDestination.PRIVACY },
         )
         SettingsDestination.DATA_STORAGE -> DataStoragePage(
@@ -789,9 +801,11 @@ private fun PrivacyPage(
     var showDohProviderPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
     val shieldSummary = remember(filterConfig) {
+        val enabledRemotes = filterConfig.remoteLists.count { it.enabled }
         val parts = buildList {
             if (filterConfig.easyListEnabled) add("EasyList")
             if (filterConfig.easyPrivacyEnabled) add("EasyPrivacy")
+            if (enabledRemotes > 0) add("$enabledRemotes remote")
             if (filterConfig.customRules.isNotEmpty()) add("${filterConfig.customRules.size} custom")
         }
         if (parts.isEmpty()) "Off" else parts.joinToString(" · ")

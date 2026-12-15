@@ -1,0 +1,50 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.browser
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteFilterFetcherTest {
+
+    @Test
+    fun normalizesGithubGitlabAndCodebergBlobUrls() {
+        assertEquals(
+            "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+            RemoteFilterFetcher.normalizeRemoteUrl("https://github.com/StevenBlack/hosts/blob/master/hosts"),
+        )
+        assertEquals(
+            "https://gitlab.com/group/sub/repo/-/raw/main/hosts.txt",
+            RemoteFilterFetcher.normalizeRemoteUrl("https://gitlab.com/group/sub/repo/-/blob/main/hosts.txt"),
+        )
+        assertEquals(
+            "https://codeberg.org/owner/repo/raw/branch/main/blocklist.txt",
+            RemoteFilterFetcher.normalizeRemoteUrl("https://codeberg.org/owner/repo/src/branch/main/blocklist.txt"),
+        )
+    }
+
+    @Test
+    fun validatesHttpsAndRejectsUnsafeUrls() {
+        assertTrue(RemoteFilterFetcher.isValidHttpsUrl("https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("http://example.com/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://localhost/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://127.0.0.1/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://192.168.1.10/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://example.com/has space.txt"))
+    }
+
+    @Test
+    fun infersReadableListName() {
+        assertEquals(
+            "StevenBlack/hosts",
+            RemoteFilterFetcher.inferListName("https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
+        )
+        assertEquals(
+            "domainswild2",
+            RemoteFilterFetcher.inferListName("https://small.oisd.nl/domainswild2"),
+        )
+    }
+}
