@@ -69,6 +69,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
@@ -248,6 +249,7 @@ fun SettingsScreen(
             extensions = extensions,
             onRefresh = onRefreshExtensions,
             onInstallUBlock = onInstallUBlock,
+            onBrowseAmo = { onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL) },
             onOpenEtchedXt = { page = SettingsDestination.ETCHED_XT },
             onOpenExtensionsManager = onOpenExtensions,
             onBack = { page = SettingsDestination.MAIN },
@@ -1205,6 +1207,7 @@ private fun ExtensionsSettingsPage(
     extensions: List<ExtensionInfo>,
     onRefresh: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
+    onBrowseAmo: () -> Unit,
     onOpenEtchedXt: () -> Unit,
     onOpenExtensionsManager: () -> Unit,
     onBack: () -> Unit,
@@ -1220,6 +1223,13 @@ private fun ExtensionsSettingsPage(
 
     EtchedPage(title = "Extensions", glassEnabled = glass, onBack = onBack) {
         EtchedCard(glassEnabled = glass) {
+            EtchedRow(
+                icon = SolarIcons.GLOBE,
+                title = "Browse Firefox Add-ons",
+                summary = "addons.mozilla.org · Install with Add to Firefox",
+                showChevron = true,
+                onClick = onBrowseAmo,
+            )
             EtchedRow(
                 icon = SolarIcons.SHIELD,
                 title = "Etched XT",

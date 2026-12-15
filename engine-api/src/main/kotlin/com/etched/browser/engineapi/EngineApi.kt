@@ -49,6 +49,10 @@ interface ExtensionsController {
     val extensions: StateFlow<List<ExtensionInfo>>
     val pendingPrompt: StateFlow<ExtensionInstallPrompt?>
     val activePopupTitle: StateFlow<String?>
+    val installEvents: StateFlow<ExtensionInstallEvent?>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(null)
+
+    fun clearInstallEvent() {}
 
     fun refresh()
 

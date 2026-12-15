@@ -65,6 +65,9 @@ data class ExtensionInstallPrompt(
     val version: String,
     val permissions: List<String>,
     val origins: List<String>,
+    val kind: ExtensionPromptKind = ExtensionPromptKind.INSTALL,
+    val creatorName: String? = null,
+    val dataCollectionPermissions: List<String> = emptyList(),
     val onResult: (allow: Boolean, allowInPrivate: Boolean) -> Unit,
 )
 

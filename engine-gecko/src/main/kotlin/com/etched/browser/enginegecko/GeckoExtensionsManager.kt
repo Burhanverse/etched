@@ -7,7 +7,9 @@ import android.content.Context
 import com.etched.browser.engineapi.BuiltInExtensionSpec
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.ExtensionInstallEvent
 import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.ExtensionPromptKind
 import com.etched.browser.engineapi.ExtensionsController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +37,13 @@ class GeckoExtensionsManager(
 
     private val _activePopupTitle = MutableStateFlow<String?>(null)
     override val activePopupTitle: StateFlow<String?> = _activePopupTitle.asStateFlow()
+
+    private val _installEvents = MutableStateFlow<ExtensionInstallEvent?>(null)
+    override val installEvents: StateFlow<ExtensionInstallEvent?> = _installEvents.asStateFlow()
+
+    override fun clearInstallEvent() {
+        _installEvents.value = null
+    }
 
     private val rawExtensions = LinkedHashMap<String, WebExtension>()
     private val pinnedIds = LinkedHashSet<String>().apply {
@@ -78,8 +87,16 @@ class GeckoExtensionsManager(
                     version = extension.metaData.version ?: "",
                     permissions = permissions.toList(),
                     origins = origins.toList(),
+                    kind = ExtensionPromptKind.INSTALL,
+                    creatorName = extension.metaData.creatorName,
+                    dataCollectionPermissions = dataCollectionPermissions.toList(),
                     onResult = { allow, allowInPrivate ->
                         _pendingPrompt.value = null
+                        if (allow) {
+                            privateConfiguredIds.add(extension.id)
+                            if (allowInPrivate) privateAllowedIds.add(extension.id) else privateAllowedIds.remove(extension.id)
+                            persistExtensionPrefs()
+                        }
                         result.complete(
                             WebExtension.PermissionPromptResponse(
                                 allow,
@@ -97,14 +114,48 @@ class GeckoExtensionsManager(
                 newPermissions: Array<String>,
                 newOrigins: Array<String>,
                 newDataCollectionPermissions: Array<String>,
-            ): GeckoResult<AllowOrDeny> = GeckoResult.fromValue(AllowOrDeny.ALLOW)
+            ): GeckoResult<AllowOrDeny> {
+                val result = GeckoResult<AllowOrDeny>()
+                _pendingPrompt.value = ExtensionInstallPrompt(
+                    extensionId = extension.id,
+                    name = extension.metaData.name ?: extension.id,
+                    version = extension.metaData.version ?: "",
+                    permissions = newPermissions.toList(),
+                    origins = newOrigins.toList(),
+                    kind = ExtensionPromptKind.UPDATE,
+                    creatorName = extension.metaData.creatorName,
+                    dataCollectionPermissions = newDataCollectionPermissions.toList(),
+                    onResult = { allow, _ ->
+                        _pendingPrompt.value = null
+                        result.complete(if (allow) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                    },
+                )
+                return result
+            }
 
             override fun onOptionalPrompt(
                 extension: WebExtension,
                 permissions: Array<String>,
                 origins: Array<String>,
                 dataCollectionPermissions: Array<String>,
-            ): GeckoResult<AllowOrDeny> = GeckoResult.fromValue(AllowOrDeny.ALLOW)
+            ): GeckoResult<AllowOrDeny> {
+                val result = GeckoResult<AllowOrDeny>()
+                _pendingPrompt.value = ExtensionInstallPrompt(
+                    extensionId = extension.id,
+                    name = extension.metaData.name ?: extension.id,
+                    version = extension.metaData.version ?: "",
+                    permissions = permissions.toList(),
+                    origins = origins.toList(),
+                    kind = ExtensionPromptKind.OPTIONAL,
+                    creatorName = extension.metaData.creatorName,
+                    dataCollectionPermissions = dataCollectionPermissions.toList(),
+                    onResult = { allow, _ ->
+                        _pendingPrompt.value = null
+                        result.complete(if (allow) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                    },
+                )
+                return result
+            }
         }
 
         ctrl.setAddonManagerDelegate(object : WebExtensionController.AddonManagerDelegate {
@@ -114,6 +165,49 @@ class GeckoExtensionsManager(
                     ctrl.setAllowedInPrivateBrowsing(extension, true)
                 }
                 refresh()
+            }
+
+            override fun onInstalled(extension: WebExtension) {
+                wireExtension(extension)
+                if (extension.id in privateAllowedIds) {
+                    ctrl.setAllowedInPrivateBrowsing(extension, true)
+                }
+                refresh()
+                if (!BuiltInExtensions.isBuiltInId(extension.id) && !extension.isBuiltIn) {
+                    _installEvents.value = ExtensionInstallEvent.Installed(
+                        extensionId = extension.id,
+                        name = extension.metaData.name ?: extension.id,
+                    )
+                }
+            }
+
+            override fun onInstallationFailed(
+                extension: WebExtension?,
+                exception: WebExtension.InstallException,
+            ) {
+                if (exception.code == WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED) return
+                val message = when (exception.code) {
+                    WebExtension.InstallException.ErrorCodes.ERROR_BLOCKLISTED ->
+                        "Blocked for your security"
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE ->
+                        "Not compatible with this version of Etched"
+                    WebExtension.InstallException.ErrorCodes.ERROR_NETWORK_FAILURE ->
+                        "Network error while downloading add-on"
+                    WebExtension.InstallException.ErrorCodes.ERROR_CORRUPT_FILE,
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCORRECT_HASH,
+                    -> "Add-on file is corrupted"
+                    WebExtension.InstallException.ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED ->
+                        "Add-on signature could not be verified"
+                    WebExtension.InstallException.ErrorCodes.ERROR_INVALID_DOMAIN ->
+                        "Installs are only allowed from addons.mozilla.org"
+                    WebExtension.InstallException.ErrorCodes.ERROR_SOFT_BLOCKED ->
+                        "Add-on is restricted"
+                    else -> "Could not install add-on (code ${exception.code})"
+                }
+                _installEvents.value = ExtensionInstallEvent.Failed(
+                    extensionName = extension?.metaData?.name ?: exception.extensionName,
+                    message = message,
+                )
             }
         })
 
