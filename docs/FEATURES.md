@@ -75,7 +75,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## 11. Platform integration
 - [x] **HTTP/HTTPS VIEW intent & Android Share sheet** (`Working`) — `AndroidManifest.xml:23-29` & `MainActivity.kt:190-200,465-472`.
 - [x] **Default browser system settings shortcut** (`Working`) — `SettingsScreen.kt:283-287`: launches `ACTION_MANAGE_DEFAULT_APPS_SETTINGS`.
-- [x] **Media playback, Mini-Player, Background Audio, PiP & Cast routing** (`Working`, `unverified on device`) — `GeckoEngine.kt` (`MediaPlaybackController` + `setSuspendMediaWhenInactive`), `MediaPlaybackService.kt`, `CastHelper.kt`, `MediaMiniPlayer.kt`, `MainActivity.kt`: foreground media service, Play/Pause/Next/Stop/PiP mini-player, `MediaRouter` Cast route sheet, and Background Audio setting.
+- [x] **Media playback, Mini-Player, Background Audio, PiP & Cast routing** (`Working`, `unverified on device`) — `GeckoEngine.kt`, `PipPolicy.kt`, `MainActivityPictureInPictureController.kt`, `etched_media/background.js`, `MediaPlaybackService.kt`, `CastHelper.kt`, `MediaMiniPlayer.kt`, `MainActivity.kt`: foreground media service, Play/Pause/Next/Stop/PiP mini-player, auto-reconnecting `etched_media` native bridge (`pip_video` / `pip_control`), tab-switch-aware `setPictureInPictureParams`, foreground-only PiP return resume, `MediaRouter` Cast route sheet, and Background Audio setting.
 - [x] **Android Autofill bridge** (`Working`, `unverified on device`) — `GeckoEngine.kt:452-475`: `Autofill.Delegate` forwarding to `AutofillManager`.
 
 ## 12. Performance

@@ -16,7 +16,9 @@ import android.os.Build
 import android.util.Rational
 import android.view.View
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
 import com.etched.browser.engineapi.MediaPlaybackState
+import com.etched.browser.engineapi.PipPolicy
 import com.etched.browser.enginegecko.GeckoEngine
 
 /**
@@ -101,13 +103,15 @@ internal class MainActivityPictureInPictureController(
         mediaState: MediaPlaybackState?,
         selectedTabId: String?,
     ): Boolean {
-        if (!supportsPictureInPicture() || mediaState == null || !mediaState.isPlaying) return false
-        if (mediaState.tabId != selectedTabId) return false
+        if (!PipPolicy.shouldAutoEnterPip(supportsPictureInPicture(), activity.isInPictureInPictureMode, mediaState, selectedTabId)) {
+            return false
+        }
+        val playing = mediaState ?: return false
         returnRestorationGeneration++
         returnRestorationPending = false
         setVideoOnlyPresentation(true)
-        engine.prepareForPictureInPicture(mediaState.tabId, expectPlayback = true)
-        updateParams(mediaState, selectedTabId)
+        engine.prepareForPictureInPicture(playing.tabId, expectPlayback = true)
+        updateParams(playing, selectedTabId)
         return true
     }
 
@@ -169,10 +173,12 @@ internal class MainActivityPictureInPictureController(
     fun updateParams(ms: MediaPlaybackState?, selectedTabId: String?) {
         if (!supportsPictureInPicture() || returnInProgress) return
         val autoEnter = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            !activity.isInPictureInPictureMode &&
-            ms != null &&
-            ms.isPlaying &&
-            ms.tabId == selectedTabId
+            PipPolicy.shouldAutoEnterPip(
+                supportsPip = true,
+                isInPipMode = activity.isInPictureInPictureMode,
+                mediaState = ms,
+                selectedTabId = selectedTabId,
+            )
         val aspect = computeAspectRatio(ms)
         val playing = ms?.isPlaying == true
         val fullscreen = engine.isFullscreen.value
@@ -254,7 +260,13 @@ internal class MainActivityPictureInPictureController(
             returnRestorationPending = false
             returnInProgress = false
             modeEntered = false
-            engine.completePictureInPictureReturn()
+            val isForegroundStarted = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            engine.completePictureInPictureReturn(
+                resumeIfExpected = PipPolicy.shouldResumePlaybackOnPipReturn(
+                    playbackExpected = true,
+                    isActivityStarted = isForegroundStarted,
+                ),
+            )
             lastAutoEnterEnabled = null
             updateParams(engine.media.state.value, selectedTabId)
         }

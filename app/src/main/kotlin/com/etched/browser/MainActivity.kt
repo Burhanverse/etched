@@ -215,33 +215,6 @@ class MainActivity : ComponentActivity() {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(pipActionReceiver, pipFilter)
         }
-        mediaScope.launch {
-            combine(engine.media.state, settingsStore.state) { ms, s -> ms to s }
-                .collect { (ms, s) ->
-                    if (ms != null && ms.isActive && s.backgroundAudioEnabled) {
-                        if (ms.isPlaying) {
-                            maybeRequestNotificationPermission()
-                            MediaPlaybackService.sync(
-                                this@MainActivity,
-                                ms.title,
-                                ms.artist,
-                                ms.album,
-                                isPlaying = true,
-                            )
-                        } else if (!videoOnlyPresentation) {
-                            MediaPlaybackService.updatePaused(
-                                this@MainActivity,
-                                ms.title,
-                                ms.artist,
-                                ms.album,
-                            )
-                        }
-                    } else if (!videoOnlyPresentation) {
-                        MediaPlaybackService.stop(this@MainActivity)
-                    }
-                    pipController.updateParams(ms, tabManager.selectedTabId.value)
-                }
-        }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
         faviconStore = FaviconStore(cacheDir)
@@ -282,6 +255,35 @@ class MainActivity : ComponentActivity() {
                 engine.openLinkPeek(req.url, isPrivate = tabManager.currentState()?.isPrivate == true)
             },
         )
+
+        mediaScope.launch {
+            combine(engine.media.state, settingsStore.state, tabManager.selectedTabId) { ms, s, activeTabId ->
+                Triple(ms, s, activeTabId)
+            }.collect { (ms, s, activeTabId) ->
+                if (ms != null && ms.isActive && s.backgroundAudioEnabled) {
+                    if (ms.isPlaying) {
+                        maybeRequestNotificationPermission()
+                        MediaPlaybackService.sync(
+                            this@MainActivity,
+                            ms.title,
+                            ms.artist,
+                            ms.album,
+                            isPlaying = true,
+                        )
+                    } else if (!videoOnlyPresentation) {
+                        MediaPlaybackService.updatePaused(
+                            this@MainActivity,
+                            ms.title,
+                            ms.artist,
+                            ms.album,
+                        )
+                    }
+                } else if (!videoOnlyPresentation) {
+                    MediaPlaybackService.stop(this@MainActivity)
+                }
+                pipController.updateParams(ms, activeTabId)
+            }
+        }
 
         tabManager.loadInitialSnapshotAsync { selected ->
             tabManager.attachSelectedIfReady()

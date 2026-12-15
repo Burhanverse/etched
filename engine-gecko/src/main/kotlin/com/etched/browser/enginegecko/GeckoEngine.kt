@@ -223,6 +223,12 @@ class GeckoEngine(
     private var mediaPort: WebExtension.Port? = null
 
     @Volatile
+    private var wiredShieldExtension: WebExtension? = null
+
+    @Volatile
+    private var wiredMediaExtension: WebExtension? = null
+
+    @Volatile
     private var pendingFilterPayloads: List<JSONObject> = emptyList()
 
     private fun buildFilterPayloads(
@@ -639,7 +645,7 @@ class GeckoEngine(
                     false
                 }
             }
-            mainHandler.postDelayed({ triggerLazyBuiltIns() }, 350L)
+            mainHandler.post { triggerLazyBuiltIns() }
         } finally {
             Trace.endSection()
         }
@@ -802,9 +808,9 @@ class GeckoEngine(
         }
     }
 
-    fun completePictureInPictureReturn() {
+    fun completePictureInPictureReturn(resumeIfExpected: Boolean = !wasBackgrounded) {
         sendPipVideoIsolation(false)
-        if (pictureInPicturePlaybackExpected) {
+        if (pictureInPicturePlaybackExpected && resumeIfExpected) {
             activeMediaSession?.play()
         }
         pictureInPicturePlaybackExpected = false
@@ -868,6 +874,8 @@ class GeckoEngine(
     }
 
     private fun attachMediaMessageDelegate(ext: WebExtension) {
+        if (wiredMediaExtension === ext) return
+        wiredMediaExtension = ext
         ext.setMessageDelegate(
             object : WebExtension.MessageDelegate {
                 override fun onConnect(port: WebExtension.Port) {
@@ -933,6 +941,8 @@ class GeckoEngine(
     }
 
     private fun attachShieldMessageDelegate(ext: WebExtension) {
+        if (wiredShieldExtension === ext) return
+        wiredShieldExtension = ext
         ext.setMessageDelegate(
             object : WebExtension.MessageDelegate {
                 override fun onConnect(port: WebExtension.Port) {
@@ -1613,7 +1623,7 @@ private class GeckoSessionWrapper(
             }
 
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
-                setKeepMediaActive(isBackgroundAudioEnabled())
+                setKeepMediaActive(isBackgroundAudioEnabled() || shouldKeepPipPlayback())
                 listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
                 onMediaEvent(mediaSession) {
                     it.copy(
