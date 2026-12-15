@@ -8,10 +8,11 @@ description: Use whenever creating or modifying Compose UI, themes, glass surfac
 ## Checklist
 1. **Colors:** Material You role names from `EtchedTheme.kt` only (`MaterialTheme.colorScheme.*`); zero hex literals or `Color.White`/`Color.Black` outside `EtchedTheme.kt`.
 2. **Glass:** Keep 66–78% base tint + `surfaceContainerHigh` (~92%) solid fallback via `GlassSurface`; never render fully transparent.
-3. **Zero Outlines:** Never use `Modifier.border`, `BorderStroke`, `1dp` rims, `OutlinedTextField`, or `OutlinedButton`; separate with soft shadow or nothing.
-4. **Icons:** Solar icons only (`SolarIcons.kt`: `BoldDuotone` primary, `Outline` bar/dock, `Broken` accents).
-5. **Settings Scaffold:** Use `SettingsPageScaffold` (no top banner/search bar icon on subpages; Live Preview only on Appearance).
-6. **Motion & A11y:** Transform/alpha springs only (`EtchedMotion`), respect `animator_duration_scale == 0`, 48dp touch targets, content descriptions. See [tokens-and-components.md](references/tokens-and-components.md).
+3. **Overlays:** All content-overlaying surfaces (dialogs, sheets, menus, snackbars, tooltips, web prompts) MUST use `EtchedOverlayKit`; no platform dialogs, popups, `Toast`, or `Snackbar`.
+4. **Zero Outlines:** Never use `Modifier.border`, `BorderStroke`, `1dp` rims, `OutlinedTextField`, or `OutlinedButton`; separate with soft shadow or nothing.
+5. **Icons:** Solar icons only (`SolarIcons.kt`: `BoldDuotone` primary, `Outline` bar/dock, `Broken` accents).
+6. **Settings Scaffold:** Use `SettingsPageScaffold` (no top banner/search bar icon on subpages; Live Preview only on Appearance).
+7. **Motion & A11y:** Transform/alpha springs only (`EtchedMotion`), respect `animator_duration_scale == 0`, 48dp touch targets, content descriptions. See [tokens-and-components.md](references/tokens-and-components.md).
 
 ## Commands
 ```bash

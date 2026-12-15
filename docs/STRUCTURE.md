@@ -6,9 +6,9 @@ Machine-checked by `scripts/guard/check-structure.sh`. Any new top-level directo
 - `ALLOW_TOP_DIR: app` — Android application entry point, manifest, resources, bundled extension & filter assets (`com.etched.browser`)
 - `ALLOW_TOP_DIR: assets` — Source brand SVG/icon assets
 - `ALLOW_TOP_DIR: browser` — Browser domain state: `TabManager`, `TabStore`, `BrowserSettingsStore`, `HistoryBookmarkDb`, `FilterRuleStore`, `DownloadStore` (`com.etched.browser.browser`)
-- `ALLOW_TOP_DIR: core-ui` — Jetpack Compose frosted-glass UI, `EtchedTheme`, `SolarIcons`, screens, sheets, components (`com.etched.browser.coreui`)
+- `ALLOW_TOP_DIR: core-ui` — Jetpack Compose frosted-glass UI, `EtchedTheme`, `SolarIcons`, `overlays/` (`EtchedOverlayKit`, `OverlayRegistry`, `GlassAuditScreen`), screens, sheets, components (`com.etched.browser.coreui`)
 - `ALLOW_TOP_DIR: docs` — Architecture, feature audit, roadmap, API notes, perf log, manual tests, screenshots
-- `ALLOW_TOP_DIR: engine-api` — Engine-agnostic interfaces, models, `BuiltInExtensions` registry, `UrlParser` (`com.etched.browser.engineapi`)
+- `ALLOW_TOP_DIR: engine-api` — Engine-agnostic interfaces, models, `WebPromptModels`/`WebPromptQueue`, `BuiltInExtensions` registry, `UrlParser` (`com.etched.browser.engineapi`)
 - `ALLOW_TOP_DIR: engine-gecko` — GeckoView 162 implementation; **the ONLY module allowed to import `org.mozilla.*`** (`com.etched.browser.enginegecko`)
 - `ALLOW_TOP_DIR: gradle` — Gradle wrapper and version/config files
 - `ALLOW_TOP_DIR: harness` — Legacy UI test harness (**deprecated: never build, install, or use `:harness`**)
@@ -32,7 +32,7 @@ Machine-checked by `scripts/guard/check-structure.sh`. Any new top-level directo
 
 ## Required Registries
 - **Settings pages:** `SettingsDestination` enum + `SETTINGS_INDEX` + `when (page)` dispatch in `SettingsScreen.kt`.
-- **Overlay surfaces:** `EtchedOverlay` enum + `when (overlay)` dispatch in `EtchedBrowserShell.kt`.
+- **Overlay surfaces:** `EtchedOverlay` enum + `when (overlay)` dispatch in `EtchedBrowserShell.kt`, plus `OverlayRegistry.ALL` in `core-ui/.../overlays/OverlayRegistry.kt`.
 - **Menu tiles:** `COMMAND_SHEET_TILES` in `CommandSheet.kt`.
 - **Built-in extensions (Etched XT):** `BuiltInExtensions.ALL` in `BuiltInExtensions.kt` (must match `app/src/main/assets/extensions/*/`).
 - **Icons:** `SolarIcons` enum in `SolarIcons.kt`.

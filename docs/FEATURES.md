@@ -11,6 +11,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Desktop mode per tab** (`Working`) — `CommandSheet.kt:515-525` & `GeckoEngine.kt:520-528`: toggles `USER_AGENT_MODE_DESKTOP`/`MOBILE` and reloads.
 - [x] **Custom error page with Retry & offline notice** (`Working`, `unverified on device`) — `GeckoEngine.kt:420-435`: `onLoadError` HTML data URI with `location.reload()` Retry button + `navigator.onLine` check + `recoverFromKillOrCrash()`.
 - [x] **SurfaceView rendering backend** (`Working`) — `GeckoEngine.kt:162-175` & `EtchedBrowserShell.kt:190`: `BACKEND_SURFACE_VIEW` with zero per-frame `hazeSource` copy; overlays use off-thread 1/4-scale `capturePixels()` + GPU `RenderEffect` blur.
+- [x] **GeckoSession.PromptDelegate (8 core glass prompts + 17 safe defaults)** (`Working`) — `GeckoEngine.kt`, `WebPromptQueue.kt`, `EtchedOverlayKit.kt`: exact-once `GeckoResult` completion for `Alert`, `Button`/`Confirm`, `Text`, `Choice` (menu/single/multiple), `Auth`, `BeforeUnload`, `RepostConfirm`, and `Popup` prompts on glass overlays, with tab-switch queuing and navigation/close cancellation; remaining 17 prompt types safe-default to `dismiss()` (`PLACEHOLDER(RM-26..RM-30)`).
 
 ## 2. Tabs and sessions
 - [x] **Lazy tab snapshot & disk persistence** (`Working`) — `TabManager.kt:70-110`, `TabStore.kt:21-200`, `TabStoreTest.kt`: `tabs.json` + per-tab `<id>.state`, active tab only opened on launch.
@@ -29,6 +30,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Frosted Command Sheet (4x2 tiles + 6-button dock)** (`Working`) — `CommandSheet.kt:73-560`: borderless glass sheet, copy-link header, shield chip, 4x2 Solar BoldDuotone tiles, 64dp Solar Linear dock, spring open & velocity drag dismiss.
 - [x] **Frosted Omnibox overlay** (`Working`) — `OmniboxOverlay.kt:63-276`: search engine pill, URL/search input, toggleable history suggestions.
 - [x] **Start page & onboarding** (`Working`, `unverified on device`) — `SecondaryScreens.kt` `StartPage`/`OnboardingScreen`: theme-tinted logo, greeting, search field, 8 shortcuts (bookmarks + recent history, one per host), 3 recently-closed rows, private-tab notice, extensions chip; first launch opens the start page (per `newTabBehavior`); onboarding uBlock row shows Installing/Installed/Retry.
+- [x] **Unified Glass Overlay Kit & Registry** (`Working`) — `EtchedOverlayKit.kt`, `OverlayRegistry.kt`, `EtchedBrowserShell.kt`, `TabSwitcherScreen.kt`, `SecondaryScreens.kt`, `MainActivity.kt`: `EtchedOverlayHost` routes all dialogs, sheets, anchored menus, snackbars, tooltips, choice pickers, and extension popup frames through one snapshot-blur + base-tint pipeline with zero platform dialogs/toasts/dropdowns.
 
 ## 5. Extensions
 - [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`) — `GeckoExtensionsManager.kt` & `ExtensionsScreen.kt`: installs from AMO latest URL or custom `.xpi` URL with frosted-glass permission bottom sheet (verified on `00323662L001973`).
@@ -89,8 +91,8 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 54 |
+| Working (`[x]`) | 56 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
-| **Total** | **54** |
+| **Total** | **56** |

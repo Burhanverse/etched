@@ -5,25 +5,18 @@ package com.etched.browser.coreui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -40,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.components.EtchedCard
@@ -55,8 +47,7 @@ import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
-import com.etched.browser.coreui.theme.EtchedMotion
-import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.overlays.EtchedSheet
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
@@ -385,18 +376,10 @@ private fun ExtensionDetailPage(
 @Composable
 fun ExtensionInstallPromptDialog(
     prompt: ExtensionInstallPrompt,
-    glassEnabled: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") glassEnabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
     var allowPrivate by remember(prompt.extensionId) { mutableStateOf(false) }
-    val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
-    val sheetFill = if (glassEnabled) tokens.glassTint else scheme.surfaceContainerHigh
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-
-    BackHandler {
-        prompt.onResult(false, false)
-    }
 
     val titleText = when (prompt.kind) {
         ExtensionPromptKind.INSTALL -> "Add ${prompt.name}?"
@@ -419,141 +402,83 @@ fun ExtensionInstallPromptDialog(
             .map { ExtensionPermissionLabels.describeDataCollection(it) }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(scheme.scrim.copy(alpha = EtchedMotion.SCRIM_ALPHA))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { prompt.onResult(false, false) },
-                ),
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .heightIn(max = maxH)
-                .clip(sheetShape)
-                .background(sheetFill)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
-                    .align(Alignment.CenterHorizontally),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        icon = SolarIcons.EXTENSIONS,
-                        contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
+    EtchedSheet(
+        title = titleText,
+        subtitle = prompt.creatorName?.let { "By $it" },
+        icon = SolarIcons.EXTENSIONS,
+        trailingHeader = if (prompt.version.isNotBlank()) {
+            { EtchedStatusChip(text = "v${prompt.version}", tone = EtchedChipTone.NEUTRAL) }
+        } else {
+            null
+        },
+        onDismiss = { prompt.onResult(false, false) },
+        maxHeightFraction = 0.78f,
+    ) {
+        if (allPerms.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "This add-on can:",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                allPerms.take(8).forEach { desc ->
                     Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        text = "• $desc",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurface,
                     )
-                    if (!prompt.creatorName.isNullOrBlank()) {
-                        Text(
-                            text = "By ${prompt.creatorName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (prompt.version.isNotBlank()) {
-                    EtchedStatusChip(text = "v${prompt.version}", tone = EtchedChipTone.NEUTRAL)
                 }
             }
+        } else {
+            Text(
+                text = "No extra permissions requested.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+            )
+        }
 
-            if (allPerms.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "This add-on can:",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.primary,
-                    )
-                    allPerms.take(8).forEach { desc ->
-                        Text(
-                            text = "• $desc",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurface,
-                        )
-                    }
-                }
-            } else {
+        if (dataPerms.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "No extra permissions requested.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    text = "Data collection:",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
                 )
-            }
-
-            if (dataPerms.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                dataPerms.forEach { desc ->
                     Text(
-                        text = "Data collection:",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.primary,
+                        text = "• $desc",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurface,
                     )
-                    dataPerms.forEach { desc ->
-                        Text(
-                            text = "• $desc",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurface,
-                        )
-                    }
                 }
             }
+        }
 
-            if (prompt.kind == ExtensionPromptKind.INSTALL) {
-                EtchedSwitchRow(
-                    icon = SolarIcons.PRIVATE,
-                    title = "Allow in private browsing",
-                    summary = if (allowPrivate) "Extension will run in private tabs" else "Blocked in private tabs",
-                    checked = allowPrivate,
-                    onCheckedChange = { allowPrivate = it },
-                )
-            }
+        if (prompt.kind == ExtensionPromptKind.INSTALL) {
+            EtchedSwitchRow(
+                icon = SolarIcons.PRIVATE,
+                title = "Allow in private browsing",
+                summary = if (allowPrivate) "Extension will run in private tabs" else "Blocked in private tabs",
+                checked = allowPrivate,
+                onCheckedChange = { allowPrivate = it },
+            )
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FilledTonalButton(
+                onClick = { prompt.onResult(false, false) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
-                FilledTonalButton(
-                    onClick = { prompt.onResult(false, false) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = { prompt.onResult(true, allowPrivate) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(confirmLabel)
-                }
+                Text("Cancel")
+            }
+            Button(
+                onClick = { prompt.onResult(true, allowPrivate) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Text(confirmLabel)
             }
         }
     }

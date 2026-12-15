@@ -11,6 +11,8 @@ Baseline run of `scripts/guard/check-ui.sh`, `check-structure.sh`, and `check-do
 | `UI-LAYOUT-ANIM` | 0 | Clean |
 | `UI-HOT-ALLOC` | 0 | Clean |
 | `UI-TEXTURE-VIEW` | 0 | Clean |
+| `UI-OVERLAY` | 0 | Clean (`glass-overlays` — all offenders migrated; system-exempt documented in `docs/glass-audit.md`) |
+| `UI-OVERLAY-STYLE` | 0 | Clean |
 | `STR-*` | 0 | Clean |
 | `DOC-*` | 0 | Clean |
 | **Total** | **15** | **0 auto-fixed · 11 tracked in `ROADMAP.md` · 4 permanent brand-mark allowlist** |

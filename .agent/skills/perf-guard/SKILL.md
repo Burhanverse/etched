@@ -10,7 +10,7 @@ description: Use when changing startup, scrolling, animations, backdrop blur, ta
 2. **Startup order:** Paint shell first; start `GeckoEngine` after first frame (`OnPreDrawListener`); install built-in extensions lazily on idle.
 3. **Lazy tab restore:** Open only the selected tab on cold start; restore others on selection.
 4. **Hot-path discipline:** Zero allocations, layout changes, or logging inside `onDraw` or `ScrollDelegate.onScrollChanged`.
-5. **Pre-warming:** Keep heavy overlay/icon pre-warming after first frame; never judge smoothness on debug builds — use `:app:assembleRelease`.
+5. **Pre-warming & Overlays:** Keep heavy overlay/icon pre-warming after first frame; overlay open must never block on blur and stacked overlays must not re-blur an already blurred backdrop. Judge smoothness only on `:app:assembleRelease`.
 6. **Jank gate:** Never regress janky frames > `1.5x` vs latest `docs/perf-log.md` baseline.
 
 ## Commands

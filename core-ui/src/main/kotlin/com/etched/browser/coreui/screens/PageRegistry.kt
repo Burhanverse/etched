@@ -36,5 +36,6 @@ object PageRegistry {
         RegisteredPage("clear_data", "Clear Browsing Data", SolarIcons.TRASH, "SecondaryScreens.kt", migratedToEtchedPage = true),
         RegisteredPage("site_panel", "Site Panel", SolarIcons.SHIELD, "SecondaryScreens.kt", migratedToEtchedPage = true),
         RegisteredPage("onboarding", "Onboarding", SolarIcons.GLOBE, "SecondaryScreens.kt", migratedToEtchedPage = true),
+        RegisteredPage("glass_audit", "Glass Audit", SolarIcons.SUN, "../overlays/GlassAuditScreen.kt", migratedToEtchedPage = true),
     )
 }

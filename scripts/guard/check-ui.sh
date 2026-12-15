@@ -104,6 +104,7 @@ validate_and_load_allowlist
 UI_KT="$(collect_files "core-ui/src/main/kotlin" "\.kt")"
 UI_MAIN="$(collect_files "core-ui/src/main" "\.(kt|xml)")"
 RES_DRAW="$(collect_files "app/src/main/res/drawable" "\.xml")"
+RES_VALUES="$(collect_files "(app|core-ui)/src/main/res/values[^/]*" "\.xml")"
 APP_KT="$(collect_files "app/src/main/kotlin" "\.kt")"
 GECKO_KT="$(collect_files "engine-gecko/src/main/kotlin" "\.kt")"
 ALL_SRC="$(collect_files "(app|browser|core-ui|engine-api|engine-gecko)/src/main" "\.(kt|java)")"
@@ -119,6 +120,10 @@ scan_hot_alloc "$UI_KT"
 scan_hot_alloc "$APP_KT"
 scan_hot_alloc "$GECKO_KT"
 scan_regex "UI-TEXTURE-VIEW" "BACKEND_TEXTURE_VIEW" "$ALL_SRC"
+OVERLAY_PATTERN='\b(AlertDialog|MaterialAlertDialogBuilder|DialogFragment|BottomSheetDialog|BottomSheetDialogFragment|PopupMenu|PopupWindow|ListPopupWindow|DropdownMenu|DropdownMenuItem|Spinner|Toast|DatePickerDialog|TimePickerDialog|ProgressDialog|ModalBottomSheet|registerForContextMenu)\b|Snackbar\.make|\btooltipText\b|\bTooltipCompat\b'
+scan_regex "UI-OVERLAY" "$OVERLAY_PATTERN" "$UI_KT" "overlays/"
+scan_regex "UI-OVERLAY" "$OVERLAY_PATTERN" "$APP_KT"
+scan_regex "UI-OVERLAY-STYLE" "alertDialogTheme|dialogTheme|popupMenuStyle|listPopupWindowStyle|spinnerStyle|snackbarStyle" "$RES_VALUES"
 
 total="${#VIOLATIONS[@]}"
 if [[ "$total" -gt 0 ]]; then

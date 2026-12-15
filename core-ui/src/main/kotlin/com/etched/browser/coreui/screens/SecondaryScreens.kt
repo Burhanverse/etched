@@ -53,6 +53,8 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.GlassSurface
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +125,8 @@ fun StartPage(
             else -> "Good evening"
         }
     }
+
+    var shortcutMenuTarget by remember { mutableStateOf<String?>(null) }
 
     EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier) {
         Column(
@@ -234,8 +238,7 @@ fun StartPage(
                                 hazeState = hazeState,
                                 glassEnabled = glassEnabled,
                                 onClick = { onOpenUrl(url) },
-                                onTogglePin = { onTogglePinShortcut(url) },
-                                onRemove = { onRemoveShortcut(url) },
+                                onOpenMenu = { shortcutMenuTarget = url },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -291,6 +294,30 @@ fun StartPage(
                 }
             }
         }
+        val activeTarget = shortcutMenuTarget
+        if (activeTarget != null) {
+            val isPinned = activeTarget in pinnedShortcuts
+            EtchedAnchoredMenu(
+                expanded = true,
+                items = listOf(
+                    EtchedMenuOption(
+                        id = "pin",
+                        label = if (isPinned) "Unpin" else "Pin to front",
+                        icon = SolarIcons.OUTLINE_PIN,
+                        onClick = { onTogglePinShortcut(activeTarget) },
+                    ),
+                    EtchedMenuOption(
+                        id = "remove",
+                        label = "Remove",
+                        icon = SolarIcons.OUTLINE_TRASH,
+                        isDestructive = true,
+                        onClick = { onRemoveShortcut(activeTarget) },
+                    ),
+                ),
+                alignment = Alignment.Center,
+                onDismiss = { shortcutMenuTarget = null },
+            )
+        }
     }
 }
 
@@ -322,11 +349,9 @@ private fun StartShortcut(
     hazeState: dev.chrisbanes.haze.HazeState,
     glassEnabled: Boolean,
     onClick: () -> Unit,
-    onTogglePin: () -> Unit,
-    onRemove: () -> Unit,
+    onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(
         modifier = modifier
@@ -336,7 +361,7 @@ private fun StartShortcut(
                 onLongClickLabel = "Shortcut options",
                 onLongClick = {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    menuOpen = true
+                    onOpenMenu()
                 },
                 onClick = onClick,
             )
@@ -361,22 +386,6 @@ private fun StartShortcut(
                     "Pinned",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.TopEnd).size(14.dp),
-                )
-            }
-            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (pinned) "Unpin" else "Pin to front") },
-                    onClick = {
-                        menuOpen = false
-                        onTogglePin()
-                    },
-                )
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
-                    onClick = {
-                        menuOpen = false
-                        onRemove()
-                    },
                 )
             }
         }

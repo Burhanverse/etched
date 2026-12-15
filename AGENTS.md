@@ -7,6 +7,7 @@ Run `bash scripts/guard/check-all.sh` before every commit.
 - `regression-guard` — before editing **any** existing code or shared component
 - `add-feature` — implementing new features, settings, tiles, extensions, or engine APIs
 - `ui-consistency` — Compose UI, theme roles, frosted glass, Solar icons, motion, a11y
+- `glass-overlays` — dialogs, sheets, anchored menus, snackbars, tooltips, GeckoView prompts
 - `perf-guard` — startup, scrolling, hot paths, blur, `perf.sh` / `gfxinfo`
 - `geckoview-api-check` — before using/changing any `org.mozilla.geckoview` API
 - `repo-structure` — adding modules, packages, registries, or moving files

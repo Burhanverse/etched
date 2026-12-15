@@ -39,7 +39,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
@@ -102,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
     private var videoOnlyPresentation by mutableStateOf(false)
+    private var snackbarMessage by mutableStateOf<String?>(null)
     private var notifPermissionRequested = false
     private val mediaScope = MainScope()
     private lateinit var pipController: MainActivityPictureInPictureController
@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(html.toByteArray()) }
             }.isSuccess
             runOnUiThread {
-                Toast.makeText(this, if (ok) "Bookmarks exported" else "Export failed", Toast.LENGTH_SHORT).show()
+                snackbarMessage = if (ok) "Bookmarks exported" else "Export failed"
             }
         }
     }
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 bookmarksState = updated
                 val msg = if (added == null) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                snackbarMessage = msg
             }
         }
     }
@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build(),
             )
+            DebugOverlayWatcher.install(this)
         }
 
         Trace.beginSection("etched.shell")
@@ -320,6 +321,7 @@ class MainActivity : ComponentActivity() {
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
             val isFullscreen by engine.isFullscreen.collectAsState()
+            val activeWebPrompt by engine.activeWebPrompt.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
 
@@ -486,6 +488,7 @@ class MainActivity : ComponentActivity() {
                 onCopyLink = {
                     val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
+                    snackbarMessage = "Link copied"
                 },
                 onShare = {
                     val send = Intent(Intent.ACTION_SEND).apply {
@@ -628,6 +631,10 @@ class MainActivity : ComponentActivity() {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()
                 },
+                snackbarMessage = snackbarMessage,
+                onDismissSnackbar = { snackbarMessage = null },
+                activeWebPrompt = activeWebPrompt,
+                onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
                 popupContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPopupView(ctx) },
@@ -870,6 +877,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        engine.cancelAllPrompts()
         mediaScope.cancel()
         if (::pipController.isInitialized) pipController.onDestroy()
         runCatching { unregisterReceiver(pipActionReceiver) }
