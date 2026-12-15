@@ -9,6 +9,7 @@ import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallEvent
 import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.ExtensionPrivateSyncGuard
 import com.etched.browser.engineapi.ExtensionPromptKind
 import com.etched.browser.engineapi.ExtensionsController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,7 @@ class GeckoExtensionsManager(
     private val runtimeProvider: () -> GeckoRuntime?,
     private val onOpenTab: (String) -> Unit,
     private val onAttachPopup: (GeckoSession?) -> Unit,
+    private val onExtensionWired: (WebExtension) -> Unit = {},
 ) : ExtensionsController {
 
     private val prefs = context.applicationContext.getSharedPreferences("etched_extensions", Context.MODE_PRIVATE)
@@ -60,6 +62,7 @@ class GeckoExtensionsManager(
     }
     private val builtInErrors = LinkedHashMap<String, String>()
     private val latestActions = HashMap<String, WebExtension.Action>()
+    private val privateSyncGuard = ExtensionPrivateSyncGuard()
     private var popupSession: GeckoSession? = null
 
     private fun persistExtensionPrefs() {
@@ -161,24 +164,36 @@ class GeckoExtensionsManager(
         ctrl.setAddonManagerDelegate(object : WebExtensionController.AddonManagerDelegate {
             override fun onReady(extension: WebExtension) {
                 wireExtension(extension)
-                if (extension.id in privateAllowedIds) {
-                    ctrl.setAllowedInPrivateBrowsing(extension, true)
-                }
-                refresh()
+                maybeSyncPrivateBrowsingOnce(ctrl, extension)
+                publishSnapshot()
             }
 
             override fun onInstalled(extension: WebExtension) {
                 wireExtension(extension)
-                if (extension.id in privateAllowedIds) {
-                    ctrl.setAllowedInPrivateBrowsing(extension, true)
-                }
-                refresh()
+                maybeSyncPrivateBrowsingOnce(ctrl, extension)
+                publishSnapshot()
                 if (!BuiltInExtensions.isBuiltInId(extension.id) && !extension.isBuiltIn) {
                     _installEvents.value = ExtensionInstallEvent.Installed(
                         extensionId = extension.id,
                         name = extension.metaData.name ?: extension.id,
                     )
                 }
+            }
+
+            override fun onEnabled(extension: WebExtension) {
+                wireExtension(extension)
+                publishSnapshot()
+            }
+
+            override fun onDisabled(extension: WebExtension) {
+                wireExtension(extension)
+                publishSnapshot()
+            }
+
+            override fun onUninstalled(extension: WebExtension) {
+                rawExtensions.remove(extension.id)
+                latestActions.remove(extension.id)
+                publishSnapshot()
             }
 
             override fun onInstallationFailed(
@@ -214,8 +229,33 @@ class GeckoExtensionsManager(
         refresh()
     }
 
+    private fun maybeSyncPrivateBrowsingOnce(ctrl: WebExtensionController, ext: WebExtension) {
+        val spec = BuiltInExtensions.byId(ext.id)
+        val wantPrivate = if (spec != null) {
+            if (ext.id in privateConfiguredIds) ext.id in privateAllowedIds else spec.allowedInPrivateDefault
+        } else {
+            ext.id in privateAllowedIds
+        }
+        if (wantPrivate) {
+            privateAllowedIds.add(ext.id)
+        }
+        if (!privateSyncGuard.shouldSyncPrivateBrowsing(ext.id, wantPrivate, ext.metaData.allowedInPrivateBrowsing)) {
+            return
+        }
+        ctrl.setAllowedInPrivateBrowsing(ext, wantPrivate).accept(
+            { updated ->
+                if (updated != null) {
+                    wireExtension(updated)
+                }
+                publishSnapshot()
+            },
+            { publishSnapshot() },
+        )
+    }
+
     private fun wireExtension(ext: WebExtension) {
         rawExtensions[ext.id] = ext
+        onExtensionWired(ext)
         ext.setActionDelegate(object : WebExtension.ActionDelegate {
             override fun onBrowserAction(
                 extension: WebExtension,
@@ -278,33 +318,25 @@ class GeckoExtensionsManager(
         builtInErrors.remove(spec.id)
         wireExtension(ext)
         val wantEnabled = if (spec.id in disabledIds) false else spec.defaultEnabled
-        val wantPrivate = if (spec.id in privateConfiguredIds) {
-            spec.id in privateAllowedIds
-        } else {
-            spec.allowedInPrivateDefault
-        }
-        if (wantPrivate) {
-            privateAllowedIds.add(spec.id)
-        }
         val rt = runtimeProvider()
         if (rt != null) {
+            val ctrl = rt.webExtensionController
             if (!wantEnabled && ext.metaData.disabledFlags == 0) {
-                rt.webExtensionController
-                    .disable(ext, WebExtensionController.EnableSource.USER)
-                    .accept({ refresh() }, { })
+                ctrl.disable(ext, WebExtensionController.EnableSource.USER)
+                    .accept({ updated ->
+                        if (updated != null) wireExtension(updated)
+                        publishSnapshot()
+                    }, { publishSnapshot() })
             } else if (wantEnabled && ext.metaData.disabledFlags != 0) {
-                rt.webExtensionController
-                    .enable(ext, WebExtensionController.EnableSource.USER)
-                    .accept({ refresh() }, { })
+                ctrl.enable(ext, WebExtensionController.EnableSource.USER)
+                    .accept({ updated ->
+                        if (updated != null) wireExtension(updated)
+                        publishSnapshot()
+                    }, { publishSnapshot() })
             }
-            if (ext.metaData.allowedInPrivateBrowsing != wantPrivate) {
-                rt.webExtensionController
-                    .setAllowedInPrivateBrowsing(ext, wantPrivate)
-                    .accept({ refresh() }, { })
-            }
+            maybeSyncPrivateBrowsingOnce(ctrl, ext)
         }
         publishSnapshot()
-        refresh()
     }
 
     fun onBuiltInError(id: String, reason: String) {
@@ -314,13 +346,12 @@ class GeckoExtensionsManager(
 
     override fun refresh() {
         val rt = runtimeProvider() ?: return
-        rt.webExtensionController.list().accept({ list ->
+        val ctrl = rt.webExtensionController
+        ctrl.list().accept({ list ->
             rawExtensions.clear()
             list?.forEach { ext ->
                 wireExtension(ext)
-                if (ext.id in privateAllowedIds && !ext.metaData.allowedInPrivateBrowsing) {
-                    rt.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
-                }
+                maybeSyncPrivateBrowsingOnce(ctrl, ext)
             }
             publishSnapshot()
         }, { })
@@ -410,16 +441,30 @@ class GeckoExtensionsManager(
         } else {
             rt.webExtensionController.disable(ext, WebExtensionController.EnableSource.USER)
         }
-        call.accept({ refresh() }, { publishSnapshot() })
+        call.accept(
+            { updated ->
+                if (updated != null) wireExtension(updated)
+                publishSnapshot()
+            },
+            { publishSnapshot() },
+        )
     }
 
     override fun setAllowedInPrivate(id: String, allowed: Boolean) {
         privateConfiguredIds.add(id)
         if (allowed) privateAllowedIds.add(id) else privateAllowedIds.remove(id)
         persistExtensionPrefs()
+        privateSyncGuard.resetForUserToggle(id)
+        privateSyncGuard.shouldSyncPrivateBrowsing(id, allowed, !allowed)
         val rt = runtimeProvider() ?: return
         val ext = rawExtensions[id] ?: return
-        rt.webExtensionController.setAllowedInPrivateBrowsing(ext, allowed).accept({ refresh() }, { publishSnapshot() })
+        rt.webExtensionController.setAllowedInPrivateBrowsing(ext, allowed).accept(
+            { updated ->
+                if (updated != null) wireExtension(updated)
+                publishSnapshot()
+            },
+            { publishSnapshot() },
+        )
     }
 
     override fun setPinned(id: String, pinned: Boolean) {
