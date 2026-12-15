@@ -62,6 +62,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
 import com.etched.browser.engineapi.DohMode
@@ -86,6 +87,7 @@ enum class SettingsDestination {
     TABS,
     SEARCH,
     EXTENSIONS,
+    ETCHED_XT,
     DOWNLOADS,
     SITE_SETTINGS,
     DATA_STORAGE,
@@ -126,6 +128,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("search_suggestions", "Search Suggestions", "autocomplete omnibox", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.searchSuggestionsEnabled) "On" else "Off" }),
     SearchableSetting("custom_engine", "Custom Search Engine", "url template", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.customSearchUrlTemplate.contains("{q}")) s.customSearchName.ifBlank { "Configured" } else "Not set" }),
     SearchableSetting("extensions", "Installed Extensions", "ublock xpi addons", SettingsDestination.EXTENSIONS, "Extensions", { _, extCount -> "$extCount installed" }),
+    SearchableSetting("etched_xt", "Etched XT", "built-in bundled extensions shield media pip xt", SettingsDestination.ETCHED_XT, "Etched XT", { _, _ -> "${BuiltInExtensions.ALL.size} built-in" }),
     SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { s, _ -> s.downloadLocation }),
     SearchableSetting("site_perms", "Site Permissions", "camera microphone location notifications", SettingsDestination.SITE_SETTINGS, "Site settings", { _, _ -> "Per-site permissions" }),
     SearchableSetting("bookmarks_io", "Import / Export Bookmarks", "bookmarks html import export backup", SettingsDestination.DATA_STORAGE, "Data & storage", { _, _ -> "bookmarks.html" }),
@@ -162,6 +165,10 @@ fun SettingsScreen(
     onTestShieldUrl: (String) -> String? = { null },
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
+    onRefreshExtensions: () -> Unit = {},
+    onSetExtensionEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onSetExtensionPrivate: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenExtensionOptions: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
@@ -232,9 +239,26 @@ fun SettingsScreen(
         SettingsDestination.EXTENSIONS -> ExtensionsSettingsPage(
             settings = settings,
             extensions = extensions,
+            onRefresh = onRefreshExtensions,
             onInstallUBlock = onInstallUBlock,
+            onOpenEtchedXt = { page = SettingsDestination.ETCHED_XT },
             onOpenExtensionsManager = onOpenExtensions,
             onBack = { page = SettingsDestination.MAIN },
+        )
+        SettingsDestination.ETCHED_XT -> EtchedXtScreen(
+            extensions = extensions,
+            glassEnabled = settings.glassEnabled,
+            onRefresh = onRefreshExtensions,
+            onSetEnabled = onSetExtensionEnabled,
+            onSetAllowedInPrivate = onSetExtensionPrivate,
+            onOpenOptions = onOpenExtensionOptions,
+            onOpenBuiltInSettings = { route ->
+                if (route == "etched_shield") page = SettingsDestination.ETCHED_SHIELD
+            },
+            onBack = {
+                if (initialPage == SettingsDestination.ETCHED_XT) onClose()
+                else page = SettingsDestination.EXTENSIONS
+            },
         )
         SettingsDestination.DOWNLOADS -> DownloadsSettingsPage(
             settings = settings,
@@ -1172,22 +1196,33 @@ private fun SearchPage(
 private fun ExtensionsSettingsPage(
     settings: BrowserSettings,
     extensions: List<ExtensionInfo>,
+    onRefresh: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
+    onOpenEtchedXt: () -> Unit,
     onOpenExtensionsManager: () -> Unit,
     onBack: () -> Unit,
 ) {
+    LaunchedEffect(Unit) { onRefresh() }
     val scheme = MaterialTheme.colorScheme
     val glass = settings.glassEnabled
-    val ublockInstalled = extensions.any { it.id.contains("ublock", ignoreCase = true) }
-    val privateCount = extensions.count { it.allowedInPrivate }
+    val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
+    val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
+    val ublockInstalled = userExtensions.any { it.id.contains("ublock", ignoreCase = true) }
+    val privateCount = userExtensions.count { it.allowedInPrivate }
     var statusText by remember { mutableStateOf<String?>(null) }
 
     SettingsPageScaffold(title = "Extensions", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass) {
             SettingsNavRow(
+                icon = SolarIcons.SHIELD,
+                title = "Etched XT",
+                summary = "$activeBuiltInCount active · Built-in extensions",
+                onClick = onOpenEtchedXt,
+            )
+            SettingsNavRow(
                 icon = SolarIcons.EXTENSIONS,
                 title = "Installed Extensions",
-                summary = "${extensions.size} installed · $privateCount allowed in Private",
+                summary = "${userExtensions.size} installed · $privateCount allowed in Private",
                 onClick = onOpenExtensionsManager,
             )
         }

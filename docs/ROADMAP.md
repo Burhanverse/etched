@@ -8,6 +8,12 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 - **Phase 2 (Next):** `RM-02` (Tab pinning UI), `RM-05` (Bookmark/history search, rename & single delete), `RM-10` (Clear-data time range), `RM-11` (GitHub Actions CI), `RM-13`..`RM-16` (Restore on launch, closed history cap, new tab behavior, undo window), `RM-19`..`RM-21` (Default Desktop, Force Dark, Text Zoom).
 - **Phase 3 (Later):** `RM-06` (MediaSession + PiP), `RM-07` (Autofill bridge), `RM-12` (Top/Bottom toolbar position), `RM-17` & `RM-18` (Search suggestions + Custom search engine), `RM-22` (Debug Info HUD overlay).
 
+## Immersive & Etched XT Deliverables (`immersive-xt`)
+- **Glass regression fix:** Guaranteed 66–78% tint + 92% `surfaceContainerHigh` solid fallback (`GlassBackdropState.kt`, `GlassSurface.kt`), 1/8 cropped pill `RenderEffect` blur with double-buffered swap, single retry on null capture, `onAttachedToWindow` & config re-apply.
+- **Immersive scroll auto-hide:** `GeckoSession.ScrollDelegate.onScrollChanged` O(1) accumulator + `PillAutoHideController` (24dp down / 12dp up, 56dp edge-tap reveal, `ImmersiveScrollingMode` Off / Pill only / Pill + bars).
+- **Pull-to-refresh:** Borderless glass circle indicator driven by `GeckoView.onTouchEventForDetailResult` (`InputResultDetail`) + `PullToRefreshStateMachine` (0.5x resistance, 72dp threshold, haptic tick, 8s timeout).
+- **Etched XT:** `BuiltInExtensions` registry (`etched-shield@etched.browser` v1.2.0, `etched-media@etched.browser` v1.5.0), lazy idle `ensureBuiltIn`, dedicated `EtchedXtScreen`, filtered out of regular Extensions UI.
+
 ## Known Unverified Assumptions (Device Verification Needed)
 1. Live AMO `latest.xpi` download + WebExtension popup rendering (`uBlock Origin`) and `setAllowedInPrivateBrowsing` persistence across cold starts on physical phone network.
 2. `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels()` + `onActivityResume()` multi-minute backgrounding behavior on Android 17 (`00323662L001973`).

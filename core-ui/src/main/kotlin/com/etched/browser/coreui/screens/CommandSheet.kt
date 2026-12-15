@@ -86,6 +86,7 @@ import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.HistoryRecord
@@ -135,6 +136,7 @@ fun CommandSheet(
     onOpenSystemDownloads: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenEtchedXt: () -> Unit = {},
     onTriggerExtensionAction: (String) -> Unit = {},
     onFindInPage: (String, Boolean) -> Unit,
     onClearFind: () -> Unit,
@@ -590,7 +592,21 @@ fun CommandSheet(
                                 }
                             }
                             SheetSubDrawer.EXTENSIONS -> {
-                                val enabledExts = extensions.filter { it.enabled }
+                                val activeBuiltInCount = BuiltInExtensions.activeBuiltInCount(extensions)
+                                val enabledExts = BuiltInExtensions.filterUserExtensions(extensions).filter { it.enabled }
+                                EtchedNavRow(
+                                    icon = SolarIcons.SHIELD,
+                                    role = EtchedBadgeRole.TERTIARY,
+                                    title = "Etched XT",
+                                    value = "$activeBuiltInCount active",
+                                    hazeState = hazeState,
+                                    glassEnabled = glassEnabled,
+                                    position = SegmentPosition.SINGLE,
+                                ) {
+                                    onDismiss()
+                                    onOpenEtchedXt()
+                                }
+                                Spacer(Modifier.height(8.dp))
                                 if (enabledExts.isEmpty()) {
                                     EtchedFrostedCard(hazeState, glassEnabled) {
                                         Text(

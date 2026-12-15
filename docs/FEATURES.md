@@ -34,6 +34,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:195-225` & `ExtensionsScreen.kt:102-195`: installs from AMO latest URL or custom `.xpi` URL with install prompt dialog.
 - [x] **Extension enable / disable / private / pin / uninstall / update** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:227-265` & `ExtensionsScreen.kt:218-288`.
 - [x] **Extension browser-action popup, dot badge & persisted prefs** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:35-55,105-160`: `pinnedIds` & `privateAllowedIds` persisted in `SharedPreferences("etched_extensions")` and re-applied on startup.
+- [x] **Etched XT built-in extensions collection** (`Working`) — `BuiltInExtensions.kt`, `GeckoEngine.kt` (`installBuiltInExtensionsLazy` via `ensureBuiltIn` on idle), `GeckoExtensionsManager.kt` (`onBuiltInInstalled`/`onBuiltInError`, persisted `disabled_ids` & `private_configured_ids`), `EtchedXtScreen.kt`, `ExtensionsScreen.kt`, `SettingsScreen.kt`, `CommandSheet.kt`: single registry for `etched-shield@etched.browser` (`v1.2.0`) and `etched-media@etched.browser` (`v1.5.0`), filtered out of regular Extensions UI, with dedicated Etched XT management page (verified on `00323662L001973`).
 
 ## 6. Privacy and blocking
 - [x] **Private tabs (no disk persistence)** (`Working`) — `TabManager.kt:188-192` & `TabStore.kt:43,84`: private tabs excluded from `tabs.json`, `closed.json`, thumbnails, and history DB.
@@ -87,8 +88,8 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 52 |
+| Working (`[x]`) | 53 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
-| **Total** | **42** |
+| **Total** | **53** |

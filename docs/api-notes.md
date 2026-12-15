@@ -52,5 +52,8 @@
 11. **Scroll & Immersive / Pull-to-Refresh (`javap` verified in GV 162):**
     - `GeckoSession.ScrollDelegate.onScrollChanged(GeckoSession, int scrollX, int scrollY)` — called on main thread with current scroll coordinates (O(1) accumulator).
     - `GeckoView.onTouchEventForDetailResult(MotionEvent) -> GeckoResult<PanZoomController.InputResultDetail>` (`handledResult()`, `scrollableDirections()`, `overscrollDirections()`).
-12. **Remaining runtime-only unverified items:**
+12. **Built-in WebExtensions (`javap` verified in GV 162):**
+    - `WebExtension.isBuiltIn` (`public final boolean`), `WebExtension.id`, `WebExtension.location`, `WebExtension.metaData` (`name`, `description`, `version`, `optionsPageUrl`, `allowedInPrivateBrowsing`, `enabled`, `disabledFlags`).
+    - `WebExtensionController.ensureBuiltIn(String uri, String id) -> GeckoResult<WebExtension>` (skips reinstall if version matches, skips signature check for bundled assets), `list()`, `enable(WebExtension, int)`, `disable(WebExtension, int)`, `setAllowedInPrivateBrowsing(WebExtension, boolean)`.
+13. **Remaining runtime-only unverified items:**
     - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, Autofill, Link Peek long-press, and DoH TRR resolution on live sites.

@@ -55,6 +55,8 @@ data class ExtensionInfo(
     val optionsPageUrl: String? = null,
     val badgeText: String? = null,
     val hasAction: Boolean = false,
+    val isBuiltIn: Boolean = false,
+    val installError: String? = null,
 )
 
 data class ExtensionInstallPrompt(
