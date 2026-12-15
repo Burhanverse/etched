@@ -6,10 +6,16 @@ package com.etched.browser.coreui
 import android.app.Activity
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -30,8 +36,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,6 +82,10 @@ import com.etched.browser.browser.ImmersiveScrollingMode
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.components.CastRouteSheet
 import com.etched.browser.coreui.components.PillAutoHideController
+import com.etched.browser.coreui.components.PullRefreshPhase
+import com.etched.browser.coreui.components.PullRefreshUiState
+import com.etched.browser.coreui.components.PullToRefreshStateMachine
+import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
@@ -179,6 +191,7 @@ fun EtchedBrowserShell(
     glassDebugLines: List<String> = emptyList(),
     activeScrollY: Int = 0,
     onRevealPillRequest: () -> Unit = {},
+    onRegisterPullTouchHandler: (((Int, Float, Float, Boolean) -> Unit)?) -> Unit = {},
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -309,6 +322,94 @@ fun EtchedBrowserShell(
         }
     }
 
+    val pullThresholdPx = with(density) { 72.dp.toPx() }
+    val pullTouchSlopPx = with(density) { 10.dp.toPx() }
+    val pullMaxNudgePx = with(density) { 24.dp.toPx() }
+    val pullStateMachine = remember(pullThresholdPx, pullTouchSlopPx) {
+        PullToRefreshStateMachine(thresholdPx = pullThresholdPx, touchSlopPx = pullTouchSlopPx)
+    }
+    var pullUiState by remember { mutableStateOf(PullRefreshUiState()) }
+    var refreshObservedLoading by remember { mutableStateOf(false) }
+
+    DisposableEffect(pullStateMachine, settings.pullToRefreshEnabled, isStartPage, pillHideBlocked) {
+        val pullAllowed = settings.pullToRefreshEnabled && !isStartPage && !pillHideBlocked
+        onRegisterPullTouchHandler { action, dx, dy, canPullAtTop ->
+            if (!pullAllowed) {
+                pullUiState = pullStateMachine.onCancel()
+                return@onRegisterPullTouchHandler
+            }
+            when (action) {
+                MotionEvent.ACTION_DOWN -> {
+                    pullUiState = pullStateMachine.onDown(canPullAtTop = canPullAtTop, enabled = true)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val next = pullStateMachine.onMove(dx, dy, canPullAtTop)
+                    pullUiState = next
+                    if (next.justArmed) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    if (next.phase == PullRefreshPhase.PULLING || next.phase == PullRefreshPhase.ARMED) {
+                        autoHideController.reveal()
+                        if (pillHidden) {
+                            onRevealPillRequest()
+                            pillHidden = false
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val triggered = pullStateMachine.onRelease()
+                    pullUiState = pullStateMachine.uiState
+                    if (triggered) {
+                        refreshObservedLoading = currentState.isLoading
+                        onReloadOrStop()
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pullUiState = pullStateMachine.onCancel()
+                }
+            }
+        }
+        onDispose { onRegisterPullTouchHandler(null) }
+    }
+
+    LaunchedEffect(pullUiState.phase, currentState.isLoading) {
+        if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+            if (currentState.isLoading) {
+                refreshObservedLoading = true
+            } else if (refreshObservedLoading) {
+                pullStateMachine.onRefreshComplete()
+                pullUiState = pullStateMachine.uiState
+                refreshObservedLoading = false
+            }
+        } else {
+            refreshObservedLoading = false
+        }
+    }
+
+    LaunchedEffect(pullUiState.phase) {
+        if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+            kotlinx.coroutines.delay(8_000L)
+            pullStateMachine.onTimeout()
+            pullUiState = pullStateMachine.uiState
+        }
+    }
+
+    val pullVisible = pullUiState.phase == PullRefreshPhase.PULLING ||
+        pullUiState.phase == PullRefreshPhase.ARMED ||
+        pullUiState.phase == PullRefreshPhase.REFRESHING
+    val pullIndicatorOffsetPx by animateFloatAsState(
+        targetValue = if (pullVisible) pullUiState.pullDistancePx else 0f,
+        animationSpec = if (pullUiState.phase == PullRefreshPhase.PULLING || pullUiState.phase == PullRefreshPhase.ARMED) {
+            snap()
+        } else if (animationsEnabled) {
+            spring(dampingRatio = 0.85f, stiffness = 380f)
+        } else {
+            snap()
+        },
+        label = "pullIndicatorY",
+    )
+    val viewportNudgePx = if (pullVisible) (pullIndicatorOffsetPx * 0.28f).coerceIn(0f, pullMaxNudgePx) else 0f
+
     val pillHiddenFraction by animateFloatAsState(
         targetValue = if (pillHidden) 1f else 0f,
         animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
@@ -390,6 +491,11 @@ fun EtchedBrowserShell(
                     isFullscreen = isFullscreen,
                     onExitFullscreen = onExitFullscreen,
                     onVideoBoundsChanged = onVideoBoundsChanged,
+                    modifier = Modifier.graphicsLayer {
+                        if (viewportNudgePx > 0.5f) {
+                            translationY = viewportNudgePx
+                        }
+                    },
                 ) {
                     engineContentSlot()
                 }
@@ -499,6 +605,63 @@ fun EtchedBrowserShell(
                         )
                         TextButton(onClick = onUndoClose) {
                             Text("Undo", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Pull-to-refresh frosted-glass indicator (transform/alpha only, zero outline)
+            if (!hideChrome && overlay == EtchedOverlay.NONE && (pullVisible || pullIndicatorOffsetPx > 1f)) {
+                val spinTransition = rememberInfiniteTransition(label = "ptrSpin")
+                val spinDeg by spinTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 850, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "ptrSpinDeg",
+                )
+                val indicatorScale = (0.65f + 0.35f * pullUiState.progress.coerceIn(0f, 1f))
+                val indicatorAlpha = pullUiState.progress.coerceIn(0f, 1f)
+                val iconRotation = if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+                    if (animationsEnabled) spinDeg else 0f
+                } else {
+                    pullUiState.progress * 260f
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp)
+                        .graphicsLayer {
+                            translationY = pullIndicatorOffsetPx * 0.65f
+                            scaleX = indicatorScale
+                            scaleY = indicatorScale
+                            alpha = indicatorAlpha
+                        },
+                ) {
+                    GlassSurface(
+                        hazeState = null,
+                        glassEnabled = settings.glassEnabled,
+                        glassIntensity = settings.glassIntensity,
+                        shape = CircleShape,
+                        hasHazeSource = false,
+                        backdropSnapshot = pillBackdropSnapshot,
+                        backdropState = pillBackdropState,
+                        isCroppedBackdrop = true,
+                        elevated = true,
+                        modifier = Modifier.size(46.dp),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            SolarIcon(
+                                icon = SolarIcons.RELOAD,
+                                contentDescription = "Pull to refresh",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = iconRotation },
+                            )
                         }
                     }
                 }

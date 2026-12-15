@@ -437,6 +437,7 @@ class MainActivity : ComponentActivity() {
                 },
                 activeScrollY = activeScrollY,
                 onRevealPillRequest = { schedulePillBackdropCapture(0L) },
+                onRegisterPullTouchHandler = { handler -> engine.onPullTouchEvent = handler },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 // Reading faviconsMap subscribes the caller, so icons appear once loaded.
                 faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },

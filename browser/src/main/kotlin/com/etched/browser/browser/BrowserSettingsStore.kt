@@ -72,6 +72,7 @@ data class BrowserSettings(
     val archiveAfterHours: Int = 24,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     val immersiveScrolling: ImmersiveScrollingMode = ImmersiveScrollingMode.PILL_ONLY,
+    val pullToRefreshEnabled: Boolean = true,
     val restoreTabsOnLaunch: Boolean = true,
     val closedTabHistoryLimit: Int = 25,
     val newTabBehavior: NewTabBehavior = NewTabBehavior.START_PAGE,
@@ -143,6 +144,7 @@ class BrowserSettingsStore(context: Context) {
                     ?: ImmersiveScrollingMode.PILL_ONLY.name,
             )
         }.getOrDefault(ImmersiveScrollingMode.PILL_ONLY),
+        pullToRefreshEnabled = prefs.getBoolean("pull_to_refresh", true),
         restoreTabsOnLaunch = prefs.getBoolean("restore_launch", true),
         closedTabHistoryLimit = prefs.getInt("closed_limit", 25),
         newTabBehavior = runCatching {
@@ -186,6 +188,7 @@ class BrowserSettingsStore(context: Context) {
             .putInt("archive_hours", next.archiveAfterHours)
             .putString("toolbar_pos", next.toolbarPosition.name)
             .putString("immersive_scrolling", next.immersiveScrolling.name)
+            .putBoolean("pull_to_refresh", next.pullToRefreshEnabled)
             .putBoolean("restore_launch", next.restoreTabsOnLaunch)
             .putInt("closed_limit", next.closedTabHistoryLimit)
             .putString("new_tab_behavior", next.newTabBehavior.name)

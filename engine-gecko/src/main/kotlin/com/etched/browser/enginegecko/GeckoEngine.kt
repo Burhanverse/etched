@@ -46,6 +46,7 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.MediaSession
+import org.mozilla.geckoview.PanZoomController
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
@@ -386,15 +387,49 @@ class GeckoEngine(
 
     var onViewportTouchUp: (() -> Unit)? = null
     var onActiveScrollChanged: ((scrollX: Int, scrollY: Int) -> Unit)? = null
+    var onPullTouchEvent: ((action: Int, dx: Float, dy: Float, canPullAtTop: Boolean) -> Unit)? = null
 
-    fun createMainView(context: Context): android.view.View {
-        val view = GeckoView(context)
-        view.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+    private inner class EtchedGeckoView(context: Context) : GeckoView(context) {
+        private var downX = 0f
+        private var downY = 0f
+        private var gestureCanPullTop = false
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    gestureCanPullTop = (activeSession?.currentScrollY ?: 0) == 0
+                }
+            }
+            val detailResult = onTouchEventForDetailResult(event)
+            detailResult.accept(
+                { detail ->
+                    if (detail != null &&
+                        (detail.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT ||
+                            (detail.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP) != 0)
+                    ) {
+                        gestureCanPullTop = false
+                        onPullTouchEvent?.invoke(MotionEvent.ACTION_CANCEL, 0f, 0f, false)
+                    }
+                },
+                {},
+            )
+            onPullTouchEvent?.invoke(
+                event.actionMasked,
+                event.x - downX,
+                event.y - downY,
+                gestureCanPullTop,
+            )
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 onViewportTouchUp?.invoke()
             }
-            false
+            return true
         }
+    }
+
+    fun createMainView(context: Context): android.view.View {
+        val view = EtchedGeckoView(context)
         bindView(view)
         return view
     }
