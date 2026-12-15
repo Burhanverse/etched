@@ -53,6 +53,8 @@ import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
 import com.etched.browser.coreui.screens.EtchedAboutInfo
+import com.etched.browser.coreui.theme.GlassBlurState
+import com.etched.browser.coreui.theme.GlassSurfaceController
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.DownloadRecord
@@ -81,6 +83,10 @@ class MainActivity : ComponentActivity() {
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
     private var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
+    private var pillBackdropState by mutableStateOf(GlassBlurState.NONE)
+    private var overlayBackdropState by mutableStateOf(GlassBlurState.NONE)
+    private val pillGlassController = GlassSurfaceController("pill")
+    private val overlayGlassController = GlassSurfaceController("overlay")
     private var overlayCaptureSeq = 0L
     private var pillCaptureSeq = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -163,6 +169,11 @@ class MainActivity : ComponentActivity() {
                 val wm = WallpaperManager.getInstance(applicationContext)
                 val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
                     themeRefreshTick++
+                    pillGlassController.invalidate()
+                    overlayGlassController.invalidate()
+                    pillBackdropState = pillGlassController.state
+                    overlayBackdropState = overlayGlassController.state
+                    schedulePillBackdropCapture(60L)
                 }
                 wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
                 wallpaperColorsListener = listener
@@ -406,7 +417,18 @@ class MainActivity : ComponentActivity() {
                 activePopupTitle = popupTitle,
                 overlaySnapshot = overlaySnapshot,
                 pillBackdropSnapshot = pillBackdropSnapshot,
+                pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
+                glassDebugLines = if (BuildConfig.DEBUG || settings.showDebugOverlay) {
+                    val now = System.currentTimeMillis()
+                    listOf(pillGlassController, overlayGlassController).map { ctrl ->
+                        val info = ctrl.snapshotInfo()
+                        val ageMs = if (info.capturedAtMs > 0L) now - info.capturedAtMs else -1L
+                        "${info.surfaceName}: ${info.state} age=${ageMs}ms null=${info.nullCount} rec=${info.recycledCount}"
+                    }
+                } else {
+                    emptyList()
+                },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 // Reading faviconsMap subscribes the caller, so icons appear once loaded.
                 faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
@@ -435,7 +457,8 @@ class MainActivity : ComponentActivity() {
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
                 onRestoreArchived = { tabManager.restoreArchivedTab(it) },
                 onNewTab = { priv ->
-                    pillBackdropSnapshot = null
+                    pillGlassController.invalidate()
+                    pillBackdropState = pillGlassController.state
                     tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
                 },
                 onNavigate = {
@@ -671,63 +694,113 @@ class MainActivity : ComponentActivity() {
         engine.settings.setBackgroundAudioEnabled(s.backgroundAudioEnabled)
     }
 
-    private fun schedulePillBackdropCapture(delayMs: Long = 160L) {
+    private fun schedulePillBackdropCapture(delayMs: Long = 150L) {
         pillCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable {
             val activeUrl = tabManager.currentState()?.url
             if (activeUrl == null || activeUrl == "about:blank") {
-                pillBackdropSnapshot = null
+                pillGlassController.invalidate()
+                pillBackdropState = pillGlassController.state
                 return@Runnable
             }
             val seq = ++pillCaptureSeq
-            engine.captureVisiblePixels { bmp ->
-                if (bmp == null) return@captureVisiblePixels
-                BgExecutors.io.execute {
-                    val dw = (bmp.width / 4).coerceAtLeast(1)
-                    val dh = (bmp.height / 4).coerceAtLeast(1)
-                    val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
-                    if (downscaled !== bmp) bmp.recycle()
-                    runOnUiThread {
-                        if (seq == pillCaptureSeq) {
-                            pillBackdropSnapshot = downscaled
+            pillGlassController.onCaptureRequested()
+            pillBackdropState = pillGlassController.state
+            capturePillRegionWithRetry(seq)
+        }
+        pillCaptureRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun capturePillRegionWithRetry(seq: Long) {
+        val isTopToolbar = settingsStore.state.value.toolbarPosition == com.etched.browser.browser.ToolbarPosition.TOP
+        engine.captureVisiblePixels { bmp ->
+            if (bmp == null) {
+                val shouldRetry = pillGlassController.onCaptureFailed()
+                pillBackdropState = pillGlassController.state
+                if (shouldRetry && seq == pillCaptureSeq) {
+                    window.decorView.post { capturePillRegionWithRetry(seq) }
+                }
+                return@captureVisiblePixels
+            }
+            BgExecutors.io.execute {
+                val cropH = (bmp.height * 0.16f).toInt().coerceIn(1, bmp.height)
+                val cropY = if (isTopToolbar) 0 else (bmp.height - cropH).coerceAtLeast(0)
+                val cropped = Bitmap.createBitmap(bmp, 0, cropY, bmp.width, cropH)
+                bmp.recycle()
+                val dw = (cropped.width / 8).coerceAtLeast(1)
+                val dh = (cropped.height / 8).coerceAtLeast(1)
+                val downscaled = Bitmap.createScaledBitmap(cropped, dw, dh, true)
+                if (downscaled !== cropped) cropped.recycle()
+                runOnUiThread {
+                    if (seq == pillCaptureSeq) {
+                        val old = pillBackdropSnapshot
+                        pillBackdropSnapshot = downscaled
+                        pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                        pillBackdropState = pillGlassController.state
+                        if (old != null && old !== downscaled && !old.isRecycled) {
+                            mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
                         }
+                    } else if (!downscaled.isRecycled) {
+                        downscaled.recycle()
                     }
                 }
             }
         }
-        pillCaptureRunnable = r
-        mainHandler.postDelayed(r, delayMs)
     }
 
     private fun captureOverlayAndThumbnail() {
         val seq = ++overlayCaptureSeq
         val activeUrl = tabManager.currentState()?.url
         if (activeUrl == "about:blank") {
-            overlaySnapshot = null
+            overlayGlassController.invalidate()
+            overlayBackdropState = overlayGlassController.state
             overlayBackdropArgb = null
             return
         }
         val id = tabManager.selectedTabId.value
         val requestStartMs = SystemClock.uptimeMillis()
-        overlaySnapshot = null
-        overlayBackdropArgb = null
+        overlayGlassController.onCaptureRequested()
+        overlayBackdropState = overlayGlassController.state
+        captureOverlayPixelsWithRetry(seq, id, requestStartMs)
+    }
+
+    private fun captureOverlayPixelsWithRetry(seq: Long, tabId: String?, requestStartMs: Long) {
         engine.captureVisiblePixels { bmp ->
-            if (bmp == null) return@captureVisiblePixels
+            if (bmp == null) {
+                val shouldRetry = overlayGlassController.onCaptureFailed()
+                overlayBackdropState = overlayGlassController.state
+                if (shouldRetry && seq == overlayCaptureSeq) {
+                    window.decorView.post { captureOverlayPixelsWithRetry(seq, tabId, requestStartMs) }
+                }
+                return@captureVisiblePixels
+            }
             BgExecutors.io.execute {
-                if (id != null) {
-                    tabManager.saveThumbnail(id, bmp)
+                if (tabId != null) {
+                    tabManager.saveThumbnail(tabId, bmp)
                 }
                 val dw = (bmp.width / 4).coerceAtLeast(1)
                 val dh = (bmp.height / 4).coerceAtLeast(1)
                 val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
+                if (downscaled !== bmp) bmp.recycle()
                 val avgArgb = sampleBottomHalfAverageArgb(downscaled)
                 if (SystemClock.uptimeMillis() - requestStartMs <= 1500L) {
                     runOnUiThread {
                         if (seq == overlayCaptureSeq) {
+                            val old = overlaySnapshot
                             overlaySnapshot = downscaled
                             overlayBackdropArgb = avgArgb
+                            overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                            overlayBackdropState = overlayGlassController.state
+                            if (old != null && old !== downscaled && !old.isRecycled) {
+                                mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
+                            }
+                        } else if (!downscaled.isRecycled) {
+                            downscaled.recycle()
                         }
                     }
+                } else if (!downscaled.isRecycled) {
+                    downscaled.recycle()
                 }
             }
         }
@@ -771,6 +844,11 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         themeRefreshTick++
+        pillGlassController.invalidate()
+        overlayGlassController.invalidate()
+        pillBackdropState = pillGlassController.state
+        overlayBackdropState = overlayGlassController.state
+        schedulePillBackdropCapture(60L)
     }
 
     override fun onDestroy() {
