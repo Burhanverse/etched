@@ -42,6 +42,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.EtchedFooterNote
+import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedRow
+import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.icons.SolarIcons
 
 data class EtchedAboutInfo(
@@ -105,7 +110,7 @@ fun AboutScreen(
         am?.memoryClass ?: 0
     }
 
-    SettingsPageScaffold(title = "About", glassEnabled = glassEnabled, onBack = onBack) {
+    EtchedPage(title = "About", glassEnabled = glassEnabled, onBack = onBack) {
         // Minimalist centered identity header
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -133,17 +138,13 @@ fun AboutScreen(
         }
 
         // Engine & Device in two clean minimalist cards
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Engine")
-            Spacer(Modifier.height(6.dp))
+        EtchedSection(title = "Engine", glassEnabled = glassEnabled) {
             AboutKeyValue("GeckoView", aboutInfo.geckoViewVersion)
             AboutKeyValue("Firefox compat", "Firefox ${aboutInfo.firefoxCompatVersion} (Lite)")
             AboutKeyValue("WebExtensions", "${aboutInfo.extensionsApiStatus} · $extensionCount installed")
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Device & Diagnostics")
-            Spacer(Modifier.height(6.dp))
+        EtchedSection(title = "Device & Diagnostics", glassEnabled = glassEnabled) {
             AboutKeyValue("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             AboutKeyValue("ABI", abi)
             AboutKeyValue("Runtime", "Independent of system WebView")
@@ -169,46 +170,46 @@ fun AboutScreen(
             }
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsNavRow(
+        EtchedCard(glassEnabled = glassEnabled) {
+            EtchedRow(
                 icon = SolarIcons.SUN,
                 title = "What's new",
                 summary = "Changelog for v${aboutInfo.versionName}",
+                showChevron = true,
                 onClick = { subPage = AboutSubPage.CHANGELOG },
             )
-            SettingsNavRow(
+            EtchedRow(
                 icon = SolarIcons.INFO,
                 title = "Open-source licenses",
                 summary = "GPL-3.0, GeckoView MPL-2.0, Solar Icons CC BY 4.0",
+                showChevron = true,
                 onClick = { subPage = AboutSubPage.LICENSES },
             )
-            SettingsNavRow(
+            EtchedRow(
                 icon = SolarIcons.GLOBE,
                 title = "Source repository",
                 summary = "github.com/burhancodes/etched",
+                showChevron = true,
                 onClick = { onOpenUrl("https://github.com/burhancodes/etched") },
             )
-            SettingsNavRow(
+            EtchedRow(
                 icon = SolarIcons.BROKEN_SHIELD,
                 title = "Issue tracker",
                 summary = "github.com/burhancodes/etched/issues",
+                showChevron = true,
                 onClick = { onOpenUrl("https://github.com/burhancodes/etched/issues") },
             )
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Privacy & Legal")
-            Spacer(Modifier.height(6.dp))
+        EtchedSection(title = "Privacy & Legal", glassEnabled = glassEnabled) {
             Text(
                 text = "Zero telemetry, zero analytics, zero sponsored content. All browsing data stays local (tabs.json, closed.json, archive.json, etched_places.db, WebP thumbnails).",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Text(
+            EtchedFooterNote(
                 text = "Built on GeckoView. Etched is not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation. Credits: GeckoView (MPL-2.0), Solar Icons by 480 Design (CC BY 4.0), Haze & AndroidX (Apache-2.0).",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
             )
         }
     }
@@ -255,8 +256,8 @@ private fun BundledTextAssetPage(
         }
     }
 
-    SettingsPageScaffold(title = title, glassEnabled = glassEnabled, onBack = onBack) {
-        SettingsGlassCard(glassEnabled = glassEnabled) {
+    EtchedPage(title = title, glassEnabled = glassEnabled, onBack = onBack) {
+        EtchedCard(glassEnabled = glassEnabled) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,

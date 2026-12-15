@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.RemoteFilterFetcher
+import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -154,7 +155,7 @@ fun EtchedShieldPage(
         }
     }
 
-    SettingsPageScaffold(title = "Etched Shield", glassEnabled = glassEnabled, onBack = onBack) {
+    EtchedPage(title = "Etched Shield", glassEnabled = glassEnabled, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glassEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

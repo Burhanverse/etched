@@ -3,28 +3,23 @@
 
 package com.etched.browser.coreui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -41,30 +36,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.etched.browser.coreui.components.EtchedBadgeRole
-import com.etched.browser.coreui.components.EtchedFrostedCard
-import com.etched.browser.coreui.components.EtchedFrostedSection
-import com.etched.browser.coreui.components.EtchedHeaderBar
-import com.etched.browser.coreui.components.EtchedNavRow
-import com.etched.browser.coreui.components.EtchedSectionLabel
-import com.etched.browser.coreui.components.EtchedToggleRow
-import com.etched.browser.coreui.components.SegmentPosition
+import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.EtchedChipTone
+import com.etched.browser.coreui.components.EtchedEmptyState
+import com.etched.browser.coreui.components.EtchedFooterNote
+import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedRow
+import com.etched.browser.coreui.components.EtchedSection
+import com.etched.browser.coreui.components.EtchedStatusChip
+import com.etched.browser.coreui.components.EtchedSwitchRow
+import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
-import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
-import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExtensionsScreen(
     extensions: List<ExtensionInfo>,
     glassEnabled: Boolean = true,
+    initialExtensionId: String? = null,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetEnabled: (String, Boolean) -> Unit,
@@ -79,258 +74,289 @@ fun ExtensionsScreen(
     onBack: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+    var selectedExtensionId by remember(initialExtensionId) { mutableStateOf(initialExtensionId) }
     var installing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var customXpiUrl by remember { mutableStateOf("") }
     val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
     val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
     val ublockInstalled = userExtensions.any { it.id.contains("ublock", ignoreCase = true) }
-    val hazeState = rememberHazeState()
+    val selectedExt = selectedExtensionId?.let { id -> userExtensions.firstOrNull { it.id == id } }
+    val scheme = MaterialTheme.colorScheme
 
-    EtchedAmbientBackdrop(hazeState = hazeState) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            EtchedHeaderBar(
-                title = "Extensions",
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                onBack = onBack,
+    BackHandler(enabled = selectedExtensionId != null) {
+        selectedExtensionId = null
+    }
+
+    if (selectedExt != null) {
+        ExtensionDetailPage(
+            ext = selectedExt,
+            glassEnabled = glassEnabled,
+            onSetEnabled = { onSetEnabled(selectedExt.id, it) },
+            onSetAllowedInPrivate = { onSetAllowedInPrivate(selectedExt.id, it) },
+            onSetPinned = { onSetPinned(selectedExt.id, it) },
+            onTriggerAction = { onTriggerAction(selectedExt.id) },
+            onOpenOptions = { onOpenOptions(selectedExt.id) },
+            onUpdate = { onUpdate(selectedExt.id) },
+            onRemove = {
+                onRemove(selectedExt.id)
+                selectedExtensionId = null
+            },
+            onBack = { selectedExtensionId = null },
+        )
+        return
+    }
+
+    EtchedPage(
+        title = "Extensions",
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        EtchedSection(title = "Built-in", glassEnabled = glassEnabled) {
+            EtchedRow(
+                icon = SolarIcons.SHIELD,
+                title = "Etched XT",
+                summary = "Core blocking, reader view, and PiP bridge",
+                statusChip = "$activeBuiltInCount active" to EtchedChipTone.POSITIVE,
+                showChevron = true,
+                onClick = onOpenEtchedXt,
             )
+        }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
+        EtchedSection(title = "Recommended", glassEnabled = glassEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                EtchedSectionLabel("Built-in")
-                EtchedFrostedSection {
-                    EtchedNavRow(
-                        icon = SolarIcons.SHIELD,
-                        role = EtchedBadgeRole.TERTIARY,
-                        title = "Etched XT",
-                        value = "$activeBuiltInCount active",
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.SINGLE,
-                        onClick = onOpenEtchedXt,
-                    )
-                }
-
-                EtchedSectionLabel("Recommended")
-                EtchedFrostedSection {
-                    EtchedFrostedCard(
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.TOP,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("uBlock Origin", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "Wide-spectrum content blocker",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (installing) {
-                                LoadingIndicator(modifier = Modifier.size(32.dp))
-                            } else if (ublockInstalled) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SolarIcon(
-                                        SolarIcons.CHECK,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        "Installed",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    )
-                                }
-                            } else {
-                                Button(
-                                    onClick = {
-                                        installing = true
-                                        statusMsg = null
-                                        onInstallUBlock { res ->
-                                            installing = false
-                                            statusMsg = res.fold(
-                                                onSuccess = { "Installed ${it.name}" },
-                                                onFailure = { "Install failed: ${it.message}" },
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Text("Install")
-                                }
-                            }
-                        }
-                    }
-
-                    EtchedFrostedCard(
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.BOTTOM,
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (customXpiUrl.isEmpty()) {
-                                    Text(
-                                        text = "Install signed .xpi URL",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = customXpiUrl,
-                                    onValueChange = { customXpiUrl = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            FilledTonalButton(
-                                enabled = !installing && customXpiUrl.isNotBlank(),
-                                onClick = {
-                                    installing = true
-                                    statusMsg = null
-                                    onInstallUrl(customXpiUrl.trim()) { res ->
-                                        installing = false
-                                        statusMsg = res.fold(
-                                            onSuccess = { "Installed ${it.name}" },
-                                            onFailure = { "Install failed: ${it.message}" },
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Install .xpi")
-                            }
-                        }
-                    }
-                }
-
-                if (statusMsg != null) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = statusMsg!!,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        "uBlock Origin",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        "Wide-spectrum content blocker",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
                     )
                 }
-
-                EtchedSectionLabel("Installed (${userExtensions.size})")
-                if (userExtensions.isEmpty()) {
-                    EtchedFrostedSection {
-                        EtchedFrostedCard(hazeState, glassEnabled) {
-                            Text(
-                                "No extensions installed yet.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    }
+                if (installing) {
+                    LoadingIndicator(modifier = Modifier.size(32.dp))
+                } else if (ublockInstalled) {
+                    EtchedStatusChip(text = "Installed", tone = EtchedChipTone.POSITIVE)
                 } else {
-                    userExtensions.forEach { ext ->
-                        EtchedFrostedSection {
-                            EtchedToggleRow(
-                                icon = SolarIcons.EXTENSIONS,
-                                role = EtchedBadgeRole.PRIMARY,
-                                title = "${ext.name} (${ext.version})",
-                                checked = ext.enabled,
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.TOP,
-                                onCheckedChange = { onSetEnabled(ext.id, it) },
-                            )
-                            EtchedToggleRow(
-                                icon = SolarIcons.PRIVATE,
-                                role = EtchedBadgeRole.PRIMARY,
-                                title = "Allow in Private",
-                                checked = ext.allowedInPrivate,
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.MIDDLE,
-                                onCheckedChange = { onSetAllowedInPrivate(ext.id, it) },
-                            )
-                            EtchedToggleRow(
-                                icon = SolarIcons.BOOKMARK,
-                                role = EtchedBadgeRole.PRIMARY,
-                                title = "Pin to Toolbar",
-                                checked = ext.pinned,
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.MIDDLE,
-                                onCheckedChange = { onSetPinned(ext.id, it) },
-                            )
-                            if (ext.hasAction) {
-                                EtchedNavRow(
-                                    SolarIcons.EXTENSIONS,
-                                    EtchedBadgeRole.PRIMARY,
-                                    "Open Popup",
-                                    hazeState = hazeState,
-                                    glassEnabled = glassEnabled,
-                                    position = SegmentPosition.MIDDLE,
-                                ) { onTriggerAction(ext.id) }
+                    Button(
+                        onClick = {
+                            installing = true
+                            statusMsg = null
+                            onInstallUBlock { res ->
+                                installing = false
+                                statusMsg = res.fold(
+                                    onSuccess = { "Installed ${it.name}" },
+                                    onFailure = { "Install failed: ${it.message}" },
+                                )
                             }
-                            if (!ext.optionsPageUrl.isNullOrBlank()) {
-                                EtchedNavRow(
-                                    SolarIcons.SETTINGS,
-                                    EtchedBadgeRole.PRIMARY,
-                                    "Options",
-                                    hazeState = hazeState,
-                                    glassEnabled = glassEnabled,
-                                    position = SegmentPosition.MIDDLE,
-                                ) { onOpenOptions(ext.id) }
-                            }
-                            EtchedFrostedCard(
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.BOTTOM,
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    TextButton(onClick = { onUpdate(ext.id) }) { Text("Check Update") }
-                                    TextButton(onClick = { onRemove(ext.id) }) {
-                                        Text("Remove", color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Install")
                     }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            EtchedTonalField(
+                value = customXpiUrl,
+                onValueChange = { customXpiUrl = it },
+                placeholder = "Install signed .xpi URL",
+                leadingIcon = SolarIcons.GLOBE,
+            )
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(
+                enabled = !installing && customXpiUrl.isNotBlank(),
+                onClick = {
+                    installing = true
+                    statusMsg = null
+                    onInstallUrl(customXpiUrl.trim()) { res ->
+                        installing = false
+                        statusMsg = res.fold(
+                            onSuccess = { "Installed ${it.name}" },
+                            onFailure = { "Install failed: ${it.message}" },
+                        )
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Install .xpi")
+            }
+        }
+
+        if (statusMsg != null) {
+            Text(
+                text = statusMsg!!,
+                color = scheme.primary,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        if (userExtensions.isEmpty()) {
+            EtchedEmptyState(
+                icon = SolarIcons.EXTENSIONS,
+                title = "No user extensions installed",
+                message = "Install uBlock Origin above or add a signed Firefox extension.",
+                glassEnabled = glassEnabled,
+            )
+        } else {
+            EtchedSection(title = "Installed (${userExtensions.size})", glassEnabled = glassEnabled) {
+                userExtensions.forEach { ext ->
+                    EtchedRow(
+                        icon = SolarIcons.EXTENSIONS,
+                        title = ext.name,
+                        summary = "v${ext.version}${if (ext.allowedInPrivate) " · Private allowed" else ""}",
+                        statusChip = (if (ext.enabled) "Active" else "Off") to (
+                            if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL
+                        ),
+                        showChevron = true,
+                        onClick = { selectedExtensionId = ext.id },
+                    )
+                }
+            }
+        }
+
+        EtchedFooterNote("Tap an extension to manage permissions, private browsing, or remove it.")
+    }
+}
+
+@Composable
+private fun ExtensionDetailPage(
+    ext: ExtensionInfo,
+    glassEnabled: Boolean,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetAllowedInPrivate: (Boolean) -> Unit,
+    onSetPinned: (Boolean) -> Unit,
+    onTriggerAction: () -> Unit,
+    onOpenOptions: () -> Unit,
+    onUpdate: () -> Unit,
+    onRemove: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    EtchedPage(
+        title = ext.name,
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        EtchedCard(glassEnabled = glassEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(scheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.EXTENSIONS,
+                        contentDescription = null,
+                        tint = scheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = ext.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                        if (ext.version.isNotBlank()) {
+                            EtchedStatusChip(text = "v${ext.version}", tone = EtchedChipTone.NEUTRAL)
+                        }
+                    }
+                    if (ext.description.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = ext.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                EtchedStatusChip(
+                    text = if (ext.enabled) "Active" else "Off",
+                    tone = if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL,
+                )
+            }
+        }
+
+        EtchedCard(glassEnabled = glassEnabled) {
+            EtchedSwitchRow(
+                icon = SolarIcons.EXTENSIONS,
+                title = "Enabled",
+                summary = if (ext.enabled) "Active on browser sessions" else "Turned off",
+                checked = ext.enabled,
+                onCheckedChange = onSetEnabled,
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.PRIVATE,
+                title = "Allow in private",
+                summary = if (ext.allowedInPrivate) "Runs in private tabs" else "Blocked in private tabs",
+                checked = ext.allowedInPrivate,
+                onCheckedChange = onSetAllowedInPrivate,
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.BOOKMARK,
+                title = "Pin to toolbar",
+                summary = if (ext.pinned) "Shown in Extensions quick actions" else "Unpinned",
+                checked = ext.pinned,
+                onCheckedChange = onSetPinned,
+            )
+        }
+
+        EtchedCard(glassEnabled = glassEnabled) {
+            if (ext.hasAction) {
+                EtchedRow(
+                    icon = SolarIcons.EXTENSIONS,
+                    title = "Open popup",
+                    summary = "Show extension browser action",
+                    showChevron = true,
+                    onClick = onTriggerAction,
+                )
+            }
+            if (!ext.optionsPageUrl.isNullOrBlank()) {
+                EtchedRow(
+                    icon = SolarIcons.SETTINGS,
+                    title = "Extension options",
+                    summary = "Open add-on settings page",
+                    showChevron = true,
+                    onClick = onOpenOptions,
+                )
+            }
+            EtchedRow(
+                icon = SolarIcons.RELOAD,
+                title = "Check for updates",
+                summary = "Query add-on update manifest",
+                showChevron = true,
+                onClick = onUpdate,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onRemove,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Remove extension")
             }
         }
     }

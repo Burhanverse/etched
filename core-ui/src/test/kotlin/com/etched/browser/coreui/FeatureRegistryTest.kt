@@ -4,12 +4,14 @@
 package com.etched.browser.coreui
 
 import com.etched.browser.coreui.screens.COMMAND_SHEET_TILES
+import com.etched.browser.coreui.screens.PageRegistry
 import com.etched.browser.coreui.screens.SETTINGS_INDEX
 import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.engineapi.BuiltInExtensions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class FeatureRegistryTest {
 
@@ -50,5 +52,26 @@ class FeatureRegistryTest {
     fun builtInExtensionsRegistryIdsAreUnique() {
         val ids = BuiltInExtensions.ALL.map { it.id }
         assertEquals(ids.size, ids.distinct().size)
+    }
+
+    @Test
+    fun allRegisteredPagesHaveUniqueIdsAndMigratedPagesUseEtchedPage() {
+        val ids = PageRegistry.ALL.map { it.id }
+        assertEquals("PageRegistry ids must be unique", ids.size, ids.distinct().size)
+        val repoRoot = listOf(File(".."), File(".")).first { File(it, "settings.gradle.kts").exists() }
+        val screensDir = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens")
+
+        PageRegistry.ALL.forEach { page ->
+            assertTrue("Page id must not be blank", page.id.isNotBlank())
+            assertTrue("Page title must not be blank for ${page.id}", page.title.isNotBlank())
+            val file = File(screensDir, page.sourceFile)
+            assertTrue("Missing sourceFile ${page.sourceFile} for ${page.id}", file.isFile)
+            assertTrue("Page ${page.id} must be migrated to EtchedPage", page.migratedToEtchedPage)
+            val text = file.readText(Charsets.UTF_8)
+            assertTrue(
+                "Migrated page ${page.id} in ${page.sourceFile} must use EtchedPage",
+                text.contains("EtchedPage("),
+            )
+        }
     }
 }
