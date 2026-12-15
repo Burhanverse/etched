@@ -100,6 +100,8 @@ import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
+import com.etched.browser.coreui.screens.DownloadConfirmSheet
+import com.etched.browser.coreui.screens.DuplicateDownloadSheet
 import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
@@ -130,7 +132,9 @@ import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
-import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.browser.download.DuplicatePrompt
+import com.etched.browser.engineapi.DownloadItem
+import com.etched.browser.engineapi.ExternalDownloadRequest
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallEvent
 import com.etched.browser.engineapi.ExtensionInstallPrompt
@@ -180,7 +184,7 @@ fun EtchedBrowserShell(
     bookmarks: List<BookmarkRecord>,
     isBookmarked: Boolean,
     history: List<HistoryRecord>,
-    downloads: List<DownloadRecord>,
+    downloads: List<DownloadItem>,
     extensions: List<ExtensionInfo>,
     pendingExtensionPrompt: ExtensionInstallPrompt?,
     extensionInstallEvent: ExtensionInstallEvent? = null,
@@ -237,9 +241,27 @@ fun EtchedBrowserShell(
     faviconFor: (String) -> Bitmap? = { null },
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
-    pendingDownloadFileName: String? = null,
-    onConfirmPendingDownload: () -> Unit = {},
+    pendingDownloadConfirm: ExternalDownloadRequest? = null,
+    duplicateDownloadPrompt: DuplicatePrompt? = null,
+    downloadCompleteItem: DownloadItem? = null,
+    onConfirmPendingDownload: (String) -> Unit = {},
     onDismissPendingDownload: () -> Unit = {},
+    onDuplicateOpenExisting: () -> Unit = {},
+    onDuplicateDownloadAgain: () -> Unit = {},
+    onDuplicateCancel: () -> Unit = {},
+    onOpenCompletedDownload: (DownloadItem) -> Unit = {},
+    onDismissDownloadComplete: () -> Unit = {},
+    onDownloadLink: (String) -> Unit = {},
+    onPauseDownload: (String) -> Unit = {},
+    onResumeDownload: (String) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
+    onDeleteDownload: (String) -> Unit = {},
+    onRenameDownload: (String, String) -> Unit = { _, _ -> },
+    onClearFinishedDownloads: () -> Unit = {},
+    onManualDownloadUrl: (String) -> Unit = {},
+    onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
+    onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
+    onDownloadsPageOpened: () -> Unit = {},
     onFindInPage: (String, Boolean) -> Unit,
     onClearFind: () -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
@@ -331,7 +353,7 @@ fun EtchedBrowserShell(
         activeLinkPeek != null ||
         pendingSitePermissionPrompt != null ||
         pendingExtensionPrompt != null ||
-        pendingDownloadFileName != null ||
+        (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
         activeWebPrompt != null
     val mediaPlayingActive = !isStartPage && !isInAppPip && mediaState?.isActive == true && mediaState.isPlaying
 
@@ -562,7 +584,7 @@ fun EtchedBrowserShell(
             activePopupTitle != null ||
             pendingExtensionPrompt != null ||
             pendingSitePermissionPrompt != null ||
-            pendingDownloadFileName != null ||
+            (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
             activeWebPrompt != null
 
         EtchedOverlayHost(
@@ -901,6 +923,28 @@ fun EtchedBrowserShell(
                 }
             }
 
+            // Download-complete snackbar with Open action
+            if (!hideChrome && downloadCompleteItem != null) {
+                val tip = downloadCompleteItem
+                val dlBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = dlBottomPad),
+                ) {
+                    EtchedSnackbar(
+                        message = "Download complete",
+                        actionLabel = "Open",
+                        onAction = {
+                            onOpenCompletedDownload(tip)
+                            onDismissDownloadComplete()
+                        },
+                        onDismiss = onDismissDownloadComplete,
+                    )
+                }
+            }
+
             // General frosted snackbar (copy link, bookmarks import/export, etc.)
             if (!hideChrome && snackbarMessage != null) {
                 val msgBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
@@ -1023,6 +1067,18 @@ fun EtchedBrowserShell(
                         isSecure = currentState.isSecure,
                         isLoading = currentState.isLoading,
                         progress = currentState.progress,
+                        downloadProgress = downloads.firstOrNull {
+                            it.status in com.etched.browser.engineapi.DownloadStatus.ACTIVELY_WORKING ||
+                                it.status == com.etched.browser.engineapi.DownloadStatus.QUEUED
+                        }?.let { item ->
+                            if (item.status == com.etched.browser.engineapi.DownloadStatus.FINALIZING) {
+                                item.finalizingProgress / 100f
+                            } else if (item.progressPercent >= 0) {
+                                item.progressPercent / 100f
+                            } else {
+                                null
+                            }
+                        },
                         isPrivate = currentState.isPrivate,
                         searchEngineName = resolvedSearchEngine.name,
                         hazeState = if (isStartPage) pillHaze else null,
@@ -1243,6 +1299,17 @@ fun EtchedBrowserShell(
                     faviconFor = faviconFor,
                     onDeleteHistory = onDeleteHistory,
                     onOpenSystemDownloads = onOpenSystemDownloads,
+                    onOpenDownload = { item -> onOpenCompletedDownload(item) },
+                    onPauseDownload = onPauseDownload,
+                    onResumeDownload = onResumeDownload,
+                    onCancelDownload = onCancelDownload,
+                    onDeleteDownload = onDeleteDownload,
+                    onRenameDownload = onRenameDownload,
+                    onClearFinishedDownloads = onClearFinishedDownloads,
+                    onManualDownloadUrl = onManualDownloadUrl,
+                    onSetDownloadSpeedLimit = onSetDownloadSpeedLimit,
+                    onSetDownloadParts = onSetDownloadParts,
+                    onDownloadsPageOpened = onDownloadsPageOpened,
                     onOpenUrl = { onNavigate(it) },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                     onOpenEtchedXt = {
@@ -1437,6 +1504,7 @@ fun EtchedBrowserShell(
                         onDismissLinkPeek()
                     },
                     onDismiss = onDismissLinkPeek,
+                    onDownloadLink = { url -> onDownloadLink(url) },
                     peekContentSlot = peekContentSlot,
                 )
             }
@@ -1476,13 +1544,18 @@ fun EtchedBrowserShell(
                 )
             }
 
-            if (pendingDownloadFileName != null) {
-                EtchedDialog(
-                    title = "Download file?",
-                    message = "Save \"$pendingDownloadFileName\" to ${settings.downloadLocation}?",
-                    icon = SolarIcons.DOWNLOAD,
-                    confirmLabel = "Download",
-                    dismissLabel = "Cancel",
+            if (duplicateDownloadPrompt != null) {
+                DuplicateDownloadSheet(
+                    existingName = duplicateDownloadPrompt.existingName,
+                    onOpenExisting = onDuplicateOpenExisting,
+                    onDownloadAgain = onDuplicateDownloadAgain,
+                    onCancel = onDuplicateCancel,
+                )
+            }
+
+            if (pendingDownloadConfirm != null) {
+                DownloadConfirmSheet(
+                    request = pendingDownloadConfirm,
                     onConfirm = onConfirmPendingDownload,
                     onDismiss = onDismissPendingDownload,
                 )

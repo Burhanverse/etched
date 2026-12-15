@@ -88,7 +88,8 @@ import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
-import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.browser.download.DownloadEta
+import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
@@ -129,7 +130,7 @@ fun CommandSheet(
     isBookmarked: Boolean,
     bookmarks: List<BookmarkRecord>,
     history: List<HistoryRecord>,
-    downloads: List<DownloadRecord>,
+    downloads: List<DownloadItem>,
     extensions: List<ExtensionInfo> = emptyList(),
     trackingProtectionEnabled: Boolean = true,
     blockedCountOnTab: Int = 0,
@@ -153,6 +154,18 @@ fun CommandSheet(
     faviconFor: (String) -> Bitmap? = { null },
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
+    onOpenDownload: (DownloadItem) -> Unit = {},
+    onPauseDownload: (String) -> Unit = {},
+    onResumeDownload: (String) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
+    onDeleteDownload: (String) -> Unit = {},
+    onRenameDownload: (String, String) -> Unit = { _, _ -> },
+    onRetryDownload: (String) -> Unit = {},
+    onClearFinishedDownloads: () -> Unit = {},
+    onManualDownloadUrl: (String) -> Unit = {},
+    onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
+    onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
+    onDownloadsPageOpened: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenEtchedXt: () -> Unit = {},
@@ -169,6 +182,11 @@ fun CommandSheet(
     val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
     var drawerFilter by remember { mutableStateOf("") }
+    val downloadEta = remember { DownloadEta() }
+    androidx.compose.runtime.LaunchedEffect(downloads) {
+        downloads.forEach { downloadEta.observe(it) }
+        if (drawer == SheetSubDrawer.DOWNLOADS) onDownloadsPageOpened()
+    }
     var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
     var editingBookmarkTitle by remember { mutableStateOf("") }
     var editingBookmarkFolder by remember { mutableStateOf("") }
@@ -589,26 +607,27 @@ fun CommandSheet(
                                 }
                             }
                             SheetSubDrawer.DOWNLOADS -> {
-                                if (downloads.isEmpty()) {
-                                    EtchedFrostedCard(hazeState, glassEnabled) {
-                                        Text("No downloads yet.", modifier = Modifier.padding(16.dp))
-                                    }
-                                } else {
-                                    downloads.forEachIndexed { i, d ->
-                                        EtchedNavRow(
-                                            icon = SolarIcons.DOWNLOAD,
-                                            role = EtchedBadgeRole.PRIMARY,
-                                            title = d.fileName,
-                                            value = if (d.completed) "Saved" else "Queued",
-                                            hazeState = hazeState,
-                                            glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, downloads.size),
-                                        ) {
-                                            onOpenSystemDownloads()
-                                            onDismiss()
-                                        }
-                                    }
-                                }
+                                DownloadsDrawerContent(
+                                    downloads = downloads,
+                                    eta = downloadEta,
+                                    hazeState = hazeState,
+                                    glassEnabled = glassEnabled,
+                                    onOpen = { item ->
+                                        onOpenDownload(item)
+                                    },
+                                    onPause = onPauseDownload,
+                                    onResume = { id ->
+                                        // FAILED rows resume via retry semantics in the manager.
+                                        onResumeDownload(id)
+                                    },
+                                    onCancel = onCancelDownload,
+                                    onDelete = onDeleteDownload,
+                                    onRename = onRenameDownload,
+                                    onClearFinished = onClearFinishedDownloads,
+                                    onManualUrl = onManualDownloadUrl,
+                                    onSetSpeedLimit = onSetDownloadSpeedLimit,
+                                    onSetParts = onSetDownloadParts,
+                                )
                             }
                             SheetSubDrawer.EXTENSIONS -> {
                                 val activeBuiltInCount = BuiltInExtensions.activeBuiltInCount(extensions)

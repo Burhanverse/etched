@@ -25,3 +25,8 @@
 - **Source:** EasyList / EasyPrivacy (`https://easylist.to/`)
 - **License:** Dual-licensed `GPL-3.0-or-later` / `CC BY-SA 3.0`
 - **Usage:** `app/src/main/assets/filters/easylist_core.txt`, `easyprivacy_core.txt` for local WebRequest blocking in Etched Shield.
+
+## ClintGecko Download Engine (adapted)
+- **Source:** `https://github.com/jhaiian/ClintGecko` (c) jhaiian
+- **License:** GNU General Public License v3.0 (`GPL-3.0`)
+- **Usage:** Download-manager engine logic ported and adapted into Etched (`browser/.../download/`, `engine-gecko/GeckoDownloadTransport.kt`, `DownloadServices.kt`); files carry an "Adapted from ClintGecko (c) jhaiian, GPL-3.0" header. No ClintGecko name, logo, strings, branding, Compose UI, Mega, or streaming code was copied.

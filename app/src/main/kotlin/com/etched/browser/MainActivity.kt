@@ -4,7 +4,6 @@
 package com.etched.browser
 
 import android.Manifest
-import android.app.DownloadManager
 import android.app.PictureInPictureUiState
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -51,6 +50,15 @@ import com.etched.browser.browser.MediaCommandGateway
 import com.etched.browser.browser.MediaIdentityRules
 import com.etched.browser.browser.MediaOwnerKey
 import com.etched.browser.browser.DownloadStore
+import com.etched.browser.browser.download.AndroidDownloadNotifications
+import com.etched.browser.browser.download.DownloadDbStore
+import com.etched.browser.browser.download.DownloadHub
+import com.etched.browser.browser.download.DownloadManager
+import com.etched.browser.browser.download.DownloadNetworkMonitor
+import com.etched.browser.browser.download.DuplicateAction
+import com.etched.browser.browser.download.DuplicatePrompt
+import com.etched.browser.browser.download.MediaStoreDownloadStorage
+import com.etched.browser.browser.download.toDownloadManagerSettings
 import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.TabManager
@@ -62,7 +70,10 @@ import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.CastRouteInfo
-import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.engineapi.DownloadItem
+import com.etched.browser.engineapi.DownloadStatus
+import com.etched.browser.engineapi.ExternalDownloadRequest
+import com.etched.browser.engineapi.ExternalDownloadSource
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.MediaPlaybackState
@@ -104,8 +115,13 @@ class MainActivity : ComponentActivity() {
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
-    private var downloadsState by mutableStateOf<List<DownloadRecord>>(emptyList())
-    private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
+    private var downloadsState by mutableStateOf<List<DownloadItem>>(emptyList())
+    private var legacyDownloadItems: List<DownloadItem> = emptyList()
+    private var downloadManagerInstance: DownloadManager? = null
+    private var downloadNetworkMonitor: DownloadNetworkMonitor? = null
+    private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
+    private var duplicateDownloadPrompt by mutableStateOf<DuplicatePrompt?>(null)
+    private var downloadCompleteItem by mutableStateOf<DownloadItem?>(null)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
     private var inAppPipActive by mutableStateOf(false)
@@ -342,11 +358,23 @@ class MainActivity : ComponentActivity() {
                 schedulePillBackdropCapture(100L)
             },
             onDownload = { url, fileName, bytes ->
-                if (settingsStore.state.value.downloadAskEachTime) {
-                    pendingDownloadRequest = Triple(url, fileName, bytes)
-                } else {
-                    enqueueSystemDownload(url, fileName, bytes)
-                }
+                // Legacy fallback (engine now calls onExternalDownload); route into the native manager.
+                handleExternalDownloadRequest(
+                    ExternalDownloadRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        tabId = runCatching { tabManager.currentState()?.tabId }.getOrNull().orEmpty(),
+                        url = url,
+                        filename = fileName,
+                        totalBytes = bytes,
+                        isPrivate = runCatching { tabManager.currentState()?.isPrivate == true }.getOrDefault(false),
+                    )
+                )
+            },
+            onExternalDownloadCallback = { request ->
+                handleExternalDownloadRequest(request)
+            },
+            onTabClosedForDownloads = { tabId ->
+                downloadManagerInstance?.cancelTransfersForTab(tabId)
             },
             onLinkLongPressCallback = { req ->
                 captureOverlayAndThumbnail()
@@ -423,7 +451,17 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 bookmarksState = b
                 historyState = h
-                downloadsState = d
+                legacyDownloadItems = d.map { rec ->
+                    DownloadItem(
+                        id = rec.id,
+                        url = rec.url,
+                        filename = rec.fileName,
+                        totalBytes = rec.bytesTotal,
+                        bytesDownloaded = rec.bytesTotal.coerceAtLeast(0L),
+                        status = if (rec.completed) DownloadStatus.COMPLETE else DownloadStatus.QUEUED,
+                    )
+                }
+                downloadsState = legacyDownloadItems
             }
         }
 
@@ -656,17 +694,65 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onOpenSystemDownloads = {
-                    runCatching {
-                        startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                    ensureDownloadManager()
+                },
+                pendingDownloadConfirm = pendingDownloadConfirm,
+                duplicateDownloadPrompt = duplicateDownloadPrompt,
+                downloadCompleteItem = downloadCompleteItem,
+                onConfirmPendingDownload = { name ->
+                    downloadManagerInstance?.confirmPending(name)
+                },
+                onDismissPendingDownload = { downloadManagerInstance?.cancelPending() },
+                onDuplicateOpenExisting = {
+                    val prompt = duplicateDownloadPrompt
+                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.OPEN_EXISTING)
+                    val existing = prompt?.existingUri?.let { uriStr ->
+                        downloadsState.firstOrNull { it.contentUri == uriStr }
+                    } ?: prompt?.let { pr ->
+                        downloadsState.firstOrNull {
+                            it.status == DownloadStatus.COMPLETE &&
+                                it.filename.equals(pr.existingName, ignoreCase = true)
+                        }
                     }
+                    if (existing != null) openDownloadItem(existing)
                 },
-                pendingDownloadFileName = pendingDownloadRequest?.second,
-                onConfirmPendingDownload = {
-                    val req = pendingDownloadRequest
-                    pendingDownloadRequest = null
-                    if (req != null) enqueueSystemDownload(req.first, req.second, req.third)
+                onDuplicateDownloadAgain = {
+                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN)
                 },
-                onDismissPendingDownload = { pendingDownloadRequest = null },
+                onDuplicateCancel = {
+                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL)
+                },
+                onOpenCompletedDownload = { item -> openDownloadItem(item) },
+                onDismissDownloadComplete = { downloadCompleteItem = null },
+                onDownloadLink = { url ->
+                    val current = tabManager.currentState()
+                    activeLinkPeek = null
+                    engine.closeLinkPeek()
+                    handleExternalDownloadRequest(
+                        ExternalDownloadRequest(
+                            requestId = UUID.randomUUID().toString(),
+                            tabId = current?.tabId.orEmpty(),
+                            url = url,
+                            filename = url.substringBefore('?').substringAfterLast('/').ifBlank { "download" },
+                            isPrivate = current?.isPrivate == true,
+                            source = ExternalDownloadSource.CONTEXT_MENU,
+                        )
+                    )
+                },
+                onPauseDownload = { id -> downloadManagerInstance?.pause(id) },
+                onResumeDownload = { id ->
+                    val mgr = downloadManagerInstance
+                    val item = mgr?.item(id)
+                    if (item?.status == DownloadStatus.FAILED) mgr.requeue(id) else mgr?.resume(id)
+                },
+                onCancelDownload = { id -> downloadManagerInstance?.cancel(id) },
+                onDeleteDownload = { id -> downloadManagerInstance?.delete(id) },
+                onRenameDownload = { id, name -> downloadManagerInstance?.rename(id, name) },
+                onClearFinishedDownloads = { downloadManagerInstance?.clearFinished() },
+                onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url) },
+                onSetDownloadSpeedLimit = { id, limit -> downloadManagerInstance?.setSpeedLimit(id, limit) },
+                onSetDownloadParts = { id, parts -> downloadManagerInstance?.setParts(id, parts) },
+                onDownloadsPageOpened = { ensureDownloadManager() },
                 onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
                 onClearFind = { tabManager.currentSession()?.clearFind() },
                 onToggleDesktop = { tabManager.currentSession()?.setDesktopMode(it) },
@@ -810,21 +896,99 @@ class MainActivity : ComponentActivity() {
         handleViewIntent(intent)
     }
 
-    private fun enqueueSystemDownload(url: String, fileName: String, totalBytes: Long) {
-        val loc = settingsStore.state.value.downloadLocation
-        val subPath = if (loc == "Downloads/Etched") "Etched/$fileName" else fileName
-        runCatching {
-            val dm = getSystemService(DOWNLOAD_SERVICE) as? DownloadManager
-            val req = DownloadManager.Request(Uri.parse(url))
-                .setTitle(fileName)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, subPath)
-            dm?.enqueue(req)
+    /** Lazily creates the native download manager (first download / Downloads page). Cold start untouched. */
+    private fun ensureDownloadManager(): DownloadManager {
+        downloadManagerInstance?.let { return it }
+        val monitor = DownloadNetworkMonitor(applicationContext) {
+            downloadManagerInstance?.resumeWaiting()
         }
-        val rec = DownloadRecord(UUID.randomUUID().toString(), fileName, url, totalBytes, completed = true)
-        val updated = downloadsState + rec
-        downloadsState = updated
-        BgExecutors.io.execute { downloadStore.writeDownloads(updated) }
+        downloadNetworkMonitor = monitor
+        val manager = DownloadManager(
+            transportProvider = { engine.downloadTransport },
+            storage = MediaStoreDownloadStorage(applicationContext),
+            store = DownloadDbStore(applicationContext),
+            settingsProvider = { settingsStore.state.value.toDownloadManagerSettings() },
+            notificationSink = AndroidDownloadNotifications(applicationContext),
+            serviceController = DownloadServiceControllerImpl(applicationContext),
+            networkProvider = { monitor.state() },
+            onExtensionInstall = { url ->
+                runOnUiThread { engine.extensions.installFromUrl(url) { } }
+            },
+            onDownloadCompleted = { item ->
+                runOnUiThread { downloadCompleteItem = item }
+            },
+        )
+        downloadManagerInstance = manager
+        DownloadHub.manager = manager
+        monitor.register()
+        manager.ensureInitialized()
+        mediaScope.launch {
+            manager.downloads.collect { items ->
+                val merged = items + legacyDownloadItems.filter { legacy ->
+                    items.none { it.url == legacy.url && it.filename == legacy.filename }
+                }
+                downloadsState = merged
+            }
+        }
+        mediaScope.launch {
+            manager.pendingConfirm.collect { pendingDownloadConfirm = it }
+        }
+        mediaScope.launch {
+            manager.duplicatePrompt.collect { duplicateDownloadPrompt = it }
+        }
+        return manager
+    }
+
+    private fun handleExternalDownloadRequest(request: ExternalDownloadRequest) {
+        requestNotifPermissionOnce()
+        if (request.tabId.isBlank()) {
+            val current = runCatching { tabManager.currentState() }.getOrNull()
+            val withTab = request.copy(tabId = current?.tabId.orEmpty())
+            ensureDownloadManager().handleExternal(withTab)
+        } else {
+            ensureDownloadManager().handleExternal(request)
+        }
+    }
+
+    private fun requestNotifPermissionOnce() {
+        if (notifPermissionRequested) return
+        notifPermissionRequested = true
+        if (Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { requestNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+
+    private fun openDownloadItem(item: DownloadItem) {
+        if (item.status != DownloadStatus.COMPLETE) return
+        val uriStr = item.contentUri
+        if (uriStr.isNullOrBlank()) {
+            if (item.url.startsWith("http", ignoreCase = true)) {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
+                }
+            }
+            return
+        }
+        val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
+        val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+            // APKs open via the package installer (REQUEST_INSTALL_PACKAGES is declared).
+            if (mime == "application/vnd.android.package-archive" ||
+                item.filename.endsWith(".apk", ignoreCase = true)
+            ) {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+            }
+        }
+        runCatching { startActivity(intent) }
     }
 
     private fun handleViewIntent(intent: Intent?) {

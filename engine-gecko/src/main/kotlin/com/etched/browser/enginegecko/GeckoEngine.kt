@@ -26,6 +26,11 @@ import com.etched.browser.engineapi.DohMode
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
+import com.etched.browser.engineapi.DownloadRoute
+import com.etched.browser.engineapi.DownloadRouting
+import com.etched.browser.engineapi.DownloadTransport
+import com.etched.browser.engineapi.ExternalDownloadRequest
+import com.etched.browser.engineapi.ExternalDownloadSource
 import com.etched.browser.engineapi.ExtensionsController
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.MediaPlaybackController
@@ -73,6 +78,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * GeckoView-backed {@link BrowserEngine}. This module is the sole boundary permitted
@@ -124,6 +131,28 @@ class GeckoEngine(
 
     override val isStarted: Boolean
         get() = runtime != null
+
+    /** Lazily created on first download; never touched during cold start. */
+    val downloadTransport: DownloadTransport by lazy { GeckoDownloadTransport { runtime } }
+
+    private val activeInlineDrains: MutableSet<String> =
+        ConcurrentHashMap.newKeySet<String>()
+    private val downloadDrainExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "etched-download-drain").apply { isDaemon = true }
+    }
+
+    override fun hasActiveInlineDrain(tabId: String): Boolean = tabId in activeInlineDrains
+
+    /** Attachment PDFs must surface as external responses, not inline renders (javap-verified pref name). */
+    private fun applyDownloadPrefs() {
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "browser.download.open_pdf_attachments_inline",
+                false,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+    }
 
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
@@ -749,6 +778,7 @@ class GeckoEngine(
                 }.also { sharedRuntime = it }
             }
             runtime = created
+            applyDownloadPrefs()
             extensionsManager.attachRuntime(created)
             onReady()
             val installedBuiltIns = AtomicBoolean(false)
@@ -823,6 +853,10 @@ class GeckoEngine(
             onAmoXpiRequested = { xpiUri ->
                 extensionsManager.installFromUrl(xpiUri) { }
             },
+            downloadCacheDir = File(appContext.cacheDir, "etched-downloads"),
+            downloadDrainExecutor = downloadDrainExecutor,
+            onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
+            onInlineDrainFinished = { drainsTabId -> activeInlineDrains.remove(drainsTabId) },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
                 activeMediaSession = session
@@ -1564,6 +1598,10 @@ private class GeckoSessionWrapper(
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
     private val onTabClosed: (GeckoSessionWrapper) -> Unit = {},
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
+    private val downloadCacheDir: File? = null,
+    private val downloadDrainExecutor: java.util.concurrent.Executor? = null,
+    private val onInlineDrainStarted: (String) -> Unit = {},
+    private val onInlineDrainFinished: (String) -> Unit = {},
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -1731,8 +1769,7 @@ private class GeckoSessionWrapper(
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                val fileName = response.uri.substringAfterLast('/').ifBlank { "download" }
-                listener.onDownloadRequested(response.uri, fileName, 0L)
+                handleExternalResponse(session, response)
             }
 
             override fun onCrash(session: GeckoSession) {
@@ -1753,12 +1790,15 @@ private class GeckoSessionWrapper(
                 screenY: Int,
                 element: GeckoSession.ContentDelegate.ContextElement,
             ) {
-                val uri = element.linkUri?.takeIf { it.isNotBlank() } ?: return
+                val uri = element.linkUri?.takeIf { it.isNotBlank() }
+                    ?: element.srcUri?.takeIf { it.isNotBlank() } ?: return
                 listener.onLinkLongPress(
                     LinkPeekRequest(
                         url = uri,
                         title = element.title,
                         linkText = element.linkText,
+                        imageUri = element.srcUri?.takeIf { it.isNotBlank() && it != uri },
+                        elementType = element.type,
                     ),
                 )
             }
@@ -2552,6 +2592,101 @@ private class GeckoSessionWrapper(
                 listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
             },
         )
+    }
+
+    /**
+     * Unified routing: .xpi -> extension install; blob:/data: (and status-0 bodies) ->
+     * drain response.body to a private cache temp immediately; plain HTTP(S) -> close
+     * body and hand the URL to the segmented engine (cookies stay inside Gecko).
+     */
+    private fun handleExternalResponse(session: GeckoSession, response: WebResponse) {
+        fun header(name: String): String? =
+            response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+        val safeHeaders = response.headers.filterKeys {
+            !it.equals("Cookie", ignoreCase = true) && !it.equals("Authorization", ignoreCase = true)
+        }
+        val mime = header("Content-Type")?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        val crudeName = header("Content-Disposition")
+            ?.substringAfter("filename=", "")?.trim()?.trim('"')?.substringBefore(';')
+            ?.takeIf { it.isNotBlank() }
+            ?: response.uri.substringBefore('?').substringAfterLast('/').ifBlank { "download" }
+        val requestId = UUID.randomUUID().toString()
+        fun baseRequest(total: Long, drainedPath: String?) = ExternalDownloadRequest(
+            requestId = requestId,
+            tabId = tabId,
+            url = response.uri,
+            filename = crudeName,
+            mimeType = mime,
+            totalBytes = total,
+            statusCode = response.statusCode,
+            isPrivate = session.settings.usePrivateMode,
+            userAgent = session.settings.userAgentOverride ?: GeckoSession.getDefaultUserAgent(),
+            referer = lastUrl.takeIf { it.isNotBlank() && it != response.uri && it != "about:blank" },
+            etag = header("ETag"),
+            lastModified = header("Last-Modified"),
+            headers = safeHeaders,
+            drainedTempPath = drainedPath,
+            source = ExternalDownloadSource.HTTP_RESPONSE,
+        )
+
+        when (DownloadRouting.route(baseRequest(-1L, null))) {
+            DownloadRoute.EXTENSION_INSTALL -> {
+                runCatching { response.body?.close() }
+                onAmoXpiRequested(response.uri)
+                return
+            }
+            DownloadRoute.IGNORE -> {
+                runCatching { response.body?.close() }
+                return
+            }
+            DownloadRoute.DRAIN_INLINE -> {
+                val body = response.body
+                val dir = downloadCacheDir
+                val executor = downloadDrainExecutor
+                if (body == null || dir == null || executor == null) {
+                    runCatching { body?.close() }
+                    return
+                }
+                onInlineDrainStarted(tabId)
+                executor.execute {
+                    var tmp: File? = null
+                    try {
+                        dir.mkdirs()
+                        val file = File(dir, "drain-$requestId.tmp")
+                        tmp = file
+                        body.use { input ->
+                            file.outputStream().use { out -> input.copyTo(out) }
+                        }
+                        // Status 0 accepted only for blob: with a (non-empty) body.
+                        val acceptZero = !response.uri.startsWith("blob:", ignoreCase = true) ||
+                            response.statusCode != 0
+                        if (acceptZero || file.length() > 0L) {
+                            listener.onExternalDownload(
+                                baseRequest(file.length(), file.absolutePath)
+                                    .copy(source = ExternalDownloadSource.INLINE_DRAIN)
+                            )
+                            tmp = null // ownership transferred to the download manager
+                        }
+                    } catch (_: Throwable) {
+                        // Drain failed (session closed mid-transfer): drop the partial temp.
+                    } finally {
+                        runCatching { tmp?.delete() }
+                        onInlineDrainFinished(tabId)
+                    }
+                }
+                return
+            }
+            DownloadRoute.REFETCH_HTTP -> {
+                runCatching { response.body?.close() }
+                val total = header("Content-Length")?.toLongOrNull() ?: -1L
+                listener.onExternalDownload(baseRequest(total, null))
+                return
+            }
+            else -> {
+                runCatching { response.body?.close() }
+                return
+            }
+        }
     }
 
     override fun clearFind() {

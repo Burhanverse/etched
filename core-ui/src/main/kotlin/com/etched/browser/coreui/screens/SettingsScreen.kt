@@ -76,7 +76,7 @@ import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
 import com.etched.browser.engineapi.DohMode
 import com.etched.browser.engineapi.DohProvider
-import com.etched.browser.engineapi.DownloadRecord
+import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.PermissionRadarEvent
@@ -157,7 +157,7 @@ fun SettingsScreen(
     currentState: TabRuntimeState = TabRuntimeState(tabId = "init"),
     extensionCount: Int,
     extensions: List<ExtensionInfo> = emptyList(),
-    downloads: List<DownloadRecord> = emptyList(),
+    downloads: List<DownloadItem> = emptyList(),
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     filterConfig: FilterRuleConfig = FilterRuleConfig(),
     totalBlockedCount: Int = 0,
@@ -1311,12 +1311,15 @@ private fun ExtensionsSettingsPage(
 @Composable
 private fun DownloadsSettingsPage(
     settings: BrowserSettings,
-    downloads: List<DownloadRecord>,
+    downloads: List<DownloadItem>,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
     var showFolderPicker by remember { mutableStateOf(false) }
+    var showSpeedPicker by remember { mutableStateOf(false) }
+    var showRetryPicker by remember { mutableStateOf(false) }
+    var showPartsPicker by remember { mutableStateOf(false) }
 
     EtchedPage(title = "Downloads", glassEnabled = glass, onBack = onBack) {
         EtchedCard(glassEnabled = glass) {
@@ -1332,7 +1335,38 @@ private fun DownloadsSettingsPage(
                 title = "Ask Each Time",
                 summary = if (settings.downloadAskEachTime) "Confirm before saving" else "Save immediately",
                 checked = settings.downloadAskEachTime,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(downloadAskEachTime = it) } },
+                onCheckedChange = { onUpdateSettings { s ->
+                    s.copy(downloadAskEachTime = it, downloadAutoStart = !it)
+                } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Unmetered networks only",
+                summary = if (settings.downloadUnmeteredOnly) "Wait for Wi-Fi / unmetered" else "Download on any network",
+                checked = settings.downloadUnmeteredOnly,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(downloadUnmeteredOnly = it) } },
+            )
+            EtchedRow(
+                icon = SolarIcons.TUNING,
+                title = "Speed limit",
+                summary = if (settings.downloadGlobalSpeedLimitBytesPerSec <= 0L) "No limit"
+                else formatDownloadBytes(settings.downloadGlobalSpeedLimitBytesPerSec) + "/s",
+                showChevron = true,
+                onClick = { showSpeedPicker = true },
+            )
+            EtchedRow(
+                icon = SolarIcons.RELOAD,
+                title = "Retries",
+                summary = "${settings.downloadMaxRetries} automatic retries",
+                showChevron = true,
+                onClick = { showRetryPicker = true },
+            )
+            EtchedRow(
+                icon = SolarIcons.DOWNLOAD,
+                title = "Parallel parts",
+                summary = if (settings.downloadManualParts == 0) "Auto" else "${settings.downloadManualParts} parts",
+                showChevron = true,
+                onClick = { showPartsPicker = true },
             )
         }
         EtchedCard(glassEnabled = glass) {
@@ -1357,7 +1391,51 @@ private fun DownloadsSettingsPage(
             onDismiss = { showFolderPicker = false },
         )
     }
+
+    if (showSpeedPicker) {
+        EtchedPickerSheet(
+            title = "Speed limit",
+            options = listOf(
+                0L to "No limit",
+                256L * 1024 to "256 KB/s",
+                1024L * 1024 to "1 MB/s",
+                5L * 1024 * 1024 to "5 MB/s",
+            ),
+            selected = settings.downloadGlobalSpeedLimitBytesPerSec,
+            glassEnabled = glass,
+            onSelect = { v -> onUpdateSettings { it.copy(downloadGlobalSpeedLimitBytesPerSec = v) } },
+            onDismiss = { showSpeedPicker = false },
+        )
+    }
+    if (showRetryPicker) {
+        EtchedPickerSheet(
+            title = "Retries",
+            options = listOf(0 to "No retries", 3 to "3 retries", 5 to "5 retries", 10 to "10 retries"),
+            selected = settings.downloadMaxRetries,
+            glassEnabled = glass,
+            onSelect = { v -> onUpdateSettings { it.copy(downloadMaxRetries = v) } },
+            onDismiss = { showRetryPicker = false },
+        )
+    }
+    if (showPartsPicker) {
+        EtchedPickerSheet(
+            title = "Parallel parts",
+            options = listOf(
+                0 to "Auto",
+                1 to "1 part",
+                2 to "2 parts",
+                4 to "4 parts",
+                8 to "8 parts",
+                16 to "16 parts",
+            ),
+            selected = settings.downloadManualParts,
+            glassEnabled = glass,
+            onSelect = { v -> onUpdateSettings { it.copy(downloadManualParts = v) } },
+            onDismiss = { showPartsPicker = false },
+        )
+    }
 }
+
 
 @Composable
 private fun SiteSettingsPage(

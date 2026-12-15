@@ -58,6 +58,7 @@ fun LinkPeekSheet(
     onCopyUrl: (String) -> Unit,
     onShareUrl: (String, String) -> Unit,
     onDismiss: () -> Unit,
+    onDownloadLink: (String) -> Unit = {},
     peekContentSlot: @Composable () -> Unit,
 ) {
     BackHandler(enabled = true, onBack = onDismiss)
@@ -220,6 +221,11 @@ fun LinkPeekSheet(
                         icon = SolarIcons.SHARE,
                         label = "Share",
                         onClick = { onShareUrl(title, resolvedUrl) },
+                    )
+                    PeekDockAction(
+                        icon = SolarIcons.DOWNLOAD,
+                        label = "Download",
+                        onClick = { onDownloadLink(request.imageUri ?: resolvedUrl) },
                     )
                 }
             }

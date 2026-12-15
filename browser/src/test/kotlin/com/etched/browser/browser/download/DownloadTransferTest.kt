@@ -1,0 +1,152 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.browser.download
+
+import com.etched.browser.engineapi.DownloadRequest
+import com.etched.browser.engineapi.DownloadResponse
+import com.etched.browser.engineapi.DownloadTransport
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+class DownloadTransferTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val data = ByteArray(300_000) { (it % 251).toByte() }
+
+    private class FakeResponse(
+        override val statusCode: Int,
+        override val headers: Map<String, String>,
+        bodyBytes: ByteArray,
+        private val truncateTo: Int = -1,
+    ) : DownloadResponse {
+        override val finalUri: String = "https://example.org/file.bin"
+        override val body: InputStream =
+            ByteArrayInputStream(if (truncateTo >= 0) bodyBytes.copyOf(truncateTo) else bodyBytes)
+        override fun close() = body.close()
+    }
+
+    private class FakeTransport(
+        private val bytes: ByteArray,
+        private val supportsRanges: Boolean = true,
+        private val truncateSlices: Boolean = false,
+        private val ignoreRange: Boolean = false,
+    ) : DownloadTransport {
+        var lastRequest: DownloadRequest? = null
+
+        override suspend fun execute(request: DownloadRequest): DownloadResponse {
+            lastRequest = request
+            val start = request.rangeStart ?: 0L
+            val end = request.rangeEnd ?: (bytes.size - 1).toLong()
+            if (!supportsRanges || ignoreRange || request.rangeStart == null) {
+                val slice = bytes.copyOfRange(0, if (truncateSlices) bytes.size - 10 else bytes.size)
+                return FakeResponse(200, mapOf("ETag" to "\"v1\"", "Accept-Ranges" to "bytes"), slice)
+            }
+            val from = start.toInt().coerceIn(0, bytes.size)
+            val toExclusive = (end + 1).toInt().coerceIn(from, bytes.size)
+            val slice = bytes.copyOfRange(from, toExclusive)
+            return FakeResponse(
+                206,
+                mapOf(
+                    "Content-Range" to "bytes $from-${toExclusive - 1}/${bytes.size}",
+                    "ETag" to "\"v1\"",
+                    "Accept-Ranges" to "bytes",
+                ),
+                slice,
+            )
+        }
+    }
+
+    private fun request() = DownloadRequest(url = "https://example.org/file.bin", userAgent = "EtchedTest")
+
+    @Test fun singleStreamWritesAndVerifiesLength() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data))
+        val file = tempFolder.newFile("single.bin")
+        FilePartSink(file).use { sink ->
+            val outcome = engine.downloadSingle(request(), sink, control = TransferControl())
+            assertEquals(data.size.toLong(), outcome.bytesWritten)
+        }
+        assertArrayEquals(data, file.readBytes())
+    }
+
+    @Test fun singleStreamRejectsTruncatedBody() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data, truncateSlices = true))
+        val file = tempFolder.newFile("truncated.bin")
+        try {
+            FilePartSink(file).use { sink ->
+                engine.downloadSingle(request(), sink, expectedTotal = data.size.toLong(), control = TransferControl())
+            }
+            fail("expected length mismatch")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("length mismatch"))
+        }
+    }
+
+    @Test fun segmentedDownloadReassemblesFile() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data))
+        val file = tempFolder.newFile("segmented.bin")
+        preallocate(file, data.size.toLong())
+        val parts = PartMap.equal(data.size.toLong(), 4)
+        FilePartSink(file).use { sink ->
+            engine.downloadSegmented(
+                request(), sink, parts, data.size.toLong(), validator = "\"v1\"",
+                control = TransferControl(), minSplitBytes = 10_000L,
+            )
+        }
+        assertArrayEquals(data, file.readBytes())
+        assertTrue(parts.all { it.complete })
+    }
+
+    @Test fun probeReportsRangesAndValidator() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data))
+        val probe = engine.probe(request())
+        assertEquals(206, probe.statusCode)
+        assertEquals(data.size.toLong(), probe.totalBytes)
+        assertTrue(probe.acceptsRanges)
+        assertEquals("\"v1\"", probe.etag)
+    }
+
+    @Test fun resumeWithRangeIgnoredFails() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data, ignoreRange = true))
+        val file = tempFolder.newFile("resume.bin")
+        try {
+            FilePartSink(file).use { sink ->
+                engine.downloadSingle(
+                    request(), sink, startOffset = 1000L, expectedTotal = data.size.toLong(),
+                    control = TransferControl(),
+                )
+            }
+            fail("expected resume failure")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("ignored Range"))
+        }
+    }
+
+    @Test fun cancellationStopsTransfer() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data))
+        val file = tempFolder.newFile("cancelled.bin")
+        val control = TransferControl()
+        control.cancel()
+        try {
+            FilePartSink(file).use { sink ->
+                engine.downloadSingle(request(), sink, control = control)
+            }
+            fail("expected cancellation")
+        } catch (e: DownloadCancelledException) {
+            // expected
+        }
+        assertTrue(control.isCancelled)
+    }
+}
