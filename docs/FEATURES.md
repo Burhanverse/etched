@@ -25,7 +25,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Tier 2 closed-tab ring buffer & Reopen** (`Working`) — `TabManager.kt:240-290` & `TabStore.kt:80-98`: configurable `closedTabHistoryLimit` (`10/25/50/100`) persisted in `closed.json` + `sessionState`.
 
 ## 4. Menu and shell
-- [x] **4-pill floating bottom/top bar & Solar Outline icons** (`Working`) — `FloatingPillBar.kt:69-360`: borderless frosted pills with Solar `OUTLINE_ADD`, `OUTLINE_TABS`, `OUTLINE_MENU_VERTICAL`, perimeter comet, and swipe gestures.
+- [x] **4-pill floating bottom/top bar, double-buffered cropped pill blur & Solar Outline icons** (`Working`) — `FloatingPillBar.kt`, `GlassBackdropState.kt`, `GlassSurface.kt`, `MainActivity.kt`: borderless frosted pills with guaranteed 66–78% tint + 92% solid fallback, 1/8 cropped pill `RenderEffect` blur, Solar `OUTLINE_ADD`, `OUTLINE_TABS`, `OUTLINE_MENU_VERTICAL`, perimeter comet, and swipe gestures.
 - [x] **Frosted Command Sheet (4x2 tiles + 6-button dock)** (`Working`) — `CommandSheet.kt:73-560`: borderless glass sheet, copy-link header, shield chip, 4x2 Solar BoldDuotone tiles, 64dp Solar Linear dock, spring open & velocity drag dismiss.
 - [x] **Frosted Omnibox overlay** (`Working`) — `OmniboxOverlay.kt:63-276`: search engine pill, URL/search input, toggleable history suggestions.
 - [x] **Start page & onboarding** (`Working`, `unverified on device`) — `SecondaryScreens.kt` `StartPage`/`OnboardingScreen`: theme-tinted logo, greeting, search field, 8 shortcuts (bookmarks + recent history, one per host), 3 recently-closed rows, private-tab notice, extensions chip; first launch opens the start page (per `newTabBehavior`); onboarding uBlock row shows Installing/Installed/Retry.

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.UrlParser
@@ -84,6 +85,8 @@ fun FloatingPillBar(
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
     backdropSnapshot: android.graphics.Bitmap? = null,
+    backdropState: GlassBlurState = GlassBlurState.READY,
+    isCroppedBackdrop: Boolean = false,
     glassEnabled: Boolean,
     glassIntensity: Float = 0.78f,
     onOpenTabSwitcher: () -> Unit,
@@ -110,6 +113,8 @@ fun FloatingPillBar(
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
             backdropSnapshot = backdropSnapshot,
+            backdropState = backdropState,
+            isCroppedBackdrop = isCroppedBackdrop,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedCombinedClickable(
@@ -294,6 +299,8 @@ fun FloatingPillBar(
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
             backdropSnapshot = backdropSnapshot,
+            backdropState = backdropState,
+            isCroppedBackdrop = isCroppedBackdrop,
             blurRadius = 40.dp,
             elevated = true,
             innerModifier = Modifier
@@ -371,6 +378,8 @@ fun FloatingPillBar(
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
             backdropSnapshot = backdropSnapshot,
+            backdropState = backdropState,
+            isCroppedBackdrop = isCroppedBackdrop,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedCombinedClickable(
@@ -408,6 +417,8 @@ fun FloatingPillBar(
             shape = CircleShape,
             hasHazeSource = hasHazeSource,
             backdropSnapshot = backdropSnapshot,
+            backdropState = backdropState,
+            isCroppedBackdrop = isCroppedBackdrop,
             blurRadius = 38.dp,
             elevated = true,
             innerModifier = Modifier.etchedClickable(

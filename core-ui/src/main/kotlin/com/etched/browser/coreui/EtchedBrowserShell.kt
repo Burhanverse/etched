@@ -75,6 +75,7 @@ import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
@@ -152,7 +153,9 @@ fun EtchedBrowserShell(
     @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
     overlaySnapshot: Bitmap?,
     pillBackdropSnapshot: Bitmap? = null,
+    pillBackdropState: GlassBlurState = GlassBlurState.READY,
     overlayBackdropArgb: Int? = null,
+    glassDebugLines: List<String> = emptyList(),
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -376,6 +379,8 @@ fun EtchedBrowserShell(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
                     backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    backdropState = pillBackdropState,
+                    isCroppedBackdrop = true,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     shape = RoundedCornerShape(20.dp),
@@ -415,6 +420,8 @@ fun EtchedBrowserShell(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
                     backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    backdropState = pillBackdropState,
+                    isCroppedBackdrop = true,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenTabSwitcher = {
@@ -457,8 +464,15 @@ fun EtchedBrowserShell(
                         .statusBarsPadding()
                         .padding(top = if (isTopToolbar) 72.dp else 8.dp, end = 12.dp),
                 ) {
+                    val debugText = buildString {
+                        append("Tabs: ${tabs.size} · SurfaceView · ${usedMb}MB")
+                        glassDebugLines.forEach { line ->
+                            append('\n')
+                            append(line)
+                        }
+                    }
                     Text(
-                        text = "Tabs: ${tabs.size} · SurfaceView · ${usedMb}MB",
+                        text = debugText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

@@ -3,12 +3,16 @@
 
 package com.etched.browser.coreui.theme
 
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.widget.ImageView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,8 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -41,26 +43,71 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
-import kotlin.math.roundToInt
+
+/**
+ * Hardware-accelerated ImageView that applies GPU [RenderEffect] blur only while attached
+ * and re-applies it on re-attach and configuration changes, while guarding against recycled bitmaps.
+ */
+private class GlassBackdropImageView(context: Context) : ImageView(context) {
+    private var blurRadiusPx: Float = 0f
+    private var currentBitmap: Bitmap? = null
+
+    init {
+        scaleType = ScaleType.CENTER_CROP
+        isClickable = false
+        isFocusable = false
+    }
+
+    fun update(bitmap: Bitmap?, radiusPx: Float) {
+        val safeBmp = if (bitmap != null && !bitmap.isRecycled) bitmap else null
+        if (currentBitmap !== safeBmp) {
+            currentBitmap = safeBmp
+            setImageBitmap(safeBmp)
+        }
+        if (blurRadiusPx != radiusPx) {
+            blurRadiusPx = radiusPx
+            applyBlurEffect()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyBlurEffect()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        applyBlurEffect()
+    }
+
+    private fun applyBlurEffect() {
+        if (!isAttachedToWindow) return
+        val r = blurRadiusPx
+        setRenderEffect(
+            if (r > 0.5f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)
+            else null,
+        )
+    }
+}
 
 /**
  * Draws a soft outer drop shadow with the shape interior clipped out (`ClipOp.Difference`),
@@ -93,10 +140,9 @@ fun Modifier.etchedSoftShadow(
                 )
                 nativeShadowPath.addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
             }
-            is androidx.compose.ui.graphics.Outline.Rectangle -> {
-                nativeShadowPath.addRect(rect, android.graphics.Path.Direction.CW)
-            }
-            is androidx.compose.ui.graphics.Outline.Generic -> {
+            is androidx.compose.ui.graphics.Outline.Rectangle,
+            is androidx.compose.ui.graphics.Outline.Generic,
+            -> {
                 nativeShadowPath.addRect(rect, android.graphics.Path.Direction.CW)
             }
         }
@@ -120,10 +166,9 @@ fun Modifier.etchedSoftShadow(
 }
 
 /**
- * Smart-Launcher-style high-frost glass surface (36dp–40dp blur, micro-grain noise,
- * accent-harmonized translucent tint, soft outer shadow, and subtle internal frost sheen)
- * with automatic solid fallback when Classic mode, battery saver, or reduce-transparency
- * is active (RULE-05).
+ * Smart-Launcher-style high-frost glass surface (borderless, soft outer shadow,
+ * guaranteed base tint 66-78% + 92% solid `surfaceContainerHigh` fallback whenever blur
+ * is unavailable, pending, failed, or stale) so no surface can ever render transparent.
  */
 @Composable
 fun GlassSurface(
@@ -137,27 +182,36 @@ fun GlassSurface(
     @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
     tintOverride: Color? = null,
     backdropSnapshot: Bitmap? = null,
+    backdropState: GlassBlurState = GlassBlurState.READY,
+    isCroppedBackdrop: Boolean = false,
     innerModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val reduceTransparency = remember(glassEnabled) {
+    val reduceTransparency = remember(glassEnabled, configuration.uiMode, EtchedThemeTokens.roles) {
         !glassEnabled || isReduceTransparencyOrPowerSave(context)
     }
     val allowHazeBlur = !reduceTransparency && hazeState != null && hasHazeSource
-    val hasValidSnapshot = backdropSnapshot != null && !backdropSnapshot.isRecycled
+    val hasValidSnapshot = backdropSnapshot != null &&
+        !backdropSnapshot.isRecycled &&
+        backdropState != GlassBlurState.FAILED
     val allowSnapshotBlur = !reduceTransparency && !allowHazeBlur && hasValidSnapshot
 
     val tokens = EtchedThemeTokens.colors
     val scheme = MaterialTheme.colorScheme
-    val tintColor = tokens.glassTint
+    val clampedBaseAlpha = glassIntensity.coerceIn(0.66f, 0.78f)
+    val effectiveTint = (tintOverride ?: tokens.glassTint).let {
+        it.copy(alpha = it.alpha.coerceIn(0.66f, 0.92f))
+    }
     val fallbackBg = scheme.surfaceContainerHigh
+    val solidFallbackColor = if (glassEnabled) fallbackBg.copy(alpha = 0.92f) else fallbackBg
     val sheenBrush = remember(scheme.surface, tokens.isDark) {
         Brush.verticalGradient(
             colors = listOf(
-                scheme.surface.copy(alpha = if (tokens.isDark) 0.10f else 0.28f),
+                scheme.surface.copy(alpha = if (tokens.isDark) 0.10f else 0.24f),
                 Color.Transparent,
             ),
         )
@@ -174,12 +228,18 @@ fun GlassSurface(
     var posInRoot by remember { mutableStateOf(Offset.Zero) }
     val rootView = LocalView.current
     val density = LocalDensity.current
+    val blurPx = with(density) { 22.dp.toPx() }
+    val snapshotFadeAlpha by animateFloatAsState(
+        targetValue = if (allowSnapshotBlur) 1f else 0f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
+        label = "glassSnapshotFade",
+    )
 
     Box(
         modifier = modifier
             .then(shadowMod)
             .onGloballyPositioned { coords ->
-                if (allowSnapshotBlur) {
+                if (allowSnapshotBlur && !isCroppedBackdrop) {
                     posInRoot = coords.positionInRoot()
                 }
             }
@@ -187,71 +247,70 @@ fun GlassSurface(
     ) {
         when {
             allowHazeBlur && hazeState != null -> {
-                val effectiveTint = tintOverride ?: tintColor.copy(
-                    alpha = (glassIntensity - 0.06f).coerceIn(0.58f, 0.72f),
-                )
-                val tintBase = effectiveTint.copy(alpha = 1f)
+                val baseFill = effectiveTint.copy(alpha = clampedBaseAlpha)
+                val tintBase = baseFill.copy(alpha = 1f)
+                // Always paint base tint underneath so a detached Haze source never leaves transparent glass.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
+                        .background(baseFill)
                         .hazeEffect(
                             state = hazeState,
                             style = HazeStyle(
                                 backgroundColor = tintBase,
-                                tint = HazeTint(effectiveTint),
+                                tint = HazeTint(baseFill),
                                 blurRadius = blurRadius,
                                 noiseFactor = 0.16f,
-                                fallbackTint = HazeTint(fallbackBg),
+                                fallbackTint = HazeTint(solidFallbackColor),
                             ),
                         )
                         .background(sheenBrush),
                 )
             }
             allowSnapshotBlur && backdropSnapshot != null -> {
-                val effectiveTint = tintOverride ?: tintColor.copy(
-                    alpha = (glassIntensity - 0.04f).coerceIn(0.60f, 0.74f),
-                )
-                val imageBitmap = remember(backdropSnapshot) {
-                    backdropSnapshot.asImageBitmap()
-                }
-                val statusTopPx = WindowInsets.statusBars.getTop(density)
-                val rootW = rootView.width.coerceAtLeast(1)
-                val geckoH = (rootView.height - statusTopPx).coerceAtLeast(1)
-                val rootWDp = with(density) { rootW.toDp() }
-                val geckoHDp = with(density) { geckoH.toDp() }
+                // Solid fallback underneath; blurred GPU RenderEffect backdrop fades in over it,
+                // topped by the guaranteed 66-78% base tint.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .wrapContentSize(align = Alignment.TopStart, unbounded = true),
-                ) {
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        .background(solidFallbackColor),
+                )
+                if (isCroppedBackdrop) {
+                    AndroidView(
+                        factory = { ctx -> GlassBackdropImageView(ctx) },
+                        update = { view -> view.update(backdropSnapshot, blurPx) },
                         modifier = Modifier
-                            .size(width = rootWDp, height = geckoHDp)
-                            .graphicsLayer {
-                                translationX = -posInRoot.x
-                                translationY = -(posInRoot.y - statusTopPx)
-                            }
-                            .blur(radius = 22.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                            .matchParentSize()
+                            .graphicsLayer { alpha = snapshotFadeAlpha },
                     )
+                } else {
+                    val statusTopPx = WindowInsets.statusBars.getTop(density)
+                    val rootW = rootView.width.coerceAtLeast(1)
+                    val geckoH = (rootView.height - statusTopPx).coerceAtLeast(1)
+                    val rootWDp = with(density) { rootW.toDp() }
+                    val geckoHDp = with(density) { geckoH.toDp() }
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .wrapContentSize(align = Alignment.TopStart, unbounded = true),
+                    ) {
+                        AndroidView(
+                            factory = { ctx -> GlassBackdropImageView(ctx) },
+                            update = { view -> view.update(backdropSnapshot, blurPx) },
+                            modifier = Modifier
+                                .size(width = rootWDp, height = geckoHDp)
+                                .graphicsLayer {
+                                    alpha = snapshotFadeAlpha
+                                    translationX = -posInRoot.x
+                                    translationY = -(posInRoot.y - statusTopPx)
+                                },
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(effectiveTint)
-                        .background(sheenBrush),
-                )
-            }
-            glassEnabled -> {
-                val effectiveTint = tintOverride ?: tintColor.copy(
-                    alpha = (glassIntensity + 0.14f).coerceIn(0.84f, 0.92f),
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(effectiveTint)
+                        .background(effectiveTint.copy(alpha = clampedBaseAlpha))
                         .background(sheenBrush),
                 )
             }
@@ -259,7 +318,8 @@ fun GlassSurface(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(fallbackBg),
+                        .background(solidFallbackColor)
+                        .then(if (glassEnabled) Modifier.background(sheenBrush) else Modifier),
                 )
             }
         }
@@ -274,8 +334,7 @@ fun GlassSurface(
 
 /**
  * Full-screen accent-harmonized multi-orb ambient mesh acting as a Haze source behind
- * Settings, Extensions, StartPage, SitePanel, ClearData, and Onboarding so every
- * card and button exhibits real Smart-Launcher frosted glass depth.
+ * Settings, Extensions, StartPage, SitePanel, ClearData, and Onboarding.
  */
 @Composable
 fun EtchedAmbientBackdrop(
@@ -326,9 +385,9 @@ fun EtchedAmbientBackdrop(
 }
 
 /**
- * Renders the 1/4-scale captured GeckoView snapshot bitmap inside a `HazeState` source
- * for fullscreen overlays (`OmniboxOverlay`, `TabSwitcherScreen`), applying 24dp GPU
- * RenderEffect blur + scrim so cards on top get genuine Smart-Launcher frosted depth.
+ * Renders the downscaled captured GeckoView snapshot bitmap inside a `HazeState` source
+ * for fullscreen overlays (`OmniboxOverlay`, `TabSwitcherScreen`), applying GPU
+ * RenderEffect blur + scrim over a guaranteed non-transparent fallback.
  */
 @Composable
 fun SnapshotBlurBackdrop(
@@ -340,16 +399,16 @@ fun SnapshotBlurBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val allowBlur = remember(glassEnabled) {
+    val allowBlur = remember(glassEnabled, configuration.uiMode, EtchedThemeTokens.roles) {
         glassEnabled && !isReduceTransparencyOrPowerSave(context)
     }
     val hasSnapshot = snapshot != null && !snapshot.isRecycled && allowBlur
-    val imageBitmap = remember(snapshot) {
-        if (snapshot != null && !snapshot.isRecycled) snapshot.asImageBitmap() else null
-    }
+    val density = LocalDensity.current
+    val blurPx = with(density) { 24.dp.toPx() }
     val backdropAlphaState = animateFloatAsState(
-        targetValue = if (hasSnapshot && imageBitmap != null) 1f else 0f,
+        targetValue = if (hasSnapshot) 1f else 0f,
         animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
         label = "snapshotBlurFade",
     )
@@ -368,30 +427,20 @@ fun SnapshotBlurBackdrop(
             .fillMaxSize()
             .then(if (hazeState != null && allowBlur) Modifier.hazeSource(hazeState) else Modifier),
     ) {
-        if (imageBitmap != null && allowBlur) {
-            Box(
+        if (blurFullScreen && allowBlur) {
+            EtchedAmbientBackdrop(hazeState = null)
+        }
+        if (hasSnapshot && snapshot != null) {
+            AndroidView(
+                factory = { ctx -> GlassBackdropImageView(ctx) },
+                update = { view ->
+                    view.update(snapshot, if (blurFullScreen) blurPx else 0f)
+                },
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .graphicsLayer { alpha = backdropAlphaState.value },
-            ) {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .then(
-                            if (blurFullScreen) {
-                                Modifier.blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
-            }
-        } else if (blurFullScreen && allowBlur) {
-            EtchedAmbientBackdrop(hazeState = null)
+            )
         }
         if (blurFullScreen) {
             val effectiveScrim = scrimAlpha ?: if (EtchedThemeTokens.colors.isDark) 0.44f else 0.36f
