@@ -3,10 +3,15 @@
 
 package com.etched.browser.coreui
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.blur
 import androidx.compose.animation.fadeIn
@@ -17,11 +22,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -31,28 +40,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.ImmersiveScrollingMode
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.components.CastRouteSheet
+import com.etched.browser.coreui.components.PillAutoHideController
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
@@ -156,6 +177,8 @@ fun EtchedBrowserShell(
     pillBackdropState: GlassBlurState = GlassBlurState.READY,
     overlayBackdropArgb: Int? = null,
     glassDebugLines: List<String> = emptyList(),
+    activeScrollY: Int = 0,
+    onRevealPillRequest: () -> Unit = {},
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -244,6 +267,80 @@ fun EtchedBrowserShell(
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
     val hideChrome = isInPipMode || isFullscreen
+    val density = LocalDensity.current
+    val hideThresholdPx = with(density) { 24.dp.toPx() }
+    val revealThresholdPx = with(density) { 12.dp.toPx() }
+    val autoHideController = remember(hideThresholdPx, revealThresholdPx) {
+        PillAutoHideController(hideThresholdPx = hideThresholdPx, revealThresholdPx = revealThresholdPx)
+    }
+    var pillHidden by remember { mutableStateOf(false) }
+    var pillHeightPx by remember { mutableIntStateOf(0) }
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val autoHideEnabled = settings.immersiveScrolling != ImmersiveScrollingMode.OFF && !isStartPage
+    val pillHideBlocked = hideChrome ||
+        overlay != EtchedOverlay.NONE ||
+        imeVisible ||
+        activePopupTitle != null ||
+        showCastSheet ||
+        activeLinkPeek != null ||
+        pendingSitePermissionPrompt != null ||
+        pendingExtensionPrompt != null ||
+        pendingDownloadFileName != null
+
+    LaunchedEffect(selectedTabId, currentState.isLoading) {
+        if (currentState.isLoading) {
+            autoHideController.reveal()
+            pillHidden = false
+        }
+    }
+    LaunchedEffect(selectedTabId) {
+        autoHideController.resetForTabOrNavigation()
+        pillHidden = false
+    }
+    LaunchedEffect(activeScrollY, autoHideEnabled, pillHideBlocked) {
+        val nextHidden = autoHideController.onScrollY(
+            newScrollY = activeScrollY,
+            enabled = autoHideEnabled,
+            blockedByUi = pillHideBlocked,
+        )
+        if (pillHidden != nextHidden) {
+            if (!nextHidden) onRevealPillRequest()
+            pillHidden = nextHidden
+        }
+    }
+
+    val pillHiddenFraction by animateFloatAsState(
+        targetValue = if (pillHidden) 1f else 0f,
+        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
+        label = "pillAutoHide",
+    )
+
+    val hostView = LocalView.current
+    val hideSystemBars = !hideChrome &&
+        overlay == EtchedOverlay.NONE &&
+        settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS &&
+        pillHidden
+    DisposableEffect(hideSystemBars, hostView) {
+        val window = generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>()
+            .firstOrNull()
+            ?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+        if (controller != null) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hideSystemBars) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (hideSystemBars) {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     // Pre-warm overlay icon drawables on the first idle frame after launch
     val prewarmContext = LocalContext.current
@@ -409,48 +506,99 @@ fun EtchedBrowserShell(
 
             // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
             if (!hideChrome && overlay == EtchedOverlay.NONE) {
-                FloatingPillBar(
-                    url = currentState.url,
-                    tabCount = activeTabs.size,
-                    isSecure = currentState.isSecure,
-                    isLoading = currentState.isLoading,
-                    progress = currentState.progress,
-                    isPrivate = currentState.isPrivate,
-                    searchEngineName = resolvedSearchEngine.name,
-                    hazeState = if (isStartPage) pillHaze else null,
-                    hasHazeSource = isStartPage,
-                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                    backdropState = pillBackdropState,
-                    isCroppedBackdrop = true,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onOpenTabSwitcher = {
-                        switcherInitialArchive = false
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.TAB_SWITCHER
-                    },
-                    onLongPressTabs = { onReopenClosed(null) },
-                    onOpenOmnibox = {
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.OMNIBOX
-                    },
-                    onOpenMenu = {
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.MENU
-                    },
-                    onNewTab = { onNewTab(currentState.isPrivate) },
-                    onSwipeTab = { delta ->
-                        if (activeTabs.size > 1) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val idx = activeTabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
-                            val next = (idx + delta + activeTabs.size) % activeTabs.size
-                            onSelectTab(activeTabs[next].id)
-                        }
-                    },
-                    modifier = Modifier
-                        .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
-                        .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier),
-                )
+                // Fade status bar scrim when scrolled down in immersive mode
+                if (!isTopToolbar && !isStartPage) {
+                    val statusTopH = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+                    if (statusTopH > 0.dp) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(statusTopH)
+                                .graphicsLayer { alpha = (1f - pillHiddenFraction).coerceIn(0f, 1f) }
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)),
+                        )
+                    }
+                }
+                val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
+                val slideBasePx = (pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
+                    bottomInsetPx +
+                    with(density) { 16.dp.toPx() }
+                val pillSlideY = if (isTopToolbar) -slideBasePx * pillHiddenFraction else slideBasePx * pillHiddenFraction
+                val pillAlpha = (1f - pillHiddenFraction).coerceIn(0f, 1f)
+                val pillAnimating = pillHiddenFraction in 0.01f..0.99f
+
+                if (pillHiddenFraction < 0.99f) {
+                    FloatingPillBar(
+                        url = currentState.url,
+                        tabCount = activeTabs.size,
+                        isSecure = currentState.isSecure,
+                        isLoading = currentState.isLoading,
+                        progress = currentState.progress,
+                        isPrivate = currentState.isPrivate,
+                        searchEngineName = resolvedSearchEngine.name,
+                        hazeState = if (isStartPage) pillHaze else null,
+                        hasHazeSource = isStartPage,
+                        backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                        backdropState = pillBackdropState,
+                        isCroppedBackdrop = true,
+                        glassEnabled = settings.glassEnabled,
+                        glassIntensity = settings.glassIntensity,
+                        onOpenTabSwitcher = {
+                            switcherInitialArchive = false
+                            onCaptureOverlaySnapshot()
+                            overlay = EtchedOverlay.TAB_SWITCHER
+                        },
+                        onLongPressTabs = { onReopenClosed(null) },
+                        onOpenOmnibox = {
+                            onCaptureOverlaySnapshot()
+                            overlay = EtchedOverlay.OMNIBOX
+                        },
+                        onOpenMenu = {
+                            onCaptureOverlaySnapshot()
+                            overlay = EtchedOverlay.MENU
+                        },
+                        onNewTab = { onNewTab(currentState.isPrivate) },
+                        onSwipeTab = { delta ->
+                            if (activeTabs.size > 1) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val idx = activeTabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
+                                val next = (idx + delta + activeTabs.size) % activeTabs.size
+                                onSelectTab(activeTabs[next].id)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
+                            .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier)
+                            .onSizeChanged { pillHeightPx = it.height }
+                            .graphicsLayer {
+                                translationY = pillSlideY
+                                alpha = pillAlpha
+                                compositingStrategy = if (pillAnimating) {
+                                    CompositingStrategy.Offscreen
+                                } else {
+                                    CompositingStrategy.Auto
+                                }
+                            },
+                    )
+                } else {
+                    // Invisible edge-tap target (56dp) to reveal the hidden pill
+                    Box(
+                        modifier = Modifier
+                            .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    autoHideController.reveal()
+                                    onRevealPillRequest()
+                                    pillHidden = false
+                                },
+                            ),
+                    )
+                }
             }
 
             if (!hideChrome && settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {

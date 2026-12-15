@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.ImmersiveScrollingMode
 import com.etched.browser.browser.NewTabBehavior
 import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
@@ -108,6 +109,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
     SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
+    SearchableSetting("immersive_scroll", "Immersive Scrolling", "auto hide pill scroll fullscreen bars", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.immersiveScrolling.label }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
     SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules hosts github remote subscription list", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & remote hosts" }),
@@ -780,6 +782,16 @@ private fun AppearancePage(
                 options = listOf(ToolbarPosition.BOTTOM to "Bottom", ToolbarPosition.TOP to "Top"),
                 selected = settings.toolbarPosition,
                 onSelect = { pos -> onUpdateSettings { it.copy(toolbarPosition = pos) } },
+            )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "immersive_scroll") {
+            SettingsSectionHeader("Immersive Scrolling")
+            Spacer(Modifier.height(10.dp))
+            SettingsSegmentedChips(
+                options = ImmersiveScrollingMode.entries.map { it to it.label },
+                selected = settings.immersiveScrolling,
+                onSelect = { mode -> onUpdateSettings { it.copy(immersiveScrolling = mode) } },
             )
         }
     }

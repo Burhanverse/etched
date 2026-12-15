@@ -385,6 +385,7 @@ class GeckoEngine(
     }
 
     var onViewportTouchUp: (() -> Unit)? = null
+    var onActiveScrollChanged: ((scrollX: Int, scrollY: Int) -> Unit)? = null
 
     fun createMainView(context: Context): android.view.View {
         val view = GeckoView(context)
@@ -592,6 +593,11 @@ class GeckoEngine(
                 _blockedRequests.value = _blockedRequests.value - changedTabId
                 liveSessions.firstOrNull { it.tabId == changedTabId }?.let { wrapper ->
                     wrapper.session.settings.useTrackingProtection = shouldEnableTrackingProtection(newHost)
+                }
+            },
+            onScrollChangedCallback = { scrollTabId, sx, sy ->
+                if (activeSession?.tabId == scrollTabId) {
+                    onActiveScrollChanged?.invoke(sx, sy)
                 }
             },
             onMediaEvent = { session, updater ->
@@ -967,6 +973,7 @@ private class GeckoSessionWrapper(
     private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
+    private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
     private val onMediaDeactivated: (MediaSession) -> Unit = {},
     private val onFullscreenChanged: (Boolean) -> Unit = {},
@@ -979,6 +986,9 @@ private class GeckoSessionWrapper(
     private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
     private var isClosed = false
+
+    var currentScrollY: Int = 0
+        private set
 
     val currentHost: String
         get() = UrlParser.displayHost(lastUrl).lowercase().removePrefix("www.")
@@ -1080,6 +1090,13 @@ private class GeckoSessionWrapper(
                         linkText = element.linkText,
                     ),
                 )
+            }
+        }
+
+        session.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                currentScrollY = scrollY
+                onScrollChangedCallback(tabId, scrollX, scrollY)
             }
         }
 
