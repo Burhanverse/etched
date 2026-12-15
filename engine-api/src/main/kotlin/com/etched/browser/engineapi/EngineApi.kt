@@ -43,6 +43,11 @@ interface EngineSessionListener {
 
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
 
+    /** Unified download pipeline entry; default preserves the legacy forwarding contract. */
+    fun onExternalDownload(request: ExternalDownloadRequest) {
+        onDownloadRequested(request.url, request.filename, request.totalBytes)
+    }
+
     fun onLinkLongPress(request: LinkPeekRequest) {}
 }
 
@@ -167,4 +172,7 @@ interface BrowserEngine {
 
     /** Toggle reader view on the active tab (built-in extension). Reload restores the page. */
     fun toggleReaderMode() {}
+
+    /** True while an inline (blob:/data:) response body is being drained for [tabId]; such sessions must not be evicted. */
+    fun hasActiveInlineDrain(tabId: String): Boolean = false
 }

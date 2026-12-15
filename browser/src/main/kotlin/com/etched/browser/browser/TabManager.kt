@@ -35,6 +35,8 @@ class TabManager(
     private val onVisitRecorded: (url: String, title: String) -> Unit = { _, _ -> },
     private val onDownload: (url: String, fileName: String, bytes: Long) -> Unit = { _, _, _ -> },
     private val onLinkLongPressCallback: (LinkPeekRequest) -> Unit = {},
+    private val onExternalDownloadCallback: (com.etched.browser.engineapi.ExternalDownloadRequest) -> Unit = {},
+    private val onTabClosedForDownloads: (String) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -186,6 +188,7 @@ class TabManager(
      * Tier 1 close: detaches session and holds it in pendingClose for ~6 s with Undo.
      */
     fun closeTab(tabId: String) {
+        onTabClosedForDownloads(tabId)
         val list = _tabs.value
         val rec = list.firstOrNull { it.id == tabId } ?: return
         val remaining = list.filterNot { it.id == tabId }
@@ -312,7 +315,8 @@ class TabManager(
         val cutoff = System.currentTimeMillis() - hours * 3_600_000L
         val selected = _selectedTabId.value
         val toArchive = _tabs.value.filter {
-            !it.isPrivate && !it.pinned && it.id != selected && it.lastActiveEpochMs in 1 until cutoff
+            !it.isPrivate && !it.pinned && it.id != selected && it.lastActiveEpochMs in 1 until cutoff &&
+                !engine.hasActiveInlineDrain(it.id)
         }
         if (toArchive.isEmpty()) return
 
@@ -410,6 +414,10 @@ class TabManager(
 
     override fun onDownloadRequested(url: String, fileName: String, totalBytes: Long) {
         onDownload(url, fileName, totalBytes)
+    }
+
+    override fun onExternalDownload(request: com.etched.browser.engineapi.ExternalDownloadRequest) {
+        mainHandler.post { onExternalDownloadCallback(request) }
     }
 
     override fun onLinkLongPress(request: LinkPeekRequest) {

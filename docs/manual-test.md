@@ -78,3 +78,22 @@ Run on physical **Android 14 (`<= API 34` explicit `onUserLeaveHint` entry)** an
 | **Return & rotation** | Exit in-app PiP and system PiP back to full tab (`yt3_return.png` verified) -> layout insets & frosted glass restore within 2s deadline; test landscape rotation while in PiP | `[ ]` | `[ ]` |
 | **Lock screen & notification controls** | Screen lock shows bounded sanitized title/origin, Play/Pause/Stop/Next/Seek (finite VOD only); `cmd media_session dispatch pause/play` verified; test physical lockscreen media card & stale-owner rejection | `[ ]` | `[ ]` |
 | **Task swipe-away** | While background audio or PiP is active, swipe Etched away in Recents -> notification (`id=4102`) clears, service stops (`onTaskRemoved` + explicit `NotificationManager.cancel`), and `EtchedMedia` session clears | `[ ]` | `[x]` |
+
+## Native Downloads (`feat/downloads`, unverified on device unless noted)
+1. **Normal file:** Download a plain HTTP(S) file with Ask-each-time on → glass confirm sheet (editable name, size, host) → Download → pill progress bar → row progress/speed/ETA → completion snackbar with Open → file opens. Repeat with auto-start on → no sheet.
+2. **Large file (segmented):** Download a >64MB file from a range-capable server → parallel parts progress, pause/resume mid-transfer, file integrity matches (hash).
+3. **blob: / data:** Trigger a `blob:` download (e.g. a site generating a file client-side) and a `data:` URI download → confirm sheet appears only after drain; saved file content is correct.
+4. **POST download:** Submit a form that POSTs and returns a file → confirm sheet + correct file (known limitation: `WebResponse` exposes no method in GV 162, so POST-only endpoints that reject GET may fail visibly — record result here).
+5. **PDF attachment:** Open a PDF served as `Content-Disposition: attachment` → download flow fires instead of inline render (`open_pdf_attachments_inline=false`).
+6. **Auth/cookie-protected file:** Download from a site requiring login cookies → succeeds in a normal tab; repeat in a private tab (private cookie jar) → succeeds while private.
+7. **Private tab:** Download in a private tab → no row in Downloads after closing the private tab, notification shows only "Downloading file" (no filename/host), no `etched_downloads.db` entry, prefs/DB contain no cookies.
+8. **Pause/resume:** Pause mid-download (row + notification action) → Resume → completes; Cancel → partial pending file is gone from Downloads and storage.
+9. **Airplane-mode drop:** Enable airplane mode mid-download → row pauses/offline-wait or retries; disable → transfer resumes (segmented) or retries.
+10. **Kill app mid-download:** Force-stop Etched during a large segmented download → relaunch → Downloads page shows the item; it resumes from checkpoints (non-private) and completes byte-identical.
+11. **Close tab mid-download:** Close the originating tab mid-transfer → transfer is cancelled/failed-interrupted; segmented HTTP downloads already started are not silently orphaned (explicit close only).
+12. **Tab eviction:** With many tabs, trigger a slow blob: download and switch away for a long idle period → session is not evicted mid-drain; file still confirms.
+13. **Duplicate file:** Download the same filename twice → duplicate glass sheet (Open existing / Download again → `name (1).ext` / Cancel); drained temp is cleaned on Cancel.
+14. **APK:** Download an `.apk` → tap Open → system package installer appears (no auto-install); cancel installer → file remains in Downloads.
+15. **Server without ranges:** Download a large file from a server returning 200 (no `Accept-Ranges`) → single-stream fallback completes; truncated-body servers fail visibly without publishing a partial.
+16. **Android 14 (API 34) & 15+ (API 35/36):** On API 34+ the user-initiated data-transfer job is scheduled for long segmented downloads; on API 35+ foreground-service `onTimeout` pauses transfers without a crash (check logcat for `pauseAllForTimeout` path). `POST_NOTIFICATIONS` is requested only on the first download.
+17. **Cold start:** Launch Etched fresh → no download DB file created, no notification channel, no FGS until the first download or Downloads page open.

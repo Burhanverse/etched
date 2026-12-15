@@ -80,6 +80,7 @@ fun FloatingPillBar(
     isSecure: Boolean,
     isLoading: Boolean,
     @Suppress("UNUSED_PARAMETER") progress: Int,
+    downloadProgress: Float? = null,
     isPrivate: Boolean,
     searchEngineName: String = "DuckDuckGo",
     hazeState: HazeState?,
@@ -367,6 +368,23 @@ fun FloatingPillBar(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+        // Thin download progress hugging the pill bottom (transform only; no relayout,
+        // no haze/tint disturbance). Null when no transfer is active.
+        if (downloadProgress != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .graphicsLayer {
+                        scaleX = downloadProgress.coerceIn(0f, 1f)
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    },
+            )
         }
         }
 

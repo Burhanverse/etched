@@ -9,6 +9,7 @@ Run `bash scripts/guard/check-all.sh` before every commit.
 - `ui-consistency` — Compose UI, theme roles, frosted glass, Solar icons, motion, a11y
 - `glass-overlays` — dialogs, sheets, anchored menus, snackbars, tooltips, GeckoView prompts
 - `media-pip` — fullscreen video, PiP, in-app mini-player, `MediaPlaybackService`, `etched_media`
+- `downloads` — native download manager, Gecko routing/drain, services, notifications, Downloads UI
 - `perf-guard` — startup, scrolling, hot paths, blur, `perf.sh` / `gfxinfo`
 - `geckoview-api-check` — before using/changing any `org.mozilla.geckoview` API
 - `repo-structure` — adding modules, packages, registries, or moving files

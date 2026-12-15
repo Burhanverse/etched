@@ -130,6 +130,10 @@ data class LinkPeekRequest(
     val url: String,
     val title: String? = null,
     val linkText: String? = null,
+    /** Image src for long-pressed images (ContextElement.srcUri); null for plain links. */
+    val imageUri: String? = null,
+    /** Gecko ContextElement.type (TYPE_IMAGE = 2 in GV 162); 0 = unknown/link. */
+    val elementType: Int = 0,
 )
 
 enum class CookieBlockingPolicy(val label: String) {

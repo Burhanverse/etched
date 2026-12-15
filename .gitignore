@@ -16,6 +16,7 @@ local.properties
 captures/
 
 # IDE & OS
+.agent/orchestrator/*
 .idea/
 *.iml
 .DS_Store

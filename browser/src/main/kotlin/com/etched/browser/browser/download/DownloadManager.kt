@@ -1,0 +1,912 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from ClintGecko (c) jhaiian, GPL-3.0 — ClintDownloadManager / DownloadsQueue / DownloadLifecycle (dispatch)
+
+package com.etched.browser.browser.download
+
+import android.net.Uri
+import com.etched.browser.engineapi.DownloadFailure
+import com.etched.browser.engineapi.DownloadItem
+import com.etched.browser.engineapi.DownloadRequest
+import com.etched.browser.engineapi.DownloadRoute
+import com.etched.browser.engineapi.DownloadRouting
+import com.etched.browser.engineapi.DownloadStatus
+import com.etched.browser.engineapi.DownloadTransport
+import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.engineapi.DownloadWaitReason
+import com.etched.browser.engineapi.ExternalDownloadRequest
+import com.etched.browser.engineapi.FailureKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+data class DownloadManagerSettings(
+    val autoStart: Boolean = true,
+    val askEachTime: Boolean = false,
+    val unmeteredOnly: Boolean = true,
+    val globalSpeedLimitBytesPerSec: Long = 0L,
+    val maxRetries: Int = 5,
+    val manualParts: Int = 0, // 0 = auto
+) {
+    val needsConfirm: Boolean get() = askEachTime || !autoStart
+}
+
+interface DownloadItemStore {
+    fun loadAll(): List<DownloadItem>
+    fun upsert(item: DownloadItem)
+    fun delete(id: String)
+    fun clearFinished()
+}
+
+class InMemoryDownloadItemStore : DownloadItemStore {
+    private val rows = ConcurrentHashMap<String, DownloadItem>()
+    override fun loadAll(): List<DownloadItem> = rows.values.sortedByDescending { it.createdAt }
+    override fun upsert(item: DownloadItem) {
+        if (DownloadPrivacyPolicy.shouldPersist(item)) rows[item.id] = item
+    }
+    override fun delete(id: String) { rows.remove(id) }
+    override fun clearFinished() {
+        rows.values.filter { it.status in DownloadStatus.TERMINAL }.forEach { rows.remove(it.id) }
+    }
+}
+
+interface DownloadNotificationSink {
+    fun onItem(item: DownloadItem)
+    fun remove(id: String)
+    fun clearStale()
+}
+
+interface DownloadServiceController {
+    fun update(activeCount: Int, hasSegmented: Boolean)
+}
+
+data class NetworkState(val available: Boolean = true, val metered: Boolean = false)
+
+data class DuplicatePrompt(val request: ExternalDownloadRequest, val existingName: String, val existingUri: String?)
+
+/** Process-wide handle so services/receivers (declared in the app manifest) can reach the lazily-created manager. */
+object DownloadHub {
+    @Volatile var manager: DownloadManager? = null
+}
+
+/**
+ * Native download manager: one routing pipeline, queue, lifecycle dispatch,
+ * checkpointing (~1/sec), retry integration, privacy rules, lazy init.
+ * Created lazily on first download / Downloads page open — cold start untouched.
+ */
+class DownloadManager(
+    private val transportProvider: () -> DownloadTransport,
+    private val storage: MediaStoreDownloadStorage,
+    private val store: DownloadItemStore,
+    private val settingsProvider: () -> DownloadManagerSettings,
+    private val notificationSink: DownloadNotificationSink,
+    private val serviceController: DownloadServiceController,
+    private val networkProvider: () -> NetworkState = { NetworkState() },
+    private val onExtensionInstall: (String) -> Unit = {},
+    private val onDownloadCompleted: (DownloadItem) -> Unit = {},
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val itemsMutex = Any()
+    private val mutableItems = HashMap<String, DownloadItem>()
+    private val controls = ConcurrentHashMap<String, TransferControl>()
+    private val jobs = ConcurrentHashMap<String, Job>()
+    private val activeParts = ConcurrentHashMap<String, MutableList<PartRange>>()
+    private val generations = DownloadGenerations()
+    private val notificationQueue = DownloadNotificationQueue()
+    private val globalLimiter = SpeedLimiter()
+    private val hostLimiter = HostConnectionLimiter()
+    private val stallMonitor = DownloadStallMonitor()
+    private val samplers = ConcurrentHashMap<String, SpeedSampler>()
+    private val lastCheckpointMs = ConcurrentHashMap<String, Long>()
+
+    private val _downloads = MutableStateFlow<List<DownloadItem>>(emptyList())
+    val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
+
+    private val _pendingConfirm = MutableStateFlow<ExternalDownloadRequest?>(null)
+    val pendingConfirm: StateFlow<ExternalDownloadRequest?> = _pendingConfirm.asStateFlow()
+
+    private val _duplicatePrompt = MutableStateFlow<DuplicatePrompt?>(null)
+    val duplicatePrompt: StateFlow<DuplicatePrompt?> = _duplicatePrompt.asStateFlow()
+
+    @Volatile private var initialized = false
+
+    /** Lazy, idempotent init: orphan sweep, DB restore, stale-notification cleanup. Never called at cold start. */
+    fun ensureInitialized() {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            initialized = true
+        }
+        scope.launch {
+            storage.sweepStaleParts()
+            val restored = store.loadAll()
+            synchronized(itemsMutex) {
+                for (row in restored) {
+                    val resumed = when {
+                        row.status in DownloadStatus.TRANSFER_PHASE ||
+                            row.status == DownloadStatus.FINALIZING -> row.copy(
+                            status = DownloadStatus.QUEUED,
+                            failure = null,
+                            speedBytesPerSec = 0L,
+                        )
+                        else -> row
+                    }
+                    mutableItems[resumed.id] = resumed
+                }
+            }
+            publish()
+            notificationSink.clearStale()
+            // Restart-resume eligible rows are re-queued automatically.
+            restored.filter { it.status == DownloadStatus.QUEUED }
+                .forEach { item -> if (ResumeEligibility.canResume(item, sameProcess = false)) launchTransfer(item.id) }
+            updateService()
+        }
+    }
+
+    fun item(id: String): DownloadItem? = synchronized(itemsMutex) { mutableItems[id] }
+
+    fun openUriFor(item: DownloadItem): Uri? =
+        item.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    // ---- Routing (single pipeline) ----
+
+    fun handleExternal(request: ExternalDownloadRequest) {
+        ensureInitialized()
+        when (DownloadRouting.route(request)) {
+            DownloadRoute.EXTENSION_INSTALL -> {
+                deleteDrained(request)
+                onExtensionInstall(request.url)
+                return
+            }
+            DownloadRoute.IGNORE -> {
+                deleteDrained(request)
+                return
+            }
+            else -> Unit
+        }
+        // Duplicate check first (same destination/display name).
+        val filename = resolveFilename(request)
+        val existingNames = storage.existingDisplayNames() + synchronized(itemsMutex) {
+            mutableItems.values.filter { it.status == DownloadStatus.COMPLETE }.map { it.filename }
+        }
+        val duplicate = DuplicatePolicy.findDuplicate(filename, existingNames)
+        if (duplicate != null) {
+            _duplicatePrompt.value = DuplicatePrompt(
+                request = request,
+                existingName = duplicate,
+                existingUri = synchronized(itemsMutex) {
+                    mutableItems.values.firstOrNull {
+                        it.status == DownloadStatus.COMPLETE && it.filename.equals(duplicate, true)
+                    }?.contentUri
+                },
+            )
+            return
+        }
+        proceedAfterDuplicateCheck(request, filename)
+    }
+
+    private fun proceedAfterDuplicateCheck(request: ExternalDownloadRequest, filename: String) {
+        val settings = settingsProvider()
+        if (settings.needsConfirm) {
+            _pendingConfirm.value = request.copy(filename = filename)
+        } else {
+            startFromRequest(request, filename)
+        }
+    }
+
+    fun resolveDuplicate(action: DuplicateAction) {
+        val prompt = _duplicatePrompt.value ?: return
+        _duplicatePrompt.value = null
+        when (action) {
+            DuplicateAction.OPEN_EXISTING -> deleteDrained(prompt.request)
+            DuplicateAction.CANCEL -> deleteDrained(prompt.request)
+            DuplicateAction.DOWNLOAD_AGAIN -> {
+                val deduped = DownloadFilenameResolver.deduplicate(
+                    prompt.request.filename,
+                    storage.existingDisplayNames(),
+                )
+                proceedAfterDuplicateCheck(prompt.request, deduped)
+            }
+        }
+    }
+
+    fun confirmPending(filenameOverride: String? = null) {
+        val request = _pendingConfirm.value ?: return
+        _pendingConfirm.value = null
+        val name = DownloadFilenameResolver.sanitize(filenameOverride ?: request.filename)
+        val deduped = DownloadFilenameResolver.deduplicate(name, storage.existingDisplayNames())
+        startFromRequest(request, deduped)
+    }
+
+    fun cancelPending() {
+        val request = _pendingConfirm.value ?: return
+        _pendingConfirm.value = null
+        deleteDrained(request)
+    }
+
+    /** Manual URL entry from the Downloads page (no owning tab; non-private). */
+    fun enqueueManualUrl(url: String) {
+        ensureInitialized()
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        handleExternal(
+            ExternalDownloadRequest(
+                requestId = UUID.randomUUID().toString(),
+                tabId = "",
+                url = trimmed,
+                filename = DownloadFilenameResolver.resolve(trimmed, null, null),
+                source = com.etched.browser.engineapi.ExternalDownloadSource.CONTEXT_MENU,
+            )
+        )
+    }
+
+    private fun resolveFilename(request: ExternalDownloadRequest): String {
+        val cd = request.header("Content-Disposition")
+        val mime = request.mimeType ?: request.header("Content-Type")?.substringBefore(';')?.trim()
+        val sourceUrl = if (request.isHttp) request.url else ""
+        val fromCd = DownloadFilenameResolver.extractContentDispositionFilename(cd)
+        return when {
+            fromCd != null -> DownloadFilenameResolver.refineForMime(fromCd, mime)
+            request.filename.isNotBlank() && request.filename != "download" ->
+                DownloadFilenameResolver.resolve(sourceUrl.ifBlank { request.url }, cd, mime)
+            else -> DownloadFilenameResolver.resolve(sourceUrl, cd, mime)
+        }
+    }
+
+    private fun deleteDrained(request: ExternalDownloadRequest) {
+        request.drainedTempPath?.let { runCatching { File(it).delete() } }
+    }
+
+    // ---- Lifecycle operations ----
+
+    fun pause(id: String, reason: DownloadWaitReason = DownloadWaitReason.USER) {
+        val current = item(id) ?: return
+        controls[id]?.cancel()
+        jobs[id]?.cancel()
+        val paused = DownloadLifecycle.pause(current, reason) ?: current.copy(
+            status = DownloadStatus.PAUSED, waitReason = reason,
+        )
+        update(paused.copy(speedBytesPerSec = 0L))
+        checkpoint(paused.copy(speedBytesPerSec = 0L))
+        updateService()
+    }
+
+    fun resume(id: String) {
+        val current = item(id) ?: return
+        if (current.status in DownloadStatus.TERMINAL && current.status != DownloadStatus.FAILED) return
+        launchTransfer(id)
+    }
+
+    fun resumeWaiting() {
+        val network = networkProvider()
+        synchronized(itemsMutex) { mutableItems.values.toList() }
+            .filter { it.status == DownloadStatus.PAUSED && it.waitReason != DownloadWaitReason.USER }
+            .filter { DownloadLifecycle.waitIsOver(it, network.available, network.metered) }
+            .forEach { launchTransfer(it.id) }
+    }
+
+    fun cancel(id: String) {
+        val current = item(id) ?: return
+        controls[id]?.cancel()
+        jobs[id]?.cancel()
+        val cancelled = current.copy(
+            status = DownloadStatus.CANCELLED, waitReason = DownloadWaitReason.NONE,
+            speedBytesPerSec = 0L, generation = generations.next(id),
+        )
+        cleanupPartial(current)
+        activeParts.remove(id)
+        update(cancelled)
+        checkpoint(cancelled)
+        notificationSink.remove(id)
+        notificationQueue.clear(id)
+        updateService()
+    }
+
+    fun requeue(id: String) {
+        val current = item(id) ?: return
+        if (current.status == DownloadStatus.COMPLETE) return
+        cleanupPartial(current)
+        activeParts.remove(id)
+        val fresh = current.copy(
+            status = DownloadStatus.QUEUED, bytesDownloaded = 0L, retryAttempt = 0,
+            failure = null, partMap = null, completedPartsMask = 0L, partOffsets = "",
+            speedBytesPerSec = 0L, etag = null, lastModified = null,
+        )
+        update(fresh)
+        checkpoint(fresh)
+        launchTransfer(id)
+    }
+
+    fun delete(id: String) {
+        val current = item(id) ?: return
+        controls[id]?.cancel()
+        jobs[id]?.cancel()
+        cleanupPartial(current)
+        current.contentUri?.let { uriStr ->
+            runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri -> storage.delete(uri) }
+        }
+        activeParts.remove(id)
+        synchronized(itemsMutex) { mutableItems.remove(id) }
+        store.delete(id)
+        notificationSink.remove(id)
+        notificationQueue.clear(id)
+        publish()
+        updateService()
+    }
+
+    /** Rename a completed file in MediaStore (display name) and in-state. */
+    fun rename(id: String, newName: String) {
+        val current = item(id) ?: return
+        val sanitized = DownloadFilenameResolver.sanitize(newName)
+        current.contentUri?.let { uriStr ->
+            runCatching { Uri.parse(uriStr) }.getOrNull()?.let { storage.rename(it, sanitized) }
+        }
+        val renamed = current.copy(filename = sanitized)
+        update(renamed)
+        checkpoint(renamed)
+    }
+
+    fun setSpeedLimit(id: String, bytesPerSec: Long) {
+        val current = item(id) ?: return
+        update(current.copy(speedLimitBytesPerSec = bytesPerSec.coerceAtLeast(0L)))
+    }
+
+    fun setParts(id: String, parts: Int) {
+        val current = item(id) ?: return
+        update(current.copy(multithreadingParts = parts.coerceAtLeast(0)))
+    }
+
+    fun clearFinished() {
+        val finishedIds = synchronized(itemsMutex) {
+            mutableItems.values.filter { it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED }
+                .map { it.id }
+        }
+        finishedIds.forEach { delete(it) }
+    }
+
+    /** Explicit tab close cancels its transfers; private items become FAILED("interrupted"). */
+    fun cancelTransfersForTab(tabId: String) {
+        val affected = synchronized(itemsMutex) { mutableItems.values.filter { it.tabId == tabId } }
+        for (item in affected) {
+            if (item.status in DownloadStatus.TERMINAL) continue
+            controls[item.id]?.cancel()
+            jobs[item.id]?.cancel()
+            val failed = item.copy(
+                status = DownloadStatus.FAILED,
+                failure = DownloadFailure(FailureKind.TRANSIENT, null, "interrupted"),
+                retryEnabled = ResumeEligibility.isHttpUrl(item.url),
+                speedBytesPerSec = 0L,
+                generation = generations.next(item.id),
+            )
+            cleanupPartial(item)
+            update(failed)
+            if (!item.isPrivate) checkpoint(failed)
+            if (item.isPrivate) {
+                synchronized(itemsMutex) { mutableItems.remove(item.id) }
+                publish()
+            }
+        }
+        updateService()
+    }
+
+    fun pauseAllForTimeout() {
+        synchronized(itemsMutex) { mutableItems.values.toList() }
+            .filter { it.status in DownloadStatus.RUNNING_OR_QUEUED }
+            .forEach { item ->
+                controls[item.id]?.cancel()
+                val paused = item.copy(status = DownloadStatus.PAUSED, waitReason = DownloadWaitReason.SYSTEM, speedBytesPerSec = 0L)
+                update(paused)
+                checkpoint(paused)
+            }
+        updateService()
+    }
+
+    fun hasSegmentedActive(): Boolean = synchronized(itemsMutex) {
+        mutableItems.values.any { it.splitParts > 1 && it.status in DownloadStatus.ACTIVELY_WORKING }
+    }
+
+    fun activeCount(): Int = synchronized(itemsMutex) {
+        mutableItems.values.count { it.status in DownloadStatus.RUNNING_OR_QUEUED }
+    }
+
+    // ---- Transfer execution ----
+
+    private fun startFromRequest(request: ExternalDownloadRequest, filename: String) {
+        val now = System.currentTimeMillis()
+        val host = runCatching { Uri.parse(request.url).host }.getOrNull().orEmpty()
+        val item = DownloadItem(
+            id = UUID.randomUUID().toString(),
+            url = if (request.drainedTempPath != null) request.url else request.url,
+            filename = filename,
+            mimeType = request.mimeType ?: request.header("Content-Type")?.substringBefore(';')?.trim(),
+            totalBytes = request.totalBytes,
+            status = DownloadStatus.QUEUED,
+            etag = request.etag,
+            lastModified = request.lastModified,
+            host = host,
+            createdAt = now,
+            referer = request.referer,
+            userAgent = request.userAgent,
+            isPrivate = request.isPrivate,
+            unmeteredOnly = settingsProvider().unmeteredOnly,
+            tabId = request.tabId,
+            generation = 0L,
+        )
+        synchronized(itemsMutex) { mutableItems[item.id] = item }
+        publish()
+        checkpoint(item)
+        // Stash the drained temp against the new id for runTransfer.
+        request.drainedTempPath?.let { drainedPaths[item.id] = it }
+        launchTransfer(item.id)
+    }
+
+    private val drainedPaths = ConcurrentHashMap<String, String>()
+
+    private fun launchTransfer(id: String) {
+        val current = item(id) ?: return
+        val generation = generations.next(id)
+        val control = TransferControl()
+        controls[id] = control
+        jobs[id]?.cancel()
+        jobs[id] = scope.launch {
+            try {
+                runTransfer(id, generation, control)
+            } catch (e: DownloadCancelledException) {
+                // pause/cancel already recorded the terminal/wait state
+            } catch (t: Throwable) {
+                if (generations.isCurrent(id, generation)) {
+                    failWithRetry(id, generation, t.toDownloadFailure(), t)
+                }
+            } finally {
+                if (controls[id] === control) controls.remove(id)
+                updateService()
+            }
+        }
+    }
+
+    private suspend fun runTransfer(id: String, generation: Long, control: TransferControl) {
+        val initial = item(id) ?: return
+        ensureInitialized()
+        globalLimiter.updateLimit(settingsProvider().globalSpeedLimitBytesPerSec)
+
+        // Drained inline source: commit straight to MediaStore.
+        drainedPaths.remove(id)?.let { path ->
+            val file = File(path)
+            if (file.exists()) {
+                commitDrained(id, generation, file)
+                return
+            }
+        }
+
+        val settings = settingsProvider()
+        val network = networkProvider()
+        if (!network.available) {
+            parkPaused(id, generation, DownloadWaitReason.OFFLINE)
+            return
+        }
+        if (settings.unmeteredOnly && initial.unmeteredOnly && network.metered) {
+            parkPaused(id, generation, DownloadWaitReason.UNMETERED_ONLY)
+            return
+        }
+        if (!storage.hasFreeSpace(initial.totalBytes)) {
+            failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free space"))
+            return
+        }
+
+        update(initial.copy(status = DownloadStatus.CONNECTING, generation = generation))
+        val engine = DownloadTransferEngine(transportProvider(), stallMonitor)
+        val host = initial.host
+        if (!hostLimiter.tryAcquire(host)) {
+            // Host saturated: wait briefly in QUEUED rather than failing.
+            update(initial.copy(status = DownloadStatus.QUEUED, generation = generation))
+            delay(HOST_RETRY_DELAY_MS)
+            if (generations.isCurrent(id, generation)) launchTransfer(id)
+            return
+        }
+        try {
+            val request = DownloadRequest(
+                url = initial.url,
+                referer = initial.referer,
+                userAgent = initial.userAgent,
+                isPrivate = initial.isPrivate,
+            )
+            val resumable = ResumeEligibility.canResume(initial, sameProcess = true)
+            val startOffset = if (resumable) initial.bytesDownloaded else 0L
+            val probe = try {
+                engine.probe(request.copy(headers = validatorHeaders(initial, resumable)))
+            } catch (t: Throwable) {
+                throw t
+            }
+            val total = when {
+                probe.totalBytes > 0L -> probe.totalBytes
+                initial.totalBytes > 0L -> initial.totalBytes
+                else -> -1L
+            }
+            val validator = probe.etag ?: probe.lastModified
+            val manualParts = initial.multithreadingParts
+            val parts = if (total > 0L) {
+                DownloadAutoTuner.chooseParts(total, if (manualParts > 0) manualParts else settings.manualParts)
+            } else 1
+
+            if (probe.acceptsRanges && total > 0L && parts > 1) {
+                runSegmented(id, generation, control, engine, request, total, validator, parts, resumable)
+            } else {
+                runSingle(id, generation, control, engine, request, total, validator, startOffset, resumable)
+            }
+        } finally {
+            hostLimiter.release(host)
+        }
+    }
+
+    private fun validatorHeaders(item: DownloadItem, resumable: Boolean): Map<String, String> {
+        if (!resumable || item.bytesDownloaded <= 0L) return emptyMap()
+        val validator = item.etag ?: item.lastModified ?: return emptyMap()
+        return mapOf("If-Range" to validator)
+    }
+
+    private suspend fun runSingle(
+        id: String,
+        generation: Long,
+        control: TransferControl,
+        engine: DownloadTransferEngine,
+        request: DownloadRequest,
+        total: Long,
+        validator: String?,
+        startOffset: Long,
+        resumable: Boolean,
+    ) {
+        var current = item(id) ?: return
+        val meter = TransferMeter(id, SpeedLimiter(current.speedLimitBytesPerSec), globalLimiter)
+        val sampler = samplers.getOrPut(id) { SpeedSampler(initialBytes = startOffset) }
+
+        // Resume into an existing pending item only when its fd is seekable; else fresh.
+        val existingUri = current.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val useExisting = resumable && startOffset > 0L && existingUri != null &&
+            storage.probeSeekable(existingUri)
+        val sinkUri: Uri
+        val sink: DownloadSink
+        val effectiveOffset: Long
+        if (useExisting) {
+            sinkUri = existingUri!!
+            sink = checkNotNull(storage.openFdSink(sinkUri)) { "seekable sink vanished" }
+            effectiveOffset = startOffset
+        } else {
+            if (existingUri != null && !useExisting) storage.delete(existingUri)
+            val name = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
+            sinkUri = checkNotNull(storage.createPending(name, current.mimeType)) { "MediaStore create failed" }
+            sink = checkNotNull(storage.openSink(sinkUri)) { "MediaStore open failed" }
+            effectiveOffset = 0L
+            current = current.copy(contentUri = sinkUri.toString(), filename = name)
+            update(current)
+            checkpoint(current)
+        }
+
+        val headers = validatorHeaders(current, resumable && effectiveOffset > 0L)
+        update(current.copy(status = DownloadStatus.DOWNLOADING, totalBytes = total, generation = generation))
+        try {
+            val outcome = engine.downloadSingle(
+                request = request.copy(headers = headers),
+                sink = sink,
+                startOffset = effectiveOffset,
+                expectedTotal = total,
+                control = control,
+                meter = meter,
+                transferId = id,
+                onProgress = { bytes ->
+                    onTransferProgress(id, generation, bytes, total, sampler, null)
+                    bytes
+                },
+            )
+            sink.close()
+            if (storage.probeSeekable(sinkUri) || true) storage.publish(sinkUri)
+            val done = (item(id) ?: current).copy(
+                status = DownloadStatus.COMPLETE,
+                bytesDownloaded = outcome.bytesWritten + effectiveOffset,
+                totalBytes = if (total > 0L) total else outcome.bytesWritten + effectiveOffset,
+                etag = outcome.etag ?: validator ?: current.etag,
+                lastModified = outcome.lastModified ?: current.lastModified,
+                contentUri = sinkUri.toString(),
+                completedAt = System.currentTimeMillis(),
+                speedBytesPerSec = 0L,
+                finalizingProgress = 100,
+            )
+            update(done)
+            checkpoint(done)
+            onDownloadCompleted(done)
+        } catch (t: Throwable) {
+            runCatching { sink.close() }
+            throw t
+        }
+    }
+
+    private suspend fun runSegmented(
+        id: String,
+        generation: Long,
+        control: TransferControl,
+        engine: DownloadTransferEngine,
+        request: DownloadRequest,
+        total: Long,
+        validator: String?,
+        partCount: Int,
+        resumable: Boolean,
+    ) {
+        var current = item(id) ?: return
+        val partFile = storage.partFileFor(id)
+        val existingParts = if (resumable && partFile.exists()) {
+            current.partMap?.let { PartMap.decode(it, total) }
+        } else null
+        val parts: MutableList<PartRange> = existingParts ?: PartMap.equal(total, partCount).also {
+            preallocate(partFile, total)
+        }
+        activeParts[id] = parts
+        val meter = TransferMeter(id, SpeedLimiter(current.speedLimitBytesPerSec), globalLimiter)
+        val sampler = samplers.getOrPut(id) { SpeedSampler(initialBytes = parts.sumOf { it.done.get() }) }
+
+        update(
+            current.copy(
+                status = DownloadStatus.DOWNLOADING, totalBytes = total,
+                splitParts = partCount, generation = generation,
+                etag = validator ?: current.etag,
+            )
+        )
+        val sink = FilePartSink(partFile)
+        try {
+            engine.downloadSegmented(
+                request = request,
+                sink = sink,
+                parts = parts,
+                totalBytes = total,
+                validator = if (resumable) (current.etag ?: current.lastModified) else validator,
+                control = control,
+                meter = meter,
+                transferId = id,
+                onProgress = { bytes ->
+                    val done = parts.sumOf { it.done.get() }
+                    onTransferProgress(id, generation, done, total, sampler, parts)
+                },
+            )
+        } finally {
+            runCatching { sink.close() }
+        }
+        // Verify completeness before publishing anything.
+        val downloadedNow = parts.sumOf { it.done.get() }
+        if (downloadedNow != total || partFile.length() != total) {
+            throw IOException("length mismatch: expected $total got ${partFile.length()}")
+        }
+        // FINALIZING: commit .part -> MediaStore (probe seekable direct-write is
+        // handled by the single-stream path; segmented always commits via copy).
+        var fin = (item(id) ?: current).copy(status = DownloadStatus.FINALIZING, generation = generation)
+        update(fin)
+        val displayName = DownloadFilenameResolver.deduplicate(fin.filename, storage.existingDisplayNames())
+        val uri = withContext(Dispatchers.IO) {
+            storage.commitPartFile(partFile, displayName, fin.mimeType) { pct ->
+                val cur = item(id)
+                if (cur != null && generations.isCurrent(id, generation)) {
+                    update(cur.copy(finalizingProgress = pct))
+                }
+            }
+        } ?: throw IOException("MediaStore commit failed")
+        partFile.delete()
+        activeParts.remove(id)
+        val done = (item(id) ?: fin).copy(
+            status = DownloadStatus.COMPLETE,
+            bytesDownloaded = total,
+            contentUri = uri.toString(),
+            filename = displayName,
+            completedAt = System.currentTimeMillis(),
+            speedBytesPerSec = 0L,
+            finalizingProgress = 100,
+            partMap = PartMap.encode(parts),
+        )
+        update(done)
+        checkpoint(done)
+        onDownloadCompleted(done)
+    }
+
+    private suspend fun commitDrained(id: String, generation: Long, file: File) {
+        val current = item(id) ?: return
+        update(current.copy(status = DownloadStatus.FINALIZING, totalBytes = file.length(), generation = generation))
+        val displayName = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
+        val uri = withContext(Dispatchers.IO) {
+            storage.commitPartFile(file, displayName, current.mimeType) { pct ->
+                val cur = item(id)
+                if (cur != null && generations.isCurrent(id, generation)) {
+                    update(cur.copy(finalizingProgress = pct))
+                }
+            }
+        }
+        file.delete()
+        drainedPaths.remove(id)
+        if (uri == null) {
+            failTerminal(id, generation, DownloadFailure(FailureKind.TRANSIENT, null, "commit failed"))
+            return
+        }
+        val done = (item(id) ?: current).copy(
+            status = DownloadStatus.COMPLETE,
+            bytesDownloaded = file.length(),
+            totalBytes = file.length(),
+            contentUri = uri.toString(),
+            filename = displayName,
+            completedAt = System.currentTimeMillis(),
+            finalizingProgress = 100,
+        )
+        update(done)
+        checkpoint(done)
+        onDownloadCompleted(done)
+    }
+
+    private fun onTransferProgress(
+        id: String,
+        generation: Long,
+        bytes: Long,
+        total: Long,
+        sampler: SpeedSampler,
+        parts: List<PartRange>?,
+    ) {
+        if (!generations.isCurrent(id, generation)) return
+        val current = item(id) ?: return
+        val speed = sampler.sample(bytes)
+        val now = System.currentTimeMillis()
+        val updated = current.copy(
+            bytesDownloaded = bytes,
+            totalBytes = if (total > 0L) total else current.totalBytes,
+            speedBytesPerSec = speed,
+            partMap = parts?.let { PartMap.encode(it) } ?: current.partMap,
+            partProgress = parts?.map { (it.done.get().toDouble() / it.length.toDouble()).toFloat() }
+                ?: current.partProgress,
+        )
+        update(updated)
+        if (now - (lastCheckpointMs[id] ?: 0L) >= CHECKPOINT_INTERVAL_MS) {
+            lastCheckpointMs[id] = now
+            checkpoint(updated)
+        }
+        for (due in notificationQueue.offerItems(updated, now)) {
+            notificationSink.onItem(due)
+        }
+    }
+
+    private fun parkPaused(id: String, generation: Long, reason: DownloadWaitReason) {
+        val current = item(id) ?: return
+        if (!generations.isCurrent(id, generation)) return
+        val paused = current.copy(
+            status = DownloadStatus.PAUSED, waitReason = reason,
+            generation = generation, speedBytesPerSec = 0L,
+        )
+        update(paused)
+        checkpoint(paused)
+    }
+
+    private suspend fun failWithRetry(id: String, generation: Long, failure: DownloadFailure, cause: Throwable) {
+        if (!generations.isCurrent(id, generation)) return
+        val current = item(id) ?: return
+        if (controlCancelled(id)) return
+        val settings = settingsProvider()
+        val network = networkProvider()
+        val resumable = ResumeEligibility.canResume(current, sameProcess = true)
+        val decision = DownloadRetryPolicy.decide(
+            failure = failure,
+            attempt = current.retryAttempt + 1,
+            settings = RetrySettings(maxAttempts = settings.maxRetries),
+            networkAvailable = network.available,
+            resumable = resumable,
+            retryAfterSeconds = (cause as? DownloadTransferEngine.HttpStatusException)?.retryAfterSeconds,
+        )
+        when (decision) {
+            is RetryDecision.WaitForNetwork -> parkPaused(id, generation, DownloadWaitReason.OFFLINE)
+            is RetryDecision.RetryAfter -> {
+                val retrying = current.copy(
+                    status = DownloadStatus.RETRYING,
+                    retryAttempt = current.retryAttempt + 1,
+                    retryDelaySec = decision.delaySeconds,
+                    failure = failure,
+                    generation = generation,
+                    speedBytesPerSec = 0L,
+                )
+                update(retrying)
+                checkpoint(retrying)
+                delay(decision.delaySeconds * 1000L)
+                if (generations.isCurrent(id, generation) && !controlCancelled(id)) {
+                    val still = item(id)
+                    if (still != null && still.status == DownloadStatus.RETRYING) {
+                        update(still.copy(retryDelaySec = 0L))
+                        launchTransfer(id)
+                    }
+                }
+            }
+            is RetryDecision.GiveUp -> failTerminal(id, generation, failure)
+        }
+    }
+
+    private fun controlCancelled(id: String): Boolean = controls[id]?.isCancelled == true
+
+    private fun failTerminal(id: String, generation: Long, failure: DownloadFailure) {
+        val current = item(id) ?: return
+        if (!generations.isCurrent(id, generation)) return
+        cleanupPartial(current)
+        val failed = current.copy(
+            status = DownloadStatus.FAILED, failure = failure,
+            speedBytesPerSec = 0L, generation = generation,
+        )
+        update(failed)
+        checkpoint(failed)
+        updateService()
+    }
+
+    private fun cleanupPartial(item: DownloadItem) {
+        // Pending MediaStore items are invisible; delete them on failure/cancel.
+        // Completed items keep their publicUri (delete() handles removal explicitly).
+        if (item.status != DownloadStatus.COMPLETE) {
+            item.contentUri?.let { uriStr ->
+                if (item.partMap == null || activeParts[item.id] == null) {
+                    runCatching { Uri.parse(uriStr) }.getOrNull()?.let { storage.delete(it) }
+                }
+            }
+        }
+    }
+
+    private fun update(item: DownloadItem) {
+        synchronized(itemsMutex) { mutableItems[item.id] = item }
+        publish()
+        if (item.status in DownloadStatus.RUNNING_OR_QUEUED || item.status == DownloadStatus.PAUSED) {
+            for (due in notificationQueue.offerItems(item, System.currentTimeMillis())) {
+                notificationSink.onItem(due)
+            }
+        } else if (item.status in DownloadStatus.TERMINAL) {
+            for (due in notificationQueue.offerItems(item, System.currentTimeMillis())) {
+                notificationSink.onItem(due)
+            }
+        }
+    }
+
+    private fun publish() {
+        _downloads.value = synchronized(itemsMutex) {
+            mutableItems.values.sortedByDescending { it.createdAt }
+        }
+    }
+
+    private fun checkpoint(item: DownloadItem) {
+        if (DownloadPrivacyPolicy.shouldPersist(item)) store.upsert(item)
+    }
+
+    private fun updateService() {
+        serviceController.update(activeCount(), hasSegmentedActive())
+    }
+
+    fun shutdown() {
+        scope.cancel()
+    }
+
+    companion object {
+        const val CHECKPOINT_INTERVAL_MS = 1_000L
+        const val HOST_RETRY_DELAY_MS = 500L
+    }
+}
+
+/** Returned from DownloadFilenameResolver refinements used by the manager (mime-aware extension fix-up). */
+internal fun DownloadFilenameResolver.refineForMime(name: String, mime: String?): String {
+    val ext = extensionForMime(mime) ?: return sanitize(name)
+    val hasExt = name.contains('.') && !name.endsWith('.')
+    return if (hasExt) sanitize(name) else sanitize("$name.$ext")
+}
+
+
+fun BrowserSettings.toDownloadManagerSettings(): DownloadManagerSettings = DownloadManagerSettings(
+    autoStart = downloadAutoStart,
+    askEachTime = downloadAskEachTime,
+    unmeteredOnly = downloadUnmeteredOnly,
+    globalSpeedLimitBytesPerSec = downloadGlobalSpeedLimitBytesPerSec,
+    maxRetries = downloadMaxRetries,
+    manualParts = downloadManualParts,
+)

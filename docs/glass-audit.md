@@ -7,6 +7,9 @@ Static + GeckoView audit on branch `glass-overlays` (from `xt-layout-amo` `eecda
 |---|---|---|---|---|---|
 | Site Permission Dialog | Web requests Camera/Mic/Loc/Notif | `EtchedBrowserShell.kt` | `EtchedDialog` (`EtchedOverlayHost`) | Yes | Migrated & registered |
 | Download Confirm Dialog | Download when "Ask each time" on | `EtchedBrowserShell.kt` | `EtchedDialog` (`EtchedOverlayHost`) | Yes | Migrated & registered |
+| Download Confirm Sheet | Native download confirm (ask/auto-start off) | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
+| Duplicate Download Sheet | Filename already exists | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
+| Download Options Sheet | Per-item speed limit / parts | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
 | Extension Popup Frame | Tap extension browser action | `EtchedBrowserShell.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Migrated & registered (web content inside) |
 | Tab Switcher Overflow | Tap 3-dot icon in Tab Switcher | `TabSwitcherScreen.kt` | `EtchedAnchoredMenu` | Yes | Migrated & registered |
 | Start Shortcut Menu | Long-press start-page shortcut | `SecondaryScreens.kt` | `EtchedAnchoredMenu` | Yes | Migrated & registered |
@@ -38,7 +41,7 @@ Static + GeckoView audit on branch `glass-overlays` (from `xt-layout-amo` `eecda
 | 12 remaining (`Redirect`, `Cert`, `WebAuthn`, `Autocomplete*`, `Identity*`) | Safe default `dismiss()` + debug log | `PLACEHOLDER(RM-30)` |
 | `ContentDelegate.onContextMenu` | Implemented -> `LinkPeekSheet` | Glass (`LinkPeekSheet`) |
 | `PermissionDelegate` (Content/Media) | Implemented -> `SitePermissionPrompt` -> `EtchedDialog` | Glass (`EtchedDialog`) |
-| `onExternalResponse` (Download) | Implemented -> `pendingDownloadRequest` -> `EtchedDialog` | Glass (`EtchedDialog`) |
+| `onExternalResponse` (Download) | Implemented -> native manager (drain/refetch) -> glass confirm sheet | Glass (`EtchedDialog`) |
 | `WebExtensionController.PromptDelegate` | Implemented -> `ExtensionInstallPromptDialog` -> `EtchedSheet` | Glass (`EtchedSheet`) |
 
 ## 3. System-Exempt Overlays (Cannot Be Glass)

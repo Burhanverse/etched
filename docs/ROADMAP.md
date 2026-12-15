@@ -4,7 +4,7 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 
 ## Completed Items (`RM-01`..`RM-22`)
 
-- **Phase 1 (Now):** `RM-01` (SurfaceView + snapshot blur), `RM-03` (`DownloadManager` + `DownloadStore` + Downloads settings), `RM-04` (persisted extension pin/private prefs), `RM-08` (`PermissionDelegate` + per-site toggles), `RM-09` (GPC toggle).
+- **Phase 1 (Now):** `RM-01` (SurfaceView + snapshot blur), `RM-03` (native Etched download manager replacing Android `DownloadManager`; engine adapted from ClintGecko GPL-3.0, `GeckoWebExecutor` transport, SQLite persistence, glass Downloads UI), `RM-04` (persisted extension pin/private prefs), `RM-08` (`PermissionDelegate` + per-site toggles), `RM-09` (GPC toggle).
 - **Phase 2 (Next):** `RM-02` (Tab pinning UI), `RM-05` (Bookmark/history search, rename & single delete), `RM-10` (Clear-data time range), `RM-11` (GitHub Actions CI), `RM-13`..`RM-16` (Restore on launch, closed history cap, new tab behavior, undo window), `RM-19`..`RM-21` (Default Desktop, Force Dark, Text Zoom).
 - **Phase 3 (Later):** `RM-06` (MediaSession + PiP), `RM-07` (Autofill bridge), `RM-12` (Top/Bottom toolbar position), `RM-17` & `RM-18` (Search suggestions + Custom search engine), `RM-22` (Debug Info HUD overlay).
 
@@ -32,7 +32,7 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 ## Known Unverified Assumptions (Device Verification Needed)
 1. Live AMO `latest.xpi` download + WebExtension popup rendering (`uBlock Origin`) and `setAllowedInPrivateBrowsing` persistence across cold starts on physical phone network.
 2. `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels()` + `onActivityResume()` multi-minute backgrounding behavior on Android 17 (`00323662L001973`).
-3. `GeckoSession.PermissionDelegate` (Camera/Mic/Location/Notifications), `MediaSession` PiP entry, `AutofillManager` virtual node IDs, and `DownloadManager` file handoff on live websites.
+3. `GeckoSession.PermissionDelegate` (Camera/Mic/Location/Notifications), `MediaSession` PiP entry, `AutofillManager` virtual node IDs, and native-download-manager end-to-end paths (blob:/data: drain, segmented resume, private masking, POST-result handling) on live websites.
 4. `GeckoRuntimeSettings.setFontSizeFactor` visual scaling and `StorageController.clearData` (note: GeckoView 162 `StorageController.clearData(flags)` clears all matching storage globally without a timestamp filter; time-range filtering applies to SQLite `HistoryBookmarkDb`).
 5. Favicons (`/favicon.ico` only, so sites that only declare `<link rel=icon>` fall back to the letter), Reader view heuristics on real articles, bookmark DB v1→v2 upgrade on an existing install, `bookmarks.html` import from Chrome/Firefox exports through the system file picker, and start-page shortcut pin/remove persistence.
 6. Tab switcher List view and the start-page `Modifier.blur` behind the switcher (frame cost while open, Classic fallback) have not been verified on device.

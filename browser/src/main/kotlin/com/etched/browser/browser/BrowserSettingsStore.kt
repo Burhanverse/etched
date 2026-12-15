@@ -65,6 +65,16 @@ data class BrowserSettings(
     val gpcEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
     val downloadAskEachTime: Boolean = false,
+    /** Native engine: start downloads immediately without a confirm sheet. */
+    val downloadAutoStart: Boolean = true,
+    /** Native engine: only download on unmetered networks by default. */
+    val downloadUnmeteredOnly: Boolean = true,
+    /** Native engine: global speed limit in bytes/sec (0 = unlimited). */
+    val downloadGlobalSpeedLimitBytesPerSec: Long = 0L,
+    /** Native engine: automatic retry attempts for transient failures. */
+    val downloadMaxRetries: Int = 5,
+    /** Native engine: segmented download parts (0 = auto). */
+    val downloadManualParts: Int = 0,
     val searchEngineId: String = "ddg",
     val searchSuggestionsEnabled: Boolean = true,
     val customSearchName: String = "",
@@ -133,6 +143,11 @@ class BrowserSettingsStore internal constructor(
         gpcEnabled = prefs.getBoolean("gpc_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
         downloadAskEachTime = prefs.getBoolean("download_ask", false),
+        downloadAutoStart = prefs.getBoolean("download_auto_start", true),
+        downloadUnmeteredOnly = prefs.getBoolean("download_unmetered_only", true),
+        downloadGlobalSpeedLimitBytesPerSec = prefs.getLong("download_speed_limit", 0L),
+        downloadMaxRetries = prefs.getInt("download_max_retries", 5),
+        downloadManualParts = prefs.getInt("download_manual_parts", 0),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
         searchSuggestionsEnabled = prefs.getBoolean("search_suggestions", true),
         customSearchName = prefs.getString("custom_search_name", "") ?: "",
@@ -184,6 +199,11 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("gpc_enabled", next.gpcEnabled)
             .putString("download_location", next.downloadLocation)
             .putBoolean("download_ask", next.downloadAskEachTime)
+            .putBoolean("download_auto_start", next.downloadAutoStart)
+            .putBoolean("download_unmetered_only", next.downloadUnmeteredOnly)
+            .putLong("download_speed_limit", next.downloadGlobalSpeedLimitBytesPerSec)
+            .putInt("download_max_retries", next.downloadMaxRetries)
+            .putInt("download_manual_parts", next.downloadManualParts)
             .putString("search_engine", next.searchEngineId)
             .putBoolean("search_suggestions", next.searchSuggestionsEnabled)
             .putString("custom_search_name", next.customSearchName)

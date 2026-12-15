@@ -1,0 +1,93 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from ClintGecko (c) jhaiian, GPL-3.0 — GeckoWebExecutor transport usage
+
+package com.etched.browser.enginegecko
+
+import com.etched.browser.engineapi.DownloadRequest
+import com.etched.browser.engineapi.DownloadResponse
+import com.etched.browser.engineapi.DownloadTransport
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoWebExecutor
+import org.mozilla.geckoview.WebRequest
+import org.mozilla.geckoview.WebResponse
+import java.io.InputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Sole HTTP transport for downloads: GeckoWebExecutor (javap-verified GV 162, see
+ * docs/api-notes.md §15–16). Cookies stay inside Gecko's normal/private jar selected
+ * by FETCH_FLAGS_PRIVATE; Cookie/Authorization headers are never read or persisted.
+ */
+class GeckoDownloadTransport(
+    private val runtimeProvider: () -> GeckoRuntime?,
+) : DownloadTransport {
+
+    @Volatile private var executor: GeckoWebExecutor? = null
+
+    private fun executor(): GeckoWebExecutor {
+        executor?.let { return it }
+        val rt = checkNotNull(runtimeProvider()) { "GeckoRuntime not started" }
+        return GeckoWebExecutor(rt).also { executor = it }
+    }
+
+    override suspend fun execute(request: DownloadRequest): DownloadResponse {
+        val builder = WebRequest.Builder(request.url)
+            .method(request.method)
+            .header("Accept-Encoding", "identity")
+        request.rangeHeaderValue()?.let { builder.header("Range", it) }
+        request.headers["If-Range"]?.let { builder.header("If-Range", it) }
+        request.userAgent?.let { builder.header("User-Agent", it) }
+        request.referer?.let { builder.referrer(it) }
+        for ((key, value) in request.headers) {
+            if (key.equals("Cookie", true) || key.equals("Authorization", true) ||
+                key.equals("Range", true) || key.equals("If-Range", true) ||
+                key.equals("Accept-Encoding", true)
+            ) continue
+            builder.header(key, value)
+        }
+        builder.cacheMode(WebRequest.CACHE_MODE_NO_STORE)
+        val flags = (if (request.isPrivate) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE) or
+            if (request.allowRedirects) 0 else GeckoWebExecutor.FETCH_FLAGS_NO_REDIRECTS
+        val result = executor().fetch(builder.build(), flags)
+        val webResponse = suspendCancellableCoroutine<WebResponse> { cont ->
+            result.accept(
+                { value ->
+                    if (cont.isActive) {
+                        if (value != null) cont.resume(value)
+                        else cont.resumeWithException(IllegalStateException("empty Gecko response"))
+                    }
+                },
+                { error ->
+                    if (cont.isActive) cont.resumeWithException(error ?: IllegalStateException("fetch failed"))
+                },
+            )
+            cont.invokeOnCancellation { runCatching { result.cancel() } }
+        }
+        return GeckoDownloadResponse(webResponse, request.readTimeoutMs)
+    }
+}
+
+private class GeckoDownloadResponse(
+    private val response: WebResponse,
+    readTimeoutMs: Long,
+) : DownloadResponse {
+    init {
+        runCatching { response.setReadTimeoutMillis(readTimeoutMs) }
+    }
+
+    override val statusCode: Int get() = response.statusCode
+    override val finalUri: String get() = response.uri
+    override val headers: Map<String, String> get() = response.headers
+    override val body: InputStream? get() = response.body
+
+    override fun setReadTimeoutMillis(timeoutMs: Long) {
+        runCatching { response.setReadTimeoutMillis(timeoutMs) }
+    }
+
+    override fun close() {
+        runCatching { response.body?.close() }
+    }
+}
