@@ -183,6 +183,12 @@ data class FilterRuleConfig(
 
 data class MediaPlaybackState(
     val tabId: String = "",
+    val profileId: String = "regular",
+    val sessionToken: Long = 0L,
+    val viewToken: Long = 0L,
+    val navigationGeneration: Long = 0L,
+    val isPrivate: Boolean = false,
+    val origin: String = "",
     val title: String = "",
     val artist: String = "",
     val album: String = "",
@@ -190,9 +196,13 @@ data class MediaPlaybackState(
     val isPlaying: Boolean = false,
     val isMuted: Boolean = false,
     val hasVideo: Boolean = false,
+    val videoTrackCount: Int = 0,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
-    val isFullscreen: Boolean = false,
+    val positionMs: Long = -1L,
+    val durationMs: Long = -1L,
+    val playbackRate: Float = 1f,
+    val canSeek: Boolean = false,
 )
 
 data class CastRouteInfo(

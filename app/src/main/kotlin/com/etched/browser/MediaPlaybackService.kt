@@ -16,11 +16,16 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import com.etched.browser.browser.BoundedMediaSnapshot
+import com.etched.browser.browser.MediaIdentityRules
+import com.etched.browser.browser.MediaOwnerKey
 
 /**
  * Foreground service keeping media audio alive when Etched is backgrounded,
- * backed by a real Android MediaSession and MediaStyle notification.
+ * acting as a bounded memory-only adapter over the single already-running Gecko session.
  */
 class MediaPlaybackService : Service() {
 
@@ -29,34 +34,48 @@ class MediaPlaybackService : Service() {
     private var curArtist: String = ""
     private var curAlbum: String = ""
     private var curPlaying: Boolean = true
+    private var curPositionMs: Long = PlaybackState.PLAYBACK_POSITION_UNKNOWN
+    private var curDurationMs: Long = -1L
+    private var curPlaybackRate: Float = 1f
+    private var curCanSeek: Boolean = false
+    private var isForegroundPosted: Boolean = false
+    private var lastNotifiedTitle: String? = null
+    private var lastNotifiedArtist: String? = null
+    private var lastNotifiedPlaying: Boolean? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        activeInstance = this
         mediaSession = MediaSession(this, "EtchedMedia").apply {
             setCallback(
                 object : MediaSession.Callback() {
                     override fun onPlay() {
-                        this@MediaPlaybackService.onPlay?.invoke() ?: onPlayCallback?.invoke()
+                        validatedOwner()?.let { onPlayCallback?.invoke(it) }
                     }
 
                     override fun onPause() {
-                        onPauseCallback?.invoke()
+                        validatedOwner()?.let { onPauseCallback?.invoke(it) }
                     }
 
                     override fun onStop() {
-                        onStopPlayback?.invoke()
-                        stopServiceAndSession()
+                        validatedOwner()?.let { onStopPlayback?.invoke(it) }
+                        clearPublicationAndStop(notifyEngineTeardown = false)
+                    }
+
+                    override fun onSeekTo(pos: Long) {
+                        if (!curCanSeek || curDurationMs <= 0L) return
+                        validatedOwner()?.let { onSeekToCallback?.invoke(it, pos.coerceIn(0L, curDurationMs)) }
                     }
 
                     override fun onSkipToNext() {
-                        onNextTrack?.invoke()
+                        validatedOwner()?.let { onNextTrack?.invoke(it) }
                     }
 
                     override fun onSkipToPrevious() {
-                        onPreviousTrack?.invoke()
+                        validatedOwner()?.let { onPreviousTrack?.invoke(it) }
                     }
                 },
             )
@@ -64,15 +83,33 @@ class MediaPlaybackService : Service() {
         }
     }
 
-    private val onPlay: (() -> Unit)? get() = onPlayCallback
+    private fun validatedOwner(): MediaOwnerKey? {
+        val owner = activeCapturedOwner ?: return null
+        if (owner.isPrivate || !owner.isValid) return null
+        return if (ownerValidator?.invoke(owner) == true) owner else null
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        clearPublicationAndStop(notifyEngineTeardown = true)
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         isRunning = false
+        isForegroundPosted = false
+        publishedSnapshot = null
+        activeCapturedOwner = null
         runCatching {
             mediaSession?.isActive = false
             mediaSession?.release()
         }
         mediaSession = null
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
         super.onDestroy()
     }
 
@@ -80,41 +117,49 @@ class MediaPlaybackService : Service() {
         ensureChannel()
         when (intent?.action) {
             ACTION_TOGGLE_PLAY -> {
-                curPlaying = !curPlaying
-                onTogglePlayPause?.invoke()
-                updateMediaSessionState()
-                val notification = buildNotification()
-                if (curPlaying) {
-                    startMediaForeground(notification)
-                } else {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(STOP_FOREGROUND_DETACH)
+                validatedOwner()?.let { owner ->
+                    curPlaying = !curPlaying
+                    onTogglePlayPause?.invoke(owner)
+                    updateMediaSessionState()
+                    val notification = buildNotification()
+                    if (curPlaying) {
+                        startMediaForeground(notification)
+                    } else {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            stopForeground(STOP_FOREGROUND_DETACH)
+                        }
+                        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
                     }
-                    getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
                 }
                 return START_NOT_STICKY
             }
             ACTION_NEXT -> {
-                onNextTrack?.invoke()
-                updateMediaSessionState()
-                val notification = buildNotification()
-                if (curPlaying) {
-                    startMediaForeground(notification)
-                } else {
-                    getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+                validatedOwner()?.let { owner ->
+                    onNextTrack?.invoke(owner)
+                    updateMediaSessionState()
+                    val notification = buildNotification()
+                    if (curPlaying) {
+                        startMediaForeground(notification)
+                    } else {
+                        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+                    }
                 }
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
-                onStopPlayback?.invoke()
-                stopServiceAndSession()
+                validatedOwner()?.let { owner ->
+                    onStopPlayback?.invoke(owner)
+                }
+                clearPublicationAndStop(notifyEngineTeardown = false)
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_PAUSED -> {
-                curTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: curTitle
-                curArtist = intent.getStringExtra(EXTRA_ARTIST) ?: curArtist
-                curAlbum = intent.getStringExtra(EXTRA_ALBUM) ?: curAlbum
-                curPlaying = false
+                val snap = publishedSnapshot
+                if (snap == null || snap.owner.isPrivate) {
+                    clearPublicationAndStop(notifyEngineTeardown = false)
+                    return START_NOT_STICKY
+                }
+                applySnapshotFields(snap, playingOverride = false)
                 updateMediaSessionState()
                 val notification = buildNotification()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -124,15 +169,56 @@ class MediaPlaybackService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
-                curTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: curTitle
-                curArtist = intent?.getStringExtra(EXTRA_ARTIST) ?: curArtist
-                curAlbum = intent?.getStringExtra(EXTRA_ALBUM) ?: curAlbum
-                curPlaying = intent?.getBooleanExtra(EXTRA_PLAYING, true) ?: true
+                val snap = publishedSnapshot
+                if (snap == null || snap.owner.isPrivate) {
+                    clearPublicationAndStop(notifyEngineTeardown = false)
+                    return START_NOT_STICKY
+                }
+                applySnapshotFields(snap)
                 updateMediaSessionState()
                 startMediaForeground(buildNotification())
                 return START_NOT_STICKY
             }
         }
+    }
+
+    private fun applySnapshotDirect(snap: BoundedMediaSnapshot) {
+        if (snap.owner.isPrivate) {
+            clearPublicationAndStop(notifyEngineTeardown = false)
+            return
+        }
+        ensureChannel()
+        val chromeChanged = lastNotifiedTitle != snap.title ||
+            lastNotifiedArtist != snap.origin ||
+            lastNotifiedPlaying != snap.isPlaying ||
+            !isForegroundPosted
+        applySnapshotFields(snap)
+        updateMediaSessionState()
+        if (!chromeChanged) return
+        lastNotifiedTitle = curTitle
+        lastNotifiedArtist = curArtist
+        lastNotifiedPlaying = curPlaying
+        val notification = buildNotification()
+        if (curPlaying) {
+            startMediaForeground(notification)
+        } else {
+            if (isForegroundPosted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_DETACH)
+                isForegroundPosted = false
+            }
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun applySnapshotFields(snap: BoundedMediaSnapshot, playingOverride: Boolean? = null) {
+        curTitle = snap.title
+        curArtist = snap.origin
+        curAlbum = ""
+        curPlaying = playingOverride ?: snap.isPlaying
+        curDurationMs = snap.durationMs
+        curPositionMs = snap.positionMs
+        curPlaybackRate = snap.playbackRate
+        curCanSeek = snap.canSeek && snap.durationMs > 0L
     }
 
     private fun startMediaForeground(notification: Notification) {
@@ -141,37 +227,68 @@ class MediaPlaybackService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        isForegroundPosted = true
     }
 
-    private fun stopServiceAndSession() {
+    private fun clearPublicationAndStop(notifyEngineTeardown: Boolean) {
+        if (notifyEngineTeardown) {
+            isRunning = false
+            onTeardownEnginePlayback?.invoke()
+            clearCommandSinks()
+        }
+        publishedSnapshot = null
+        activeCapturedOwner = null
+        curPlaying = false
+        isForegroundPosted = false
+        lastNotifiedTitle = null
+        lastNotifiedArtist = null
+        lastNotifiedPlaying = null
         runCatching {
+            mediaSession?.setPlaybackState(
+                PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_STOPPED, 0L, 0f)
+                    .build(),
+            )
             mediaSession?.isActive = false
+            if (notifyEngineTeardown) {
+                mediaSession?.release()
+                mediaSession = null
+            }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
         stopSelf()
     }
 
     private fun updateMediaSessionState() {
         val session = mediaSession ?: return
         session.isActive = true
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, curTitle)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, curArtist.ifBlank { "Etched" })
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, curAlbum)
-                .build(),
-        )
-        val actions = PlaybackState.ACTION_PLAY or
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, curTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, curArtist.ifBlank { "Etched" })
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, curAlbum)
+        if (curDurationMs > 0L) {
+            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, curDurationMs)
+        }
+        session.setMetadata(metaBuilder.build())
+        var actions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_STOP or
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if (curCanSeek && curDurationMs > 0L) {
+            actions = actions or PlaybackState.ACTION_SEEK_TO
+        }
         val stateCode = if (curPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val pos = if (curPositionMs >= 0L) curPositionMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN
+        val rate = if (curPlaying) curPlaybackRate.coerceAtLeast(0.25f) else 0f
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(actions)
-                .setState(stateCode, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (curPlaying) 1f else 0f)
+                .setState(stateCode, pos, rate)
                 .build(),
         )
     }
@@ -275,40 +392,83 @@ class MediaPlaybackService : Service() {
         private const val ACTION_NEXT = "com.etched.browser.media.NEXT"
         private const val ACTION_STOP = "com.etched.browser.media.STOP"
         private const val ACTION_UPDATE_PAUSED = "com.etched.browser.media.UPDATE_PAUSED"
-        private const val EXTRA_TITLE = "title"
-        private const val EXTRA_ARTIST = "artist"
-        private const val EXTRA_ALBUM = "album"
-        private const val EXTRA_PLAYING = "playing"
+
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        @Volatile
+        private var activeInstance: MediaPlaybackService? = null
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
         @Volatile
-        var onTogglePlayPause: (() -> Unit)? = null
+        var publishedSnapshot: BoundedMediaSnapshot? = null
+            private set
 
         @Volatile
-        var onPlayCallback: (() -> Unit)? = null
+        var activeCapturedOwner: MediaOwnerKey? = null
+            private set
 
         @Volatile
-        var onPauseCallback: (() -> Unit)? = null
+        var ownerValidator: ((MediaOwnerKey) -> Boolean)? = null
 
         @Volatile
-        var onNextTrack: (() -> Unit)? = null
+        var onTogglePlayPause: ((MediaOwnerKey) -> Unit)? = null
 
         @Volatile
-        var onPreviousTrack: (() -> Unit)? = null
+        var onPlayCallback: ((MediaOwnerKey) -> Unit)? = null
 
         @Volatile
-        var onStopPlayback: (() -> Unit)? = null
+        var onPauseCallback: ((MediaOwnerKey) -> Unit)? = null
 
-        fun sync(context: Context, title: String, artist: String, album: String, isPlaying: Boolean) {
-            val intent = Intent(context, MediaPlaybackService::class.java).apply {
-                putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_ARTIST, artist)
-                putExtra(EXTRA_ALBUM, album)
-                putExtra(EXTRA_PLAYING, isPlaying)
+        @Volatile
+        var onNextTrack: ((MediaOwnerKey) -> Unit)? = null
+
+        @Volatile
+        var onPreviousTrack: ((MediaOwnerKey) -> Unit)? = null
+
+        @Volatile
+        var onSeekToCallback: ((MediaOwnerKey, Long) -> Unit)? = null
+
+        @Volatile
+        var onStopPlayback: ((MediaOwnerKey) -> Unit)? = null
+
+        @Volatile
+        var onTeardownEnginePlayback: (() -> Unit)? = null
+
+        fun clearCommandSinks() {
+            ownerValidator = null
+            onTogglePlayPause = null
+            onPlayCallback = null
+            onPauseCallback = null
+            onNextTrack = null
+            onPreviousTrack = null
+            onSeekToCallback = null
+            onStopPlayback = null
+            onTeardownEnginePlayback = null
+            publishedSnapshot = null
+            activeCapturedOwner = null
+        }
+
+        fun syncSnapshot(context: Context, snapshot: BoundedMediaSnapshot) {
+            if (!MediaIdentityRules.canExposeExternally(snapshot.owner.isPrivate) || !snapshot.owner.isValid) {
+                stop(context)
+                return
             }
+            publishedSnapshot = snapshot
+            activeCapturedOwner = snapshot.owner
+            val running = activeInstance
+            if (running != null && isRunning) {
+                mainHandler.post {
+                    if (activeInstance === running && isRunning) {
+                        running.applySnapshotDirect(snapshot)
+                    }
+                }
+                return
+            }
+            if (!snapshot.isPlaying) return
+            val intent = Intent(context, MediaPlaybackService::class.java)
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -318,20 +478,25 @@ class MediaPlaybackService : Service() {
             }
         }
 
-        fun updatePaused(context: Context, title: String, artist: String, album: String) {
-            if (!isRunning) return
-            val intent = Intent(context, MediaPlaybackService::class.java).apply {
-                action = ACTION_UPDATE_PAUSED
-                putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_ARTIST, artist)
-                putExtra(EXTRA_ALBUM, album)
+        fun stop(context: Context) {
+            publishedSnapshot = null
+            activeCapturedOwner = null
+            val running = activeInstance
+            if (running != null && isRunning) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    running.clearPublicationAndStop(notifyEngineTeardown = false)
+                } else {
+                    mainHandler.post {
+                        if (activeInstance === running) {
+                            running.clearPublicationAndStop(notifyEngineTeardown = false)
+                        }
+                    }
+                }
+                return
             }
             runCatching {
-                context.startService(intent)
+                context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
-        }
-
-        fun stop(context: Context) {
             if (!isRunning) return
             runCatching {
                 context.stopService(Intent(context, MediaPlaybackService::class.java))

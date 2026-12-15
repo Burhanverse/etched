@@ -13,45 +13,79 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.SystemClock
 import android.util.Rational
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
+import com.etched.browser.browser.PipRestorationGate
+import com.etched.browser.browser.PipRules
 import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.PipPolicy
 import com.etched.browser.enginegecko.GeckoEngine
 
 /**
- * Coordinates Android Picture-in-Picture transitions, RemoteActions, sourceRectHint,
- * tab-switch handoff, and post-PiP layout restoration (modeled on candy-browser).
+ * Coordinates Android Picture-in-Picture capability checks, strict in-app PiP eligibility,
+ * API 35 auto-enter vs API <=34 explicit entry on minimize, RemoteActions, entry-only
+ * sourceRectHint, and generation-gated return sequence (cover -> compositor -> layout -> ack -> readback -> draw).
  */
 internal class MainActivityPictureInPictureController(
     private val activity: MainActivity,
     private val engine: GeckoEngine,
+    private val isInAppPip: () -> Boolean,
     private val isVideoOnlyPresentation: () -> Boolean,
     private val setVideoOnlyPresentation: (Boolean) -> Unit,
+    private val onRestorationCoverChanged: (Boolean) -> Unit,
+    private val onPipActiveChanged: (Boolean) -> Unit = {},
+    private val onExitedSystemPip: () -> Unit = {},
     private val togglePlayAction: String,
     private val nextTrackAction: String,
 ) {
     private var videoBounds: Rect? = null
     private var returnLayoutListener: View.OnLayoutChangeListener? = null
     private var returnInProgress = false
-    private var returnRestorationPending = false
-    private var returnRestorationGeneration = 0
     private var modeEntered = false
     private var entryRequestGeneration = 0
+    private val restorationGate = PipRestorationGate(deadlineMs = PipRestorationGate.DEFAULT_DEADLINE_MS)
+    private var deadlineRunnable: Runnable? = null
+    private var activeDrawWaitCancel: (() -> Unit)? = null
     private var lastAutoEnterEnabled: Boolean? = null
     private var lastIsPlaying: Boolean? = null
-    private var lastIsFullscreen: Boolean? = null
+    private var lastIsInAppPip: Boolean? = null
     private var lastAspectRatio: Rational? = null
+    private var lastOwnerTabId: String? = null
+    private var lastOwnerNavGen: Long? = null
 
     fun supportsPictureInPicture(): Boolean =
         activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     fun onVideoBoundsChanged(bounds: Rect) {
-        if (!bounds.isEmpty) {
-            videoBounds = Rect(bounds)
-        }
+        if (activity.isInPictureInPictureMode || returnInProgress || bounds.isEmpty) return
+        videoBounds = Rect(bounds)
+    }
+
+    fun isAutoPipEligible(
+        ms: MediaPlaybackState?,
+        selectedTabId: String?,
+    ): Boolean {
+        if (ms == null) return false
+        val tracks = if (ms.videoTrackCount > 0) ms.videoTrackCount else if (ms.hasVideo) 1 else 0
+        return PipRules.isEligibleForPip(
+            PipRules.PipEligibilityInput(
+                isSelectedRegularTab = !ms.isPrivate && ms.tabId.isNotBlank() && ms.tabId == selectedTabId,
+                isPrivate = ms.isPrivate,
+                sessionActive = ms.isActive,
+                navigationGeneration = ms.navigationGeneration,
+                expectedNavigationGeneration = ms.navigationGeneration,
+                isInAppPip = isInAppPip(),
+                isPlaying = ms.isPlaying,
+                videoTrackCount = tracks,
+                videoWidth = ms.videoWidth,
+                videoHeight = ms.videoHeight,
+                isInPipMode = activity.isInPictureInPictureMode,
+                supportsPip = supportsPictureInPicture(),
+            ),
+        )
     }
 
     fun requestPictureInPicture(
@@ -60,35 +94,43 @@ internal class MainActivityPictureInPictureController(
         switchToTab: (String) -> Unit,
     ): Boolean {
         if (!supportsPictureInPicture()) return false
-        val expectPlayback = mediaState?.isPlaying == true
-        val targetTabId = mediaState?.tabId?.takeIf { it.isNotBlank() }
-        val needsTabSwitch = targetTabId != null && targetTabId != selectedTabId
+        if (mediaState == null || mediaState.isPrivate || !mediaState.isActive) return false
+        if (!mediaState.hasVideo) return false
+        val expectPlayback = mediaState.isPlaying
+        val targetTabId = mediaState.tabId.takeIf { it.isNotBlank() } ?: return false
+        val needsTabSwitch = targetTabId != selectedTabId
 
-        returnRestorationGeneration++
-        returnRestorationPending = false
+        restorationGate.cancelForNewPipEntry()
+        cancelReturnCallbacks()
+        onRestorationCoverChanged(false)
+        returnInProgress = false
         setVideoOnlyPresentation(true)
 
-        if (needsTabSwitch && targetTabId != null) {
+        if (needsTabSwitch) {
             switchToTab(targetTabId)
         }
-        engine.prepareForPictureInPicture(targetTabId ?: selectedTabId, expectPlayback)
+        engine.prepareForPictureInPicture(targetTabId, expectPlayback)
 
         val gen = ++entryRequestGeneration
         val delayMs = if (needsTabSwitch) TAB_SWITCH_PIP_HANDOFF_MS else 0L
         val enterTask = Runnable {
             if (gen != entryRequestGeneration || activity.isInPictureInPictureMode) return@Runnable
             val latest = engine.media.state.value ?: mediaState
+            if (latest.isPrivate) {
+                cancelTransition(selectedTabId)
+                return@Runnable
+            }
             val entered = runCatching {
                 activity.enterPictureInPictureMode(
                     buildParams(
                         ms = latest,
                         autoEnterEnabled = false,
-                        includeSourceRect = engine.isFullscreen.value,
+                        includeSourceRect = isInAppPip(),
                     ),
                 )
             }.getOrDefault(false)
             if (!entered) {
-                cancelTransition()
+                cancelTransition(selectedTabId)
             }
         }
         if (delayMs > 0L) {
@@ -99,19 +141,49 @@ internal class MainActivityPictureInPictureController(
         return true
     }
 
+    fun onPictureInPictureRequested(
+        mediaState: MediaPlaybackState?,
+        selectedTabId: String?,
+        switchToTab: (String) -> Unit,
+    ): Boolean {
+        if (!isAutoPipEligible(mediaState, selectedTabId)) return false
+        return requestPictureInPicture(mediaState, selectedTabId, switchToTab)
+    }
+
     fun prepareAutomaticEntry(
         mediaState: MediaPlaybackState?,
         selectedTabId: String?,
     ): Boolean {
-        if (!PipPolicy.shouldAutoEnterPip(supportsPictureInPicture(), activity.isInPictureInPictureMode, mediaState, selectedTabId)) {
+        if (!isAutoPipEligible(mediaState, selectedTabId)) {
             return false
         }
         val playing = mediaState ?: return false
-        returnRestorationGeneration++
-        returnRestorationPending = false
+        val policy = PipRules.entryPolicyForSdk(Build.VERSION.SDK_INT, supportsPictureInPicture())
+        if (policy.path == PipRules.PipEntryPath.UNSUPPORTED) return false
+
+        restorationGate.cancelForNewPipEntry()
+        cancelReturnCallbacks()
+        onRestorationCoverChanged(false)
+        returnInProgress = false
         setVideoOnlyPresentation(true)
         engine.prepareForPictureInPicture(playing.tabId, expectPlayback = true)
         updateParams(playing, selectedTabId)
+
+        if (policy.enterExplicitlyOnLeaveHint) {
+            val entered = runCatching {
+                activity.enterPictureInPictureMode(
+                    buildParams(
+                        ms = playing,
+                        autoEnterEnabled = false,
+                        includeSourceRect = true,
+                    ),
+                )
+            }.getOrDefault(false)
+            if (!entered) {
+                cancelTransition(selectedTabId)
+                return false
+            }
+        }
         return true
     }
 
@@ -121,17 +193,20 @@ internal class MainActivityPictureInPictureController(
         selectedTabId: String?,
     ) {
         if (isInPictureInPictureMode) {
-            returnRestorationGeneration++
-            returnRestorationPending = false
+            restorationGate.cancelForNewPipEntry()
+            cancelReturnCallbacks()
+            onRestorationCoverChanged(false)
             returnInProgress = false
             modeEntered = true
-            cancelReturnLayoutWait()
             setVideoOnlyPresentation(true)
+            onPipActiveChanged(true)
             engine.onPictureInPictureModeChanged(true)
         } else {
             returnInProgress = true
+            onExitedSystemPip()
+            onPipActiveChanged(false)
             engine.onPictureInPictureModeChanged(false)
-            completeReturnAfterLayout(newConfig, selectedTabId)
+            runReturnRestorationSequence(newConfig, selectedTabId)
         }
         lastAutoEnterEnabled = null
         updateParams(engine.media.state.value, selectedTabId)
@@ -143,7 +218,10 @@ internal class MainActivityPictureInPictureController(
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && pipState.isTransitioningToPip) {
             val ms = engine.media.state.value
-            if (ms != null && ms.isPlaying && ms.tabId == selectedTabId) {
+            if (ms != null && isAutoPipEligible(ms, selectedTabId)) {
+                restorationGate.cancelForNewPipEntry()
+                cancelReturnCallbacks()
+                onRestorationCoverChanged(false)
                 setVideoOnlyPresentation(true)
                 engine.prepareForPictureInPicture(ms.tabId, expectPlayback = true)
             }
@@ -158,11 +236,11 @@ internal class MainActivityPictureInPictureController(
 
     fun cancelTransition(selectedTabId: String? = null) {
         entryRequestGeneration++
-        returnRestorationGeneration++
-        returnRestorationPending = false
+        restorationGate.cancelForNewPipEntry()
+        cancelReturnCallbacks()
+        onRestorationCoverChanged(false)
         returnInProgress = false
         modeEntered = false
-        cancelReturnLayoutWait()
         setVideoOnlyPresentation(false)
         engine.cancelPictureInPictureTransition()
         ViewCompat.requestApplyInsets(activity.window.decorView)
@@ -172,33 +250,34 @@ internal class MainActivityPictureInPictureController(
 
     fun updateParams(ms: MediaPlaybackState?, selectedTabId: String?) {
         if (!supportsPictureInPicture() || returnInProgress) return
-        val autoEnter = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            PipPolicy.shouldAutoEnterPip(
-                supportsPip = true,
-                isInPipMode = activity.isInPictureInPictureMode,
-                mediaState = ms,
-                selectedTabId = selectedTabId,
-            )
+        val policy = PipRules.entryPolicyForSdk(Build.VERSION.SDK_INT, supportsPip = true)
+        val inAppPipNow = isInAppPip()
+        val autoEnter = policy.useAutoEnterParam && isAutoPipEligible(ms, selectedTabId)
         val aspect = computeAspectRatio(ms)
-        val playing = ms?.isPlaying == true
-        val fullscreen = engine.isFullscreen.value
+        val playing = ms?.isPlaying == true && ms.isPrivate != true
+        val ownerTab = ms?.takeUnless { it.isPrivate }?.tabId
+        val ownerGen = ms?.navigationGeneration ?: 0L
         if (lastAutoEnterEnabled == autoEnter &&
             lastIsPlaying == playing &&
-            lastIsFullscreen == fullscreen &&
-            lastAspectRatio == aspect
+            lastIsInAppPip == inAppPipNow &&
+            lastAspectRatio == aspect &&
+            lastOwnerTabId == ownerTab &&
+            lastOwnerNavGen == ownerGen
         ) {
             return
         }
         lastAutoEnterEnabled = autoEnter
         lastIsPlaying = playing
-        lastIsFullscreen = fullscreen
+        lastIsInAppPip = inAppPipNow
         lastAspectRatio = aspect
+        lastOwnerTabId = ownerTab
+        lastOwnerNavGen = ownerGen
         runCatching {
             activity.setPictureInPictureParams(
                 buildParams(
                     ms = ms,
                     autoEnterEnabled = autoEnter,
-                    includeSourceRect = autoEnter && fullscreen && !activity.isInPictureInPictureMode,
+                    includeSourceRect = autoEnter && inAppPipNow && !activity.isInPictureInPictureMode,
                 ),
             )
         }
@@ -206,15 +285,76 @@ internal class MainActivityPictureInPictureController(
 
     fun onDestroy() {
         entryRequestGeneration++
-        returnRestorationGeneration++
-        cancelReturnLayoutWait()
+        restorationGate.cancelForNewPipEntry()
+        cancelReturnCallbacks()
     }
 
-    private fun completeReturnAfterLayout(
+    private fun runReturnRestorationSequence(
         configuration: Configuration,
         selectedTabId: String?,
     ) {
-        cancelReturnLayoutWait()
+        cancelReturnCallbacks()
+        val decorView = activity.window.decorView
+        val gen = restorationGate.beginReturn(SystemClock.elapsedRealtime())
+
+        // 1. Mount restoration cover BEFORE un-isolating/signaling compositor
+        onRestorationCoverChanged(true)
+        setVideoOnlyPresentation(false)
+        ViewCompat.requestApplyInsets(decorView)
+
+        // 2. Forward CompositorController.onPipModeChanged(false) ONCE for this return
+        if (restorationGate.consumeCompositorExitSignal(gen, isPreparing = false)) {
+            engine.dispatchCompositorExitPip()
+        }
+
+        // 3. Hard 2s deadline releasing ONLY this return's cover
+        val deadlineTask = Runnable {
+            if (restorationGate.checkDeadline(SystemClock.elapsedRealtime(), gen) &&
+                !activity.isInPictureInPictureMode
+            ) {
+                finalizeReturnCleanup(gen, selectedTabId)
+            }
+        }
+        deadlineRunnable = deadlineTask
+        decorView.postDelayed(deadlineTask, PipRestorationGate.DEFAULT_DEADLINE_MS)
+
+        fun maybeLiftCover() {
+            if (gen != restorationGate.generation || activity.isInPictureInPictureMode) return
+            if (!restorationGate.coverActive) {
+                finalizeReturnCleanup(gen, selectedTabId)
+            }
+        }
+
+        // 4. Signal chain: inset/host layout -> content restoration ack -> pixel readback -> host frame drawn
+        waitForExpandedLayout(configuration) {
+            if (!restorationGate.markLayoutReady(gen) || gen != restorationGate.generation) return@waitForExpandedLayout
+            maybeLiftCover()
+            engine.requestVideoLayoutRestore { _ ->
+                decorView.post {
+                    if (!restorationGate.markContentRestored(gen) || gen != restorationGate.generation) return@post
+                    maybeLiftCover()
+                    engine.captureReadbackAndRecycle {
+                        decorView.post {
+                            if (!restorationGate.markPixelReadbackDone(gen) || gen != restorationGate.generation) {
+                                return@post
+                            }
+                            maybeLiftCover()
+                            activeDrawWaitCancel = engine.awaitNextHostFrameDrawn {
+                                if (restorationGate.markHostFrameDrawn(gen)) {
+                                    maybeLiftCover()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun waitForExpandedLayout(
+        configuration: Configuration,
+        onReady: () -> Unit,
+    ) {
         val decorView = activity.window.decorView
         val density = activity.resources.displayMetrics.density
         val targetWidth = (configuration.screenWidthDp * density).toInt()
@@ -226,14 +366,26 @@ internal class MainActivityPictureInPictureController(
                 width >= targetWidth - tolerance && height >= targetHeight - tolerance
 
         if (isExpandedLayout(decorView.width, decorView.height)) {
-            finishReturn(selectedTabId)
+            decorView.post(onReady)
             return
         }
 
-        val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            if (!activity.isInPictureInPictureMode && isExpandedLayout(right - left, bottom - top)) {
-                cancelReturnLayoutWait()
-                finishReturn(selectedTabId)
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View?,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                if (!activity.isInPictureInPictureMode && isExpandedLayout(right - left, bottom - top)) {
+                    cancelReturnLayoutWait()
+                    onReady()
+                }
             }
         }
         returnLayoutListener = listener
@@ -242,34 +394,36 @@ internal class MainActivityPictureInPictureController(
             {
                 if (returnLayoutListener === listener && !activity.isInPictureInPictureMode) {
                     cancelReturnLayoutWait()
-                    finishReturn(selectedTabId)
+                    onReady()
                 }
             },
             RETURN_LAYOUT_TIMEOUT_MS,
         )
     }
 
-    private fun finishReturn(selectedTabId: String?) {
-        if (!returnInProgress || returnRestorationPending) return
-        returnRestorationPending = true
-        val gen = ++returnRestorationGeneration
-        setVideoOnlyPresentation(false)
-        ViewCompat.requestApplyInsets(activity.window.decorView)
-        activity.window.decorView.post {
-            if (gen != returnRestorationGeneration || activity.isInPictureInPictureMode) return@post
-            returnRestorationPending = false
-            returnInProgress = false
-            modeEntered = false
-            val isForegroundStarted = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            engine.completePictureInPictureReturn(
-                resumeIfExpected = PipPolicy.shouldResumePlaybackOnPipReturn(
-                    playbackExpected = true,
-                    isActivityStarted = isForegroundStarted,
-                ),
-            )
-            lastAutoEnterEnabled = null
-            updateParams(engine.media.state.value, selectedTabId)
-        }
+    private fun finalizeReturnCleanup(gen: Long, selectedTabId: String?) {
+        if (gen != restorationGate.generation || activity.isInPictureInPictureMode) return
+        cancelReturnCallbacks()
+        onRestorationCoverChanged(false)
+        returnInProgress = false
+        modeEntered = false
+        val isForegroundStarted = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        engine.completePictureInPictureReturn(
+            resumeIfExpected = PipPolicy.shouldResumePlaybackOnPipReturn(
+                playbackExpected = engine.isPipPlaybackExpected(),
+                isActivityStarted = isForegroundStarted,
+            ),
+        )
+        lastAutoEnterEnabled = null
+        updateParams(engine.media.state.value, selectedTabId)
+    }
+
+    private fun cancelReturnCallbacks() {
+        cancelReturnLayoutWait()
+        deadlineRunnable?.let { activity.window.decorView.removeCallbacks(it) }
+        deadlineRunnable = null
+        activeDrawWaitCancel?.invoke()
+        activeDrawWaitCancel = null
     }
 
     private fun cancelReturnLayoutWait() {
@@ -279,12 +433,8 @@ internal class MainActivityPictureInPictureController(
     }
 
     private fun computeAspectRatio(ms: MediaPlaybackState?): Rational {
-        if (ms != null && ms.videoWidth > 0 && ms.videoHeight > 0) {
-            val raw = ms.videoWidth.toFloat() / ms.videoHeight.toFloat()
-            val clamped = raw.coerceIn(0.45f, 2.35f)
-            return Rational((clamped * 1000f).toInt(), 1000)
-        }
-        return Rational(16, 9)
+        val frac = PipRules.computeAspectRatio(ms?.videoWidth ?: 0, ms?.videoHeight ?: 0)
+        return Rational(frac.numerator, frac.denominator)
     }
 
     private fun computeSourceRectHint(aspectRatio: Rational): Rect? {

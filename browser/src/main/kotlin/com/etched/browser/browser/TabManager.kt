@@ -117,10 +117,13 @@ class TabManager(
         schedulePersistTabs()
 
         if (!engine.isStarted) return
+        val prevIsPlayingMedia = prevId != null &&
+            prevId != tabId &&
+            _runtimeStates.value[prevId]?.let { !it.isPrivate && it.isMediaPlaying } == true
+        val deferAttachForMiniPlayer = prevIsPlayingMedia && !rec.isPrivate && rec.url == "about:blank"
         if (prevId != null && prevId != tabId) {
             liveSessions[prevId]?.let {
-                val keepMediaAlive = settings.state.value.backgroundAudioEnabled &&
-                    _runtimeStates.value[prevId]?.isMediaPlaying == true
+                val keepMediaAlive = (settings.state.value.backgroundAudioEnabled || deferAttachForMiniPlayer) && prevIsPlayingMedia
                 if (!keepMediaAlive) {
                     it.setActive(false)
                 }
@@ -129,9 +132,13 @@ class TabManager(
         }
 
         val session = liveSessions.getOrPut(tabId) { openLiveSession(rec) }
-        engine.attachSession(session)
-        session.setActive(true)
-        engine.setTabActiveForExtensions(session, true)
+        // Keep the playing regular video session attached on GeckoView when switching to StartPage
+        // so the single-renderer in-app mini-player continues displaying live video until a web URL loads.
+        if (!deferAttachForMiniPlayer) {
+            engine.attachSession(session)
+            session.setActive(true)
+            engine.setTabActiveForExtensions(session, true)
+        }
     }
 
     fun openNewTab(url: String = defaultNewTabUrl(), isPrivate: Boolean = false): String {
@@ -161,6 +168,9 @@ class TabManager(
         onStateChanged(id) { it.copy(url = url) }
         val session = liveSessions[id]
         if (session != null) {
+            engine.attachSession(session)
+            session.setActive(true)
+            engine.setTabActiveForExtensions(session, true)
             session.load(url)
         } else if (engine.isStarted) {
             selectTab(id)

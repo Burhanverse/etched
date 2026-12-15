@@ -40,9 +40,9 @@ object BuiltInExtensions {
         description = "Video frame isolation and aspect-ratio bridge for Picture-in-Picture",
         iconKey = "pip",
         assetUri = "resource://android/assets/extensions/etched_media/",
-        version = "1.5.0",
+        version = "1.6.0",
         defaultEnabled = true,
-        allowedInPrivateDefault = true,
+        allowedInPrivateDefault = false,
         settingsRoute = null,
     )
 
