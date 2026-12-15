@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,12 +39,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedBadgeRole
-import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedFrostedSection
-import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
+import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedRow
+import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.components.EtchedSectionLabel
-import com.etched.browser.coreui.components.EtchedToggleRow
+import com.etched.browser.coreui.components.EtchedSegmented
+import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
@@ -407,12 +411,12 @@ fun SitePanelSheet(
 ) {
     val host = UrlParser.displayHost(state.url).ifBlank { "Current page" }
     var section by remember(state.url) { mutableStateOf("shield") }
-    SettingsPageScaffold(
+    EtchedPage(
         title = "Etched Shield",
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
-        SettingsSegmentedChips(
+        EtchedSegmented(
             options = listOf("shield" to "Shield", "permissions" to "Permissions"),
             selected = section,
             onSelect = { section = it },
@@ -432,7 +436,7 @@ fun SitePanelSheet(
                 onOpenEtchedShield = onOpenEtchedShield,
             )
 
-            SettingsGlassCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
+            EtchedCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
                 Text(
                     text = if (state.isSecure) "Connection is secure (HTTPS)" else "Connection is not secure",
                     style = MaterialTheme.typography.bodySmall,
@@ -446,14 +450,12 @@ fun SitePanelSheet(
                 )
             }
         } else {
-            SettingsGlassCard(glassEnabled = glassEnabled) {
-                SettingsSectionHeader("Permissions for $host")
-                Spacer(Modifier.height(6.dp))
+            EtchedSection(title = "Permissions for $host", glassEnabled = glassEnabled) {
                 SitePermissionType.entries.forEach { permType ->
                     val allowed = sitePermissions.firstOrNull {
                         it.origin == host && it.type == permType
                     }?.allowed ?: false
-                    SettingsSwitchRow(
+                    EtchedSwitchRow(
                         icon = SolarIcons.SHIELD,
                         title = permType.label,
                         summary = if (allowed) "Allowed" else "Blocked",
@@ -480,58 +482,43 @@ fun ClearDataScreen(
     var selected by remember {
         mutableStateOf(setOf(ClearDataOption.HISTORY, ClearDataOption.CACHE))
     }
-    val hazeState = rememberHazeState()
+    val scheme = MaterialTheme.colorScheme
 
-    EtchedAmbientBackdrop(hazeState = hazeState) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            EtchedHeaderBar("Clear Browsing Data", hazeState = hazeState, glassEnabled = glassEnabled, onBack = onBack)
-            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                EtchedSectionLabel("Clear")
-                EtchedFrostedSection {
-                    ClearDataOption.entries.forEachIndexed { i, opt ->
-                        val label = when (opt) {
-                            ClearDataOption.HISTORY -> "History"
-                            ClearDataOption.CACHE -> "Cache"
-                            ClearDataOption.COOKIES -> "Cookies"
-                            ClearDataOption.SITE_DATA -> "Site Data"
-                            ClearDataOption.SITE_SETTINGS -> "Site Permissions"
-                        }
-                        EtchedToggleRow(
-                            icon = null,
-                            title = label,
-                            checked = opt in selected,
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            position = segmentPositionFor(i, ClearDataOption.entries.size),
-                        ) { checked ->
-                            selected = if (checked) selected + opt else selected - opt
-                        }
-                    }
+    EtchedPage(
+        title = "Clear Browsing Data",
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        EtchedSection(title = "Clear", glassEnabled = glassEnabled) {
+            ClearDataOption.entries.forEach { opt ->
+                val label = when (opt) {
+                    ClearDataOption.HISTORY -> "History"
+                    ClearDataOption.CACHE -> "Cache"
+                    ClearDataOption.COOKIES -> "Cookies"
+                    ClearDataOption.SITE_DATA -> "Site Data"
+                    ClearDataOption.SITE_SETTINGS -> "Site Permissions"
                 }
-                Spacer(Modifier.height(10.dp))
-                EtchedFrostedSection {
-                    EtchedFrostedCard(
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        position = SegmentPosition.SINGLE,
-                        onClick = { onClear(selected) },
-                    ) {
-                        Text(
-                            text = "Clear Data…",
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                        )
-                    }
-                }
+                EtchedSwitchRow(
+                    icon = SolarIcons.TRASH,
+                    title = label,
+                    summary = if (opt in selected) "Included" else "Excluded",
+                    checked = opt in selected,
+                    onCheckedChange = { checked ->
+                        selected = if (checked) selected + opt else selected - opt
+                    },
+                )
             }
+        }
+        Button(
+            enabled = selected.isNotEmpty(),
+            onClick = { onClear(selected) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = scheme.errorContainer,
+                contentColor = scheme.onErrorContainer,
+            ),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Text("Clear Data")
         }
     }
 }
@@ -543,43 +530,27 @@ fun OnboardingScreen(
     onFinish: () -> Unit,
 ) {
     var step by remember { mutableIntStateOf(0) }
-    // "Tap" → "Installing…" → "Installed" / "Retry"
     var uBlockStatus by remember { mutableStateOf("Tap") }
-    val hazeState = rememberHazeState()
 
-    EtchedAmbientBackdrop(hazeState = hazeState) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                when (step) {
-                    0 -> {
-                        GlassSurface(
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            shape = RoundedCornerShape(32.dp),
-                            elevated = true,
-                            modifier = Modifier.size(108.dp),
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_etched_logo),
-                                    contentDescription = "Etched",
-                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.size(72.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(20.dp))
+    EtchedPage(
+        title = "Welcome",
+        glassEnabled = glassEnabled,
+        onBack = if (step > 0) ({ step-- }) else null,
+    ) {
+        when (step) {
+            0 -> {
+                EtchedCard(glassEnabled = glassEnabled) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_etched_logo),
+                            contentDescription = "Etched",
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.size(72.dp),
+                        )
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             "Meet your new\nfavorite browser",
                             style = MaterialTheme.typography.headlineMedium,
@@ -593,85 +564,45 @@ fun OnboardingScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
-                    1 -> {
-                        EtchedFrostedSection {
-                            EtchedNavRow(
-                                SolarIcons.SHIELD,
-                                EtchedBadgeRole.PRIMARY,
-                                "Tracking Protection Active",
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.TOP,
-                            ) {}
-                            EtchedNavRow(
-                                SolarIcons.EXTENSIONS,
-                                EtchedBadgeRole.PRIMARY,
-                                "Install uBlock Origin",
-                                uBlockStatus,
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.BOTTOM,
-                                onClick = {
-                                    if (uBlockStatus == "Tap" || uBlockStatus == "Retry") {
-                                        uBlockStatus = "Installing…"
-                                        onInstallUBlock { res ->
-                                            uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "Built for privacy\nand extensions",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    else -> {
-                        EtchedFrostedSection {
-                            EtchedNavRow(
-                                SolarIcons.ADD,
-                                EtchedBadgeRole.PRIMARY,
-                                "Tap + for a new tab",
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.TOP,
-                            ) {}
-                            EtchedNavRow(
-                                SolarIcons.TABS,
-                                EtchedBadgeRole.PRIMARY,
-                                "Swipe pill up for Tabs",
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.MIDDLE,
-                            ) {}
-                            EtchedNavRow(
-                                SolarIcons.UNDO,
-                                EtchedBadgeRole.PRIMARY,
-                                "Long-press tab count to reopen",
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                position = SegmentPosition.BOTTOM,
-                            ) {}
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "You're all set!",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
                 }
             }
-            Button(
-                onClick = { if (step < 2) step++ else onFinish() },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) {
-                Text(if (step == 0) "Get Started" else if (step < 2) "Continue" else "Start Browsing")
+            1 -> {
+                EtchedSection(title = "Built for privacy & extensions", glassEnabled = glassEnabled) {
+                    EtchedRow(
+                        icon = SolarIcons.SHIELD,
+                        title = "Tracking Protection Active",
+                        summary = "Standard blocking enabled by default",
+                    )
+                    EtchedRow(
+                        icon = SolarIcons.EXTENSIONS,
+                        title = "Install uBlock Origin",
+                        summary = "Wide-spectrum content blocker",
+                        valueText = uBlockStatus,
+                        showChevron = true,
+                        onClick = {
+                            if (uBlockStatus == "Tap" || uBlockStatus == "Retry") {
+                                uBlockStatus = "Installing…"
+                                onInstallUBlock { res ->
+                                    uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
+                                }
+                            }
+                        },
+                    )
+                }
             }
+            else -> {
+                EtchedSection(title = "You're all set!", glassEnabled = glassEnabled) {
+                    EtchedRow(icon = SolarIcons.ADD, title = "Tap + for a new tab")
+                    EtchedRow(icon = SolarIcons.TABS, title = "Swipe pill up for Tabs")
+                    EtchedRow(icon = SolarIcons.UNDO, title = "Long-press tab count to reopen")
+                }
+            }
+        }
+        Button(
+            onClick = { if (step < 2) step++ else onFinish() },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Text(if (step == 0) "Get Started" else if (step < 2) "Continue" else "Start Browsing")
         }
     }
 }

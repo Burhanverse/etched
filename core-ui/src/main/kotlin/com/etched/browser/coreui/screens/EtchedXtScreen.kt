@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +27,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.EtchedChipTone
+import com.etched.browser.coreui.components.EtchedFooterNote
+import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedStatusChip
+import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.engineapi.BuiltInExtensions
@@ -54,12 +59,12 @@ fun EtchedXtScreen(
     val scheme = MaterialTheme.colorScheme
     val activeCount = BuiltInExtensions.activeBuiltInCount(extensions)
 
-    SettingsPageScaffold(
+    EtchedPage(
         title = "Etched XT",
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
-        SettingsGlassCard(glassEnabled = glassEnabled) {
+        EtchedCard(glassEnabled = glassEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -109,33 +114,14 @@ fun EtchedXtScreen(
             val isEnabled = ext?.enabled ?: spec.defaultEnabled
             val isPrivateAllowed = ext?.allowedInPrivate ?: spec.allowedInPrivateDefault
 
-            val statusLabel: String
-            val statusBg: androidx.compose.ui.graphics.Color
-            val statusFg: androidx.compose.ui.graphics.Color
-            when {
-                errorReason != null -> {
-                    statusLabel = "Error"
-                    statusBg = scheme.errorContainer
-                    statusFg = scheme.onErrorContainer
-                }
-                !isLoaded -> {
-                    statusLabel = "Loading"
-                    statusBg = scheme.surfaceContainerHighest
-                    statusFg = scheme.onSurfaceVariant
-                }
-                isEnabled -> {
-                    statusLabel = "Active"
-                    statusBg = scheme.tertiaryContainer
-                    statusFg = scheme.onTertiaryContainer
-                }
-                else -> {
-                    statusLabel = "Disabled"
-                    statusBg = scheme.surfaceContainerHighest
-                    statusFg = scheme.onSurfaceVariant
-                }
+            val (statusLabel, statusTone) = when {
+                errorReason != null -> "Error" to EtchedChipTone.ERROR
+                !isLoaded -> "Loading" to EtchedChipTone.NEUTRAL
+                isEnabled -> "Active" to EtchedChipTone.POSITIVE
+                else -> "Disabled" to EtchedChipTone.NEUTRAL
             }
 
-            SettingsGlassCard(glassEnabled = glassEnabled) {
+            EtchedCard(glassEnabled = glassEnabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -168,18 +154,12 @@ fun EtchedXtScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(scheme.surfaceContainerHighest)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "v$displayVersion",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
+                            EtchedStatusChip(
+                                text = "v$displayVersion",
+                                tone = EtchedChipTone.NEUTRAL,
+                                horizontalPaddingDp = 8,
+                                verticalPaddingDp = 2,
+                            )
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -188,18 +168,7 @@ fun EtchedXtScreen(
                             color = scheme.onSurfaceVariant,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(statusBg)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = statusFg,
-                        )
-                    }
+                    EtchedStatusChip(text = statusLabel, tone = statusTone)
                 }
 
                 if (errorReason != null) {
@@ -213,7 +182,7 @@ fun EtchedXtScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                SettingsSwitchRow(
+                EtchedSwitchRow(
                     icon = SolarIcons.EXTENSIONS,
                     title = "Enabled",
                     summary = if (isEnabled) "Active on browser sessions" else "Turned off",
@@ -222,7 +191,7 @@ fun EtchedXtScreen(
                     onCheckedChange = { onSetEnabled(spec.id, it) },
                 )
 
-                SettingsSwitchRow(
+                EtchedSwitchRow(
                     icon = SolarIcons.PRIVATE,
                     title = "Allow in private",
                     summary = if (isPrivateAllowed) "Runs in private tabs" else "Disabled in private tabs",
@@ -263,11 +232,6 @@ fun EtchedXtScreen(
             }
         }
 
-        Text(
-            text = "These extensions are bundled with Etched and update automatically with the app.",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        EtchedFooterNote("These extensions are bundled with Etched and update automatically with the app.")
     }
 }

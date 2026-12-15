@@ -111,6 +111,7 @@ ALL_SRC="$(collect_files "(app|browser|core-ui|engine-api|engine-gecko)/src/main
 scan_regex "UI-COLOR" "0x[0-9a-fA-F]{8}|Color\.parseColor|Color\.rgb|Color\.White|Color\.Black|R\.color\." "$UI_KT" "EtchedTheme\.kt$"
 scan_regex "UI-OUTLINE" "Modifier\.border|BorderStroke|OutlinedTextField|OutlinedButton|setStroke|<stroke|borderWidth" "$UI_MAIN"
 scan_regex "UI-OUTLINE" "setStroke|<stroke" "$RES_DRAW"
+scan_regex "UI-DIVIDER" "HorizontalDivider|VerticalDivider|Divider\(" "$UI_KT"
 scan_regex "UI-ICON" "R\.drawable\.|Icons\.(Default|Filled|Outlined|Rounded|Sharp|TwoTone)" "$UI_KT" "SolarIcons\.kt$"
 scan_regex "UI-LAYOUT-ANIM" "animateContentSize|animateLayoutChanges|layoutParams\." "$UI_KT"
 scan_regex "UI-LAYOUT-ANIM" "animateContentSize|animateLayoutChanges|layoutParams\." "$APP_KT"
