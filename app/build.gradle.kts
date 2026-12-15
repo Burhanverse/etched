@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -17,8 +18,8 @@ android {
         applicationId = "com.etched.browser"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         val gitCommit = providers.exec {
             commandLine("git", "rev-parse", "--short", "HEAD")
@@ -48,14 +49,24 @@ android {
     val localProps = Properties().apply {
         rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
     }
-    val releaseKeystore = localProps.getProperty("keystore.path")?.let { file(it) }?.takeIf { it.isFile }
-    if (releaseKeystore != null) {
+    val keystorePath = localProps.getProperty("keystore.path")?.trim()?.takeIf { it.isNotEmpty() }
+    val releaseKeystore = keystorePath?.let { path ->
+        File(path).let { if (it.isAbsolute) it else rootProject.file(path) }
+    }?.takeIf { it.isFile }
+    val releaseStorePassword = localProps.getProperty("keystore.password")?.trim()
+    val releaseKeyAlias = localProps.getProperty("key.alias")?.trim()
+    val releaseKeyPassword = (localProps.getProperty("key.password") ?: localProps.getProperty("key.pass"))?.trim()
+    val hasReleaseSigning = releaseKeystore != null &&
+        !releaseStorePassword.isNullOrEmpty() &&
+        !releaseKeyAlias.isNullOrEmpty() &&
+        !releaseKeyPassword.isNullOrEmpty()
+    if (hasReleaseSigning) {
         signingConfigs {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = localProps.getProperty("keystore.password")
-                keyAlias = localProps.getProperty("key.alias")
-                keyPassword = localProps.getProperty("key.password")
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -68,7 +79,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
         }
     }
 }

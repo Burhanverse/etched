@@ -8,16 +8,20 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,13 +64,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -355,28 +364,29 @@ fun TabSwitcherScreen(
                         val initialPage = filtered.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
                         val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { filtered.size })
                         val screenW = LocalConfiguration.current.screenWidthDp.dp
-                        val cardW = (screenW * 0.72f).coerceAtMost(320.dp)
+                        val cardW = (screenW * 0.68f).coerceAtMost(330.dp)
                         val density = LocalDensity.current.density
                         val dismissThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
                         val scope = rememberCoroutineScope()
                         val currentOnCloseTab by rememberUpdatedState(onCloseTab)
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val cardPreviewH = (maxHeight * 0.72f).coerceIn(300.dp, 490.dp)
                             HorizontalPager(
                                 state = pagerState,
                                 pageSize = PageSize.Fixed(cardW),
                                 contentPadding = PaddingValues(horizontal = ((screenW - cardW) / 2f).coerceAtLeast(16.dp)),
-                                pageSpacing = 12.dp,
+                                pageSpacing = 14.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { page ->
                                 val tab = filtered[page]
                                 val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                                 val absOffset = abs(pageOffset).coerceIn(0f, 1.5f)
-                                val scale = (1f - 0.14f * absOffset).coerceIn(0.82f, 1f)
-                                val rotY = (-18f * pageOffset).coerceIn(-24f, 24f)
-                                val baseAlpha = (1f - 0.32f * absOffset).coerceIn(0.55f, 1f)
+                                val scale = (1f - 0.10f * absOffset).coerceIn(0.86f, 1f)
+                                val rotY = (-6f * pageOffset).coerceIn(-10f, 10f)
+                                val baseAlpha = (1f - 0.22f * absOffset).coerceIn(0.68f, 1f)
                                 val dismissOffsetY = remember(tab.id) { Animatable(0f) }
                                 val dismissFraction = (abs(dismissOffsetY.value) / dismissThresholdPx).coerceIn(0f, 1f)
                                 val cardAlpha = (baseAlpha * (1f - 0.55f * dismissFraction)).coerceIn(0.25f, 1f)
@@ -422,17 +432,13 @@ fun TabSwitcherScreen(
                                             cameraDistance = 12f * density
                                         },
                                 ) {
-                                    TabCard(
+                                    CoverFlowTabCard(
                                         tab = tab,
                                         isSelected = tab.id == selectedTabId,
-                                        isGrid = false,
-                                        isCoverFlow = true,
+                                        previewHeight = cardPreviewH,
                                         thumbnail = thumbnailProvider(tab.id),
                                         icon = if (tab.isPrivate) null else faviconFor(tab.url),
-                                        hazeState = hazeState,
-                                        glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
-                                        onClose = { onCloseTab(tab.id) },
                                         onTogglePin = { onTogglePinTab(tab.id) },
                                     )
                                 }
@@ -480,10 +486,9 @@ fun TabSwitcherScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(filtered, key = { it.id }) { tab ->
-                                TabCard(
+                                GridTabCard(
                                     tab = tab,
                                     isSelected = tab.id == selectedTabId,
-                                    isGrid = true,
                                     thumbnail = thumbnailProvider(tab.id),
                                     icon = if (tab.isPrivate) null else faviconFor(tab.url),
                                     hazeState = hazeState,
@@ -655,6 +660,303 @@ fun TabSwitcherScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CoverFlowTabCard(
+    tab: TabRecord,
+    isSelected: Boolean,
+    previewHeight: androidx.compose.ui.unit.Dp,
+    thumbnail: Bitmap?,
+    icon: Bitmap? = null,
+    onSelect: () -> Unit,
+    onTogglePin: () -> Unit = {},
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(26.dp)
+    val titleText = tab.title.ifBlank { UrlParser.displayHost(tab.url).ifBlank { "New Tab" } }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Floating header above the full-bleed card
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            TabFaviconBadge(icon = icon, isPrivate = tab.isPrivate, sizeDp = 22)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (tab.pinned) {
+                Spacer(Modifier.width(6.dp))
+                SolarIcon(
+                    SolarIcons.OUTLINE_PIN,
+                    "Pinned",
+                    tint = scheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            if (isSelected) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(previewHeight)
+                .shadow(elevation = if (isSelected) 14.dp else 6.dp, shape = shape)
+                .clip(shape)
+                .background(scheme.surfaceContainerHigh)
+                .combinedClickable(
+                    onClickLabel = "Switch to $titleText",
+                    onLongClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onTogglePin()
+                    },
+                    onClick = onSelect,
+                ),
+        ) {
+            TabPreviewContent(
+                tab = tab,
+                thumbnail = thumbnail,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GridTabCard(
+    tab: TabRecord,
+    isSelected: Boolean,
+    thumbnail: Bitmap?,
+    icon: Bitmap? = null,
+    hazeState: HazeState?,
+    glassEnabled: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+    onTogglePin: () -> Unit = {},
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(22.dp)
+    val titleText = tab.title.ifBlank { UrlParser.displayHost(tab.url).ifBlank { "New Tab" } }
+    val pillTint = if (isSelected) {
+        scheme.primaryContainer.copy(alpha = 0.92f)
+    } else {
+        scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+    }
+    val pillContentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.73f)
+            .shadow(elevation = if (isSelected) 12.dp else 4.dp, shape = shape)
+            .clip(shape)
+            .background(scheme.surfaceContainerHigh)
+            .combinedClickable(
+                onClickLabel = "Switch to $titleText",
+                onLongClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onTogglePin()
+                },
+                onClick = onSelect,
+            ),
+    ) {
+        TabPreviewContent(
+            tab = tab,
+            thumbnail = thumbnail,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Soft top scrim for floating pill legibility
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(scheme.scrim.copy(alpha = 0.24f), Color.Transparent),
+                    ),
+                ),
+        )
+
+        // Floating frosted title pill + circular close button
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(start = 8.dp, top = 2.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = CircleShape,
+                blurRadius = 24.dp,
+                tintOverride = pillTint,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TabFaviconBadge(icon = icon, isPrivate = tab.isPrivate, sizeDp = 18)
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = pillContentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (tab.pinned) {
+                        SolarIcon(
+                            SolarIcons.OUTLINE_PIN,
+                            "Pinned",
+                            tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    shape = CircleShape,
+                    blurRadius = 24.dp,
+                    tintOverride = pillTint,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        SolarIcon(
+                            SolarIcons.CLOSE,
+                            "Close tab",
+                            tint = pillContentColor,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabFaviconBadge(
+    icon: Bitmap?,
+    isPrivate: Boolean,
+    sizeDp: Int,
+) {
+    val scheme = MaterialTheme.colorScheme
+    if (icon != null && !icon.isRecycled) {
+        Image(
+            bitmap = icon.asImageBitmap(),
+            contentDescription = null,
+            filterQuality = FilterQuality.High,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape((sizeDp / 4).coerceAtLeast(4).dp)),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape((sizeDp / 4).coerceAtLeast(4).dp))
+                .background(scheme.primaryContainer.copy(alpha = 0.72f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SolarIcon(
+                icon = if (isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
+                contentDescription = null,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size((sizeDp * 0.68f).dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabPreviewContent(
+    tab: TabRecord,
+    thumbnail: Bitmap?,
+    modifier: Modifier = Modifier,
+) {
+    val isNewTab = tab.url == "about:blank" || tab.url == "about:empty"
+    val showThumb = !isNewTab && thumbnail != null && !thumbnail.isRecycled
+    if (showThumb && thumbnail != null) {
+        Image(
+            bitmap = thumbnail.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            filterQuality = FilterQuality.High,
+            modifier = modifier,
+        )
+    } else {
+        Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SolarIcon(
+                    icon = when {
+                        tab.isPrivate -> SolarIcons.PRIVATE
+                        isNewTab -> SolarIcons.SEARCH
+                        else -> SolarIcons.GLOBE
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    modifier = Modifier.size(34.dp),
+                )
+                if (isNewTab) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Start page",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TabCard(
     tab: TabRecord,
@@ -748,53 +1050,15 @@ private fun TabCard(
                 isGrid -> 140.dp
                 else -> 172.dp
             }
-            val isNewTab = tab.url == "about:blank"
-            val showThumb = !isNewTab && thumbnail != null && !thumbnail.isRecycled
-            if (showThumb && thumbnail != null) {
-                Image(
-                    bitmap = thumbnail.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(previewHeight)
-                        .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(14.dp)),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(previewHeight)
-                        .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        SolarIcon(
-                            icon = when {
-                                tab.isPrivate -> SolarIcons.PRIVATE
-                                isNewTab -> SolarIcons.SEARCH
-                                else -> SolarIcons.GLOBE
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                            modifier = Modifier.size(32.dp),
-                        )
-                        if (isNewTab) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Start page",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
+            TabPreviewContent(
+                tab = tab,
+                thumbnail = thumbnail,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(previewHeight)
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+            )
             Text(
                 text = UrlParser.displayHost(tab.url),
                 style = MaterialTheme.typography.bodySmall,

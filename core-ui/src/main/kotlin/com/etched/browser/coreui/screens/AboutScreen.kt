@@ -44,14 +44,15 @@ import com.etched.browser.browser.BgExecutors
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedFooterNote
+import com.etched.browser.coreui.components.EtchedMarkdownDocument
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.icons.SolarIcons
 
 data class EtchedAboutInfo(
-    val versionName: String = "0.2.0",
-    val versionCode: Int = 2,
+    val versionName: String = "0.3.0",
+    val versionCode: Int = 3,
     val buildType: String = "release",
     val commitHash: String = "unknown",
     val geckoViewVersion: String = "162.0.20261204170453",
@@ -84,19 +85,21 @@ fun AboutScreen(
 
     when (subPage) {
         AboutSubPage.LICENSES -> {
-            BundledTextAssetPage(
+            BundledMarkdownAssetPage(
                 title = "Open-source licenses",
                 assetName = "LICENSES.txt",
                 glassEnabled = glassEnabled,
+                onOpenUrl = onOpenUrl,
                 onBack = { subPage = AboutSubPage.MAIN },
             )
             return
         }
         AboutSubPage.CHANGELOG -> {
-            BundledTextAssetPage(
+            BundledMarkdownAssetPage(
                 title = "What's new",
                 assetName = "CHANGELOG.txt",
                 glassEnabled = glassEnabled,
+                onOpenUrl = onOpenUrl,
                 onBack = { subPage = AboutSubPage.MAIN },
             )
             return
@@ -141,13 +144,13 @@ fun AboutScreen(
         EtchedSection(title = "Engine", glassEnabled = glassEnabled) {
             AboutKeyValue("GeckoView", aboutInfo.geckoViewVersion)
             AboutKeyValue("Firefox compat", "Firefox ${aboutInfo.firefoxCompatVersion} (Lite)")
-            AboutKeyValue("WebExtensions", "${aboutInfo.extensionsApiStatus} · $extensionCount installed")
+            AboutKeyValue("WebExtensions", aboutInfo.extensionsApiStatus)
         }
 
         EtchedSection(title = "Device & Diagnostics", glassEnabled = glassEnabled) {
             AboutKeyValue("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             AboutKeyValue("ABI", abi)
-            AboutKeyValue("Runtime", "Independent of system WebView")
+            AboutKeyValue("Runtime", "GeckoView")
             AboutKeyValue("Memory class", "${memoryMb} MB")
             Spacer(Modifier.height(10.dp))
             Button(
@@ -238,30 +241,39 @@ private fun AboutKeyValue(label: String, value: String) {
 }
 
 @Composable
-private fun BundledTextAssetPage(
+private fun BundledMarkdownAssetPage(
     title: String,
     assetName: String,
     glassEnabled: Boolean,
+    onOpenUrl: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    var text by remember(assetName) { mutableStateOf("Loading…") }
+    var markdown by remember(assetName) { mutableStateOf("") }
 
     LaunchedEffect(assetName) {
         BgExecutors.io.execute {
             val loaded = runCatching {
                 context.assets.open(assetName).bufferedReader().use { it.readText() }
-            }.getOrElse { "Unable to load $assetName" }
-            text = loaded
+            }.getOrElse { "Unable to load `$assetName`." }
+            markdown = loaded
         }
     }
 
     EtchedPage(title = title, glassEnabled = glassEnabled, onBack = onBack) {
-        EtchedCard(glassEnabled = glassEnabled) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
+        if (markdown.isEmpty()) {
+            EtchedCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "Loading…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            EtchedMarkdownDocument(
+                markdown = markdown,
+                glassEnabled = glassEnabled,
+                onOpenUrl = onOpenUrl,
             )
         }
     }
