@@ -66,3 +66,45 @@ class PillAutoHideController(
         accumulatedDy = 0f
     }
 }
+
+/**
+ * Pure state machine governing idle auto-hide of both the floating media mini-player and
+ * the main floating pill bar while media is actively playing, revealing only when the user
+ * clicks/taps on the video viewport (or when playback pauses/stops or an overlay opens).
+ */
+class MediaChromeAutoHideController {
+    var isHidden: Boolean = false
+        private set
+
+    fun syncState(
+        mediaActive: Boolean,
+        isPlaying: Boolean,
+        blockedByUi: Boolean,
+    ): Boolean {
+        if (!mediaActive || !isPlaying || blockedByUi) {
+            isHidden = false
+        }
+        return isHidden
+    }
+
+    fun onIdleTimeout(
+        mediaActive: Boolean,
+        isPlaying: Boolean,
+        blockedByUi: Boolean,
+    ): Boolean {
+        if (mediaActive && isPlaying && !blockedByUi) {
+            isHidden = true
+        }
+        return isHidden
+    }
+
+    fun onViewportTap(): Boolean {
+        isHidden = false
+        return isHidden
+    }
+
+    fun reset(): Boolean {
+        isHidden = false
+        return isHidden
+    }
+}

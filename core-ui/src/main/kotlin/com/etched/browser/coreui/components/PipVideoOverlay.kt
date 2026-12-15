@@ -4,40 +4,53 @@
 package com.etched.browser.coreui.components
 
 import android.graphics.Rect
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import kotlin.math.roundToInt
 
 /**
- * Pure-Compose video viewport host for Picture-in-Picture and HTML5 fullscreen presentation,
- * removing chrome insets and reporting window bounds for smooth PiP sourceRectHint transitions.
+ * Pure-Compose video viewport host for Android Picture-in-Picture and the single-renderer
+ * in-app floating PiP / mini-player, reporting window bounds for smooth transitions and
+ * mounting a flicker-free restoration cover until compositor/readback gates settle.
  */
 @Composable
 fun PipVideoViewportHost(
     isVideoOnlyPresentation: Boolean,
-    isFullscreen: Boolean,
-    onExitFullscreen: () -> Unit,
+    isMiniPlayerMode: Boolean = false,
+    isRestorationCoverVisible: Boolean = false,
     onVideoBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    miniPlayerOverlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val immersive = isVideoOnlyPresentation || isFullscreen
-    BackHandler(enabled = isFullscreen && !isVideoOnlyPresentation, onBack = onExitFullscreen)
+    val hostModifier = if (isMiniPlayerMode) {
+        modifier
+            .shadow(12.dp, RoundedCornerShape(20.dp), clip = false)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    } else {
+        modifier
+            .fillMaxSize()
+            .background(if (isVideoOnlyPresentation) Color.Black else EtchedThemeTokens.colors.canvas)
+            .then(if (isVideoOnlyPresentation) Modifier else Modifier.statusBarsPadding())
+    }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (immersive) Color.Black else EtchedThemeTokens.colors.canvas)
-            .then(if (immersive) Modifier else Modifier.statusBarsPadding())
+        modifier = hostModifier
             .onGloballyPositioned { coords ->
                 val bounds = coords.boundsInWindow()
                 val rect = Rect(
@@ -52,5 +65,15 @@ fun PipVideoViewportHost(
             },
     ) {
         content()
+        if (isMiniPlayerMode && !isVideoOnlyPresentation) {
+            miniPlayerOverlay()
+        }
+        if (isRestorationCoverVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
+        }
     }
 }

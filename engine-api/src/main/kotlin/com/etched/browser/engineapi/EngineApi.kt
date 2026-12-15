@@ -120,6 +120,10 @@ interface MediaPlaybackController {
     fun previousTrack()
 
     fun toggleMute()
+
+    fun seekTo(positionMs: Long) {}
+
+    fun seekBy(deltaMs: Long) {}
 }
 
 interface SitePermissionsController {

@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -19,7 +20,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -51,7 +55,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +82,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.ImmersiveScrollingMode
+import com.etched.browser.browser.MiniPlayerRules
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.components.CastRouteSheet
 import com.etched.browser.coreui.components.PillAutoHideController
@@ -87,6 +94,7 @@ import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
 import com.etched.browser.coreui.components.PipVideoViewportHost
+import com.etched.browser.coreui.components.VideoMiniPlayerChrome
 import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.EtchedAboutInfo
@@ -195,6 +203,7 @@ fun EtchedBrowserShell(
     @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
     @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
     overlaySnapshot: Bitmap?,
+    inAppPipPageSnapshot: Bitmap? = null,
     pillBackdropSnapshot: Bitmap? = null,
     pillBackdropState: GlassBlurState = GlassBlurState.READY,
     overlayBackdropArgb: Int? = null,
@@ -202,6 +211,7 @@ fun EtchedBrowserShell(
     activeScrollY: Int = 0,
     onRevealPillRequest: () -> Unit = {},
     onRegisterPullTouchHandler: (((Int, Float, Float, Boolean) -> Unit)?) -> Unit = {},
+    onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
     onSelectTab: (String) -> Unit,
@@ -255,14 +265,17 @@ fun EtchedBrowserShell(
     mediaState: MediaPlaybackState? = null,
     castRoutes: List<CastRouteInfo> = emptyList(),
     isInPipMode: Boolean = false,
-    isFullscreen: Boolean = false,
-    onExitFullscreen: () -> Unit = {},
+    isInAppPip: Boolean = false,
+    isRestorationCoverVisible: Boolean = false,
     onVideoBoundsChanged: (android.graphics.Rect) -> Unit = {},
+    onMiniPlayerActiveChanged: (Boolean, String?) -> Unit = { _, _ -> },
     onFocusMediaTab: (String) -> Unit = {},
     onMediaTogglePlayPause: () -> Unit = {},
     onMediaNext: () -> Unit = {},
     onMediaStop: () -> Unit = {},
-    onEnterPip: () -> Unit = {},
+    onEnterInAppPip: (String) -> Unit = {},
+    onExitInAppPip: () -> Unit = {},
+    onEnterSystemPip: () -> Unit = {},
     onRefreshCastRoutes: () -> Unit = {},
     onSelectCastRoute: (String) -> Unit = {},
     onOpenSystemCast: () -> Unit = {},
@@ -295,15 +308,19 @@ fun EtchedBrowserShell(
     )
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val hideChrome = isInPipMode || isFullscreen
+    val hideChrome = isInPipMode
     val density = LocalDensity.current
     val hideThresholdPx = with(density) { 24.dp.toPx() }
     val revealThresholdPx = with(density) { 12.dp.toPx() }
     val autoHideController = remember(hideThresholdPx, revealThresholdPx) {
         PillAutoHideController(hideThresholdPx = hideThresholdPx, revealThresholdPx = revealThresholdPx)
     }
+    val mediaChromeController = remember { com.etched.browser.coreui.components.MediaChromeAutoHideController() }
     var pillHidden by remember { mutableStateOf(false) }
+    var mediaChromeHidden by remember { mutableStateOf(false) }
+    var mediaChromeTouchTick by remember { mutableIntStateOf(0) }
     var pillHeightPx by remember { mutableIntStateOf(0) }
+    var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val autoHideEnabled = settings.immersiveScrolling != ImmersiveScrollingMode.OFF && !isStartPage
     val pillHideBlocked = hideChrome ||
@@ -314,7 +331,9 @@ fun EtchedBrowserShell(
         activeLinkPeek != null ||
         pendingSitePermissionPrompt != null ||
         pendingExtensionPrompt != null ||
-        pendingDownloadFileName != null
+        pendingDownloadFileName != null ||
+        activeWebPrompt != null
+    val mediaPlayingActive = !isStartPage && !isInAppPip && mediaState?.isActive == true && mediaState.isPlaying
 
     LaunchedEffect(selectedTabId, currentState.isLoading) {
         if (currentState.isLoading) {
@@ -325,15 +344,50 @@ fun EtchedBrowserShell(
     LaunchedEffect(selectedTabId) {
         autoHideController.resetForTabOrNavigation()
         pillHidden = false
+        mediaChromeHidden = mediaChromeController.reset()
+        mediaChromeTouchTick++
     }
-    LaunchedEffect(activeScrollY, autoHideEnabled, pillHideBlocked) {
+    LaunchedEffect(mediaPlayingActive, pillHideBlocked) {
+        mediaChromeHidden = mediaChromeController.syncState(
+            mediaActive = !isStartPage && mediaState?.isActive == true,
+            isPlaying = mediaState?.isPlaying == true,
+            blockedByUi = pillHideBlocked,
+        )
+    }
+    LaunchedEffect(mediaPlayingActive, pillHideBlocked, mediaChromeTouchTick) {
+        if (mediaPlayingActive && !pillHideBlocked) {
+            kotlinx.coroutines.delay(4_000L)
+            val hidden = mediaChromeController.onIdleTimeout(
+                mediaActive = true,
+                isPlaying = true,
+                blockedByUi = false,
+            )
+            mediaChromeHidden = hidden
+        }
+    }
+    DisposableEffect(onRegisterViewportTapHandler, mediaPlayingActive) {
+        onRegisterViewportTapHandler {
+            if (mediaPlayingActive) {
+                val wasHidden = mediaChromeHidden
+                mediaChromeHidden = mediaChromeController.onViewportTap()
+                mediaChromeTouchTick++
+                if (wasHidden || pillHidden) {
+                    autoHideController.reveal()
+                    pillHidden = false
+                    onRevealPillRequest()
+                }
+            }
+        }
+        onDispose { onRegisterViewportTapHandler(null) }
+    }
+    LaunchedEffect(activeScrollY, autoHideEnabled, pillHideBlocked, mediaChromeHidden) {
         val nextHidden = autoHideController.onScrollY(
             newScrollY = activeScrollY,
             enabled = autoHideEnabled,
             blockedByUi = pillHideBlocked,
         )
         if (pillHidden != nextHidden) {
-            if (!nextHidden) onRevealPillRequest()
+            if (!nextHidden && !mediaChromeHidden) onRevealPillRequest()
             pillHidden = nextHidden
         }
     }
@@ -426,10 +480,16 @@ fun EtchedBrowserShell(
     )
     val viewportNudgePx = if (pullVisible) (pullIndicatorOffsetPx * 0.28f).coerceIn(0f, pullMaxNudgePx) else 0f
 
+    val effectivePillHidden = pillHidden || mediaChromeHidden
     val pillHiddenFraction by animateFloatAsState(
-        targetValue = if (pillHidden) 1f else 0f,
+        targetValue = if (effectivePillHidden) 1f else 0f,
         animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
         label = "pillAutoHide",
+    )
+    val mediaChromeHiddenFraction by animateFloatAsState(
+        targetValue = if (mediaChromeHidden) 1f else 0f,
+        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
+        label = "mediaChromeAutoHide",
     )
 
     val hostView = LocalView.current
@@ -478,6 +538,7 @@ fun EtchedBrowserShell(
                 showCastSheet ||
                 activeLinkPeek != null ||
                 overlay != EtchedOverlay.NONE ||
+                isInAppPip ||
                 currentState.canGoBack,
         ) {
             when {
@@ -490,6 +551,7 @@ fun EtchedBrowserShell(
                     switcherInitialArchive = false
                     overlay = EtchedOverlay.NONE
                 }
+                isInAppPip -> onExitInAppPip()
                 currentState.canGoBack -> onBack()
             }
         }
@@ -521,20 +583,95 @@ fun EtchedBrowserShell(
                 animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
                 label = "startPageBlur",
             )
+            val miniCoroutineScope = rememberCoroutineScope()
+            var rootViewportSize by remember { mutableStateOf(IntSize.Zero) }
+            val miniVideoActive = !hideChrome &&
+                !isInPipMode &&
+                !currentState.isPrivate &&
+                mediaState?.isActive == true &&
+                !mediaState.isPrivate &&
+                mediaState.hasVideo &&
+                (isInAppPip || overlay == EtchedOverlay.TAB_SWITCHER || (overlay == EtchedOverlay.NONE && isStartPage))
+            LaunchedEffect(miniVideoActive, mediaState?.tabId, isInPipMode) {
+                if (!isInPipMode) {
+                    onMiniPlayerActiveChanged(miniVideoActive, mediaState?.tabId)
+                }
+            }
+            val videoAspect = if (mediaState != null && mediaState.videoWidth > 0 && mediaState.videoHeight > 0) {
+                (mediaState.videoWidth.toFloat() / mediaState.videoHeight.toFloat()).coerceIn(0.6f, 2.39f)
+            } else {
+                16f / 9f
+            }
+            val miniWidthDp = 220.dp
+            val miniHeightDp = (miniWidthDp / videoAspect).coerceIn(96.dp, 240.dp)
+            val miniWidthPx = with(density) { miniWidthDp.toPx() }
+            val miniHeightPx = with(density) { miniHeightDp.toPx() }
+            val topInsetPx = with(density) { WindowInsets.statusBars.getTop(density).toFloat() }
+            val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
+            val miniBounds = MiniPlayerRules.ViewportBounds(
+                viewportWidthPx = rootViewportSize.width.toFloat().coerceAtLeast(miniWidthPx),
+                viewportHeightPx = rootViewportSize.height.toFloat().coerceAtLeast(miniHeightPx),
+                miniWidthPx = miniWidthPx,
+                miniHeightPx = miniHeightPx,
+                topInsetPx = topInsetPx,
+                bottomInsetPx = bottomInsetPx + with(density) { 80.dp.toPx() },
+                marginPx = with(density) { 12.dp.toPx() },
+            )
+            var miniCorner by remember { mutableStateOf(MiniPlayerRules.Corner.BOTTOM_END) }
+            var miniOffset by remember { mutableStateOf(MiniPlayerRules.OffsetPx(0f, 0f)) }
+            var miniDragging by remember { mutableStateOf(false) }
+            var miniInitialized by remember { mutableStateOf(false) }
+            var miniSnapTrigger by remember { mutableIntStateOf(0) }
+            val miniAnimX = remember { Animatable(0f) }
+            val miniAnimY = remember { Animatable(0f) }
+
+            LaunchedEffect(miniVideoActive, miniSnapTrigger, miniCorner, miniBounds, animationsEnabled) {
+                if (!miniVideoActive) {
+                    miniInitialized = false
+                    miniDragging = false
+                    return@LaunchedEffect
+                }
+                if (!miniDragging && rootViewportSize.width > 0 && rootViewportSize.height > 0) {
+                    val target = MiniPlayerRules.anchorOffset(miniCorner, miniBounds)
+                    miniOffset = target
+                    if (!miniInitialized || !animationsEnabled) {
+                        miniAnimX.snapTo(target.x)
+                        miniAnimY.snapTo(target.y)
+                        miniInitialized = true
+                    } else {
+                        val snapSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
+                        miniAnimX.animateTo(target.x, snapSpec)
+                        miniAnimY.animateTo(target.y, snapSpec)
+                    }
+                }
+            }
+
             // Engine SurfaceView + StartPage (no per-frame Haze copy so webpage scrolling stays 120fps)
-            Box(modifier = Modifier.fillMaxSize()) {
-                PipVideoViewportHost(
-                    isVideoOnlyPresentation = isInPipMode,
-                    isFullscreen = isFullscreen,
-                    onExitFullscreen = onExitFullscreen,
-                    onVideoBoundsChanged = onVideoBoundsChanged,
-                    modifier = Modifier.graphicsLayer {
-                        if (viewportNudgePx > 0.5f) {
-                            translationY = viewportNudgePx
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { rootViewportSize = it },
+            ) {
+                if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
+                    val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot ?: pillBackdropSnapshot)
+                        ?.takeUnless(Bitmap::isRecycled)
+                    Box(
+                        modifier = Modifier
+                            .zIndex(0.5f)
+                            .fillMaxSize()
+                            .background(EtchedThemeTokens.colors.canvas)
+                            .statusBarsPadding(),
+                    ) {
+                        if (crispPage != null) {
+                            Image(
+                                bitmap = crispPage.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillWidth,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
-                    },
-                ) {
-                    engineContentSlot()
+                    }
                 }
 
                 if (isStartPage) {
@@ -575,6 +712,7 @@ fun EtchedBrowserShell(
                         },
                         onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                         modifier = Modifier
+                            .zIndex(1f)
                             .fillMaxSize()
                             .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
                             .hazeSource(pillHaze)
@@ -583,32 +721,152 @@ fun EtchedBrowserShell(
                 }
             }
 
-            // Media Mini-Player floating cleanly above FloatingPillBar when media is active
-            if (!hideChrome && mediaState?.isActive == true && overlay == EtchedOverlay.NONE) {
+            PipVideoViewportHost(
+                isVideoOnlyPresentation = isInPipMode,
+                isMiniPlayerMode = miniVideoActive,
+                isRestorationCoverVisible = isRestorationCoverVisible,
+                onVideoBoundsChanged = onVideoBoundsChanged,
+                modifier = if (miniVideoActive) {
+                    Modifier
+                        .zIndex(6f)
+                        .size(miniWidthDp, miniHeightDp)
+                        .graphicsLayer {
+                            translationX = miniAnimX.value
+                            translationY = miniAnimY.value
+                        }
+                        .pointerInput(miniBounds) {
+                            detectDragGestures(
+                                onDragStart = { miniDragging = true },
+                                onDragCancel = {
+                                    miniDragging = false
+                                    val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
+                                    miniCorner = corner
+                                    miniOffset = target
+                                    miniSnapTrigger++
+                                },
+                                onDragEnd = {
+                                    miniDragging = false
+                                    val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
+                                    miniCorner = corner
+                                    miniOffset = target
+                                    miniSnapTrigger++
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val next = MiniPlayerRules.clampOffset(
+                                        MiniPlayerRules.OffsetPx(
+                                            x = miniOffset.x + dragAmount.x,
+                                            y = miniOffset.y + dragAmount.y,
+                                        ),
+                                        miniBounds,
+                                    )
+                                    miniOffset = next
+                                    miniCoroutineScope.launch {
+                                        miniAnimX.snapTo(next.x)
+                                        miniAnimY.snapTo(next.y)
+                                    }
+                                },
+                            )
+                        }
+                } else {
+                    Modifier
+                        .zIndex(0f)
+                        .graphicsLayer {
+                            if (viewportNudgePx > 0.5f) {
+                                translationY = viewportNudgePx
+                            }
+                        }
+                },
+                miniPlayerOverlay = {
+                    if (mediaState != null) {
+                        VideoMiniPlayerChrome(
+                            state = mediaState,
+                            glassEnabled = settings.glassEnabled,
+                            glassIntensity = settings.glassIntensity,
+                            onExpand = {
+                                onExitInAppPip()
+                                overlay = EtchedOverlay.NONE
+                                if (mediaState.tabId.isNotBlank()) onFocusMediaTab(mediaState.tabId)
+                            },
+                            onTogglePlayPause = onMediaTogglePlayPause,
+                            onEnterPip = onEnterSystemPip,
+                            onStop = {
+                                onExitInAppPip()
+                                onMediaStop()
+                            },
+                        )
+                    }
+                },
+            ) {
+                engineContentSlot()
+            }
+
+            // Media Mini-Player floating cleanly above FloatingPillBar for background audio or non-video tabs
+            if (!hideChrome &&
+                !miniVideoActive &&
+                mediaState?.isActive == true &&
+                !mediaState.isPrivate &&
+                overlay == EtchedOverlay.NONE &&
+                mediaChromeHiddenFraction < 0.99f
+            ) {
                 val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
+                val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
+                val miniSlideBasePx = (miniPlayerHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 64.dp.toPx() }) +
+                    with(density) { miniBottomPad.toPx() } +
+                    bottomInsetPx +
+                    with(density) { 16.dp.toPx() }
+                val miniSlideY = miniSlideBasePx * mediaChromeHiddenFraction
+                val miniAlpha = (1f - mediaChromeHiddenFraction).coerceIn(0f, 1f)
+                val miniAnimating = mediaChromeHiddenFraction in 0.01f..0.99f
                 MediaMiniPlayer(
                     state = mediaState,
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
                     backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    backdropState = pillBackdropState,
+                    isCroppedBackdrop = !isStartPage,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onFocusMediaTab = {
+                        mediaChromeTouchTick++
                         if (mediaState.tabId.isNotBlank()) onFocusMediaTab(mediaState.tabId)
                     },
-                    onTogglePlayPause = onMediaTogglePlayPause,
-                    onNextTrack = onMediaNext,
-                    onEnterPip = onEnterPip,
+                    onTogglePlayPause = {
+                        mediaChromeTouchTick++
+                        onMediaTogglePlayPause()
+                    },
+                    onNextTrack = {
+                        mediaChromeTouchTick++
+                        onMediaNext()
+                    },
+                    onEnterPip = {
+                        mediaChromeTouchTick++
+                        onEnterInAppPip(mediaState.tabId)
+                    },
                     onOpenCast = {
+                        mediaChromeTouchTick++
                         onCaptureOverlaySnapshot()
                         onRefreshCastRoutes()
                         showCastSheet = true
                     },
-                    onStop = onMediaStop,
+                    onStop = {
+                        mediaChromeTouchTick++
+                        onMediaStop()
+                    },
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
+                        .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = miniBottomPad),
+                        .padding(end = 12.dp, bottom = miniBottomPad)
+                        .onSizeChanged { miniPlayerHeightPx = it.height }
+                        .graphicsLayer {
+                            translationY = miniSlideY
+                            alpha = miniAlpha
+                            compositingStrategy = if (miniAnimating) {
+                                CompositingStrategy.Offscreen
+                            } else {
+                                CompositingStrategy.Auto
+                            }
+                        },
                 )
             }
 
@@ -822,8 +1080,8 @@ fun EtchedBrowserShell(
                                 }
                             },
                     )
-                } else {
-                    // Invisible edge-tap target (56dp) to reveal the hidden pill
+                } else if (!mediaChromeHidden) {
+                    // Invisible edge-tap target (56dp) to reveal scroll-hidden pill on non-media pages
                     Box(
                         modifier = Modifier
                             .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
@@ -898,6 +1156,7 @@ fun EtchedBrowserShell(
                 visible = overlay == EtchedOverlay.TAB_SWITCHER,
                 enter = fadeIn(tween(overlayDuration)),
                 exit = fadeOut(tween(overlayDuration)),
+                modifier = Modifier.zIndex(5f),
             ) {
                 TabSwitcherScreen(
                     settings = settings,

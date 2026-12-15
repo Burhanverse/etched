@@ -42,9 +42,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
+import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.FaviconStore
 import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.BoundedMediaSnapshot
 import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.MediaCommandGateway
+import com.etched.browser.browser.MediaIdentityRules
+import com.etched.browser.browser.MediaOwnerKey
 import com.etched.browser.browser.DownloadStore
 import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
@@ -65,6 +70,7 @@ import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.enginegecko.GeckoEngine
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -81,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
+    private var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
     private var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
     private var pillBackdropState by mutableStateOf(GlassBlurState.NONE)
@@ -92,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private var pillCaptureSeq = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pillCaptureRunnable: Runnable? = null
+    private var clearInAppPipRunnable: Runnable? = null
     private var themeRefreshTick by mutableStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
@@ -100,10 +108,14 @@ class MainActivity : ComponentActivity() {
     private var pendingDownloadRequest by mutableStateOf<Triple<String, String, Long>?>(null)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
+    private var inAppPipActive by mutableStateOf(false)
+    private val inAppPipState = MutableStateFlow(false)
     private var videoOnlyPresentation by mutableStateOf(false)
+    private var pipRestorationCoverActive by mutableStateOf(false)
     private var snackbarMessage by mutableStateOf<String?>(null)
     private var notifPermissionRequested = false
     private val mediaScope = MainScope()
+    private val mediaCommandGateway = MediaCommandGateway()
     private lateinit var pipController: MainActivityPictureInPictureController
 
     private val requestNotifPermissionLauncher =
@@ -113,9 +125,19 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ACTION_PIP_TOGGLE_PLAY -> {
-                    if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+                    val ms = engine.media.state.value
+                    val liveOwner = ms?.let { ownerKeyFrom(it) }
+                    if (ms != null && mediaCommandGateway.canDispatchCommand(liveOwner, liveOwner, ms.isActive)) {
+                        if (ms.isPlaying) engine.media.pause() else engine.media.play()
+                    }
                 }
-                ACTION_PIP_NEXT -> engine.media.nextTrack()
+                ACTION_PIP_NEXT -> {
+                    val ms = engine.media.state.value
+                    val liveOwner = ms?.let { ownerKeyFrom(it) }
+                    if (ms != null && mediaCommandGateway.canDispatchCommand(liveOwner, liveOwner, ms.isActive)) {
+                        engine.media.nextTrack()
+                    }
+                }
             }
         }
     }
@@ -187,8 +209,28 @@ class MainActivity : ComponentActivity() {
         pipController = MainActivityPictureInPictureController(
             activity = this,
             engine = engine,
+            isInAppPip = { inAppPipState.value },
             isVideoOnlyPresentation = { videoOnlyPresentation },
             setVideoOnlyPresentation = { videoOnlyPresentation = it },
+            onRestorationCoverChanged = { pipRestorationCoverActive = it },
+            onExitedSystemPip = {
+                clearInAppPipState()
+            },
+            onPipActiveChanged = { inPip ->
+                val ms = engine.media.state.value
+                val liveOwner = ms?.let { ownerKeyFrom(it) }
+                if (inPip) {
+                    mediaCommandGateway.arbiter.enterExplicitPip(liveOwner)
+                } else {
+                    val restoredBg = mediaCommandGateway.arbiter.exitExplicitPip { bg ->
+                        val cur = engine.media.state.value
+                        cur != null && cur.isActive && !cur.isPrivate && ownerKeyFrom(cur) == bg
+                    }
+                    if (restoredBg == null) {
+                        MediaPlaybackService.stop(this@MainActivity)
+                    }
+                }
+            },
             togglePlayAction = ACTION_PIP_TOGGLE_PLAY,
             nextTrackAction = ACTION_PIP_NEXT,
         )
@@ -197,14 +239,71 @@ class MainActivity : ComponentActivity() {
             activeScrollY = scrollY
             schedulePillBackdropCapture(150L)
         }
-        MediaPlaybackService.onTogglePlayPause = {
-            if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+        MediaPlaybackService.ownerValidator = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)
         }
-        MediaPlaybackService.onPlayCallback = { engine.media.play() }
-        MediaPlaybackService.onPauseCallback = { engine.media.pause() }
-        MediaPlaybackService.onNextTrack = { engine.media.nextTrack() }
-        MediaPlaybackService.onPreviousTrack = { engine.media.previousTrack() }
-        MediaPlaybackService.onStopPlayback = { engine.media.stop() }
+        MediaPlaybackService.onTogglePlayPause = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                if (ms?.isPlaying == true) engine.media.pause() else engine.media.play()
+            }
+        }
+        MediaPlaybackService.onPlayCallback = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                engine.media.play()
+            }
+        }
+        MediaPlaybackService.onPauseCallback = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                engine.media.pause()
+            }
+        }
+        MediaPlaybackService.onNextTrack = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                engine.media.nextTrack()
+            }
+        }
+        MediaPlaybackService.onPreviousTrack = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                engine.media.previousTrack()
+            }
+        }
+        MediaPlaybackService.onSeekToCallback = { captured, requestedMs ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            val validatedMs = mediaCommandGateway.validateSeekTargetMs(
+                capturedOwner = captured,
+                liveOwner = live,
+                isLiveActive = ms?.isActive == true,
+                requestedPosMs = requestedMs,
+            )
+            if (validatedMs != null) {
+                engine.media.seekTo(validatedMs)
+            }
+        }
+        MediaPlaybackService.onStopPlayback = { captured ->
+            val ms = engine.media.state.value
+            val live = ms?.let { ownerKeyFrom(it) }
+            if (mediaCommandGateway.canDispatchCommand(captured, live, isLiveActive = ms?.isActive == true)) {
+                engine.media.stop()
+            }
+            mediaCommandGateway.clearOnTeardown()
+        }
+        MediaPlaybackService.onTeardownEnginePlayback = {
+            engine.media.stop()
+            mediaCommandGateway.clearOnTeardown()
+        }
         val pipFilter = IntentFilter().apply {
             addAction(ACTION_PIP_TOGGLE_PLAY)
             addAction(ACTION_PIP_NEXT)
@@ -257,28 +356,54 @@ class MainActivity : ComponentActivity() {
         )
 
         mediaScope.launch {
-            combine(engine.media.state, settingsStore.state, tabManager.selectedTabId) { ms, s, activeTabId ->
-                Triple(ms, s, activeTabId)
-            }.collect { (ms, s, activeTabId) ->
-                if (ms != null && ms.isActive && s.backgroundAudioEnabled) {
-                    if (ms.isPlaying) {
-                        maybeRequestNotificationPermission()
-                        MediaPlaybackService.sync(
-                            this@MainActivity,
-                            ms.title,
-                            ms.artist,
-                            ms.album,
-                            isPlaying = true,
-                        )
-                    } else if (!videoOnlyPresentation) {
-                        MediaPlaybackService.updatePaused(
-                            this@MainActivity,
-                            ms.title,
-                            ms.artist,
-                            ms.album,
-                        )
+            combine(
+                engine.media.state,
+                settingsStore.state,
+                tabManager.selectedTabId,
+                inAppPipState,
+            ) { ms, s, activeTabId, inApp ->
+                listOf(ms, s, activeTabId, inApp)
+            }.collect { values ->
+                val ms = values[0] as MediaPlaybackState?
+                val s = values[1] as BrowserSettings
+                val activeTabId = values[2] as String?
+                val inApp = values[3] as Boolean
+                if (inApp) {
+                    if (ms?.isPrivate == true) {
+                        clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
+                        clearInAppPipState()
+                    } else if (ms == null || !ms.isActive || !ms.hasVideo) {
+                        if (clearInAppPipRunnable == null) {
+                            val r = Runnable {
+                                clearInAppPipRunnable = null
+                                val cur = engine.media.state.value
+                                if (inAppPipState.value && (cur == null || cur.isPrivate || !cur.isActive || !cur.hasVideo)) {
+                                    clearInAppPipState()
+                                }
+                            }
+                            clearInAppPipRunnable = r
+                            mainHandler.postDelayed(r, 450L)
+                        }
+                    } else {
+                        clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
+                        clearInAppPipRunnable = null
                     }
-                } else if (!videoOnlyPresentation) {
+                } else {
+                    clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
+                    clearInAppPipRunnable = null
+                }
+                val rawSnapshot = buildServiceSnapshot(ms)
+                val published = mediaCommandGateway.publishOrClear(
+                    snapshot = rawSnapshot,
+                    backgroundEnabled = s.backgroundAudioEnabled,
+                    isPipActive = videoOnlyPresentation || inApp,
+                )
+                if (published != null && s.backgroundAudioEnabled && !published.owner.isPrivate) {
+                    if (published.isPlaying) {
+                        maybeRequestNotificationPermission()
+                    }
+                    MediaPlaybackService.syncSnapshot(this@MainActivity, published)
+                } else if ((!videoOnlyPresentation && !inApp) || ms?.isPrivate == true || ms == null || !ms.isActive) {
                     MediaPlaybackService.stop(this@MainActivity)
                 }
                 pipController.updateParams(ms, activeTabId)
@@ -322,7 +447,6 @@ class MainActivity : ComponentActivity() {
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
-            val isFullscreen by engine.isFullscreen.collectAsState()
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
@@ -429,6 +553,7 @@ class MainActivity : ComponentActivity() {
                 onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
                 activePopupTitle = popupTitle,
                 overlaySnapshot = overlaySnapshot,
+                inAppPipPageSnapshot = inAppPipPageSnapshot,
                 pillBackdropSnapshot = pillBackdropSnapshot,
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
@@ -445,6 +570,7 @@ class MainActivity : ComponentActivity() {
                 activeScrollY = activeScrollY,
                 onRevealPillRequest = { schedulePillBackdropCapture(0L) },
                 onRegisterPullTouchHandler = { handler -> engine.onPullTouchEvent = handler },
+                onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 // Reading faviconsMap subscribes the caller, so icons appear once loaded.
                 faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
@@ -602,8 +728,8 @@ class MainActivity : ComponentActivity() {
                 mediaState = mediaState,
                 castRoutes = castRoutesState,
                 isInPipMode = videoOnlyPresentation,
-                isFullscreen = isFullscreen,
-                onExitFullscreen = { engine.exitFullscreen() },
+                isInAppPip = inAppPipActive,
+                isRestorationCoverVisible = pipRestorationCoverActive,
                 onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
                 onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
                 onMediaTogglePlayPause = {
@@ -611,15 +737,25 @@ class MainActivity : ComponentActivity() {
                 },
                 onMediaNext = { engine.media.nextTrack() },
                 onMediaStop = {
+                    clearInAppPipState()
                     engine.media.stop()
                     MediaPlaybackService.stop(this@MainActivity)
                 },
-                onEnterPip = {
+                onEnterInAppPip = { _ ->
+                    enterInAppPipWithBackdrop()
+                },
+                onExitInAppPip = {
+                    clearInAppPipState()
+                },
+                onEnterSystemPip = {
                     pipController.requestPictureInPicture(
                         mediaState = engine.media.state.value,
                         selectedTabId = tabManager.selectedTabId.value,
                         switchToTab = { tabId -> tabManager.selectTab(tabId) },
                     )
+                },
+                onMiniPlayerActiveChanged = { active, tabId ->
+                    engine.setMiniPlayerMode(active, tabId)
                 },
                 onRefreshCastRoutes = {
                     castRoutesState = CastHelper.listRoutes(this@MainActivity)
@@ -894,9 +1030,88 @@ class MainActivity : ComponentActivity() {
         schedulePillBackdropCapture(60L)
     }
 
+    private fun ownerKeyFrom(ms: com.etched.browser.engineapi.MediaPlaybackState): MediaOwnerKey =
+        MediaOwnerKey(
+            tabId = ms.tabId,
+            profileId = ms.profileId,
+            sessionToken = ms.sessionToken,
+            viewToken = ms.viewToken,
+            navigationGeneration = ms.navigationGeneration,
+            isPrivate = ms.isPrivate,
+        )
+
+    private fun buildServiceSnapshot(ms: com.etched.browser.engineapi.MediaPlaybackState?): BoundedMediaSnapshot? {
+        if (ms == null || !ms.isActive || ms.isPrivate) return null
+        val owner = ownerKeyFrom(ms)
+        if (!owner.isValid) return null
+        val durationSec = if (ms.durationMs > 0L) ms.durationMs / 1000.0 else Double.POSITIVE_INFINITY
+        val positionSec = if (ms.positionMs >= 0L) ms.positionMs / 1000.0 else -1.0
+        val base = MediaIdentityRules.buildBoundedSnapshot(
+            owner = owner,
+            rawTitle = ms.title,
+            rawUrl = ms.origin.ifBlank { tabManager.runtimeStates.value[ms.tabId]?.url.orEmpty() },
+            positionSeconds = positionSec,
+            durationSeconds = durationSec,
+            playbackRate = ms.playbackRate.toDouble(),
+            isPlaying = ms.isPlaying,
+            hasVideo = ms.hasVideo,
+            videoWidth = ms.videoWidth,
+            videoHeight = ms.videoHeight,
+        ) ?: return null
+        return if (ms.canSeek && ms.durationMs > 0L) base else base.copy(canSeek = false)
+    }
+
+    private fun enterInAppPipWithBackdrop() {
+        val prev = inAppPipPageSnapshot
+        var entered = false
+        val activate = {
+            if (!entered) {
+                entered = true
+                inAppPipState.value = true
+                inAppPipActive = true
+            }
+        }
+        val fallback = Runnable { activate() }
+        mainHandler.postDelayed(fallback, 180L)
+        engine.captureVisiblePixels { bmp ->
+            mainHandler.removeCallbacks(fallback)
+            if (bmp != null && !bmp.isRecycled) {
+                val copy = runCatching {
+                    bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
+                }.getOrNull()
+                if (!bmp.isRecycled) bmp.recycle()
+                runOnUiThread {
+                    inAppPipPageSnapshot = copy
+                    if (prev != null && prev !== copy && !prev.isRecycled) {
+                        mainHandler.postDelayed({ if (!prev.isRecycled) prev.recycle() }, 250L)
+                    }
+                    activate()
+                }
+            } else {
+                runOnUiThread { activate() }
+            }
+        }
+    }
+
+    private fun clearInAppPipState() {
+        clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
+        clearInAppPipRunnable = null
+        inAppPipState.value = false
+        inAppPipActive = false
+        val old = inAppPipPageSnapshot
+        inAppPipPageSnapshot = null
+        if (old != null && !old.isRecycled) {
+            mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
+        }
+    }
+
     override fun onDestroy() {
+        clearInAppPipState()
         engine.cancelAllPrompts()
         mediaScope.cancel()
+        mediaCommandGateway.clearOnTeardown()
+        MediaPlaybackService.clearCommandSinks()
+        MediaPlaybackService.stop(this)
         if (::pipController.isInitialized) pipController.onDestroy()
         runCatching { unregisterReceiver(pipActionReceiver) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -933,11 +1148,18 @@ class MainActivity : ComponentActivity() {
         pipController.onUiStateChanged(pipState, tabManager.selectedTabId.value)
     }
 
+    override fun onPictureInPictureRequested(): Boolean =
+        pipController.onPictureInPictureRequested(
+            mediaState = engine.media.state.value,
+            selectedTabId = tabManager.selectedTabId.value,
+            switchToTab = { tabId -> tabManager.selectTab(tabId) },
+        )
+
     override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
         if (!isInPictureInPictureMode) {
             pipController.prepareAutomaticEntry(engine.media.state.value, tabManager.selectedTabId.value)
         }
+        super.onUserLeaveHint()
     }
 
     companion object {
