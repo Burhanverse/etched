@@ -35,6 +35,8 @@
 - Update `LICENSES.md` and bundled `core-ui/src/main/assets/LICENSES.txt` for every new asset or library; keep Solar Icons (`CC BY 4.0` by 480 Design) and GeckoView (`MPL-2.0`) attributions in the About screen.
 
 ## 8. Workflow for Agents
+- **Required skills:** Load `.agent/skills/regression-guard/SKILL.md` before touching existing code and `.agent/skills/add-feature/SKILL.md` before adding new features.
+- **Pre-commit gate:** Run `bash scripts/guard/check-all.sh` before every commit; never weaken guard scripts, unit tests, or `scripts/guard/allowlist.txt` without explicit user approval.
 - Branch per task; one commit per numbered task (`"<area>: <what>"`). Never push or trigger CI unless told.
 - Read only what each task needs; keep final answers concise.
 - Build/test command (resource-capped): `nice -n 15 ionice -c 3 ./gradlew <tasks> --max-workers=2 --no-daemon -Dorg.gradle.jvmargs="-Xmx2g"`.

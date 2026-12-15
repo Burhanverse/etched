@@ -1,0 +1,12 @@
+# Etched Guard Allowlist
+# Format (5 pipe-delimited fields, all non-empty):
+# RULE_ID|FILE_PATH|MATCH_SUBSTRING|ROADMAP_ID|REASON
+# ROADMAP_ID must match RM-[0-9]+ or PERM-[A-Z0-9_-]+.
+# Never add entries without a valid ROADMAP_ID and explicit user approval when weakening checks.
+
+UI-COLOR|PipVideoOverlay.kt|Color.Black|RM-24|OLED black video letterbox in fullscreen/PiP pending role-vs-black decision
+UI-OUTLINE|CommandSheet.kt|OutlinedTextField|RM-23|Legacy M3 OutlinedTextField in CommandSheet search/find/bookmark edit pending tonal replacement
+UI-OUTLINE|SettingsScreen.kt|OutlinedTextField|RM-23|Legacy M3 OutlinedTextField in Settings custom DoH/search inputs pending tonal replacement
+UI-ICON|AboutScreen.kt|R.drawable.ic_etched_logo|PERM-LOGO|Etched app brand mark (not a UI control icon)
+UI-ICON|SecondaryScreens.kt|R.drawable.ic_etched_logo|PERM-LOGO|Etched app brand mark on StartPage and Onboarding
+UI-ICON|SettingsScreen.kt|R.drawable.ic_etched_logo|PERM-LOGO|Etched app brand mark on About settings row

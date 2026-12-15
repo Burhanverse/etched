@@ -14,6 +14,10 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 - **Pull-to-refresh:** Borderless glass circle indicator driven by `GeckoView.onTouchEventForDetailResult` (`InputResultDetail`) + `PullToRefreshStateMachine` (0.5x resistance, 72dp threshold, haptic tick, 8s timeout).
 - **Etched XT:** `BuiltInExtensions` registry (`etched-shield@etched.browser` v1.2.0, `etched-media@etched.browser` v1.5.0), lazy idle `ensureBuiltIn`, dedicated `EtchedXtScreen`, filtered out of regular Extensions UI.
 
+## Guardrail Debt (`Now`, from `docs/guard-baseline.md`)
+- **`RM-23` `[UI-OUTLINE]` Replace legacy `OutlinedTextField`s (Effort: S):** Replace the 8 remaining `OutlinedTextField` inputs (and imports) in `CommandSheet.kt` (Bookmarks search/edit, History search, Find on page) and `SettingsScreen.kt` (Custom DoH URL, Custom Search Engine) with borderless tonal `BasicTextField` matching `ExtensionsScreen.kt`. *Acceptance:* `UI-OUTLINE` allowlist entries removed and `check-ui.sh` passes; all 5 text inputs verified on device.
+- **`RM-24` `[UI-COLOR]` Video letterbox color in `PipVideoOverlay.kt` (Effort: S):** Decide whether fullscreen/PiP video letterboxing at `PipVideoOverlay.kt:39` should use `MaterialTheme.colorScheme.scrim` (role-only) or remain allowlisted `Color.Black` for true OLED black bars. *Acceptance:* `UI-COLOR` allowlist entry resolved or confirmed by user.
+
 ## Known Unverified Assumptions (Device Verification Needed)
 1. Live AMO `latest.xpi` download + WebExtension popup rendering (`uBlock Origin`) and `setAllowedInPrivateBrowsing` persistence across cold starts on physical phone network.
 2. `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels()` + `onActivityResume()` multi-minute backgrounding behavior on Android 17 (`00323662L001973`).

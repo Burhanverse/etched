@@ -1,0 +1,135 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.browser
+
+import android.content.SharedPreferences
+import com.etched.browser.engineapi.CookieBlockingPolicy
+import com.etched.browser.engineapi.DohMode
+import com.etched.browser.engineapi.DohProvider
+import com.etched.browser.engineapi.TrackingProtectionLevel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+import java.lang.reflect.Modifier
+
+class BrowserSettingsStoreTest {
+
+    private class FakeSharedPreferences : SharedPreferences {
+        private val map = LinkedHashMap<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = HashMap(map)
+        override fun getString(key: String?, defValue: String?): String? = (map[key] as? String) ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? {
+            @Suppress("UNCHECKED_CAST")
+            return (map[key] as? Set<String>)?.toMutableSet() ?: defValues
+        }
+        override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = map.containsKey(key)
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = values?.toSet()
+            }
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun remove(key: String?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = null
+            }
+            override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) map.clear()
+                for ((k, v) in pending) {
+                    if (v == null) map.remove(k) else map[k] = v
+                }
+            }
+        }
+
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    }
+
+    @Test
+    fun everySettingPersistsAndReloadsAcrossStoreInstances() {
+        val defaults = BrowserSettings()
+        val nonDefaults = BrowserSettings(
+            accentIndex = 4,
+            useMaterialYou = false,
+            glassEnabled = false,
+            glassIntensity = 0.68f,
+            themeMode = ThemeMode.DARK,
+            tabLayout = TabLayoutMode.COVER_FLOW,
+            trackingProtection = TrackingProtectionLevel.STRICT,
+            cookieBlockingPolicy = CookieBlockingPolicy.BLOCK_ALL,
+            dohMode = DohMode.STRICT,
+            dohProvider = DohProvider.CUSTOM,
+            dohCustomUrl = "https://dns.example.org/dns-query",
+            httpsOnly = true,
+            gpcEnabled = false,
+            downloadLocation = "Downloads/Etched",
+            downloadAskEachTime = true,
+            searchEngineId = "custom",
+            searchSuggestionsEnabled = false,
+            customSearchName = "MySearch",
+            customSearchUrlTemplate = "https://search.example.org/?q={q}",
+            archiveAfterHours = 72,
+            toolbarPosition = ToolbarPosition.TOP,
+            immersiveScrolling = ImmersiveScrollingMode.PILL_AND_BARS,
+            pullToRefreshEnabled = false,
+            restoreTabsOnLaunch = false,
+            closedTabHistoryLimit = 50,
+            newTabBehavior = NewTabBehavior.BLANK,
+            undoCloseWindowSeconds = 12,
+            desktopByDefault = true,
+            forceDarkWeb = true,
+            textZoomPercent = 130,
+            backgroundAudioEnabled = false,
+            showDebugOverlay = true,
+            onboardingCompleted = true,
+            pinnedShortcuts = listOf("https://mozilla.org", "https://example.org"),
+            hiddenShortcutHosts = setOf("ads.example.com", "tracker.test"),
+        )
+
+        // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
+        for (field in BrowserSettings::class.java.declaredFields) {
+            if (Modifier.isStatic(field.modifiers) || field.isSynthetic) continue
+            field.isAccessible = true
+            assertNotEquals(
+                "Field '${field.name}' must use a non-default value in round-trip test",
+                field.get(defaults),
+                field.get(nonDefaults),
+            )
+        }
+
+        val prefs = FakeSharedPreferences()
+        val store = BrowserSettingsStore(prefs)
+        store.update { nonDefaults }
+        assertEquals(nonDefaults, store.state.value)
+
+        val reloaded = BrowserSettingsStore(prefs)
+        assertEquals(nonDefaults, reloaded.state.value)
+    }
+}
