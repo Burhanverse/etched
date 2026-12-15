@@ -348,6 +348,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 },
+                onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
                 activePopupTitle = popupTitle,
                 overlaySnapshot = overlaySnapshot,
                 pillBackdropSnapshot = pillBackdropSnapshot,

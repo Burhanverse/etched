@@ -24,4 +24,4 @@
 ## EasyList & EasyPrivacy Core Rules
 - **Source:** EasyList / EasyPrivacy (`https://easylist.to/`)
 - **License:** Dual-licensed `GPL-3.0-or-later` / `CC BY-SA 3.0`
-- **Usage:** `app/src/main/assets/filters/easylist_core.txt`, `easyprivacy_core.txt` for local WebRequest blocking in Filter Studio.
+- **Usage:** `app/src/main/assets/filters/easylist_core.txt`, `easyprivacy_core.txt` for local WebRequest blocking in Etched Shield.

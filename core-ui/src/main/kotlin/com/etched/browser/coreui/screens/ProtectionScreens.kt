@@ -11,16 +11,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,18 +45,102 @@ import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.PermissionRadarEvent
 
+private enum class ShieldRuleFilter { ALL, BLOCK, ALLOW }
+
 @Composable
-fun FilterStudioPage(
+private fun ShieldTonalTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: SolarIcons? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceContainerHighest.copy(alpha = 0.65f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIcon != null) {
+            SolarIcon(
+                icon = leadingIcon,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .etchedClickable(CircleShape, onClickLabel = "Clear input") { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                SolarIcon(
+                    icon = SolarIcons.OUTLINE_CLOSE,
+                    contentDescription = "Clear",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EtchedShieldPage(
     config: FilterRuleConfig,
     totalBlockedCount: Int,
     glassEnabled: Boolean,
+    onTestUrl: (String) -> String? = { null },
     onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     var ruleInput by remember { mutableStateOf("") }
+    var testQuery by remember { mutableStateOf("") }
+    var ruleFilter by remember { mutableStateOf(ShieldRuleFilter.ALL) }
+    var ruleSearch by remember { mutableStateOf("") }
 
-    SettingsPageScaffold(title = "Filter Studio", glassEnabled = glassEnabled, onBack = onBack) {
+    val filteredRules = remember(config.customRules, ruleFilter, ruleSearch) {
+        val q = ruleSearch.trim().lowercase()
+        config.customRules.filter { rule ->
+            val matchesType = when (ruleFilter) {
+                ShieldRuleFilter.ALL -> true
+                ShieldRuleFilter.ALLOW -> rule.startsWith("@@")
+                ShieldRuleFilter.BLOCK -> !rule.startsWith("@@")
+            }
+            val matchesQuery = q.isEmpty() || rule.lowercase().contains(q)
+            matchesType && matchesQuery
+        }
+    }
+
+    SettingsPageScaffold(title = "Etched Shield", glassEnabled = glassEnabled, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glassEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -80,9 +168,21 @@ fun FilterStudioPage(
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "Local EasyList/EasyPrivacy + WebRequest engine",
+                        text = "Native GeckoView ETP + local EasyList & EasyPrivacy",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "${config.customRules.size} custom",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
                     )
                 }
             }
@@ -108,21 +208,48 @@ fun FilterStudioPage(
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {
+            SettingsSectionHeader("Test a URL or Domain")
+            Spacer(Modifier.height(8.dp))
+            ShieldTonalTextField(
+                value = testQuery,
+                onValueChange = { testQuery = it },
+                placeholder = "ads.doubleclick.net",
+                leadingIcon = SolarIcons.OUTLINE_SEARCH,
+            )
+            val trimmedTest = testQuery.trim()
+            if (trimmedTest.isNotEmpty()) {
+                val matched = remember(trimmedTest, config) { onTestUrl(trimmedTest) }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (matched != null) scheme.errorContainer else scheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = if (matched != null) "Blocked · $matched" else "Allowed by current rules",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (matched != null) scheme.onErrorContainer else scheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        SettingsGlassCard(glassEnabled = glassEnabled) {
             SettingsSectionHeader("Custom Filter Rules")
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Syntax: ||domain.com^ to block, @@||domain.com^ to allow, or /path",
+                text = "||domain.com^ to block, @@||domain.com^ to allow, or /path",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
+            ShieldTonalTextField(
                 value = ruleInput,
                 onValueChange = { ruleInput = it },
-                singleLine = true,
-                label = { Text("Add rule") },
-                placeholder = { Text("||tracker.example.com^") },
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = "||tracker.example.com^",
             )
             Spacer(Modifier.height(8.dp))
             Button(
@@ -139,9 +266,29 @@ fun FilterStudioPage(
                 Text("Add Rule")
             }
             if (config.customRules.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SettingsSegmentedChips(
+                    options = listOf(
+                        ShieldRuleFilter.ALL to "All",
+                        ShieldRuleFilter.BLOCK to "Block",
+                        ShieldRuleFilter.ALLOW to "Allow",
+                    ),
+                    selected = ruleFilter,
+                    onSelect = { ruleFilter = it },
+                )
+                if (config.customRules.size > 4) {
+                    Spacer(Modifier.height(10.dp))
+                    ShieldTonalTextField(
+                        value = ruleSearch,
+                        onValueChange = { ruleSearch = it },
+                        placeholder = "Search rules",
+                        leadingIcon = SolarIcons.OUTLINE_SEARCH,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    config.customRules.forEach { rule ->
+                    filteredRules.forEach { rule ->
+                        val isAllowRule = rule.startsWith("@@")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -150,6 +297,19 @@ fun FilterStudioPage(
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isAllowRule) scheme.tertiaryContainer else scheme.primaryContainer)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (isAllowRule) "Allow" else "Block",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isAllowRule) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = rule,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -184,7 +344,7 @@ fun FilterStudioPage(
             Spacer(Modifier.height(6.dp))
             if (config.allowlistedSites.isEmpty()) {
                 Text(
-                    text = "No allowlisted sites. Use Privacy X-Ray to exempt a site.",
+                    text = "No allowlisted sites. Pause Etched Shield on any site to exempt it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -232,14 +392,17 @@ fun FilterStudioPage(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PrivacyXRayCard(
+fun EtchedShieldCard(
     host: String,
+    isSecure: Boolean = true,
     events: List<BlockedRequestEvent>,
+    customRules: List<String> = emptyList(),
     isAllowlisted: Boolean,
     glassEnabled: Boolean,
     onToggleAllowlist: () -> Unit,
     onBlockHostRule: (String) -> Unit,
-    onOpenFilterStudio: () -> Unit,
+    onAllowHostRule: (String) -> Unit = {},
+    onOpenEtchedShield: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val countsByCat = remember(events) {
@@ -249,7 +412,7 @@ fun PrivacyXRayCard(
         }
     }
     val uniqueHosts = remember(events) {
-        events.groupBy { it.host }.entries.take(12)
+        events.groupBy { it.host }.entries.take(15)
     }
 
     SettingsGlassCard(glassEnabled = glassEnabled) {
@@ -257,25 +420,52 @@ fun PrivacyXRayCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (isAllowlisted) scheme.tertiaryContainer else scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                SolarIcon(
+                    icon = if (isAllowlisted) SolarIcons.BROKEN_SHIELD else SolarIcons.SHIELD,
+                    contentDescription = null,
+                    tint = if (isAllowlisted) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                SettingsSectionHeader("Privacy X-Ray")
+                SettingsSectionHeader("Etched Shield")
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (isAllowlisted) "Shield paused on $host"
+                    text = if (isAllowlisted) "Paused on $host"
                     else "${events.size} blocked on $host",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${if (isSecure) "Secure (HTTPS)" else "Not secure"} · $host",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (isAllowlisted) scheme.tertiaryContainer else scheme.primaryContainer)
-                    .etchedClickable(CircleShape, onClickLabel = "Toggle site shield", onClick = onToggleAllowlist)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .etchedClickable(CircleShape, onClickLabel = "Toggle Etched Shield", onClick = onToggleAllowlist)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (isAllowlisted) "Resume" else "Allowlist",
+                    text = if (isAllowlisted) "Resume" else "Pause",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = if (isAllowlisted) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
                 )
@@ -283,6 +473,30 @@ fun PrivacyXRayCard(
         }
 
         if (countsByCat.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest),
+            ) {
+                countsByCat.forEach { (cat, count) ->
+                    val segColor = when (cat) {
+                        BlockedRequestCategory.AD -> scheme.primary
+                        BlockedRequestCategory.TRACKER -> scheme.secondary
+                        BlockedRequestCategory.FINGERPRINTER -> scheme.tertiary
+                        BlockedRequestCategory.COOKIE -> scheme.error
+                        BlockedRequestCategory.CUSTOM_RULE -> scheme.primaryContainer
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(count.toFloat().coerceAtLeast(1f))
+                            .fillMaxHeight()
+                            .background(segColor),
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -310,6 +524,10 @@ fun PrivacyXRayCard(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 uniqueHosts.forEach { (blockedHost, hostEvents) ->
                     val sample = hostEvents.first()
+                    val allowRule = "@@||$blockedHost^"
+                    val blockRule = "||$blockedHost^"
+                    val isAllowed = allowRule in customRules
+                    val isPinned = blockRule in customRules
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -334,19 +552,42 @@ fun PrivacyXRayCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(scheme.primaryContainer.copy(alpha = 0.75f))
-                                .etchedClickable(CircleShape, onClickLabel = "Pin rule") {
-                                    onBlockHostRule("||$blockedHost^")
+                                .background(
+                                    if (isAllowed) scheme.tertiaryContainer
+                                    else scheme.surfaceContainerHigh.copy(alpha = 0.8f),
+                                )
+                                .etchedClickable(CircleShape, onClickLabel = "Allow $blockedHost") {
+                                    onAllowHostRule(allowRule)
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = "Pin Rule",
+                                text = if (isAllowed) "Allowed" else "Allow",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onPrimaryContainer,
+                                color = if (isAllowed) scheme.onTertiaryContainer else scheme.onSurface,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isPinned) scheme.primary
+                                    else scheme.primaryContainer.copy(alpha = 0.75f),
+                                )
+                                .etchedClickable(CircleShape, onClickLabel = "Block $blockedHost") {
+                                    onBlockHostRule(blockRule)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = if (isPinned) "Pinned" else "Block",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isPinned) scheme.onPrimary else scheme.onPrimaryContainer,
                             )
                         }
                     }
@@ -364,9 +605,9 @@ fun PrivacyXRayCard(
         Spacer(Modifier.height(10.dp))
         SettingsNavRow(
             icon = SolarIcons.SHIELD,
-            title = "Open Filter Studio",
-            summary = "EasyList, EasyPrivacy & custom rules",
-            onClick = onOpenFilterStudio,
+            title = "Manage Etched Shield",
+            summary = "Filter lists, custom rules & allowlist",
+            onClick = onOpenEtchedShield,
         )
     }
 }

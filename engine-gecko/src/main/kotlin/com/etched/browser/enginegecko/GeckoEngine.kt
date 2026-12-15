@@ -188,6 +188,34 @@ class GeckoEngine(
     @Volatile
     private var pendingFilterPayload: JSONObject? = null
 
+    @Volatile
+    private var currentTrackingProtectionLevel: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD
+
+    @Volatile
+    private var currentAllowlistedHosts: Set<String> = emptySet()
+
+    private fun isHostAllowlisted(host: String): Boolean {
+        var cur = host.trim().lowercase().removePrefix("www.")
+        while (cur.isNotEmpty()) {
+            if (cur in currentAllowlistedHosts) return true
+            val dot = cur.indexOf('.')
+            if (dot < 0) break
+            cur = cur.substring(dot + 1)
+        }
+        return false
+    }
+
+    private fun shouldEnableTrackingProtection(host: String): Boolean =
+        currentTrackingProtectionLevel != TrackingProtectionLevel.OFF &&
+            (host.isBlank() || !isHostAllowlisted(host))
+
+    private fun reconcileSessionTrackingProtection() {
+        liveSessions.forEach { wrapper ->
+            wrapper.session.settings.useTrackingProtection =
+                shouldEnableTrackingProtection(wrapper.currentHost)
+        }
+    }
+
     override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
         override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
         override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
@@ -243,6 +271,7 @@ class GeckoEngine(
 
     override val settings: EngineSettingsController = object : EngineSettingsController {
         override fun setTrackingProtection(level: TrackingProtectionLevel) {
+            currentTrackingProtectionLevel = level
             val rt = runtime ?: return
             val etp = when (level) {
                 TrackingProtectionLevel.OFF -> ContentBlocking.EtpLevel.NONE
@@ -250,6 +279,7 @@ class GeckoEngine(
                 TrackingProtectionLevel.STRICT -> ContentBlocking.EtpLevel.STRICT
             }
             rt.settings.contentBlocking.setEnhancedTrackingProtectionLevel(etp)
+            reconcileSessionTrackingProtection()
         }
 
         override fun setHttpsOnly(enabled: Boolean) {
@@ -300,6 +330,8 @@ class GeckoEngine(
             blockedPatterns: List<String>,
             allowlistedHosts: Set<String>,
         ) {
+            currentAllowlistedHosts = allowlistedHosts
+            reconcileSessionTrackingProtection()
             val payload = JSONObject().apply {
                 put("type", "rules")
                 put("domains", JSONArray(blockedDomains.toList()))
@@ -525,6 +557,7 @@ class GeckoEngine(
             tabId = tabId,
             isPrivate = isPrivate,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
+            useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
             isBackgroundAudioEnabled = { backgroundAudioEnabled },
             shouldKeepPipPlayback = { inPictureInPicture || pictureInPicturePlaybackExpected },
             runtime = rt,
@@ -532,6 +565,12 @@ class GeckoEngine(
             autofillViewProvider = { geckoView },
             onContentBlockedCallback = { blockedTabId, event ->
                 recordBlockedEvent(blockedTabId, event)
+            },
+            onPageHostChanged = { changedTabId, newHost ->
+                _blockedRequests.value = _blockedRequests.value - changedTabId
+                liveSessions.firstOrNull { it.tabId == changedTabId }?.let { wrapper ->
+                    wrapper.session.settings.useTrackingProtection = shouldEnableTrackingProtection(newHost)
+                }
             },
             onMediaEvent = { session, updater ->
                 activeMediaSession = session
@@ -898,12 +937,14 @@ private class GeckoSessionWrapper(
     override val tabId: String,
     private val isPrivate: Boolean,
     suspendMediaWhenInactive: Boolean = false,
+    useTrackingProtection: Boolean = true,
     private val isBackgroundAudioEnabled: () -> Boolean = { true },
     private val shouldKeepPipPlayback: () -> Boolean = { false },
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
+    private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
     private val onMediaDeactivated: (MediaSession) -> Unit = {},
     private val onFullscreenChanged: (Boolean) -> Unit = {},
@@ -913,14 +954,18 @@ private class GeckoSessionWrapper(
 
     val session: GeckoSession
     private var lastUrl: String = "about:blank"
+    private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
     private var isClosed = false
+
+    val currentHost: String
+        get() = UrlParser.displayHost(lastUrl).lowercase().removePrefix("www.")
 
     init {
         val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(isPrivate)
             .suspendMediaWhenInactive(suspendMediaWhenInactive)
-            .useTrackingProtection(true)
+            .useTrackingProtection(useTrackingProtection)
             .build()
         session = GeckoSession(settings)
         wireDelegates()
@@ -931,6 +976,11 @@ private class GeckoSessionWrapper(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
+                val newHost = UrlParser.displayHost(url).lowercase().removePrefix("www.")
+                if (newHost.isNotEmpty() && newHost != lastReportedHost) {
+                    lastReportedHost = newHost
+                    onPageHostChanged(tabId, newHost)
+                }
                 listener.onStateChanged(tabId) {
                     it.copy(url = url, isLoading = true, progress = 5, errorMessage = null)
                 }

@@ -394,64 +394,78 @@ fun SitePanelSheet(
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     blockedEvents: List<BlockedRequestEvent> = emptyList(),
     permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
+    customRules: List<String> = emptyList(),
     isAllowlisted: Boolean = false,
     glassEnabled: Boolean = true,
     onSetPermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onToggleAllowlist: (String) -> Unit = {},
     onBlockHostRule: (String) -> Unit = {},
-    onOpenFilterStudio: () -> Unit = {},
+    onAllowHostRule: (String) -> Unit = {},
+    onOpenEtchedShield: () -> Unit = {},
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
     val host = UrlParser.displayHost(state.url).ifBlank { "Current page" }
+    var section by remember(state.url) { mutableStateOf("shield") }
     SettingsPageScaffold(
-        title = "Site & Privacy X-Ray",
+        title = "Etched Shield",
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
-        PrivacyXRayCard(
-            host = host,
-            events = blockedEvents,
-            isAllowlisted = isAllowlisted,
-            glassEnabled = glassEnabled,
-            onToggleAllowlist = { onToggleAllowlist(host) },
-            onBlockHostRule = onBlockHostRule,
-            onOpenFilterStudio = onOpenFilterStudio,
+        SettingsSegmentedChips(
+            options = listOf("shield" to "Shield", "permissions" to "Permissions"),
+            selected = section,
+            onSelect = { section = it },
         )
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Permissions for $host")
-            Spacer(Modifier.height(6.dp))
-            SitePermissionType.entries.forEach { permType ->
-                val allowed = sitePermissions.firstOrNull {
-                    it.origin == host && it.type == permType
-                }?.allowed ?: false
-                SettingsSwitchRow(
-                    icon = SolarIcons.SHIELD,
-                    title = permType.label,
-                    summary = if (allowed) "Allowed" else "Blocked",
-                    checked = allowed,
-                    onCheckedChange = { onSetPermission(host, permType, it) },
+        if (section == "shield") {
+            EtchedShieldCard(
+                host = host,
+                isSecure = state.isSecure,
+                events = blockedEvents,
+                customRules = customRules,
+                isAllowlisted = isAllowlisted,
+                glassEnabled = glassEnabled,
+                onToggleAllowlist = { onToggleAllowlist(host) },
+                onBlockHostRule = onBlockHostRule,
+                onAllowHostRule = onAllowHostRule,
+                onOpenEtchedShield = onOpenEtchedShield,
+            )
+
+            SettingsGlassCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
+                Text(
+                    text = if (state.isSecure) "Connection is secure (HTTPS)" else "Connection is not secure",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Clear Site Data",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-        }
+        } else {
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                SettingsSectionHeader("Permissions for $host")
+                Spacer(Modifier.height(6.dp))
+                SitePermissionType.entries.forEach { permType ->
+                    val allowed = sitePermissions.firstOrNull {
+                        it.origin == host && it.type == permType
+                    }?.allowed ?: false
+                    SettingsSwitchRow(
+                        icon = SolarIcons.SHIELD,
+                        title = permType.label,
+                        summary = if (allowed) "Allowed" else "Blocked",
+                        checked = allowed,
+                        onCheckedChange = { onSetPermission(host, permType, it) },
+                    )
+                }
+            }
 
-        PermissionRadarCard(
-            events = permissionRadarLog.filter { it.origin == host || host == "Current page" },
-            glassEnabled = glassEnabled,
-        )
-
-        SettingsGlassCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
-            Text(
-                text = if (state.isSecure) "Connection is secure (HTTPS)" else "Connection is not secure",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Clear Site Data",
-                color = MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Bold,
+            PermissionRadarCard(
+                events = permissionRadarLog.filter { it.origin == host || host == "Current page" },
+                glassEnabled = glassEnabled,
             )
         }
     }
