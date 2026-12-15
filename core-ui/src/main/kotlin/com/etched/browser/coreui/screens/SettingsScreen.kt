@@ -110,6 +110,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("immersive_scroll", "Immersive Scrolling", "auto hide pill scroll fullscreen bars", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.immersiveScrolling.label }),
+    SearchableSetting("pull_to_refresh", "Pull to Refresh", "swipe down reload gesture", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.pullToRefreshEnabled) "On" else "Off" }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
     SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules hosts github remote subscription list", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & remote hosts" }),
@@ -792,6 +793,16 @@ private fun AppearancePage(
                 options = ImmersiveScrollingMode.entries.map { it to it.label },
                 selected = settings.immersiveScrolling,
                 onSelect = { mode -> onUpdateSettings { it.copy(immersiveScrolling = mode) } },
+            )
+        }
+
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "pull_to_refresh") {
+            SettingsSwitchRow(
+                icon = SolarIcons.RELOAD,
+                title = "Pull to Refresh",
+                summary = "Swipe down from the top of a page to reload",
+                checked = settings.pullToRefreshEnabled,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pullToRefreshEnabled = enabled) } },
             )
         }
     }

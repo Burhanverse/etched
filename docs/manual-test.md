@@ -6,7 +6,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 1. **Cold start & shell-first paint:** Launch Etched; confirm the shell (pill + start page or stored tab thumbnail) paints immediately, then cross-fades cleanly into live content.
-2. **Page load & perimeter comet:** Load `https://example.org` and `https://en.wikipedia.org`; confirm the center pill perimeter comet and `LoadingIndicator` animate and settle cleanly.
+2. **Page load, perimeter comet & pull-to-refresh:** Load `https://example.org` and `https://en.wikipedia.org`; confirm the center pill perimeter comet and `LoadingIndicator` animate and settle cleanly; at scroll top, pull down >72dp to trigger the frosted **Pull to Refresh** indicator (haptic tick + reload), and confirm pulling on `https://www.openstreetmap.org` pans the map without triggering refresh.
 3. **Pill gestures, immersive auto-hide & tap equivalents:** Swipe pill left/right to switch tabs (haptic tick), swipe up for Tab Switcher, swipe down for Command Sheet; scroll down >24dp on a long page to auto-hide the pill (and system bars in *Pill + bars* mode), scroll up >12dp or tap the bottom 56dp edge to reveal (with blur ready immediately); test tap equivalents on every button.
 4. **10 tabs + lazy restore after process kill:** Open 10 tabs across different sites, then run `adb shell am kill com.etched.browser` and relaunch. Confirm only the active tab loads immediately while the other 9 appear instantly in the switcher and load only when selected.
 5. **Close + Undo (Tier 1):** Close an active tab; tap **Undo** within 6 seconds and verify the page returns immediately without reloading.
