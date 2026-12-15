@@ -11,6 +11,7 @@ import android.os.Trace
 import android.util.Base64
 import android.view.MotionEvent
 import android.view.autofill.AutofillManager
+import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.BlockedRequestCategory
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BrowserEngine
@@ -641,6 +642,9 @@ class GeckoEngine(
                     onActiveScrollChanged?.invoke(sx, sy)
                 }
             },
+            onAmoXpiRequested = { xpiUri ->
+                extensionsManager.installFromUrl(xpiUri) { }
+            },
             onMediaEvent = { session, updater ->
                 activeMediaSession = session
                 val prev = _mediaState.value
@@ -1016,6 +1020,7 @@ private class GeckoSessionWrapper(
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
+    private val onAmoXpiRequested: (String) -> Unit = {},
     private val onMediaEvent: (MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _ -> },
     private val onMediaDeactivated: (MediaSession) -> Unit = {},
     private val onFullscreenChanged: (Boolean) -> Unit = {},
@@ -1166,6 +1171,13 @@ private class GeckoSessionWrapper(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
             ): GeckoResult<AllowOrDeny> {
+                val trigger = request.triggerUri
+                if (AmoOriginPolicy.isAmoXpiUrl(request.uri) &&
+                    (trigger == null || AmoOriginPolicy.isAmoOrigin(trigger))
+                ) {
+                    onAmoXpiRequested(request.uri)
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
                 val allowed = UrlParser.isSafeNavigationUrl(request.uri, request.hasUserGesture)
                 return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }

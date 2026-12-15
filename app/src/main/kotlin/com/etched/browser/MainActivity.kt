@@ -309,6 +309,7 @@ class MainActivity : ComponentActivity() {
             val undoTab by tabManager.undoBannerTab.collectAsState()
             val extensions by engine.extensions.extensions.collectAsState()
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
+            val extensionInstallEvent by engine.extensions.installEvents.collectAsState()
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
             val blockedRequests by engine.blockedRequests.collectAsState()
@@ -349,6 +350,8 @@ class MainActivity : ComponentActivity() {
                 downloads = downloadsState,
                 extensions = extensions,
                 pendingExtensionPrompt = pendingPrompt,
+                extensionInstallEvent = extensionInstallEvent,
+                onDismissExtensionEvent = { engine.extensions.clearInstallEvent() },
                 sitePermissions = sitePermissions,
                 pendingSitePermissionPrompt = pendingPermPrompt,
                 onSetSitePermission = { origin, type, allowed ->

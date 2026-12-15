@@ -31,8 +31,9 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Start page & onboarding** (`Working`, `unverified on device`) — `SecondaryScreens.kt` `StartPage`/`OnboardingScreen`: theme-tinted logo, greeting, search field, 8 shortcuts (bookmarks + recent history, one per host), 3 recently-closed rows, private-tab notice, extensions chip; first launch opens the start page (per `newTabBehavior`); onboarding uBlock row shows Installing/Installed/Retry.
 
 ## 5. Extensions
-- [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:195-225` & `ExtensionsScreen.kt:102-195`: installs from AMO latest URL or custom `.xpi` URL with install prompt dialog.
-- [x] **Extension enable / disable / private / pin / uninstall / update** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:227-265` & `ExtensionsScreen.kt:218-288`.
+- [x] **uBlock Origin one-tap & signed `.xpi` install** (`Working`) — `GeckoExtensionsManager.kt` & `ExtensionsScreen.kt`: installs from AMO latest URL or custom `.xpi` URL with frosted-glass permission bottom sheet (verified on `00323662L001973`).
+- [x] **Mozilla AMO "Add to Firefox" web install** (`Working`) — `AmoOriginPolicy.kt`, `ExtensionPromptModels.kt`, `GeckoExtensionsManager.kt` (`PromptDelegate` + `AddonManagerDelegate`), `GeckoEngine.kt` (`extensionsWebAPIEnabled(true)` + `.xpi` link interception), `ExtensionsScreen.kt`, `EtchedBrowserShell.kt`: `mozAddonManager` install/update/optional prompts with plain-language permissions, private-browsing toggle, post-install `"<name> added"` snackbar with `"Manage"` jump, and `"Browse Firefox Add-ons"` entry points (verified on `00323662L001973` with Dark Reader + uBlock Origin).
+- [x] **Extension enable / disable / private / pin / uninstall / update & detail page** (`Working`) — `GeckoExtensionsManager.kt` & `ExtensionsScreen.kt` (`ExtensionDetailPage`): dedicated detail page verified on `00323662L001973` (Dark Reader removed cleanly).
 - [x] **Extension browser-action popup, dot badge & persisted prefs** (`Working`, `unverified on device`) — `GeckoExtensionsManager.kt:35-55,105-160`: `pinnedIds` & `privateAllowedIds` persisted in `SharedPreferences("etched_extensions")` and re-applied on startup.
 - [x] **Etched XT built-in extensions collection** (`Working`) — `BuiltInExtensions.kt`, `GeckoEngine.kt` (`installBuiltInExtensionsLazy` via `ensureBuiltIn` on idle), `GeckoExtensionsManager.kt` (`onBuiltInInstalled`/`onBuiltInError`, persisted `disabled_ids` & `private_configured_ids`), `EtchedXtScreen.kt`, `ExtensionsScreen.kt`, `SettingsScreen.kt`, `CommandSheet.kt`: single registry for `etched-shield@etched.browser` (`v1.2.0`) and `etched-media@etched.browser` (`v1.5.0`), filtered out of regular Extensions UI, with dedicated Etched XT management page (verified on `00323662L001973`).
 
@@ -88,8 +89,8 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 ## Summary Counts
 | Status | Count |
 |---|---:|
-| Working (`[x]`) | 53 |
+| Working (`[x]`) | 54 |
 | Partial (`[~]`) | 0 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
-| **Total** | **53** |
+| **Total** | **54** |

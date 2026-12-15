@@ -111,6 +111,7 @@ import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
@@ -120,6 +121,7 @@ import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.DownloadRecord
 import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.ExtensionInstallEvent
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.HistoryRecord
@@ -168,6 +170,8 @@ fun EtchedBrowserShell(
     downloads: List<DownloadRecord>,
     extensions: List<ExtensionInfo>,
     pendingExtensionPrompt: ExtensionInstallPrompt?,
+    extensionInstallEvent: ExtensionInstallEvent? = null,
+    onDismissExtensionEvent: () -> Unit = {},
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     pendingSitePermissionPrompt: SitePermissionPrompt? = null,
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
@@ -268,6 +272,7 @@ fun EtchedBrowserShell(
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
     var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
+    var initialExtensionDetailId by remember { mutableStateOf<String?>(null) }
     var showCastSheet by remember { mutableStateOf(false) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
@@ -575,6 +580,65 @@ fun EtchedBrowserShell(
                         .navigationBarsPadding()
                         .padding(start = 12.dp, end = 12.dp, bottom = miniBottomPad),
                 )
+            }
+
+            // Extension install / error snackbar above the pill (frosted)
+            if (!hideChrome && extensionInstallEvent != null && overlay == EtchedOverlay.NONE) {
+                LaunchedEffect(extensionInstallEvent) {
+                    kotlinx.coroutines.delay(6000L)
+                    onDismissExtensionEvent()
+                }
+                val extBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
+                GlassSurface(
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    backdropState = pillBackdropState,
+                    isCroppedBackdrop = true,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    shape = RoundedCornerShape(20.dp),
+                    elevated = true,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = extBottomPad),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        when (extensionInstallEvent) {
+                            is ExtensionInstallEvent.Installed -> {
+                                Text(
+                                    text = "${extensionInstallEvent.name} added",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    initialExtensionDetailId = extensionInstallEvent.extensionId
+                                    onDismissExtensionEvent()
+                                    overlay = EtchedOverlay.EXTENSIONS
+                                }) {
+                                    Text("Manage", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            is ExtensionInstallEvent.Failed -> {
+                                Text(
+                                    text = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onDismissExtensionEvent) {
+                                    Text("Dismiss", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Tier 1 Undo Snackbar above the pill (frosted)
@@ -973,6 +1037,7 @@ fun EtchedBrowserShell(
                 EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
                     extensions = extensions,
                     glassEnabled = settings.glassEnabled,
+                    initialExtensionId = initialExtensionDetailId,
                     onInstallUBlock = onInstallUBlock,
                     onInstallUrl = onInstallExtensionUrl,
                     onSetEnabled = onSetExtensionEnabled,
@@ -983,11 +1048,21 @@ fun EtchedBrowserShell(
                     onTriggerAction = onTriggerExtensionAction,
                     onRemove = onRemoveExtension,
                     onOpenEtchedXt = {
+                        initialExtensionDetailId = null
                         settingsPageOverride = SettingsDestination.ETCHED_XT
                         overlay = EtchedOverlay.SETTINGS
                     },
+                    onBrowseAmo = {
+                        initialExtensionDetailId = null
+                        overlay = EtchedOverlay.NONE
+                        onNewTab(currentState.isPrivate)
+                        onNavigate(AmoOriginPolicy.AMO_ANDROID_URL)
+                    },
                     onRefresh = onRefreshExtensions,
-                    onBack = { overlay = EtchedOverlay.SETTINGS },
+                    onBack = {
+                        initialExtensionDetailId = null
+                        overlay = EtchedOverlay.SETTINGS
+                    },
                 )
                 EtchedOverlay.SITE_PANEL -> {
                     val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
@@ -1127,7 +1202,10 @@ fun EtchedBrowserShell(
             }
 
             if (pendingExtensionPrompt != null) {
-                ExtensionInstallPromptDialog(prompt = pendingExtensionPrompt)
+                ExtensionInstallPromptDialog(
+                    prompt = pendingExtensionPrompt,
+                    glassEnabled = settings.glassEnabled,
+                )
             }
 
             if (pendingSitePermissionPrompt != null) {

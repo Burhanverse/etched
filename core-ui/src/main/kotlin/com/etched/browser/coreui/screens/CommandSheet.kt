@@ -85,6 +85,7 @@ import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.DownloadRecord
@@ -613,13 +614,25 @@ fun CommandSheet(
                                 val activeBuiltInCount = BuiltInExtensions.activeBuiltInCount(extensions)
                                 val enabledExts = BuiltInExtensions.filterUserExtensions(extensions).filter { it.enabled }
                                 EtchedNavRow(
+                                    icon = SolarIcons.GLOBE,
+                                    role = EtchedBadgeRole.PRIMARY,
+                                    title = "Browse Firefox Add-ons",
+                                    value = "AMO",
+                                    hazeState = hazeState,
+                                    glassEnabled = glassEnabled,
+                                    position = SegmentPosition.TOP,
+                                ) {
+                                    onDismiss()
+                                    onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
+                                }
+                                EtchedNavRow(
                                     icon = SolarIcons.SHIELD,
                                     role = EtchedBadgeRole.TERTIARY,
                                     title = "Etched XT",
                                     value = "$activeBuiltInCount active",
                                     hazeState = hazeState,
                                     glassEnabled = glassEnabled,
-                                    position = SegmentPosition.SINGLE,
+                                    position = SegmentPosition.BOTTOM,
                                 ) {
                                     onDismiss()
                                     onOpenEtchedXt()

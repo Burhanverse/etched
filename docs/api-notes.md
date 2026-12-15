@@ -52,8 +52,12 @@
 11. **Scroll & Immersive / Pull-to-Refresh (`javap` verified in GV 162):**
     - `GeckoSession.ScrollDelegate.onScrollChanged(GeckoSession, int scrollX, int scrollY)` — called on main thread with current scroll coordinates (O(1) accumulator).
     - `GeckoView.onTouchEventForDetailResult(MotionEvent) -> GeckoResult<PanZoomController.InputResultDetail>` (`handledResult()`, `scrollableDirections()`, `overscrollDirections()`).
-12. **Built-in WebExtensions (`javap` verified in GV 162):**
-    - `WebExtension.isBuiltIn` (`public final boolean`), `WebExtension.id`, `WebExtension.location`, `WebExtension.metaData` (`name`, `description`, `version`, `optionsPageUrl`, `allowedInPrivateBrowsing`, `enabled`, `disabledFlags`).
+12. **Built-in & AMO WebExtensions (`javap` verified in GV 162):**
+    - `WebExtension.isBuiltIn` (`public final boolean`), `WebExtension.id`, `WebExtension.location`, `WebExtension.metaData` (`name`, `description`, `version`, `creatorName`, `creatorUrl`, `icon`, `optionsPageUrl`, `allowedInPrivateBrowsing`, `enabled`, `disabledFlags`).
     - `WebExtensionController.ensureBuiltIn(String uri, String id) -> GeckoResult<WebExtension>` (skips reinstall if version matches, skips signature check for bundled assets), `list()`, `enable(WebExtension, int)`, `disable(WebExtension, int)`, `setAllowedInPrivateBrowsing(WebExtension, boolean)`.
+    - `GeckoRuntimeSettings.Builder.extensionsWebAPIEnabled(boolean)` exposes `mozAddonManager` to AMO.
+    - `WebExtensionController.PromptDelegate`: `onInstallPromptRequest(WebExtension, String[] perms, String[] origins, String[] dataCollectionPermissions) -> GeckoResult<WebExtension.PermissionPromptResponse>`, `onUpdatePrompt(WebExtension, String[], String[], String[]) -> GeckoResult<AllowOrDeny>`, `onOptionalPrompt(WebExtension, String[], String[], String[]) -> GeckoResult<AllowOrDeny>`.
+    - `WebExtensionController.AddonManagerDelegate`: `onReady`, `onInstalling`, `onInstalled`, `onInstallationFailed(WebExtension, WebExtension.InstallException)`, `onUninstalled`, `onEnabled`, `onDisabled`. `InstallException.ErrorCodes` includes `ERROR_NETWORK_FAILURE`, `ERROR_BLOCKLISTED`, `ERROR_INCOMPATIBLE`, `ERROR_CORRUPT_FILE`, `ERROR_INCORRECT_HASH`, `ERROR_SIGNEDSTATE_REQUIRED`, `ERROR_INVALID_DOMAIN`, `ERROR_SOFT_BLOCKED`, `ERROR_USER_CANCELED`.
+    - `GeckoSessionSettings.USER_AGENT_MODE_MOBILE` keeps the default Firefox-for-Android token for `addons.mozilla.org/android/` (device-verified on `00323662L001973`: AMO serves `Add to Firefox` for Android-compatible addons, `Remove` for installed ones, and disabled `Add to Firefox` for desktop-only addons).
 13. **Remaining runtime-only unverified items:**
-    - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, Autofill, Link Peek long-press, and DoH TRR resolution on live sites.
+    - `WebExtensionController.PromptDelegate.onUpdatePrompt` / `onOptionalPrompt` runtime triggers, `AMO` desktop-mode UA behavior, `Autofill`, `Link Peek` long-press, and `DoH TRR` resolution on live sites.
