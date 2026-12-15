@@ -5,24 +5,30 @@ package com.etched.browser.browser
 
 import android.content.Context
 import com.etched.browser.engineapi.FilterRuleConfig
+import com.etched.browser.engineapi.RemoteFilterList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 /**
- * Loads bundled EasyList / EasyPrivacy core filter rules from assets and persists
- * Etched Shield configuration (toggles, custom rules, allowlisted sites) off-main-thread.
+ * Loads bundled EasyList / EasyPrivacy core filter rules from assets, caches downloaded
+ * remote hosts/filter lists on disk, and persists Etched Shield configuration off-main-thread.
  */
 class FilterRuleStore(
     private val context: Context,
     filesDir: File,
 ) {
     private val file = File(filesDir, "filters.json")
+    private val remoteDir = File(filesDir, "remote_filters")
     private val _config = MutableStateFlow(FilterRuleConfig())
     val config: StateFlow<FilterRuleConfig> = _config.asStateFlow()
+
+    private val _syncingListIds = MutableStateFlow<Set<String>>(emptySet())
+    val syncingListIds: StateFlow<Set<String>> = _syncingListIds.asStateFlow()
 
     @Volatile
     private var easyListLines: List<String> = emptyList()
@@ -39,9 +45,7 @@ class FilterRuleStore(
             easyPrivacyLines = readAssetLines("filters/easyprivacy_core.txt")
             val loaded = readConfig()
             _config.value = loaded
-            val compiled = FilterEngine.compile(easyListLines, easyPrivacyLines, loaded)
-            compiledFilters = compiled
-            onCompiled(compiled)
+            onCompiled(compileWithCachedRemotes(loaded))
         }
     }
 
@@ -53,9 +57,131 @@ class FilterRuleStore(
         _config.value = next
         BgExecutors.io.execute {
             writeConfig(next)
-            val compiled = FilterEngine.compile(easyListLines, easyPrivacyLines, next)
-            compiledFilters = compiled
-            onCompiled(compiled)
+            onCompiled(compileWithCachedRemotes(next))
+        }
+    }
+
+    fun addRemoteList(
+        rawUrl: String,
+        customName: String = "",
+        onDone: (Result<RemoteFilterList>, CompiledFilters?) -> Unit,
+    ) {
+        val normalized = RemoteFilterFetcher.normalizeRemoteUrl(rawUrl)
+        if (!RemoteFilterFetcher.isValidHttpsUrl(normalized)) {
+            onDone(Result.failure(IllegalArgumentException("Enter a valid public HTTPS URL")), null)
+            return
+        }
+        if (_config.value.remoteLists.any { it.url.equals(normalized, ignoreCase = true) }) {
+            onDone(Result.failure(IllegalArgumentException("This filter list is already added")), null)
+            return
+        }
+
+        val id = "rl_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        val resolvedName = customName.trim().ifBlank { RemoteFilterFetcher.inferListName(normalized) }
+        _syncingListIds.value = _syncingListIds.value + id
+
+        BgExecutors.io.execute {
+            try {
+                val downloaded = RemoteFilterFetcher.fetch(normalized).getOrElse { err ->
+                    onDone(Result.failure(err), null)
+                    return@execute
+                }
+                val count = FilterEngine.countRules(downloaded)
+                if (count == 0) {
+                    onDone(Result.failure(IllegalArgumentException("No valid filter or host rules found")), null)
+                    return@execute
+                }
+                writeRemoteCache(id, downloaded)
+                val entry = RemoteFilterList(
+                    id = id,
+                    name = resolvedName,
+                    url = normalized,
+                    enabled = true,
+                    ruleCount = count,
+                    lastUpdatedMs = System.currentTimeMillis(),
+                    lastError = null,
+                )
+                val next = _config.value.copy(remoteLists = _config.value.remoteLists + entry)
+                _config.value = next
+                writeConfig(next)
+                val compiled = compileWithCachedRemotes(next)
+                onDone(Result.success(entry), compiled)
+            } finally {
+                _syncingListIds.value = _syncingListIds.value - id
+            }
+        }
+    }
+
+    fun refreshRemoteList(
+        id: String,
+        onDone: (Result<RemoteFilterList>, CompiledFilters?) -> Unit,
+    ) {
+        val existing = _config.value.remoteLists.firstOrNull { it.id == id }
+        if (existing == null) {
+            onDone(Result.failure(IllegalArgumentException("List not found")), null)
+            return
+        }
+        _syncingListIds.value = _syncingListIds.value + id
+        BgExecutors.io.execute {
+            try {
+                val result = refreshSingleOnIo(existing)
+                val compiled = if (result.isSuccess) compileWithCachedRemotes(_config.value) else null
+                onDone(result, compiled)
+            } finally {
+                _syncingListIds.value = _syncingListIds.value - id
+            }
+        }
+    }
+
+    fun refreshAllRemoteLists(onCompiled: (CompiledFilters) -> Unit) {
+        val currentLists = _config.value.remoteLists
+        if (currentLists.isEmpty()) return
+        BgExecutors.io.execute {
+            var anySuccess = false
+            for (item in currentLists) {
+                _syncingListIds.value = _syncingListIds.value + item.id
+                try {
+                    val res = refreshSingleOnIo(item)
+                    if (res.isSuccess) anySuccess = true
+                } finally {
+                    _syncingListIds.value = _syncingListIds.value - item.id
+                }
+            }
+            if (anySuccess) {
+                onCompiled(compileWithCachedRemotes(_config.value))
+            }
+        }
+    }
+
+    fun toggleRemoteList(
+        id: String,
+        enabled: Boolean,
+        onCompiled: (CompiledFilters) -> Unit,
+    ) {
+        update(
+            transform = { cfg ->
+                cfg.copy(
+                    remoteLists = cfg.remoteLists.map {
+                        if (it.id == id) it.copy(enabled = enabled) else it
+                    },
+                )
+            },
+            onCompiled = onCompiled,
+        )
+    }
+
+    fun removeRemoteList(
+        id: String,
+        onCompiled: (CompiledFilters) -> Unit,
+    ) {
+        val next = _config.value.copy(
+            remoteLists = _config.value.remoteLists.filterNot { it.id == id },
+        )
+        _config.value = next
+        BgExecutors.io.execute {
+            runCatching { File(remoteDir, "$id.txt").delete() }
+            writeConfig(next)
+            onCompiled(compileWithCachedRemotes(next))
         }
     }
 
@@ -64,6 +190,65 @@ class FilterRuleStore(
         if (trimmed.isEmpty()) return null
         val normalized = if ("://" in trimmed) trimmed else "https://$trimmed"
         return FilterEngine.match(normalized, pageHost, compiledFilters)
+    }
+
+    private fun refreshSingleOnIo(existing: RemoteFilterList): Result<RemoteFilterList> {
+        val fetchResult = RemoteFilterFetcher.fetch(existing.url)
+        return fetchResult.fold(
+            onSuccess = { body ->
+                val count = FilterEngine.countRules(body)
+                if (count == 0) {
+                    val errMsg = "No valid rules found"
+                    updateListEntry(existing.id) { it.copy(lastError = errMsg) }
+                    Result.failure(IllegalArgumentException(errMsg))
+                } else {
+                    writeRemoteCache(existing.id, body)
+                    val updated = existing.copy(
+                        ruleCount = count,
+                        lastUpdatedMs = System.currentTimeMillis(),
+                        lastError = null,
+                    )
+                    updateListEntry(existing.id) { updated }
+                    Result.success(updated)
+                }
+            },
+            onFailure = { err ->
+                val errMsg = err.message ?: "Refresh failed"
+                updateListEntry(existing.id) { it.copy(lastError = errMsg) }
+                Result.failure(err)
+            },
+        )
+    }
+
+    private fun updateListEntry(id: String, transform: (RemoteFilterList) -> RemoteFilterList) {
+        val next = _config.value.copy(
+            remoteLists = _config.value.remoteLists.map { if (it.id == id) transform(it) else it },
+        )
+        _config.value = next
+        writeConfig(next)
+    }
+
+    private fun compileWithCachedRemotes(cfg: FilterRuleConfig): CompiledFilters {
+        val remoteLines = cfg.remoteLists
+            .filter { it.enabled }
+            .mapNotNull { list ->
+                val f = File(remoteDir, "${list.id}.txt")
+                if (!f.isFile) null
+                else runCatching { f.bufferedReader().useLines { it.toList() } }.getOrNull()
+            }
+        val compiled = FilterEngine.compile(easyListLines, easyPrivacyLines, cfg, remoteLines)
+        compiledFilters = compiled
+        return compiled
+    }
+
+    private fun writeRemoteCache(id: String, body: String) {
+        runCatching {
+            if (!remoteDir.exists()) remoteDir.mkdirs()
+            val target = File(remoteDir, "$id.txt")
+            val tmp = File(remoteDir, "$id.txt.tmp")
+            tmp.writeText(body, Charsets.UTF_8)
+            tmp.renameTo(target)
+        }
     }
 
     private fun readAssetLines(path: String): List<String> = runCatching {
@@ -76,22 +261,59 @@ class FilterRuleStore(
             val obj = JSONObject(file.readText(Charsets.UTF_8))
             val customArr = obj.optJSONArray("customRules") ?: JSONArray()
             val allowArr = obj.optJSONArray("allowlistedSites") ?: JSONArray()
+            val remoteArr = obj.optJSONArray("remoteLists") ?: JSONArray()
+            val remotes = buildList {
+                for (i in 0 until remoteArr.length()) {
+                    val item = remoteArr.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    val url = item.optString("url")
+                    if (id.isBlank() || url.isBlank()) continue
+                    add(
+                        RemoteFilterList(
+                            id = id,
+                            name = item.optString("name").ifBlank { RemoteFilterFetcher.inferListName(url) },
+                            url = url,
+                            enabled = item.optBoolean("enabled", true),
+                            ruleCount = item.optInt("ruleCount", 0),
+                            lastUpdatedMs = item.optLong("lastUpdatedMs", 0L),
+                            lastError = item.optString("lastError").takeIf { it.isNotBlank() },
+                        ),
+                    )
+                }
+            }
             FilterRuleConfig(
                 easyListEnabled = obj.optBoolean("easyListEnabled", true),
                 easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
                 customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
                 allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
+                remoteLists = remotes,
             )
         }.getOrDefault(FilterRuleConfig())
     }
 
     private fun writeConfig(cfg: FilterRuleConfig) {
         runCatching {
+            val remoteArr = JSONArray().apply {
+                cfg.remoteLists.forEach { r ->
+                    put(
+                        JSONObject().apply {
+                            put("id", r.id)
+                            put("name", r.name)
+                            put("url", r.url)
+                            put("enabled", r.enabled)
+                            put("ruleCount", r.ruleCount)
+                            put("lastUpdatedMs", r.lastUpdatedMs)
+                            if (r.lastError != null) put("lastError", r.lastError)
+                        },
+                    )
+                }
+            }
             val obj = JSONObject().apply {
                 put("easyListEnabled", cfg.easyListEnabled)
                 put("easyPrivacyEnabled", cfg.easyPrivacyEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))
+                put("remoteLists", remoteArr)
             }
             val tmp = File(file.parentFile, "filters.json.tmp")
             tmp.writeText(obj.toString(), Charsets.UTF_8)

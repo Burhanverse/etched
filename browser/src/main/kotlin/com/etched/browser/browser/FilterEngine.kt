@@ -13,11 +13,32 @@ data class CompiledFilters(
 )
 
 /**
- * Pure-Kotlin Adblock / EasyList / EasyPrivacy rule compiler and matcher.
- * Supports `||domain^` host anchors, `@@||allow^` exceptions, plain substring/path
- * patterns, and ignores `!` comments and `##` cosmetic selectors.
+ * Pure-Kotlin Adblock / EasyList / EasyPrivacy / Hosts / Domain rule compiler and matcher.
+ * Supports `||domain^` host anchors, `@@||allow^` exceptions, hosts-file lines (`0.0.0.0`,
+ * `127.0.0.1`, `::`, `::1`), `address=/domain/` dnsmasq lines, `*.wildcard` domains, plain
+ * domain-per-line lists, and substring/path patterns, while ignoring comments and cosmetic rules.
  */
 object FilterEngine {
+
+    const val MAX_BLOCKED_DOMAINS = 200_000
+    const val MAX_BLOCKED_PATTERNS = 2_000
+
+    private val LOCALHOST_NAMES = setOf(
+        "localhost",
+        "localhost.localdomain",
+        "local",
+        "broadcasthost",
+        "ip6-localhost",
+        "ip6-loopback",
+        "ip6-localnet",
+        "ip6-mcastprefix",
+        "ip6-allnodes",
+        "ip6-allrouters",
+        "ip6-allhosts",
+        "0.0.0.0",
+    )
+
+    private val HOSTS_PREFIXES = setOf("0.0.0.0", "127.0.0.1", "::", "::1")
 
     fun parseRules(
         lines: Sequence<String>,
@@ -27,37 +48,92 @@ object FilterEngine {
     ) {
         for (raw in lines) {
             val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) continue
-            if (line.contains("##") || line.contains("#@#")) continue
+            if (line.isEmpty() || line.startsWith("!") || line.startsWith("[") || line.startsWith("#")) continue
+            if (line.contains("##") || line.contains("#@#") || line.contains("#?#")) continue
 
             if (line.startsWith("@@||")) {
                 val host = extractAnchoredHost(line.removePrefix("@@||"))
-                if (host.isNotEmpty()) outAllowlist.add(host)
+                if (isValidDomain(host)) outAllowlist.add(host)
                 continue
             }
             if (line.startsWith("||")) {
                 val host = extractAnchoredHost(line.removePrefix("||"))
-                if (host.isNotEmpty()) {
+                if (isValidDomain(host)) {
                     val remainder = line.removePrefix("||").removePrefix(host)
                     if (remainder.isEmpty() || remainder == "^" || remainder.startsWith("^$")) {
-                        outDomains.add(host)
-                    } else {
+                        if (outDomains.size < MAX_BLOCKED_DOMAINS) outDomains.add(host)
+                    } else if (outPatterns.size < MAX_BLOCKED_PATTERNS) {
                         outPatterns.add(host + remainder.substringBefore("$").replace("^", ""))
                     }
                 }
                 continue
             }
-            val cleaned = line.substringBefore("$").replace("^", "").lowercase()
-            if (cleaned.length >= 3) {
-                outPatterns.add(cleaned)
+
+            val withoutComment = line.substringBefore("#").trim()
+            if (withoutComment.isEmpty()) continue
+
+            // Hosts file format: `0.0.0.0 ad.example.com tracking.example.com`
+            val tokens = withoutComment.split(Regex("\\s+"))
+            if (tokens.size >= 2 && tokens[0] in HOSTS_PREFIXES) {
+                for (i in 1 until tokens.size) {
+                    val domain = tokens[i].lowercase().removePrefix("www.")
+                    if (domain !in LOCALHOST_NAMES && isValidDomain(domain)) {
+                        if (outDomains.size < MAX_BLOCKED_DOMAINS) outDomains.add(domain)
+                    }
+                }
+                continue
+            }
+
+            // dnsmasq format: `address=/ad.example.com/0.0.0.0` or `server=/ad.example.com/`
+            if (withoutComment.startsWith("address=/") || withoutComment.startsWith("server=/")) {
+                val afterSlash = withoutComment.substringAfter('/')
+                val domain = afterSlash.substringBefore('/').trim().lowercase().removePrefix("www.")
+                if (isValidDomain(domain) && outDomains.size < MAX_BLOCKED_DOMAINS) {
+                    outDomains.add(domain)
+                }
+                continue
+            }
+
+            // Wildcard domain list: `*.ad.example.com`
+            if (withoutComment.startsWith("*.")) {
+                val domain = withoutComment.removePrefix("*.").lowercase().removePrefix("www.")
+                if (isValidDomain(domain) && outDomains.size < MAX_BLOCKED_DOMAINS) {
+                    outDomains.add(domain)
+                }
+                continue
+            }
+
+            // Plain domain-per-line list: `ad.example.com`
+            if (tokens.size == 1 && !withoutComment.contains('/') && !withoutComment.contains('*') && !withoutComment.contains('$')) {
+                val domain = withoutComment.lowercase().removePrefix("www.")
+                if (domain !in LOCALHOST_NAMES && isValidDomain(domain)) {
+                    if (outDomains.size < MAX_BLOCKED_DOMAINS) outDomains.add(domain)
+                    continue
+                }
+            }
+
+            if (outPatterns.size < MAX_BLOCKED_PATTERNS) {
+                val cleaned = line.substringBefore("$").replace("^", "").lowercase()
+                if (cleaned.length >= 3) {
+                    outPatterns.add(cleaned)
+                }
             }
         }
+    }
+
+    fun countRules(text: String): Int {
+        val domains = LinkedHashSet<String>()
+        val patterns = ArrayList<String>()
+        val allowlist = LinkedHashSet<String>()
+        parseRules(text.lineSequence(), domains, patterns, allowlist)
+        return domains.size + patterns.size + allowlist.size
     }
 
     fun compile(
         easyListLines: List<String>,
         easyPrivacyLines: List<String>,
         config: FilterRuleConfig,
+        remoteListLines: List<List<String>> = emptyList(),
     ): CompiledFilters {
         val domains = LinkedHashSet<String>()
         val patterns = ArrayList<String>()
@@ -68,6 +144,9 @@ object FilterEngine {
         }
         if (config.easyPrivacyEnabled) {
             parseRules(easyPrivacyLines.asSequence(), domains, patterns, allowlist)
+        }
+        for (remote in remoteListLines) {
+            parseRules(remote.asSequence(), domains, patterns, allowlist)
         }
         if (config.customRules.isNotEmpty()) {
             parseRules(config.customRules.asSequence(), domains, patterns, allowlist)
@@ -105,6 +184,18 @@ object FilterEngine {
         val end = rest.indexOfAny(charArrayOf('^', '/', '$', '*'))
         val host = if (end >= 0) rest.substring(0, end) else rest
         return host.trim().lowercase().removePrefix("www.")
+    }
+
+    private fun isValidDomain(raw: String): Boolean {
+        if (raw.length !in 4..253 || !raw.contains('.') || raw.contains("..")) return false
+        if (raw.first() == '.' || raw.last() == '.' || raw.first() == '-' || raw.last() == '-') return false
+        var allDigitsAndDots = true
+        for (ch in raw) {
+            val ok = (ch in 'a'..'z') || (ch in '0'..'9') || ch == '.' || ch == '-'
+            if (!ok) return false
+            if (ch !in '0'..'9' && ch != '.') allDigitsAndDots = false
+        }
+        return !allDigitsAndDots
     }
 
     private fun isHostOrSubdomainIn(host: String, set: Set<String>): Boolean =

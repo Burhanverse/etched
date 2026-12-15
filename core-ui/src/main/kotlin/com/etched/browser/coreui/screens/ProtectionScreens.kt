@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.RemoteFilterFetcher
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -112,13 +115,20 @@ private fun ShieldTonalTextField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EtchedShieldPage(
     config: FilterRuleConfig,
     totalBlockedCount: Int,
     glassEnabled: Boolean,
+    syncingRemoteIds: Set<String> = emptySet(),
     onTestUrl: (String) -> String? = { null },
     onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
+    onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
+    onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onRefreshRemoteList: (id: String) -> Unit = {},
+    onRefreshAllRemoteLists: () -> Unit = {},
+    onRemoveRemoteList: (id: String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -126,6 +136,10 @@ fun EtchedShieldPage(
     var testQuery by remember { mutableStateOf("") }
     var ruleFilter by remember { mutableStateOf(ShieldRuleFilter.ALL) }
     var ruleSearch by remember { mutableStateOf("") }
+    var remoteUrlInput by remember { mutableStateOf("") }
+    var remoteNameInput by remember { mutableStateOf("") }
+    var addingRemote by remember { mutableStateOf(false) }
+    var remoteError by remember { mutableStateOf<String?>(null) }
 
     val filteredRules = remember(config.customRules, ruleFilter, ruleSearch) {
         val q = ruleSearch.trim().lowercase()
@@ -179,8 +193,10 @@ fun EtchedShieldPage(
                         .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
+                    val enabledRemotes = config.remoteLists.count { it.enabled }
                     Text(
-                        text = "${config.customRules.size} custom",
+                        text = if (enabledRemotes > 0) "$enabledRemotes remote · ${config.customRules.size} custom"
+                        else "${config.customRules.size} custom",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                     )
@@ -205,6 +221,229 @@ fun EtchedShieldPage(
                 checked = config.easyPrivacyEnabled,
                 onCheckedChange = { en -> onUpdateConfig { it.copy(easyPrivacyEnabled = en) } },
             )
+        }
+
+        SettingsGlassCard(glassEnabled = glassEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    SettingsSectionHeader("Remote Hosts & Filter Lists")
+                }
+                if (config.remoteLists.isNotEmpty()) {
+                    val busy = syncingRemoteIds.isNotEmpty()
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(scheme.surfaceContainerHighest.copy(alpha = if (busy) 0.4f else 0.75f))
+                            .etchedClickable(
+                                shape = CircleShape,
+                                enabled = !busy,
+                                onClickLabel = "Refresh all remote lists",
+                                onClick = onRefreshAllRemoteLists,
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (busy) "Syncing…" else "Refresh All",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Add GitHub hosts files, domain lists, or EasyList URLs (HTTPS).",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            ShieldTonalTextField(
+                value = remoteUrlInput,
+                onValueChange = {
+                    remoteUrlInput = it
+                    remoteError = null
+                },
+                placeholder = "https://github.com/user/repo/blob/main/hosts",
+                leadingIcon = SolarIcons.GLOBE,
+            )
+            Spacer(Modifier.height(8.dp))
+            ShieldTonalTextField(
+                value = remoteNameInput,
+                onValueChange = { remoteNameInput = it },
+                placeholder = "List name (optional)",
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    val url = remoteUrlInput.trim()
+                    if (url.isNotEmpty() && !addingRemote) {
+                        addingRemote = true
+                        remoteError = null
+                        onAddRemoteList(url, remoteNameInput.trim()) { err ->
+                            addingRemote = false
+                            if (err == null) {
+                                remoteUrlInput = ""
+                                remoteNameInput = ""
+                            } else {
+                                remoteError = err
+                            }
+                        }
+                    }
+                },
+                enabled = remoteUrlInput.trim().isNotEmpty() && !addingRemote,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (addingRemote) "Downloading…" else "Add & Download")
+            }
+            if (remoteError != null) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.errorContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = remoteError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onErrorContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Popular Presets",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RemoteFilterFetcher.PRESETS.forEach { preset ->
+                    val alreadyAdded = config.remoteLists.any { it.url.equals(preset.url, ignoreCase = true) }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (alreadyAdded) scheme.primaryContainer
+                                else scheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                            )
+                            .etchedClickable(
+                                shape = CircleShape,
+                                enabled = !alreadyAdded && !addingRemote,
+                                onClickLabel = "Add ${preset.name}",
+                            ) {
+                                addingRemote = true
+                                remoteError = null
+                                onAddRemoteList(preset.url, preset.name) { err ->
+                                    addingRemote = false
+                                    remoteError = err
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = if (alreadyAdded) "✓ ${preset.name}" else preset.name,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (alreadyAdded) scheme.onPrimaryContainer else scheme.onSurface,
+                        )
+                    }
+                }
+            }
+            if (config.remoteLists.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    config.remoteLists.forEach { list ->
+                        val isSyncing = list.id in syncingRemoteIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = list.name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = when {
+                                        isSyncing -> "Syncing…"
+                                        list.lastError != null -> "${list.ruleCount} rules · ${list.lastError}"
+                                        else -> "${list.ruleCount} rules"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (!isSyncing && list.lastError != null) scheme.error else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = list.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Switch(
+                                checked = list.enabled,
+                                onCheckedChange = { en -> onToggleRemoteList(list.id, en) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = scheme.onPrimary,
+                                    checkedTrackColor = scheme.primary,
+                                    uncheckedThumbColor = scheme.outline,
+                                    uncheckedTrackColor = scheme.surfaceContainerHighest,
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .etchedClickable(
+                                        shape = CircleShape,
+                                        enabled = !isSyncing,
+                                        onClickLabel = "Refresh ${list.name}",
+                                    ) { onRefreshRemoteList(list.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.RELOAD,
+                                    contentDescription = "Refresh ${list.name}",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .etchedClickable(
+                                        shape = CircleShape,
+                                        enabled = !isSyncing,
+                                        onClickLabel = "Remove ${list.name}",
+                                    ) { onRemoveRemoteList(list.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.TRASH,
+                                    contentDescription = "Remove ${list.name}",
+                                    tint = scheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {

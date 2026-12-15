@@ -52,4 +52,31 @@ class FilterEngineTest {
         assertNull(FilterEngine.match("https://ad.doubleclick.net/img.js", "news.com", compiled))
         assertEquals("||googlesyndication.com^", FilterEngine.match("https://pagead.googlesyndication.com/ad.js", "news.com", compiled))
     }
+
+    @Test
+    fun parsesHostsWildcardDnsmasqAndPlainDomainRemoteLists() {
+        val remoteHosts = listOf(
+            "# StevenBlack style header",
+            "127.0.0.1 localhost",
+            "127.0.0.1 localhost.localdomain",
+            "::1 localhost",
+            "0.0.0.0 0.0.0.0",
+            "0.0.0.0 ads.hosts.example tracking.hosts.example # inline comment",
+            "127.0.0.1 pixel.hosts.example",
+            "*.wildcard.example",
+            "address=/dnsmasq.example/0.0.0.0",
+            "plain.domain.example # trailing comment",
+        )
+        val cfg = FilterRuleConfig(easyListEnabled = false, easyPrivacyEnabled = false)
+        val compiled = FilterEngine.compile(emptyList(), emptyList(), cfg, listOf(remoteHosts))
+
+        assertEquals("||ads.hosts.example^", FilterEngine.match("https://sub.ads.hosts.example/a.js", "news.com", compiled))
+        assertEquals("||tracking.hosts.example^", FilterEngine.match("https://tracking.hosts.example/p", "news.com", compiled))
+        assertEquals("||pixel.hosts.example^", FilterEngine.match("https://pixel.hosts.example/px", "news.com", compiled))
+        assertEquals("||wildcard.example^", FilterEngine.match("https://cdn.wildcard.example/x.js", "news.com", compiled))
+        assertEquals("||dnsmasq.example^", FilterEngine.match("https://dnsmasq.example/ad", "news.com", compiled))
+        assertEquals("||plain.domain.example^", FilterEngine.match("https://plain.domain.example/b", "news.com", compiled))
+        assertNull(FilterEngine.match("https://localhost/test", "news.com", compiled))
+        assertEquals(6, FilterEngine.countRules(remoteHosts.joinToString("\n")))
+    }
 }
