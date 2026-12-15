@@ -105,6 +105,12 @@ class GeckoEngine(
                 }
             }
         },
+        onExtensionWired = { ext ->
+            when (ext.id) {
+                BuiltInExtensions.ETCHED_SHIELD.id -> attachShieldMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_MEDIA.id -> attachMediaMessageDelegate(ext)
+            }
+        },
     )
 
     private var activeListener: EngineSessionListener? = null
@@ -851,10 +857,6 @@ class GeckoEngine(
                     if (ext == null) {
                         extensionsManager.onBuiltInError(spec.id, "Extension returned null")
                         return@accept
-                    }
-                    when (spec.id) {
-                        BuiltInExtensions.ETCHED_SHIELD.id -> attachShieldMessageDelegate(ext)
-                        BuiltInExtensions.ETCHED_MEDIA.id -> attachMediaMessageDelegate(ext)
                     }
                     extensionsManager.onBuiltInInstalled(spec, ext)
                 },

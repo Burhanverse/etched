@@ -188,16 +188,16 @@ fun AboutScreen(
             EtchedRow(
                 icon = SolarIcons.GLOBE,
                 title = "Source repository",
-                summary = "github.com/burhancodes/etched",
+                summary = "github.com/Burhanverse/etched",
                 showChevron = true,
-                onClick = { onOpenUrl("https://github.com/burhancodes/etched") },
+                onClick = { onOpenUrl("https://github.com/Burhanverse/etched") },
             )
             EtchedRow(
                 icon = SolarIcons.BROKEN_SHIELD,
                 title = "Issue tracker",
-                summary = "github.com/burhancodes/etched/issues",
+                summary = "github.com/Burhanverse/etched/issues",
                 showChevron = true,
-                onClick = { onOpenUrl("https://github.com/burhancodes/etched/issues") },
+                onClick = { onOpenUrl("https://github.com/Burhanverse/etched/issues") },
             )
         }
 

@@ -57,3 +57,6 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 - [x] **Back dismiss & TalkBack focus:** Open any overlay, confirm Back dismisses it and restores TalkBack focus to the underlying control. (**Device `00323662L001973` PASS:** `KEYCODE_BACK` dismissed `EtchedDialog` cleanly on `GlassAuditScreen`; TalkBack focus restoration unverified on device.)
 - [ ] **Stacked overlays:** Open a sheet then trigger a snackbar or secondary dialog on top; confirm stronger tint + shadow without double-blurring.
 - [ ] **Safe-default placeholders (`RM-26`..`RM-30`):** `<input type="color">`, `<input type="date">`, `<input type="file">`, `navigator.share`, and autocomplete/cert prompts dismiss safely without freezing the page.
+
+## Etched XT Stability & Toggles
+- [x] **Etched XT stability & toggles:** Confirm `Settings -> Extensions -> Etched XT` shows `2 active` (`Etched Shield` and `Etched Media & PiP` both `Active`), toggling `Enabled` / `Allow in private` updates cleanly with zero `OnDisabling`/`OnEnabling` restart loops in `logcat`, and `Open settings` on `Etched Shield` opens `EtchedShieldPage`. (**Device `00323662L001973` PASS:** Release APK verified `2/2 active`, `Etched Media Bridge` toggle off -> `1/2 active` -> on -> `2/2 active`, `Open settings` -> `Etched Shield` with 0 crashes and 0 restart loops.)
