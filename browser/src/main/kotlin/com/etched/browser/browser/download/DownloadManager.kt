@@ -286,6 +286,10 @@ class DownloadManager(
     fun resume(id: String) {
         val current = item(id) ?: return
         if (current.status in DownloadStatus.TERMINAL && current.status != DownloadStatus.FAILED) return
+        // DL-01: explicit user resume overrides the unmetered-only wait for this item.
+        val resumed = DownloadLifecycle.userResume(current)
+        update(resumed)
+        checkpoint(resumed)
         launchTransfer(id)
     }
 
@@ -305,7 +309,7 @@ class DownloadManager(
             status = DownloadStatus.CANCELLED, waitReason = DownloadWaitReason.NONE,
             speedBytesPerSec = 0L, generation = generations.next(id),
         )
-        cleanupPartial(current)
+        cleanupPartial(current, deletePart = true)
         activeParts.remove(id)
         update(cancelled)
         checkpoint(cancelled)
@@ -333,13 +337,14 @@ class DownloadManager(
         val current = item(id) ?: return
         controls[id]?.cancel()
         jobs[id]?.cancel()
-        cleanupPartial(current)
+        cleanupPartial(current, deletePart = true)
         current.contentUri?.let { uriStr ->
             runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri -> storage.delete(uri) }
         }
         activeParts.remove(id)
+        pendingUris.remove(id)
         synchronized(itemsMutex) { mutableItems.remove(id) }
-        store.delete(id)
+        checkpointDelete(id)
         notificationSink.remove(id)
         notificationQueue.clear(id)
         publish()
@@ -379,7 +384,20 @@ class DownloadManager(
     /** Explicit tab close cancels its transfers; private items become FAILED("interrupted"). */
     fun cancelTransfersForTab(tabId: String) {
         val affected = synchronized(itemsMutex) { mutableItems.values.filter { it.tabId == tabId } }
-        for (item in affected) {
+        // DL-14: private items are purged on session close regardless of status —
+        // completed private downloads must not linger in the list after the tab closes.
+        var purgedAny = false
+        for (item in affected.filter { it.isPrivate }) {
+            controls[item.id]?.cancel()
+            jobs[item.id]?.cancel()
+            cleanupPartial(item, deletePart = true)
+            synchronized(itemsMutex) { mutableItems.remove(item.id) }
+            notificationSink.remove(item.id)
+            notificationQueue.clear(item.id)
+            purgedAny = true
+        }
+        if (purgedAny) publish()
+        for (item in affected.filter { !it.isPrivate }) {
             if (item.status in DownloadStatus.TERMINAL) continue
             controls[item.id]?.cancel()
             jobs[item.id]?.cancel()
@@ -390,7 +408,7 @@ class DownloadManager(
                 speedBytesPerSec = 0L,
                 generation = generations.next(item.id),
             )
-            cleanupPartial(item)
+            cleanupPartial(item, deletePart = item.isPrivate)
             update(failed)
             if (!item.isPrivate) checkpoint(failed)
             if (item.isPrivate) {
@@ -454,6 +472,17 @@ class DownloadManager(
 
     private val drainedPaths = ConcurrentHashMap<String, String>()
 
+    // DL-11: item ids that already used their one clean-restart after a validator mismatch.
+    private val validatorRestarted: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // DL-05: every pending MediaStore URI created for an item (retries create new ones);
+    // terminal cleanup deletes all of them so no .pending file is orphaned.
+    private val pendingUris = ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun trackPendingUri(id: String, uri: Uri) {
+        pendingUris.computeIfAbsent(id) { ConcurrentHashMap.newKeySet() }.add(uri.toString())
+    }
+
     private fun launchTransfer(id: String) {
         val current = item(id) ?: return
         val generation = generations.next(id)
@@ -461,12 +490,32 @@ class DownloadManager(
         controls[id] = control
         jobs[id]?.cancel()
         jobs[id] = scope.launch {
+            // DL-07: foreground service must come up when a transfer starts, not only
+            // when one finishes (updateService was previously only called from finally).
+            updateService()
             try {
                 runTransfer(id, generation, control)
             } catch (e: DownloadCancelledException) {
                 // pause/cancel already recorded the terminal/wait state
             } catch (t: Throwable) {
-                if (generations.isCurrent(id, generation)) {
+                if (t is ValidatorMismatchException && generations.isCurrent(id, generation) &&
+                    validatorRestarted.add(id)
+                ) {
+                    // DL-11: file changed mid-resume — discard progress and restart clean
+                    // as a single-stream download (no ranges/validators to mismatch).
+                    val current = item(id)
+                    if (current != null) {
+                        cleanupPartial(current, deletePart = true)
+                        val fresh = current.copy(
+                            bytesDownloaded = 0L, partMap = null, completedPartsMask = 0L,
+                            partOffsets = "", etag = null, lastModified = null,
+                            contentUri = null, splitParts = 0, multithreadingParts = 1,
+                        )
+                        update(fresh)
+                        checkpoint(fresh)
+                        launchTransfer(id)
+                    }
+                } else if (generations.isCurrent(id, generation)) {
                     failWithRetry(id, generation, t.toDownloadFailure(), t)
                 }
             } finally {
@@ -535,6 +584,22 @@ class DownloadManager(
                 else -> -1L
             }
             val validator = probe.etag ?: probe.lastModified
+            // DL-13: context-menu/manual downloads start with a crude URL-segment name;
+            // refine it from the probe response's Content-Disposition before any file
+            // is created, so the saved file gets the server-provided name.
+            if (initial.bytesDownloaded <= 0L) {
+                val refined = DownloadFilenameResolver.resolve(
+                    initial.url, probe.contentDisposition, probe.contentType ?: initial.mimeType,
+                )
+                if (refined != initial.filename) {
+                    val renamed = (item(id) ?: initial).copy(
+                        filename = refined,
+                        mimeType = initial.mimeType ?: probe.contentType,
+                    )
+                    update(renamed)
+                    checkpoint(renamed)
+                }
+            }
             val manualParts = initial.multithreadingParts
             val parts = if (total > 0L) {
                 DownloadAutoTuner.chooseParts(total, if (manualParts > 0) manualParts else settings.manualParts)
@@ -586,6 +651,7 @@ class DownloadManager(
             if (existingUri != null && !useExisting) storage.delete(existingUri)
             val name = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
             sinkUri = checkNotNull(storage.createPending(name, current.mimeType)) { "MediaStore create failed" }
+            trackPendingUri(id, sinkUri)
             sink = checkNotNull(storage.openSink(sinkUri)) { "MediaStore open failed" }
             effectiveOffset = 0L
             current = current.copy(contentUri = sinkUri.toString(), filename = name)
@@ -661,6 +727,9 @@ class DownloadManager(
                 etag = validator ?: current.etag,
             )
         )
+        // DL-08: segmented state is only known now; re-evaluate service/job scheduling
+        // so the user-initiated data-transfer job engages for long segmented transfers.
+        updateService()
         val sink = FilePartSink(partFile)
         try {
             engine.downloadSegmented(
@@ -727,6 +796,7 @@ class DownloadManager(
                 }
             }
         }
+        val drainedLength = file.length()
         file.delete()
         drainedPaths.remove(id)
         if (uri == null) {
@@ -735,8 +805,8 @@ class DownloadManager(
         }
         val done = (item(id) ?: current).copy(
             status = DownloadStatus.COMPLETE,
-            bytesDownloaded = file.length(),
-            totalBytes = file.length(),
+            bytesDownloaded = drainedLength,
+            totalBytes = drainedLength,
             contentUri = uri.toString(),
             filename = displayName,
             completedAt = System.currentTimeMillis(),
@@ -834,7 +904,7 @@ class DownloadManager(
     private fun failTerminal(id: String, generation: Long, failure: DownloadFailure) {
         val current = item(id) ?: return
         if (!generations.isCurrent(id, generation)) return
-        cleanupPartial(current)
+        cleanupPartial(current, deletePart = true)
         val failed = current.copy(
             status = DownloadStatus.FAILED, failure = failure,
             speedBytesPerSec = 0L, generation = generation,
@@ -844,14 +914,24 @@ class DownloadManager(
         updateService()
     }
 
-    private fun cleanupPartial(item: DownloadItem) {
+    private fun cleanupPartial(item: DownloadItem, deletePart: Boolean = false) {
+        // DL-09: terminal paths (cancel/fail/delete) must also remove the segmented
+        // .part file; previously only successful commits deleted it, leaking storage.
+        if (deletePart) {
+            runCatching { storage.partFileFor(item.id).delete() }
+            activeParts.remove(item.id)
+        }
         // Pending MediaStore items are invisible; delete them on failure/cancel.
         // Completed items keep their publicUri (delete() handles removal explicitly).
         if (item.status != DownloadStatus.COMPLETE) {
-            item.contentUri?.let { uriStr ->
-                if (item.partMap == null || activeParts[item.id] == null) {
+            val targets = mutableSetOf<String>()
+            item.contentUri?.let { targets += it }
+            pendingUris[item.id]?.let { targets += it }
+            if (item.partMap == null || activeParts[item.id] == null) {
+                targets.forEach { uriStr ->
                     runCatching { Uri.parse(uriStr) }.getOrNull()?.let { storage.delete(it) }
                 }
+                pendingUris.remove(item.id)
             }
         }
     }
@@ -876,8 +956,21 @@ class DownloadManager(
         }
     }
 
+    // DL-03: checkpoint writes go through a single-thread writer so UI-thread callers
+    // (pause/resume/cancel tap handlers) never do disk IO on the main thread, while
+    // write order is preserved (FIFO) exactly as if called synchronously.
+    private val storeWriter = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "etched-download-store").apply { isDaemon = true }
+    }
+
     private fun checkpoint(item: DownloadItem) {
-        if (DownloadPrivacyPolicy.shouldPersist(item)) store.upsert(item)
+        if (DownloadPrivacyPolicy.shouldPersist(item)) {
+            storeWriter.execute { runCatching { store.upsert(item) } }
+        }
+    }
+
+    private fun checkpointDelete(id: String) {
+        storeWriter.execute { runCatching { store.delete(id) } }
     }
 
     private fun updateService() {

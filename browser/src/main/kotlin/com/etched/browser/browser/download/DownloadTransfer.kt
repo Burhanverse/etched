@@ -27,6 +27,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 class DownloadCancelledException : CancellationException("download cancelled")
 
+/** Ranged request was answered as unordinal (200/mismatched Content-Range): the validator changed mid-resume. */
+class ValidatorMismatchException(message: String) : IOException(message)
+
 data class ProbeResult(
     val statusCode: Int,
     val totalBytes: Long,
@@ -35,6 +38,8 @@ data class ProbeResult(
     val acceptsRanges: Boolean,
     val contentEncoding: String?,
     val finalUri: String,
+    val contentDisposition: String? = null,
+    val contentType: String? = null,
 )
 
 data class TransferOutcome(
@@ -85,9 +90,17 @@ class DownloadTransferEngine(
 ) {
     private val bufferSize = 64 * 1024
 
-    suspend fun probe(base: DownloadRequest): ProbeResult = withContext(Dispatchers.IO) {
+    // DL-10: GeckoWebExecutor.fetch() can hang before headers arrive (observed after
+    // process restart while GeckoThread was still initializing) with no error and no
+    // read-timeout covering the fetch itself. Bound every execute() so a hung fetch
+    // fails into the retry path instead of stalling the item forever.
+    private suspend fun executeBounded(request: DownloadRequest, timeoutMs: Long): com.etched.browser.engineapi.DownloadResponse =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { transport.execute(request) }
+            ?: throw IOException("fetch timed out after ${timeoutMs}ms")
+
+    suspend fun probe(base: DownloadRequest, timeoutMs: Long = PROBE_TIMEOUT_MS + 5_000L): ProbeResult = withContext(Dispatchers.IO) {
         val request = base.copy(rangeStart = 0L, rangeEnd = 0L, readTimeoutMs = PROBE_TIMEOUT_MS)
-        val response = transport.execute(request)
+        val response = executeBounded(request, timeoutMs)
         response.use { resp ->
             val body = resp.body
             body?.skipBytesCapped(1L)
@@ -104,6 +117,8 @@ class DownloadTransferEngine(
                     resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
                 contentEncoding = resp.header("Content-Encoding"),
                 finalUri = resp.finalUri,
+                contentDisposition = resp.header("Content-Disposition"),
+                contentType = resp.header("Content-Type")?.substringBefore(';')?.trim(),
             )
         }
     }
@@ -130,7 +145,7 @@ class DownloadTransferEngine(
         } else {
             request.copy(rangeStart = null, rangeEnd = null)
         }
-        val response = transport.execute(resumeRequest)
+        val response = executeBounded(resumeRequest, FETCH_TIMEOUT_MS)
         control.register(response)
         try {
             val body = requireNotNull(response.body) { "empty response body" }
@@ -138,16 +153,16 @@ class DownloadTransferEngine(
                 ?.let { it.isNotBlank() && !it.equals("identity", ignoreCase = true) } == true
             val isRangeResponse = response.statusCode == 206
             if (startOffset > 0L && !isRangeResponse) {
-                throw IOException("server ignored Range resume (status ${response.statusCode})")
+                throw ValidatorMismatchException("server ignored Range resume (status ${response.statusCode})")
             }
             if (expectedTotal > 0L && isRangeResponse) {
                 val cr = ContentRangeInfo.parse(response.header("Content-Range"))
                 if (cr != null && (cr.start != startOffset || (cr.total ?: expectedTotal) != expectedTotal)) {
-                    throw IOException("Content-Range mismatch on resume")
+                    throw ValidatorMismatchException("Content-Range mismatch on resume")
                 }
                 val ifRangeValidator = request.headers["If-Range"]
                 if (ifRangeValidator != null && cr == null) {
-                    throw IOException("missing Content-Range on resume")
+                    throw ValidatorMismatchException("missing Content-Range on resume")
                 }
             }
             if (response.statusCode !in 200..299) {
@@ -221,17 +236,22 @@ class DownloadTransferEngine(
                     val partRequest = request.copy(
                         headers = headers, rangeStart = start, rangeEnd = requestedEnd,
                     )
-                    val response = transport.execute(partRequest)
+                    val response = executeBounded(partRequest, FETCH_TIMEOUT_MS)
                     control.register(response)
                     try {
                         if (response.statusCode != 206) {
+                            // DL-11: a 200 to a ranged request means the validator changed
+                            // (or ranges were dropped); signal a clean restart upstream.
+                            if (response.statusCode == 200) {
+                                throw ValidatorMismatchException("ranged request answered 200 (validator changed)")
+                            }
                             throw HttpStatusException(response.statusCode, response.header("Retry-After"))
                         }
                         val cr = ContentRangeInfo.parse(response.header("Content-Range"))
                         if (cr != null && (cr.start != start || cr.end != requestedEnd ||
                                 (cr.total ?: totalBytes) != totalBytes)
                         ) {
-                            throw IOException("Content-Range mismatch part=${part.start}-${part.end}")
+                            throw ValidatorMismatchException("Content-Range mismatch part=${part.start}-${part.end}")
                         }
                         val body = requireNotNull(response.body) { "empty segment body" }
                         val buffer = ByteArray(bufferSize)
@@ -310,6 +330,7 @@ class DownloadTransferEngine(
 
     companion object {
         const val PROBE_TIMEOUT_MS = 15_000L
+        const val FETCH_TIMEOUT_MS = 30_000L
         const val CHECK_INTERVAL_MS = 50L
     }
 }
@@ -329,6 +350,9 @@ private fun InputStream.skipBytesCapped(max: Long) {
 
 internal fun Throwable.toDownloadFailure(): DownloadFailure = when (this) {
     is DownloadTransferEngine.HttpStatusException -> failure
-    is IOException -> DownloadFailure(DownloadRetryPolicy.kindOfMessage(message.orEmpty()), null, message)
-    else -> DownloadFailure(FailureKind.TRANSIENT, null, message)
+    is IOException -> DownloadFailure(
+        DownloadRetryPolicy.kindOfMessage(message.orEmpty()), null,
+        message?.takeIf { it.isNotBlank() } ?: "Transfer failed",
+    )
+    else -> DownloadFailure(FailureKind.TRANSIENT, null, message?.takeIf { it.isNotBlank() } ?: "Transfer failed")
 }

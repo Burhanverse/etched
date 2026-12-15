@@ -26,9 +26,9 @@ object OverlayRegistry {
         RegisteredOverlay("command_sheet", "CommandSheet", "MenuSheet", "Shell", "screens/CommandSheet.kt"),
         RegisteredOverlay("cast_route_sheet", "CastRouteSheet", "Sheet", "Media", "components/MediaMiniPlayer.kt"),
         RegisteredOverlay("link_peek_sheet", "LinkPeekSheet", "Sheet", "Browsing", "screens/LinkPeekSheet.kt"),
-        RegisteredOverlay("download_confirm_sheet", "DownloadConfirmSheet", "Sheet", "Downloads", "screens/DownloadsScreen.kt"),
-        RegisteredOverlay("duplicate_download_sheet", "DuplicateDownloadSheet", "Sheet", "Downloads", "screens/DownloadsScreen.kt"),
-        RegisteredOverlay("download_options_sheet", "DownloadOptionsSheet", "Sheet", "Downloads", "screens/DownloadsScreen.kt"),
+        RegisteredOverlay("download_confirm_sheet", "DownloadConfirmSheet", "Sheet", "Downloads", "EtchedBrowserShell.kt"),
+        RegisteredOverlay("duplicate_download_sheet", "DuplicateDownloadSheet", "Sheet", "Downloads", "EtchedBrowserShell.kt"),
+        RegisteredOverlay("download_options_sheet", "DownloadOptionsSheet", "Sheet", "Downloads", "EtchedBrowserShell.kt"),
         RegisteredOverlay("tab_switcher", "TabSwitcherScreen", "FullscreenOverlay", "Tabs", "screens/TabSwitcherScreen.kt"),
         RegisteredOverlay("omnibox_overlay", "OmniboxOverlay", "FullscreenOverlay", "Omnibox", "screens/OmniboxOverlay.kt"),
     )

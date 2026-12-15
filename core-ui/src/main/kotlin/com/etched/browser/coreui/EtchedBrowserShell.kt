@@ -101,6 +101,7 @@ import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
 import com.etched.browser.coreui.screens.ExtensionsScreen
 import com.etched.browser.coreui.screens.DownloadConfirmSheet
+import com.etched.browser.coreui.screens.DownloadOptionsSheet
 import com.etched.browser.coreui.screens.DuplicateDownloadSheet
 import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
@@ -318,6 +319,10 @@ fun EtchedBrowserShell(
     var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
     var initialExtensionDetailId by remember { mutableStateOf<String?>(null) }
     var showCastSheet by remember { mutableStateOf(false) }
+    // DL-15: download dialogs/sheets hoisted here (full-screen overlay slot).
+    var downloadDeleteCandidate by remember { mutableStateOf<DownloadItem?>(null) }
+    var showClearDownloadsConfirm by remember { mutableStateOf(false) }
+    var downloadOptionsItem by remember { mutableStateOf<DownloadItem?>(null) }
 
     val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
     val pillHaze = rememberHazeState()
@@ -668,80 +673,13 @@ fun EtchedBrowserShell(
                 }
             }
 
-            // Engine SurfaceView + StartPage (no per-frame Haze copy so webpage scrolling stays 120fps)
+            // Engine SurfaceView first (zIndex 0f fullscreen, 6f mini-player) so StartPage and
+            // chrome render above the viewport while StartPage's Haze source remains intact.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { rootViewportSize = it },
-            ) {
-                if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
-                    val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot ?: pillBackdropSnapshot)
-                        ?.takeUnless(Bitmap::isRecycled)
-                    Box(
-                        modifier = Modifier
-                            .zIndex(0.5f)
-                            .fillMaxSize()
-                            .background(EtchedThemeTokens.colors.canvas)
-                            .statusBarsPadding(),
-                    ) {
-                        if (crispPage != null) {
-                            Image(
-                                bitmap = crispPage.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.FillWidth,
-                                alignment = Alignment.TopCenter,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-
-                if (isStartPage) {
-                    StartPage(
-                        glassEnabled = settings.glassEnabled,
-                        isPrivate = currentState.isPrivate,
-                        searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
-                        bookmarks = bookmarks,
-                        history = history,
-                        closedTabs = closedTabs,
-                        pinnedShortcuts = settings.pinnedShortcuts,
-                        hiddenShortcutHosts = settings.hiddenShortcutHosts,
-                        faviconFor = faviconFor,
-                        onTogglePinShortcut = { url ->
-                            onUpdateSettings { s ->
-                                s.copy(
-                                    pinnedShortcuts = if (url in s.pinnedShortcuts) s.pinnedShortcuts - url
-                                    else s.pinnedShortcuts + url,
-                                )
-                            }
-                        },
-                        onRemoveShortcut = { url ->
-                            onUpdateSettings { s ->
-                                s.copy(
-                                    pinnedShortcuts = s.pinnedShortcuts - url,
-                                    hiddenShortcutHosts = s.hiddenShortcutHosts + UrlParser.displayHost(url),
-                                )
-                            }
-                        },
-                        onRestoreShortcuts = {
-                            onUpdateSettings { it.copy(hiddenShortcutHosts = emptySet()) }
-                        },
-                        onOpenUrl = onNavigate,
-                        onReopenClosed = { onReopenClosed(it) },
-                        onOpenOmnibox = {
-                            onCaptureOverlaySnapshot()
-                            overlay = EtchedOverlay.OMNIBOX
-                        },
-                        onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
-                        modifier = Modifier
-                            .zIndex(1f)
-                            .fillMaxSize()
-                            .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
-                            .hazeSource(pillHaze)
-                            .pointerInput(Unit) {},
-                    )
-                }
-            }
+            )
 
             PipVideoViewportHost(
                 isVideoOnlyPresentation = isInPipMode,
@@ -821,6 +759,72 @@ fun EtchedBrowserShell(
                 },
             ) {
                 engineContentSlot()
+            }
+
+            if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
+                val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot ?: pillBackdropSnapshot)
+                    ?.takeUnless(Bitmap::isRecycled)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(EtchedThemeTokens.colors.canvas)
+                        .statusBarsPadding(),
+                ) {
+                    if (crispPage != null) {
+                        Image(
+                            bitmap = crispPage.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillWidth,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            if (isStartPage) {
+                StartPage(
+                    glassEnabled = settings.glassEnabled,
+                    isPrivate = currentState.isPrivate,
+                    searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
+                    bookmarks = bookmarks,
+                    history = history,
+                    closedTabs = closedTabs,
+                    pinnedShortcuts = settings.pinnedShortcuts,
+                    hiddenShortcutHosts = settings.hiddenShortcutHosts,
+                    faviconFor = faviconFor,
+                    onTogglePinShortcut = { url ->
+                        onUpdateSettings { s ->
+                            s.copy(
+                                pinnedShortcuts = if (url in s.pinnedShortcuts) s.pinnedShortcuts - url
+                                else s.pinnedShortcuts + url,
+                            )
+                        }
+                    },
+                    onRemoveShortcut = { url ->
+                        onUpdateSettings { s ->
+                            s.copy(
+                                pinnedShortcuts = s.pinnedShortcuts - url,
+                                hiddenShortcutHosts = s.hiddenShortcutHosts + UrlParser.displayHost(url),
+                            )
+                        }
+                    },
+                    onRestoreShortcuts = {
+                        onUpdateSettings { it.copy(hiddenShortcutHosts = emptySet()) }
+                    },
+                    onOpenUrl = onNavigate,
+                    onReopenClosed = { onReopenClosed(it) },
+                    onOpenOmnibox = {
+                        onCaptureOverlaySnapshot()
+                        overlay = EtchedOverlay.OMNIBOX
+                    },
+                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
+                        .hazeSource(pillHaze)
+                        .pointerInput(Unit) {},
+                )
             }
 
             // Media Mini-Player floating cleanly above FloatingPillBar for background audio or non-video tabs
@@ -1310,6 +1314,9 @@ fun EtchedBrowserShell(
                     onSetDownloadSpeedLimit = onSetDownloadSpeedLimit,
                     onSetDownloadParts = onSetDownloadParts,
                     onDownloadsPageOpened = onDownloadsPageOpened,
+                    onDeleteDownloadRequest = { downloadDeleteCandidate = it },
+                    onClearFinishedRequest = { showClearDownloadsConfirm = true },
+                    onShowDownloadOptions = { downloadOptionsItem = it },
                     onOpenUrl = { onNavigate(it) },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
                     onOpenEtchedXt = {
@@ -1558,6 +1565,45 @@ fun EtchedBrowserShell(
                     request = pendingDownloadConfirm,
                     onConfirm = onConfirmPendingDownload,
                     onDismiss = onDismissPendingDownload,
+                )
+            }
+
+            downloadDeleteCandidate?.let { candidate ->
+                EtchedDialog(
+                    title = "Delete download?",
+                    message = "\"${candidate.filename}\" will be removed.",
+                    icon = SolarIcons.TRASH,
+                    confirmLabel = "Delete",
+                    dismissLabel = "Cancel",
+                    onConfirm = {
+                        onDeleteDownload(candidate.id)
+                        downloadDeleteCandidate = null
+                    },
+                    onDismiss = { downloadDeleteCandidate = null },
+                )
+            }
+
+            if (showClearDownloadsConfirm) {
+                EtchedDialog(
+                    title = "Clear finished downloads?",
+                    message = "Completed and failed downloads will be removed from this list.",
+                    icon = SolarIcons.TRASH,
+                    confirmLabel = "Clear",
+                    dismissLabel = "Cancel",
+                    onConfirm = {
+                        onClearFinishedDownloads()
+                        showClearDownloadsConfirm = false
+                    },
+                    onDismiss = { showClearDownloadsConfirm = false },
+                )
+            }
+
+            downloadOptionsItem?.let { optItem ->
+                DownloadOptionsSheet(
+                    item = downloads.firstOrNull { it.id == optItem.id } ?: optItem,
+                    onSetSpeedLimit = { onSetDownloadSpeedLimit(optItem.id, it) },
+                    onSetParts = { onSetDownloadParts(optItem.id, it) },
+                    onDismiss = { downloadOptionsItem = null },
                 )
             }
 

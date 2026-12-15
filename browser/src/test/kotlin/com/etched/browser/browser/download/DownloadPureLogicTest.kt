@@ -166,6 +166,20 @@ class DownloadPureLogicTest {
         assertTrue(DownloadLifecycle.waitIsOver(offlinePaused, networkAvailable = true, isMetered = true))
     }
 
+    @Test fun userResumeClearsUnmeteredOnlyWait() {
+        // DL-01: a PAUSED/UNMETERED_ONLY item resumed manually by the user must proceed
+        // on a metered network instead of being parked again by runTransfer's check.
+        val parked = item(
+            status = DownloadStatus.PAUSED,
+        ).copy(waitReason = DownloadWaitReason.UNMETERED_ONLY, unmeteredOnly = true)
+        val resumed = DownloadLifecycle.userResume(parked)
+        assertFalse(resumed.unmeteredOnly)
+        assertEquals(DownloadWaitReason.NONE, resumed.waitReason)
+        assertEquals(DownloadStatus.QUEUED, resumed.status)
+        // System-resume path must not clear the user's unmetered preference:
+        assertTrue(parked.unmeteredOnly)
+    }
+
     @Test fun generationsRejectStale() {
         val gens = DownloadGenerations()
         val g1 = gens.next("x"); val g2 = gens.next("x")

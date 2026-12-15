@@ -63,6 +63,8 @@ class DownloadTransferTest {
                     "Content-Range" to "bytes $from-${toExclusive - 1}/${bytes.size}",
                     "ETag" to "\"v1\"",
                     "Accept-Ranges" to "bytes",
+                    "Content-Disposition" to "attachment; filename=\"file.bin\"",
+                    "Content-Type" to "application/octet-stream",
                 ),
                 slice,
             )
@@ -116,6 +118,8 @@ class DownloadTransferTest {
         assertEquals(data.size.toLong(), probe.totalBytes)
         assertTrue(probe.acceptsRanges)
         assertEquals("\"v1\"", probe.etag)
+        assertTrue(probe.contentDisposition!!.contains("file.bin"))
+        assertEquals("application/octet-stream", probe.contentType)
     }
 
     @Test fun resumeWithRangeIgnoredFails() = runBlocking {
@@ -132,6 +136,59 @@ class DownloadTransferTest {
         } catch (e: IOException) {
             assertTrue(e.message!!.contains("ignored Range"))
         }
+    }
+
+    @Test fun validatorMismatchOnRangedPartThrows() = runBlocking {
+        // DL-11: server answers 200 to If-Range requests (file changed) → engine must
+        // signal ValidatorMismatchException so the manager can restart cleanly.
+        val transport = object : DownloadTransport {
+            override suspend fun execute(request: DownloadRequest): DownloadResponse {
+                if (request.headers["If-Range"] != null) {
+                    return FakeResponse(200, mapOf("ETag" to "\"other\""), data)
+                }
+                val from = (request.rangeStart ?: 0L).toInt()
+                val toExclusive = ((request.rangeEnd ?: (data.size - 1).toLong()) + 1).toInt()
+                return FakeResponse(
+                    206,
+                    mapOf("Content-Range" to "bytes $from-${toExclusive - 1}/${data.size}"),
+                    data.copyOfRange(from, toExclusive),
+                )
+            }
+        }
+        val engine = DownloadTransferEngine(transport)
+        val file = tempFolder.newFile("mismatch.bin")
+        preallocate(file, data.size.toLong())
+        val parts = PartMap.equal(data.size.toLong(), 2)
+        parts[1].done.addAndGet(1000L) // resumed part → If-Range sent
+        try {
+            FilePartSink(file).use { sink ->
+                engine.downloadSegmented(
+                    request(), sink, parts, data.size.toLong(), validator = "\"v1\"",
+                    control = TransferControl(),
+                )
+            }
+            fail("expected ValidatorMismatchException")
+        } catch (e: ValidatorMismatchException) {
+            // expected
+        }
+    }
+
+    @Test fun hungFetchTimesOutInsteadOfStalling() = runBlocking {
+        // DL-10: a transport whose fetch never returns must fail fast into retry, not stall.
+        val hanging = object : DownloadTransport {
+            override suspend fun execute(request: DownloadRequest): DownloadResponse {
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val engine = DownloadTransferEngine(hanging)
+        val start = System.currentTimeMillis()
+        try {
+            engine.probe(request(), timeoutMs = 300L)
+            fail("expected probe timeout")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("timed out"))
+        }
+        assertTrue(System.currentTimeMillis() - start < 5_000L)
     }
 
     @Test fun cancellationStopsTransfer() = runBlocking {

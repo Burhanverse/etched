@@ -58,6 +58,17 @@ object DownloadLifecycle {
     fun pause(item: DownloadItem, reason: DownloadWaitReason): DownloadItem? =
         transition(item, DownloadStatus.PAUSED, item.generation)?.copy(waitReason = reason)
 
+    /**
+     * Explicit user resume (DL-01): consent to proceed now — clears the unmetered-only
+     * preference for this item so the transfer does not immediately re-park on a
+     * metered network. System auto-resume must NOT use this (it goes through waitIsOver).
+     */
+    fun userResume(item: DownloadItem): DownloadItem = item.copy(
+        status = DownloadStatus.QUEUED,
+        waitReason = DownloadWaitReason.NONE,
+        unmeteredOnly = false,
+    )
+
     fun isActive(item: DownloadItem): Boolean = item.status in DownloadStatus.NOT_FINISHED
 
     /** A system wait (offline/unmetered) is over when [networkAvailable] and metering allows. */
