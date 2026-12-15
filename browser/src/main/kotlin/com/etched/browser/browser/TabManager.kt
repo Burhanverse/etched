@@ -111,6 +111,7 @@ class TabManager(
     fun selectTab(tabId: String) {
         val prevId = _selectedTabId.value
         _selectedTabId.value = tabId
+        engine.setSelectedTabForPrompts(tabId)
         val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
         rec.lastActiveEpochMs = System.currentTimeMillis()
         schedulePersistTabs()
@@ -181,6 +182,7 @@ class TabManager(
         _tabs.value = remaining
 
         val live = liveSessions.remove(tabId)
+        engine.cancelPromptsForTab(tabId)
         if (_selectedTabId.value == tabId) {
             engine.detachSession()
             val next = remaining.lastOrNull { it.isPrivate == rec.isPrivate } ?: remaining.firstOrNull()
@@ -284,6 +286,7 @@ class TabManager(
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null
 
         val stateStr = pending.serializedState ?: latestStates[tabId]
+        engine.cancelPromptsForTab(tabId)
         pending.session?.close()
 
         val entry = ClosedTabRecord(pending.record, stateStr, System.currentTimeMillis())

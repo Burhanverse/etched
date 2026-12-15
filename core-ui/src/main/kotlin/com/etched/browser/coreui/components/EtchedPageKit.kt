@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedChoiceSheet
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
@@ -588,147 +589,18 @@ fun <T> EtchedPickerSheet(
     title: String,
     options: List<Pair<T, String>>,
     selected: T,
-    glassEnabled: Boolean,
+    @Suppress("UNUSED_PARAMETER") glassEnabled: Boolean,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    val animationsEnabled = rememberAnimationsEnabled()
-    val scope = rememberCoroutineScope()
-    var sheetHeightPx by remember { mutableIntStateOf(0) }
-    var isDismissing by remember { mutableStateOf(false) }
-    val sheetOffsetY = remember { Animatable(if (animationsEnabled) 900f else 0f) }
-    val scrimAlpha = remember { Animatable(if (animationsEnabled) 0f else EtchedMotion.SCRIM_ALPHA) }
-
-    fun dismissAnimated() {
-        if (isDismissing) return
-        isDismissing = true
-        if (!animationsEnabled) {
-            onDismiss()
-            return
-        }
-        scope.launch {
-            val target = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else 900f
-            launch {
-                scrimAlpha.animateTo(0f, tween(EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing))
-            }
-            sheetOffsetY.animateTo(target, tween(EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing))
-            onDismiss()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (animationsEnabled) {
-            val measured = snapshotFlow { sheetHeightPx }.first { it > 0 }
-            sheetOffsetY.snapTo(measured.toFloat())
-            launch {
-                scrimAlpha.animateTo(EtchedMotion.SCRIM_ALPHA, tween(EtchedMotion.SCRIM_FADE_MS))
-            }
-            launch {
-                sheetOffsetY.animateTo(0f, EtchedMotion.SheetOpenSpring)
-            }
-        }
-    }
-
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val maxH = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
-    val sheetFill = if (glassEnabled) tokens.glassTint else scheme.surfaceContainerHigh
-    val scrimColor = scheme.scrim
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val a = scrimAlpha.value
-                    if (a > 0f) drawRect(scrimColor, alpha = a)
-                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { dismissAnimated() },
-                ),
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .heightIn(max = maxH)
-                .onSizeChanged { sheetHeightPx = it.height }
-                .graphicsLayer {
-                    translationY = sheetOffsetY.value
-                    compositingStrategy = if (sheetOffsetY.isRunning || isDismissing) {
-                        CompositingStrategy.Offscreen
-                    } else {
-                        CompositingStrategy.Auto
-                    }
-                }
-                .clip(sheetShape)
-                .background(sheetFill)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
-                    .align(Alignment.CenterHorizontally),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = scheme.onSurface,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            options.forEach { (value, label) ->
-                val isSelected = value == selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .etchedClickable(
-                            shape = RoundedCornerShape(18.dp),
-                            onClickLabel = label,
-                            onClick = {
-                                onSelect(value)
-                                dismissAnimated()
-                            },
-                        )
-                        .background(
-                            if (isSelected) scheme.primaryContainer
-                            else scheme.surfaceContainerHighest.copy(alpha = 0.56f),
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (isSelected) {
-                        SolarIcon(
-                            icon = SolarIcons.CHECK,
-                            contentDescription = "Selected",
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-    }
+    EtchedChoiceSheet(
+        title = title,
+        options = options,
+        selectedIds = setOf(selected),
+        multiSelect = false,
+        onConfirm = { picked -> picked.firstOrNull()?.let(onSelect) },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

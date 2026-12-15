@@ -1,0 +1,859 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.coreui.overlays
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedTonalField
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.icons.SolarIcon
+import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.GlassBlurState
+import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.engineapi.WebChoiceItem
+import com.etched.browser.engineapi.WebChoiceMode
+import com.etched.browser.engineapi.WebPromptKind
+import com.etched.browser.engineapi.WebPromptOutcome
+import com.etched.browser.engineapi.WebPromptRequest
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+data class OverlayBackdropContext(
+    val hazeState: HazeState? = null,
+    val hasHazeSource: Boolean = false,
+    val snapshot: Bitmap? = null,
+    val backdropState: GlassBlurState = GlassBlurState.READY,
+    val glassEnabled: Boolean = true,
+    val glassIntensity: Float = 0.78f,
+)
+
+val LocalOverlayStackDepth = compositionLocalOf { 0 }
+val LocalOverlayBackdrop = compositionLocalOf { OverlayBackdropContext() }
+
+/**
+ * Activity-root overlay host so every dialog, sheet, anchored menu, snackbar, and tooltip
+ * shares one snapshot-blur pipeline, scrim, back handling, and accessibility isolation.
+ */
+@Composable
+fun EtchedOverlayHost(
+    hasActiveOverlay: Boolean,
+    backdrop: OverlayBackdropContext,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+    overlays: @Composable BoxScope.() -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalOverlayBackdrop provides backdrop,
+        LocalOverlayStackDepth provides 0,
+    ) {
+        Box(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (hasActiveOverlay) Modifier.clearAndSetSemantics {} else Modifier),
+                content = content,
+            )
+            overlays()
+        }
+    }
+}
+
+@Composable
+private fun OverlayBackdropTint(depth: Int): Color? {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    // Stacked overlays (depth >= 1) use a stronger role-colored tint instead of re-blurring a blur.
+    return if (depth >= 1) scheme.surfaceContainerHigh.copy(alpha = 0.94f) else null
+}
+
+@Composable
+fun EtchedDialog(
+    title: String,
+    message: String? = null,
+    icon: SolarIcons? = null,
+    confirmLabel: String = "OK",
+    dismissLabel: String? = "Cancel",
+    isDestructive: Boolean = false,
+    dismissOnScrim: Boolean = true,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val depth = LocalOverlayStackDepth.current
+    val backdrop = LocalOverlayBackdrop.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val scale = remember { Animatable(if (animationsEnabled) 0.92f else 1f) }
+    val alpha = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            launch { alpha.animateTo(1f, tween(EtchedMotion.BACKDROP_FADE_MS)) }
+            launch { scale.animateTo(1f, EtchedMotion.SheetOpenSpring) }
+        }
+    }
+
+    BackHandler { onDismiss() }
+
+    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { paneTitle = title },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(scheme.scrim, alpha = EtchedMotion.SCRIM_ALPHA * alpha.value)
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { if (dismissOnScrim) onDismiss() },
+                    ),
+            )
+
+            GlassSurface(
+                hazeState = if (depth == 0) backdrop.hazeState else null,
+                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
+                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                backdropState = backdrop.backdropState,
+                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassIntensity = backdrop.glassIntensity,
+                tintOverride = OverlayBackdropTint(depth),
+                shape = RoundedCornerShape(28.dp),
+                elevated = true,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .imePadding()
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        this.alpha = alpha.value
+                    },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (icon != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDestructive) scheme.errorContainer else scheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = icon,
+                                    contentDescription = null,
+                                    tint = if (isDestructive) scheme.onErrorContainer else scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (!message.isNullOrBlank()) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+
+                    content?.invoke(this)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (dismissLabel != null) {
+                            FilledTonalButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Text(dismissLabel)
+                            }
+                        }
+                        Button(
+                            onClick = onConfirm,
+                            colors = if (isDestructive) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = scheme.errorContainer,
+                                    contentColor = scheme.onErrorContainer,
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(confirmLabel)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EtchedSheet(
+    title: String,
+    subtitle: String? = null,
+    icon: SolarIcons? = null,
+    trailingHeader: (@Composable () -> Unit)? = null,
+    dismissOnScrim: Boolean = true,
+    maxHeightFraction: Float = 0.78f,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val depth = LocalOverlayStackDepth.current
+    val backdrop = LocalOverlayBackdrop.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val scope = rememberCoroutineScope()
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    var isDismissing by remember { mutableStateOf(false) }
+    val sheetOffsetY = remember { Animatable(if (animationsEnabled) 900f else 0f) }
+    val scrimAlpha = remember { Animatable(if (animationsEnabled) 0f else EtchedMotion.SCRIM_ALPHA) }
+
+    fun dismissAnimated() {
+        if (isDismissing) return
+        isDismissing = true
+        if (!animationsEnabled) {
+            onDismiss()
+            return
+        }
+        scope.launch {
+            val target = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else 900f
+            launch {
+                scrimAlpha.animateTo(0f, tween(EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing))
+            }
+            sheetOffsetY.animateTo(target, tween(EtchedMotion.DISMISS_EASE_MS, easing = FastOutLinearInEasing))
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            val measured = snapshotFlow { sheetHeightPx }.first { it > 0 }
+            sheetOffsetY.snapTo(measured.toFloat())
+            launch { scrimAlpha.animateTo(EtchedMotion.SCRIM_ALPHA, tween(EtchedMotion.SCRIM_FADE_MS)) }
+            launch { sheetOffsetY.animateTo(0f, EtchedMotion.SheetOpenSpring) }
+        }
+    }
+
+    BackHandler { dismissAnimated() }
+
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
+
+    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { paneTitle = title },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val a = scrimAlpha.value
+                        if (a > 0f) drawRect(scheme.scrim, alpha = a)
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { if (dismissOnScrim) dismissAnimated() },
+                    ),
+            )
+
+            GlassSurface(
+                hazeState = if (depth == 0) backdrop.hazeState else null,
+                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
+                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                backdropState = backdrop.backdropState,
+                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassIntensity = backdrop.glassIntensity,
+                tintOverride = OverlayBackdropTint(depth),
+                shape = sheetShape,
+                elevated = true,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .heightIn(max = maxH)
+                    .imePadding()
+                    .onSizeChanged { sheetHeightPx = it.height }
+                    .graphicsLayer {
+                        translationY = sheetOffsetY.value
+                        compositingStrategy = if (sheetOffsetY.isRunning || isDismissing) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                val threshold = (sheetHeightPx * 0.25f).coerceAtLeast(120f)
+                                if (sheetOffsetY.value > threshold) {
+                                    dismissAnimated()
+                                } else {
+                                    scope.launch { sheetOffsetY.animateTo(0f, EtchedMotion.SheetOpenSpring) }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { sheetOffsetY.animateTo(0f, EtchedMotion.SheetOpenSpring) }
+                            },
+                        ) { _, dragAmount ->
+                            val next = (sheetOffsetY.value + dragAmount).coerceAtLeast(0f)
+                            scope.launch { sheetOffsetY.snapTo(next) }
+                        }
+                    },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
+                            .align(Alignment.CenterHorizontally),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (icon != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = icon,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onSurface,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        trailingHeader?.invoke()
+                    }
+                    content()
+                }
+            }
+        }
+    }
+}
+
+data class EtchedMenuOption(
+    val id: String,
+    val label: String,
+    val icon: SolarIcons? = null,
+    val isDestructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun EtchedAnchoredMenu(
+    expanded: Boolean,
+    items: List<EtchedMenuOption>,
+    alignment: Alignment = Alignment.TopEnd,
+    onDismiss: () -> Unit,
+) {
+    if (!expanded) return
+    val scheme = MaterialTheme.colorScheme
+    val depth = LocalOverlayStackDepth.current
+    val backdrop = LocalOverlayBackdrop.current
+
+    BackHandler { onDismiss() }
+
+    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { paneTitle = "Menu" },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+            GlassSurface(
+                hazeState = if (depth == 0) backdrop.hazeState else null,
+                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
+                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                backdropState = backdrop.backdropState,
+                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassIntensity = backdrop.glassIntensity,
+                tintOverride = OverlayBackdropTint(depth),
+                shape = RoundedCornerShape(20.dp),
+                elevated = true,
+                modifier = Modifier
+                    .align(alignment)
+                    .statusBarsPadding()
+                    .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                    .widthIn(min = 210.dp, max = 280.dp),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                    items.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .etchedClickable(
+                                    shape = RoundedCornerShape(14.dp),
+                                    onClickLabel = item.label,
+                                    onClick = {
+                                        onDismiss()
+                                        item.onClick()
+                                    },
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (item.icon != null) {
+                                SolarIcon(
+                                    icon = item.icon,
+                                    contentDescription = null,
+                                    tint = if (item.isDestructive) scheme.error else scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (item.isDestructive) scheme.error else scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EtchedSnackbar(
+    message: String,
+    actionLabel: String? = null,
+    isError: Boolean = false,
+    onAction: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val backdrop = LocalOverlayBackdrop.current
+
+    LaunchedEffect(message) {
+        kotlinx.coroutines.delay(5000L)
+        onDismiss()
+    }
+
+    GlassSurface(
+        hazeState = backdrop.hazeState,
+        hasHazeSource = backdrop.hasHazeSource,
+        backdropSnapshot = backdrop.snapshot,
+        backdropState = backdrop.backdropState,
+        isCroppedBackdrop = true,
+        glassEnabled = backdrop.glassEnabled,
+        glassIntensity = backdrop.glassIntensity,
+        shape = RoundedCornerShape(20.dp),
+        elevated = true,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isError) scheme.error else scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(actionLabel, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EtchedTooltip(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val backdrop = LocalOverlayBackdrop.current
+    GlassSurface(
+        hazeState = backdrop.hazeState,
+        hasHazeSource = backdrop.hasHazeSource,
+        backdropSnapshot = backdrop.snapshot,
+        backdropState = backdrop.backdropState,
+        glassEnabled = backdrop.glassEnabled,
+        glassIntensity = backdrop.glassIntensity,
+        shape = RoundedCornerShape(12.dp),
+        elevated = true,
+        modifier = modifier,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+fun <T> EtchedChoiceSheet(
+    title: String,
+    options: List<Pair<T, String>>,
+    selectedIds: Set<T>,
+    multiSelect: Boolean = false,
+    onConfirm: (List<T>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var currentSelection by remember(selectedIds) { mutableStateOf(selectedIds) }
+
+    EtchedSheet(
+        title = title,
+        onDismiss = onDismiss,
+        maxHeightFraction = 0.72f,
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value in currentSelection
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .etchedClickable(
+                        shape = RoundedCornerShape(18.dp),
+                        onClickLabel = label,
+                        onClick = {
+                            if (multiSelect) {
+                                currentSelection = if (isSelected) currentSelection - value else currentSelection + value
+                            } else {
+                                onConfirm(listOf(value))
+                                onDismiss()
+                            }
+                        },
+                    )
+                    .background(
+                        if (isSelected) scheme.primaryContainer
+                        else scheme.surfaceContainerHighest.copy(alpha = 0.56f),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (multiSelect) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = null,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!multiSelect && isSelected) {
+                    SolarIcon(
+                        icon = SolarIcons.CHECK,
+                        contentDescription = "Selected",
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        if (multiSelect) {
+            Button(
+                onClick = {
+                    onConfirm(currentSelection.toList())
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Done")
+            }
+        }
+    }
+}
+
+@Composable
+fun WebPromptOverlay(
+    prompt: WebPromptRequest,
+    onComplete: (WebPromptOutcome) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    when (val kind = prompt.kind) {
+        is WebPromptKind.Alert -> EtchedDialog(
+            title = prompt.title.ifBlank { "Page says" },
+            message = kind.message,
+            icon = SolarIcons.INFO,
+            confirmLabel = "OK",
+            dismissLabel = null,
+            onConfirm = { onComplete(WebPromptOutcome.Confirmed) },
+            onDismiss = { onComplete(WebPromptOutcome.Dismissed) },
+        )
+        is WebPromptKind.Confirm -> EtchedDialog(
+            title = prompt.title.ifBlank { "Confirm" },
+            message = kind.message,
+            icon = SolarIcons.INFO,
+            confirmLabel = "OK",
+            dismissLabel = "Cancel",
+            onConfirm = { onComplete(WebPromptOutcome.Button(positive = true)) },
+            onDismiss = { onComplete(WebPromptOutcome.Button(positive = false)) },
+        )
+        is WebPromptKind.Text -> {
+            var input by remember(prompt.id) { mutableStateOf(kind.defaultValue) }
+            EtchedDialog(
+                title = prompt.title.ifBlank { "Prompt" },
+                message = kind.message,
+                icon = SolarIcons.OUTLINE_EDIT,
+                confirmLabel = "OK",
+                dismissLabel = "Cancel",
+                onConfirm = { onComplete(WebPromptOutcome.TextValue(input)) },
+                onDismiss = { onComplete(WebPromptOutcome.Dismissed) },
+            ) {
+                EtchedTonalField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = "Enter text",
+                )
+            }
+        }
+        is WebPromptKind.Choice -> {
+            val enabledItems = remember(kind.items) {
+                kind.items.filter { !it.isSeparator && !it.disabled }
+            }
+            val initialSelected = remember(enabledItems) {
+                enabledItems.filter { it.selected }.map { it.id }.toSet()
+            }
+            EtchedChoiceSheet(
+                title = prompt.title.ifBlank { kind.message.ifBlank { "Choose" } },
+                options = enabledItems.map { it.id to it.label },
+                selectedIds = initialSelected,
+                multiSelect = kind.mode == WebChoiceMode.MULTIPLE,
+                onConfirm = { selected -> onComplete(WebPromptOutcome.Choices(selected)) },
+                onDismiss = { onComplete(WebPromptOutcome.Dismissed) },
+            )
+        }
+        is WebPromptKind.Auth -> {
+            var user by remember(prompt.id) { mutableStateOf(kind.usernameDefault) }
+            var pass by remember(prompt.id) { mutableStateOf("") }
+            EtchedDialog(
+                title = prompt.title.ifBlank { "Sign in required" },
+                message = kind.message,
+                icon = SolarIcons.LOCK,
+                confirmLabel = "Sign in",
+                dismissLabel = "Cancel",
+                onConfirm = {
+                    onComplete(
+                        WebPromptOutcome.AuthCredentials(
+                            username = if (kind.passwordOnly) null else user,
+                            password = pass,
+                        ),
+                    )
+                },
+                onDismiss = { onComplete(WebPromptOutcome.Dismissed) },
+            ) {
+                if (!kind.passwordOnly) {
+                    EtchedTonalField(
+                        value = user,
+                        onValueChange = { user = it },
+                        placeholder = "Username",
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                ) {
+                    if (pass.isEmpty()) {
+                        Text(
+                            text = "Password",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                        cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        is WebPromptKind.BeforeUnload -> EtchedDialog(
+            title = prompt.title.ifBlank { "Leave page?" },
+            message = "Changes you made may not be saved.",
+            icon = SolarIcons.INFO,
+            confirmLabel = "Leave",
+            dismissLabel = "Stay",
+            isDestructive = true,
+            onConfirm = { onComplete(WebPromptOutcome.Allow(true)) },
+            onDismiss = { onComplete(WebPromptOutcome.Allow(false)) },
+        )
+        is WebPromptKind.RepostConfirm -> EtchedDialog(
+            title = prompt.title.ifBlank { "Resend form?" },
+            message = "Reloading this page may repeat your previous submission.",
+            icon = SolarIcons.RELOAD,
+            confirmLabel = "Resend",
+            dismissLabel = "Cancel",
+            onConfirm = { onComplete(WebPromptOutcome.Allow(true)) },
+            onDismiss = { onComplete(WebPromptOutcome.Allow(false)) },
+        )
+        is WebPromptKind.Popup -> EtchedDialog(
+            title = "Allow pop-up?",
+            message = kind.targetUri,
+            icon = SolarIcons.GLOBE,
+            confirmLabel = "Allow",
+            dismissLabel = "Block",
+            onConfirm = { onComplete(WebPromptOutcome.Allow(true)) },
+            onDismiss = { onComplete(WebPromptOutcome.Allow(false)) },
+        )
+    }
+}

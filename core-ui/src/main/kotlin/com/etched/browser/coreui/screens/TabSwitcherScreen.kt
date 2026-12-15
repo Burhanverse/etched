@@ -40,14 +40,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,52 +178,13 @@ fun TabSwitcherScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    Box {
-                        GlassIconButton(
-                            icon = SolarIcons.MENU,
-                            contentDescription = "More",
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            onClick = { showOverflow = true },
-                        )
-                        DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Recently Closed (${closedTabs.size})") },
-                                onClick = {
-                                    showOverflow = false
-                                    showRecentlyClosed = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Archive (${archivedTabs.size})") },
-                                onClick = {
-                                    showOverflow = false
-                                    showArchive = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("New Private Tab") },
-                                onClick = {
-                                    showOverflow = false
-                                    onNewTab(true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Close All Tabs", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    showOverflow = false
-                                    onCloseAllTabs(privateFilter)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                onClick = {
-                                    showOverflow = false
-                                    onOpenSettings()
-                                },
-                            )
-                        }
-                    }
+                    GlassIconButton(
+                        icon = SolarIcons.MENU,
+                        contentDescription = "More",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        onClick = { showOverflow = true },
+                    )
                     Spacer(Modifier.width(8.dp))
                     GlassIconButton(
                         icon = SolarIcons.CLOSE,
@@ -663,6 +624,28 @@ fun TabSwitcherScreen(
                 }
             }
         }
+        EtchedAnchoredMenu(
+            expanded = showOverflow,
+            items = listOf(
+                EtchedMenuOption("recently_closed", "Recently Closed (${closedTabs.size})", SolarIcons.HISTORY) {
+                    showRecentlyClosed = true
+                },
+                EtchedMenuOption("archive", "Archive (${archivedTabs.size})", SolarIcons.ARCHIVE) {
+                    showArchive = true
+                },
+                EtchedMenuOption("new_private_tab", "New Private Tab", SolarIcons.PRIVATE) {
+                    onNewTab(true)
+                },
+                EtchedMenuOption("close_all_tabs", "Close All Tabs", SolarIcons.CLOSE, isDestructive = true) {
+                    onCloseAllTabs(privateFilter)
+                },
+                EtchedMenuOption("settings", "Settings", SolarIcons.SETTINGS) {
+                    onOpenSettings()
+                },
+            ),
+            alignment = Alignment.TopEnd,
+            onDismiss = { showOverflow = false },
+        )
     }
     }
     if (privateFilter) {

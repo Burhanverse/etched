@@ -3,6 +3,7 @@
 
 package com.etched.browser.engineapi
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 interface EngineTabSession {
@@ -139,6 +140,12 @@ interface BrowserEngine {
     val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>>
     val permissionRadarLog: StateFlow<List<PermissionRadarEvent>>
     val media: MediaPlaybackController
+    val activeWebPrompt: StateFlow<WebPromptRequest?>
+        get() = MutableStateFlow(null)
+
+    fun setSelectedTabForPrompts(tabId: String) {}
+
+    fun cancelPromptsForTab(tabId: String) {}
 
     fun start(onReady: () -> Unit)
 

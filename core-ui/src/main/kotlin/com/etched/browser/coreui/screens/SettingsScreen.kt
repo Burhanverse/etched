@@ -66,6 +66,7 @@ import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.GlassAuditScreen
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
@@ -102,6 +103,7 @@ enum class SettingsDestination {
     ETCHED_SHIELD,
     ADVANCED,
     ABOUT,
+    GLASS_AUDIT,
 }
 
 internal data class SearchableSetting(
@@ -146,6 +148,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("text_zoom", "Text Zoom", "font size accessibility", SettingsDestination.ADVANCED, "Advanced", { s, _ -> "${s.textZoomPercent}%" }),
     SearchableSetting("onboarding", "Show Onboarding", "welcome setup", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Replay intro" }),
     SearchableSetting("about", "About Etched", "version geckoview licenses changelog debug", SettingsDestination.ABOUT, "About", { _, _ -> "Version & diagnostics" }),
+    SearchableSetting("glass_audit", "Glass Audit", "overlay dialog sheet menu snackbar audit", SettingsDestination.GLASS_AUDIT, "Glass Audit", { _, _ -> "Overlay kit preview" }),
 )
 
 @Composable
@@ -312,6 +315,7 @@ fun SettingsScreen(
             onUpdateSettings = onUpdateSettings,
             onOpenOnboarding = onOpenOnboarding,
             onOpenAbout = { page = SettingsDestination.ABOUT },
+            onOpenGlassAudit = { page = SettingsDestination.GLASS_AUDIT },
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.ABOUT -> AboutScreen(
@@ -320,6 +324,10 @@ fun SettingsScreen(
             extensionCount = extensionCount,
             onOpenUrl = onOpenUrl,
             onBack = { page = SettingsDestination.MAIN },
+        )
+        SettingsDestination.GLASS_AUDIT -> GlassAuditScreen(
+            settings = settings,
+            onBack = { page = SettingsDestination.ADVANCED },
         )
     }
 }
@@ -1534,6 +1542,7 @@ private fun AdvancedSettingsPage(
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenOnboarding: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenGlassAudit: () -> Unit,
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
@@ -1592,6 +1601,15 @@ private fun AdvancedSettingsPage(
                 showChevron = true,
                 onClick = onOpenAbout,
             )
+            if (settings.showDebugOverlay) {
+                EtchedRow(
+                    icon = SolarIcons.SUN,
+                    title = "Glass Audit",
+                    summary = "Preview all overlay kit surfaces",
+                    showChevron = true,
+                    onClick = onOpenGlassAudit,
+                )
+            }
         }
     }
 }

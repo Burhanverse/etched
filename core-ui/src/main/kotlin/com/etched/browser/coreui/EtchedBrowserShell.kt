@@ -41,12 +41,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +101,12 @@ import com.etched.browser.coreui.screens.SitePanelSheet
 import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedDialog
+import com.etched.browser.coreui.overlays.EtchedOverlayHost
+import com.etched.browser.coreui.overlays.EtchedSheet
+import com.etched.browser.coreui.overlays.EtchedSnackbar
+import com.etched.browser.coreui.overlays.OverlayBackdropContext
+import com.etched.browser.coreui.overlays.WebPromptOverlay
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.EtchedTheme
@@ -135,6 +138,8 @@ import com.etched.browser.engineapi.SitePermissionType
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
+import com.etched.browser.engineapi.WebPromptOutcome
+import com.etched.browser.engineapi.WebPromptRequest
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -263,6 +268,10 @@ fun EtchedBrowserShell(
     onOpenSystemCast: () -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
+    snackbarMessage: String? = null,
+    onDismissSnackbar: () -> Unit = {},
+    activeWebPrompt: WebPromptRequest? = null,
+    onCompleteWebPrompt: (String, WebPromptOutcome) -> Unit = { _, _ -> },
     engineContentSlot: @Composable () -> Unit,
 ) {
     var overlay by remember(settings.onboardingCompleted, initialOverlay) {
@@ -465,12 +474,14 @@ fun EtchedBrowserShell(
     ) {
         BackHandler(
             enabled = activePopupTitle != null ||
+                activeWebPrompt != null ||
                 showCastSheet ||
                 activeLinkPeek != null ||
                 overlay != EtchedOverlay.NONE ||
                 currentState.canGoBack,
         ) {
             when {
+                activeWebPrompt != null -> onCompleteWebPrompt(activeWebPrompt.id, WebPromptOutcome.Dismissed)
                 activePopupTitle != null -> onDismissPopup()
                 showCastSheet -> showCastSheet = false
                 activeLinkPeek != null -> onDismissLinkPeek()
@@ -483,7 +494,26 @@ fun EtchedBrowserShell(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        val hasBlockingOverlay = overlay != EtchedOverlay.NONE ||
+            showCastSheet ||
+            activeLinkPeek != null ||
+            activePopupTitle != null ||
+            pendingExtensionPrompt != null ||
+            pendingSitePermissionPrompt != null ||
+            pendingDownloadFileName != null ||
+            activeWebPrompt != null
+
+        EtchedOverlayHost(
+            hasActiveOverlay = hasBlockingOverlay,
+            backdrop = OverlayBackdropContext(
+                hazeState = if (isStartPage) pillHaze else null,
+                hasHazeSource = isStartPage,
+                snapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                backdropState = pillBackdropState,
+                glassEnabled = settings.glassEnabled,
+                glassIntensity = settings.glassIntensity,
+            ),
+            content = {
             // Blur the Compose start page behind the tab switcher. Web pages render in a
             // SurfaceView (RenderEffect can't reach it) and use the capturePixels snapshot blur.
             val startPageBlur by animateDpAsState(
@@ -582,97 +612,68 @@ fun EtchedBrowserShell(
                 )
             }
 
-            // Extension install / error snackbar above the pill (frosted)
+            // Extension install / error snackbar above the pill (frosted via EtchedSnackbar)
             if (!hideChrome && extensionInstallEvent != null && overlay == EtchedOverlay.NONE) {
-                LaunchedEffect(extensionInstallEvent) {
-                    kotlinx.coroutines.delay(6000L)
-                    onDismissExtensionEvent()
-                }
                 val extBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                GlassSurface(
-                    hazeState = if (isStartPage) pillHaze else null,
-                    hasHazeSource = isStartPage,
-                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                    backdropState = pillBackdropState,
-                    isCroppedBackdrop = true,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    shape = RoundedCornerShape(20.dp),
-                    elevated = true,
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(start = 16.dp, end = 16.dp, bottom = extBottomPad),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        when (extensionInstallEvent) {
-                            is ExtensionInstallEvent.Installed -> {
-                                Text(
-                                    text = "${extensionInstallEvent.name} added",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = {
-                                    initialExtensionDetailId = extensionInstallEvent.extensionId
-                                    onDismissExtensionEvent()
-                                    overlay = EtchedOverlay.EXTENSIONS
-                                }) {
-                                    Text("Manage", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            is ExtensionInstallEvent.Failed -> {
-                                Text(
-                                    text = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = onDismissExtensionEvent) {
-                                    Text("Dismiss", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+                    when (extensionInstallEvent) {
+                        is ExtensionInstallEvent.Installed -> EtchedSnackbar(
+                            message = "${extensionInstallEvent.name} added",
+                            actionLabel = "Manage",
+                            onAction = {
+                                initialExtensionDetailId = extensionInstallEvent.extensionId
+                                onDismissExtensionEvent()
+                                overlay = EtchedOverlay.EXTENSIONS
+                            },
+                            onDismiss = onDismissExtensionEvent,
+                        )
+                        is ExtensionInstallEvent.Failed -> EtchedSnackbar(
+                            message = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
+                            actionLabel = "Dismiss",
+                            isError = true,
+                            onAction = onDismissExtensionEvent,
+                            onDismiss = onDismissExtensionEvent,
+                        )
                     }
                 }
             }
 
-            // Tier 1 Undo Snackbar above the pill (frosted)
+            // General frosted snackbar (copy link, bookmarks import/export, etc.)
+            if (!hideChrome && snackbarMessage != null) {
+                val msgBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = msgBottomPad),
+                ) {
+                    EtchedSnackbar(
+                        message = snackbarMessage,
+                        onDismiss = onDismissSnackbar,
+                    )
+                }
+            }
+
+            // Tier 1 Undo Snackbar above the pill (frosted via EtchedSnackbar)
             if (!hideChrome && undoTab != null && overlay == EtchedOverlay.NONE) {
                 val undoBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                GlassSurface(
-                    hazeState = if (isStartPage) pillHaze else null,
-                    hasHazeSource = isStartPage,
-                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                    backdropState = pillBackdropState,
-                    isCroppedBackdrop = true,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    shape = RoundedCornerShape(20.dp),
-                    elevated = true,
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(start = 16.dp, end = 16.dp, bottom = undoBottomPad),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Closed ${undoTab.title}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = onUndoClose) {
-                            Text("Undo", fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    EtchedSnackbar(
+                        message = "Closed ${undoTab.title}",
+                        actionLabel = "Undo",
+                        onAction = onUndoClose,
+                        onDismiss = {},
+                    )
                 }
             }
 
@@ -1170,37 +1171,21 @@ fun EtchedBrowserShell(
                 )
             }
 
-            // Extension browser-action popup bottom sheet
+            // Extension browser-action popup bottom sheet (frosted frame; web content stays as is)
             if (activePopupTitle != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
-                        .clickable(onClick = onDismissPopup),
+                EtchedSheet(
+                    title = activePopupTitle,
+                    icon = SolarIcons.EXTENSIONS,
+                    onDismiss = onDismissPopup,
+                    maxHeightFraction = 0.78f,
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(440.dp)
-                            .navigationBarsPadding(),
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            EtchedHeaderBar(
-                                title = activePopupTitle,
-                                glassEnabled = settings.glassEnabled,
-                                onClose = onDismissPopup,
-                            )
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                popupContentSlot()
-                            }
-                        }
+                    Box(modifier = Modifier.fillMaxWidth().height(380.dp)) {
+                        popupContentSlot()
                     }
                 }
             }
-
+        },
+        overlays = {
             if (pendingExtensionPrompt != null) {
                 ExtensionInstallPromptDialog(
                     prompt = pendingExtensionPrompt,
@@ -1210,32 +1195,36 @@ fun EtchedBrowserShell(
 
             if (pendingSitePermissionPrompt != null) {
                 val permNames = pendingSitePermissionPrompt.types.joinToString(" & ") { it.label }
-                AlertDialog(
-                    onDismissRequest = { pendingSitePermissionPrompt.onResult(false) },
-                    title = { Text("Allow ${pendingSitePermissionPrompt.origin}?") },
-                    text = { Text("This site is requesting access to: $permNames.") },
-                    confirmButton = {
-                        Button(onClick = { pendingSitePermissionPrompt.onResult(true) }) { Text("Allow") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pendingSitePermissionPrompt.onResult(false) }) { Text("Block") }
-                    },
+                EtchedDialog(
+                    title = "Allow ${pendingSitePermissionPrompt.origin}?",
+                    message = "This site is requesting access to: $permNames.",
+                    icon = SolarIcons.SHIELD,
+                    confirmLabel = "Allow",
+                    dismissLabel = "Block",
+                    onConfirm = { pendingSitePermissionPrompt.onResult(true) },
+                    onDismiss = { pendingSitePermissionPrompt.onResult(false) },
                 )
             }
 
             if (pendingDownloadFileName != null) {
-                AlertDialog(
-                    onDismissRequest = onDismissPendingDownload,
-                    title = { Text("Download file?") },
-                    text = { Text("Save \"$pendingDownloadFileName\" to ${settings.downloadLocation}?") },
-                    confirmButton = {
-                        Button(onClick = onConfirmPendingDownload) { Text("Download") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = onDismissPendingDownload) { Text("Cancel") }
-                    },
+                EtchedDialog(
+                    title = "Download file?",
+                    message = "Save \"$pendingDownloadFileName\" to ${settings.downloadLocation}?",
+                    icon = SolarIcons.DOWNLOAD,
+                    confirmLabel = "Download",
+                    dismissLabel = "Cancel",
+                    onConfirm = onConfirmPendingDownload,
+                    onDismiss = onDismissPendingDownload,
                 )
             }
-        }
+
+            if (activeWebPrompt != null) {
+                WebPromptOverlay(
+                    prompt = activeWebPrompt,
+                    onComplete = { outcome -> onCompleteWebPrompt(activeWebPrompt.id, outcome) },
+                )
+            }
+        },
+    )
     }
 }
