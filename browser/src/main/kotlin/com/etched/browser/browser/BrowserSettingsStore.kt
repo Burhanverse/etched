@@ -89,9 +89,12 @@ data class BrowserSettings(
     val hiddenShortcutHosts: Set<String> = emptySet(),
 )
 
-class BrowserSettingsStore(context: Context) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("etched_settings", Context.MODE_PRIVATE)
+class BrowserSettingsStore internal constructor(
+    private val prefs: SharedPreferences,
+) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("etched_settings", Context.MODE_PRIVATE),
+    )
 
     private val _state = MutableStateFlow(readInitial())
     val state: StateFlow<BrowserSettings> = _state.asStateFlow()

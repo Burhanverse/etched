@@ -96,7 +96,7 @@ enum class SettingsDestination {
     ABOUT,
 }
 
-private data class SearchableSetting(
+internal data class SearchableSetting(
     val id: String,
     val title: String,
     val keywords: String,
@@ -105,7 +105,7 @@ private data class SearchableSetting(
     val summary: (BrowserSettings, Int) -> String,
 )
 
-private val SETTINGS_INDEX = listOf(
+internal val SETTINGS_INDEX = listOf(
     SearchableSetting("theme", "Theme", "dark light system appearance", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.themeMode.label() }),
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),

@@ -96,6 +96,24 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+internal data class MenuTileSpec(
+    val id: String,
+    val label: String,
+    val contentDescription: String,
+    val icon: SolarIcons,
+)
+
+internal val COMMAND_SHEET_TILES = listOf(
+    MenuTileSpec("find", "Find", "Find on page", SolarIcons.FIND),
+    MenuTileSpec("reopen", "Reopen", "Reopen closed tab", SolarIcons.UNDO),
+    MenuTileSpec("bookmarks", "Bookmarks", "Open bookmarks", SolarIcons.BOOKMARK),
+    MenuTileSpec("history", "History", "Open history", SolarIcons.HISTORY),
+    MenuTileSpec("downloads", "Downloads", "Open downloads", SolarIcons.DOWNLOAD),
+    MenuTileSpec("desktop", "Desktop", "Toggle desktop site", SolarIcons.DESKTOP),
+    MenuTileSpec("this_site", "This site", "Open site security and shield panel", SolarIcons.SHIELD),
+    MenuTileSpec("settings", "Settings", "Open Etched settings", SolarIcons.SETTINGS),
+)
+
 private enum class SheetSubDrawer {
     MAIN,
     BOOKMARKS,
