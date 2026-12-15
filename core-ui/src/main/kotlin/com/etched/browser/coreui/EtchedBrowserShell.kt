@@ -140,6 +140,7 @@ fun EtchedBrowserShell(
     permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
     filterConfig: FilterRuleConfig = FilterRuleConfig(),
     onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    onTestShieldUrl: (String) -> String? = { null },
     activePopupTitle: String?,
     @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
     @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
@@ -602,6 +603,7 @@ fun EtchedBrowserShell(
                     initialPage = settingsPageOverride,
                     onUpdateSettings = onUpdateSettings,
                     onUpdateFilterConfig = onUpdateFilterConfig,
+                    onTestShieldUrl = onTestShieldUrl,
                     onOpenArchive = {
                         switcherInitialArchive = true
                         onCaptureOverlaySnapshot()
@@ -645,6 +647,7 @@ fun EtchedBrowserShell(
                         sitePermissions = sitePermissions,
                         blockedEvents = blockedRequests[currentState.tabId].orEmpty(),
                         permissionRadarLog = permissionRadarLog,
+                        customRules = filterConfig.customRules,
                         isAllowlisted = isAllowlisted,
                         glassEnabled = settings.glassEnabled,
                         onSetPermission = onSetSitePermission,
@@ -664,8 +667,14 @@ fun EtchedBrowserShell(
                                 else cfg.copy(customRules = cfg.customRules + rule)
                             }
                         },
-                        onOpenFilterStudio = {
-                            settingsPageOverride = SettingsDestination.FILTER_STUDIO
+                        onAllowHostRule = { rule ->
+                            onUpdateFilterConfig { cfg ->
+                                if (rule in cfg.customRules) cfg
+                                else cfg.copy(customRules = cfg.customRules + rule)
+                            }
+                        },
+                        onOpenEtchedShield = {
+                            settingsPageOverride = SettingsDestination.ETCHED_SHIELD
                             overlay = EtchedOverlay.SETTINGS
                         },
                         onClearSiteData = {

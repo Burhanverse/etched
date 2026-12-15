@@ -732,7 +732,7 @@ fun CommandSheet(
                             .height(32.dp)
                             .clip(CircleShape)
                             .background(scheme.tertiaryContainer)
-                            .etchedClickable(CircleShape, onClickLabel = "Open Privacy X-Ray") {
+                            .etchedClickable(CircleShape, onClickLabel = "Open Etched Shield") {
                                 onDismiss()
                                 onOpenSitePanel()
                             }

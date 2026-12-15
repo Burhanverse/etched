@@ -39,4 +39,17 @@ class FilterEngineTest {
         assertNull(FilterEngine.match("https://trusted.doubleclick.net/ok.js", "news.com", compiled))
         assertNull(FilterEngine.match("https://ad.doubleclick.net/img.js", "allowlisted-site.org", compiled))
     }
+
+    @Test
+    fun customAllowRuleOverridesEasyListBlock() {
+        val easyList = listOf("||doubleclick.net^", "||googlesyndication.com^")
+        val cfg = FilterRuleConfig(
+            easyListEnabled = true,
+            easyPrivacyEnabled = false,
+            customRules = listOf("@@||doubleclick.net^"),
+        )
+        val compiled = FilterEngine.compile(easyList, emptyList(), cfg)
+        assertNull(FilterEngine.match("https://ad.doubleclick.net/img.js", "news.com", compiled))
+        assertEquals("||googlesyndication.com^", FilterEngine.match("https://pagead.googlesyndication.com/ad.js", "news.com", compiled))
+    }
 }

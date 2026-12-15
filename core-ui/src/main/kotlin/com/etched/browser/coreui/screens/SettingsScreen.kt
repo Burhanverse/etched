@@ -88,7 +88,7 @@ enum class SettingsDestination {
     DOWNLOADS,
     SITE_SETTINGS,
     DATA_STORAGE,
-    FILTER_STUDIO,
+    ETCHED_SHIELD,
     ADVANCED,
     ABOUT,
 }
@@ -110,7 +110,7 @@ private val SETTINGS_INDEX = listOf(
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
-    SearchableSetting("filter_studio", "Filter Studio", "easylist easyprivacy adblock custom rules", SettingsDestination.FILTER_STUDIO, "Filter Studio", { _, _ -> "EasyList & custom rules" }),
+    SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & custom rules" }),
     SearchableSetting("doh", "DNS over HTTPS", "doh encrypted dns cloudflare quad9 mullvad adguard nextdns", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.dohMode == DohMode.OFF) "Off" else "${s.dohMode.label} · ${s.dohProvider.label}" }),
     SearchableSetting("https_only", "HTTPS-Only Mode", "secure encryption ssl", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.httpsOnly) "On" else "Off" }),
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
@@ -150,6 +150,7 @@ fun SettingsScreen(
     initialPage: SettingsDestination = SettingsDestination.MAIN,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    onTestShieldUrl: (String) -> String? = { null },
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
@@ -197,9 +198,10 @@ fun SettingsScreen(
         )
         SettingsDestination.PRIVACY -> PrivacyPage(
             settings = settings,
+            filterConfig = filterConfig,
             highlightedItemId = highlightedItemId,
             onUpdateSettings = onUpdateSettings,
-            onOpenFilterStudio = { page = SettingsDestination.FILTER_STUDIO },
+            onOpenEtchedShield = { page = SettingsDestination.ETCHED_SHIELD },
             onOpenDataStorage = { page = SettingsDestination.DATA_STORAGE },
             onOpenSiteSettings = { page = SettingsDestination.SITE_SETTINGS },
             onBack = { page = SettingsDestination.MAIN },
@@ -240,10 +242,11 @@ fun SettingsScreen(
             onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME) },
             onBack = { page = SettingsDestination.MAIN },
         )
-        SettingsDestination.FILTER_STUDIO -> FilterStudioPage(
+        SettingsDestination.ETCHED_SHIELD -> EtchedShieldPage(
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
             glassEnabled = settings.glassEnabled,
+            onTestUrl = onTestShieldUrl,
             onUpdateConfig = onUpdateFilterConfig,
             onBack = { page = SettingsDestination.PRIVACY },
         )
@@ -773,9 +776,10 @@ private fun AppearancePage(
 @Composable
 private fun PrivacyPage(
     settings: BrowserSettings,
+    filterConfig: FilterRuleConfig,
     highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onOpenFilterStudio: () -> Unit,
+    onOpenEtchedShield: () -> Unit,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     onBack: () -> Unit,
@@ -784,6 +788,14 @@ private fun PrivacyPage(
     var showCookiePicker by remember { mutableStateOf(false) }
     var showDohProviderPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
+    val shieldSummary = remember(filterConfig) {
+        val parts = buildList {
+            if (filterConfig.easyListEnabled) add("EasyList")
+            if (filterConfig.easyPrivacyEnabled) add("EasyPrivacy")
+            if (filterConfig.customRules.isNotEmpty()) add("${filterConfig.customRules.size} custom")
+        }
+        if (parts.isEmpty()) "Off" else parts.joinToString(" · ")
+    }
 
     SettingsPageScaffold(title = "Privacy & security", glassEnabled = glass, onBack = onBack) {
         SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "etp") {
@@ -800,7 +812,7 @@ private fun PrivacyPage(
             )
         }
 
-        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "cookies" || highlightedItemId == "filter_studio") {
+        SettingsGlassCard(glassEnabled = glass, highlighted = highlightedItemId == "cookies" || highlightedItemId == "etched_shield") {
             SettingsNavRow(
                 icon = SolarIcons.SHIELD,
                 title = "Third-Party Cookies",
@@ -808,10 +820,10 @@ private fun PrivacyPage(
                 onClick = { showCookiePicker = true },
             )
             SettingsNavRow(
-                icon = SolarIcons.EXTENSIONS,
-                title = "Filter Studio",
-                summary = "EasyList, EasyPrivacy & custom rules",
-                onClick = onOpenFilterStudio,
+                icon = SolarIcons.SHIELD,
+                title = "Etched Shield",
+                summary = shieldSummary,
+                onClick = onOpenEtchedShield,
             )
         }
 

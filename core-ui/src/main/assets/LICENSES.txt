@@ -30,4 +30,4 @@ Etched Browser — Open-Source Licenses & Attributions
 7. EasyList & EasyPrivacy Core Filter Lists
    Source: https://easylist.to/
    License: GPL-3.0-or-later / CC BY-SA 3.0
-   Usage: Bundled local ad/tracker network filter rules in Filter Studio.
+   Usage: Bundled local ad/tracker network filter rules in Etched Shield.
