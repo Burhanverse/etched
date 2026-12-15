@@ -97,3 +97,5 @@ Run on physical **Android 14 (`<= API 34` explicit `onUserLeaveHint` entry)** an
 15. **Server without ranges:** Download a large file from a server returning 200 (no `Accept-Ranges`) → single-stream fallback completes; truncated-body servers fail visibly without publishing a partial.
 16. **Android 14 (API 34) & 15+ (API 35/36):** On API 34+ the user-initiated data-transfer job is scheduled for long segmented downloads; on API 35+ foreground-service `onTimeout` pauses transfers without a crash (check logcat for `pauseAllForTimeout` path). `POST_NOTIFICATIONS` is requested only on the first download.
 17. **Cold start:** Launch Etched fresh → no download DB file created, no notification channel, no FGS until the first download or Downloads page open.
+
+> QA invariants from `docs/downloads-bugs.md`: Gecko fetches must be initiated on the main thread and time-bounded (DL-02/DL-10); download dialogs/sheets must be hosted in the shell overlay slot, not inside the scrollable drawer (DL-15); private items purge on tab close in any state (DL-14).

@@ -7,9 +7,9 @@ Static + GeckoView audit on branch `glass-overlays` (from `xt-layout-amo` `eecda
 |---|---|---|---|---|---|
 | Site Permission Dialog | Web requests Camera/Mic/Loc/Notif | `EtchedBrowserShell.kt` | `EtchedDialog` (`EtchedOverlayHost`) | Yes | Migrated & registered |
 | Download Confirm Dialog | Download when "Ask each time" on | `EtchedBrowserShell.kt` | `EtchedDialog` (`EtchedOverlayHost`) | Yes | Migrated & registered |
-| Download Confirm Sheet | Native download confirm (ask/auto-start off) | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
-| Duplicate Download Sheet | Filename already exists | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
-| Download Options Sheet | Per-item speed limit / parts | `DownloadsScreen.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
+| Download Confirm Sheet | Native download confirm (ask/auto-start off) | `EtchedBrowserShell.kt` (sheet in `DownloadsScreen.kt`) | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
+| Duplicate Download Sheet | Filename already exists | `EtchedBrowserShell.kt` (sheet in `DownloadsScreen.kt`) | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
+| Download Options Sheet | Per-item speed limit / parts | `EtchedBrowserShell.kt` (sheet in `DownloadsScreen.kt`) | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Registered in `OverlayRegistry` |
 | Extension Popup Frame | Tap extension browser action | `EtchedBrowserShell.kt` | `EtchedSheet` (`EtchedOverlayHost`) | Yes | Migrated & registered (web content inside) |
 | Tab Switcher Overflow | Tap 3-dot icon in Tab Switcher | `TabSwitcherScreen.kt` | `EtchedAnchoredMenu` | Yes | Migrated & registered |
 | Start Shortcut Menu | Long-press start-page shortcut | `SecondaryScreens.kt` | `EtchedAnchoredMenu` | Yes | Migrated & registered |

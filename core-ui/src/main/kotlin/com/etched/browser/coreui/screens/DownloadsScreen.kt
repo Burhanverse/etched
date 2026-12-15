@@ -276,15 +276,17 @@ fun DownloadsDrawerContent(
     onSetSpeedLimit: (String, Long) -> Unit,
     onSetParts: (String, Int) -> Unit,
     onDismissSheet: () -> Unit = {},
+    onDeleteRequest: (DownloadItem) -> Unit = {},
+    onClearRequest: () -> Unit = {},
+    onOptionsRequest: (DownloadItem) -> Unit = {},
 ) {
     var category by remember { mutableStateOf(DownloadCategory.ALL) }
     var query by remember { mutableStateOf("") }
     var manualUrl by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
-    var deleteCandidate by remember { mutableStateOf<DownloadItem?>(null) }
-    var optionsFor by remember { mutableStateOf<DownloadItem?>(null) }
-    var showClearConfirm by remember { mutableStateOf(false) }
+    // Dialogs/sheets are hoisted to the shell overlay slot (DL-15): fillMaxSize
+    // overlays rendered inside this scrollable drawer would land off-screen.
 
     val scheme = MaterialTheme.colorScheme
     val filtered = downloads.filter { item ->
@@ -394,7 +396,7 @@ fun DownloadsDrawerContent(
                     .clip(RoundedCornerShape(24.dp))
                     .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
                     .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "Clear finished downloads") {
-                        showClearConfirm = true
+                        onClearRequest()
                     }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
@@ -430,7 +432,7 @@ fun DownloadsDrawerContent(
                 onPause = { onPause(item.id) },
                 onResume = { onResume(item.id) },
                 onCancel = { onCancel(item.id) },
-                onDelete = { deleteCandidate = item },
+                onDelete = { onDeleteRequest(item) },
                 onRenameStart = {
                     renamingId = item.id
                     renameText = item.filename
@@ -440,47 +442,10 @@ fun DownloadsDrawerContent(
                     renamingId = null
                 },
                 onRenameCancel = { renamingId = null },
-                onOptions = { optionsFor = item },
+                onOptions = { onOptionsRequest(item) },
             )
             Spacer(Modifier.height(6.dp))
         }
-    }
-
-    deleteCandidate?.let { candidate ->
-        EtchedDialog(
-            title = "Delete download?",
-            message = "\"${candidate.filename}\" will be removed.",
-            icon = SolarIcons.TRASH,
-            confirmLabel = "Delete",
-            dismissLabel = "Cancel",
-            onConfirm = {
-                onDelete(candidate.id)
-                deleteCandidate = null
-            },
-            onDismiss = { deleteCandidate = null },
-        )
-    }
-    if (showClearConfirm) {
-        EtchedDialog(
-            title = "Clear finished downloads?",
-            message = "Completed and failed downloads will be removed from this list.",
-            icon = SolarIcons.TRASH,
-            confirmLabel = "Clear",
-            dismissLabel = "Cancel",
-            onConfirm = {
-                onClearFinished()
-                showClearConfirm = false
-            },
-            onDismiss = { showClearConfirm = false },
-        )
-    }
-    optionsFor?.let { target ->
-        DownloadOptionsSheet(
-            item = downloads.firstOrNull { it.id == target.id } ?: target,
-            onSetSpeedLimit = { onSetSpeedLimit(target.id, it) },
-            onSetParts = { onSetParts(target.id, it) },
-            onDismiss = { optionsFor = null },
-        )
     }
 }
 

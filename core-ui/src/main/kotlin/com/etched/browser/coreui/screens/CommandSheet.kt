@@ -166,6 +166,9 @@ fun CommandSheet(
     onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
     onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
     onDownloadsPageOpened: () -> Unit = {},
+    onDeleteDownloadRequest: (DownloadItem) -> Unit = {},
+    onClearFinishedRequest: () -> Unit = {},
+    onShowDownloadOptions: (DownloadItem) -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenEtchedXt: () -> Unit = {},
@@ -185,6 +188,11 @@ fun CommandSheet(
     val downloadEta = remember { DownloadEta() }
     androidx.compose.runtime.LaunchedEffect(downloads) {
         downloads.forEach { downloadEta.observe(it) }
+    }
+    // DL-04: lazily init the download manager when the Downloads drawer actually opens
+    // (keying only on `downloads` missed the open transition after a process restart,
+    // leaving the page permanently empty despite persisted rows).
+    androidx.compose.runtime.LaunchedEffect(drawer) {
         if (drawer == SheetSubDrawer.DOWNLOADS) onDownloadsPageOpened()
     }
     var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
@@ -627,6 +635,9 @@ fun CommandSheet(
                                     onManualUrl = onManualDownloadUrl,
                                     onSetSpeedLimit = onSetDownloadSpeedLimit,
                                     onSetParts = onSetDownloadParts,
+                                    onDeleteRequest = onDeleteDownloadRequest,
+                                    onClearRequest = onClearFinishedRequest,
+                                    onOptionsRequest = onShowDownloadOptions,
                                 )
                             }
                             SheetSubDrawer.EXTENSIONS -> {

@@ -51,9 +51,16 @@ class GeckoDownloadTransport(
         builder.cacheMode(WebRequest.CACHE_MODE_NO_STORE)
         val flags = (if (request.isPrivate) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE) or
             if (request.allowRedirects) 0 else GeckoWebExecutor.FETCH_FLAGS_NO_REDIRECTS
-        val result = executor().fetch(builder.build(), flags)
+        // Initiate fetch on the main thread: calling it from a bare IO thread crashed
+        // the Gecko thread natively (SIGSEGV in libxul) on device (DL-02, round 2).
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            executor().fetch(builder.build(), flags)
+        }
+        // DL-02: GeckoResult.accept() throws "Must have a Handler" when called from a
+        // thread without a Looper (our IO dispatchers). Pin callbacks to the main handler.
+        val handled = result.withHandler(android.os.Handler(android.os.Looper.getMainLooper()))
         val webResponse = suspendCancellableCoroutine<WebResponse> { cont ->
-            result.accept(
+            handled.accept(
                 { value ->
                     if (cont.isActive) {
                         if (value != null) cont.resume(value)
