@@ -1,4 +1,8 @@
 let mediaPort = null;
+let connectRetryTimer = null;
+let retryAttempt = 0;
+let lastPipExpected = false;
+const RETRY_DELAYS_MS = [100, 250, 600, 1200, 2500];
 
 function reportMeta(res) {
   if (!mediaPort || !res || !res.prepared) return;
@@ -26,10 +30,43 @@ function sendPipToTab(tabId, expected) {
   );
 }
 
+function sendPipToActiveWebTab(expected) {
+  browser.tabs.query({ active: true }).then((tabs) => {
+    const webTabs = (tabs || []).filter((t) => t.url && !t.url.startsWith("moz-extension://"));
+    const target = webTabs[0] || (tabs && tabs[0]);
+    if (target) {
+      sendPipToTab(target.id, expected);
+      return;
+    }
+    return browser.tabs.query({}).then((all) => {
+      const fallback = (all || []).find((t) => t.active && t.url && !t.url.startsWith("moz-extension://"))
+        || (all || []).find((t) => t.url && /^https?:/.test(t.url));
+      if (fallback) sendPipToTab(fallback.id, expected);
+    });
+  }).catch(() => {});
+}
+
+function scheduleReconnect() {
+  if (mediaPort || connectRetryTimer !== null) return;
+  const delay = RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)];
+  retryAttempt += 1;
+  connectRetryTimer = setTimeout(() => {
+    connectRetryTimer = null;
+    connectMediaNative();
+  }, delay);
+}
+
 function connectMediaNative() {
+  if (connectRetryTimer !== null) {
+    clearTimeout(connectRetryTimer);
+    connectRetryTimer = null;
+  }
+  if (mediaPort) return;
   try {
-    mediaPort = browser.runtime.connectNative("etched_media");
-    mediaPort.onMessage.addListener((msg) => {
+    const port = browser.runtime.connectNative("etched_media");
+    mediaPort = port;
+    port.onMessage.addListener((msg) => {
+      retryAttempt = 0;
       if (!msg) return;
       if (msg.type === "pip_control") {
         const action = msg.action;
@@ -42,10 +79,9 @@ function connectMediaNative() {
       }
       if (msg.type !== "pip_video") return;
       const expected = !!msg.expected;
+      lastPipExpected = expected;
       if (expected) {
-        browser.tabs.query({ active: true }).then((tabs) => {
-          if (tabs[0]) sendPipToTab(tabs[0].id, true);
-        }).catch(() => {});
+        sendPipToActiveWebTab(true);
       } else {
         browser.tabs.query({}).then((tabs) => {
           for (const t of tabs) {
@@ -54,11 +90,21 @@ function connectMediaNative() {
         }).catch(() => {});
       }
     });
-    mediaPort.onDisconnect.addListener(() => {
-      mediaPort = null;
+    port.onDisconnect.addListener(() => {
+      if (mediaPort === port) {
+        mediaPort = null;
+        if (lastPipExpected) {
+          lastPipExpected = false;
+          browser.tabs.query({}).then((tabs) => {
+            for (const t of tabs) sendPipToTab(t.id, false);
+          }).catch(() => {});
+        }
+        scheduleReconnect();
+      }
     });
   } catch (_) {
     mediaPort = null;
+    scheduleReconnect();
   }
 }
 
