@@ -114,6 +114,7 @@ import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.ClosedTabRecord
@@ -232,6 +233,7 @@ fun EtchedBrowserShell(
     onSetExtensionPinned: (String, Boolean) -> Unit,
     onUpdateExtension: (String) -> Unit,
     onOpenExtensionOptions: (String) -> Unit,
+    onRefreshExtensions: () -> Unit = {},
     onTriggerExtensionAction: (String) -> Unit,
     onRemoveExtension: (String) -> Unit,
     onCloseAllTabs: (Boolean) -> Unit = {},
@@ -908,6 +910,10 @@ fun EtchedBrowserShell(
                     onOpenSystemDownloads = onOpenSystemDownloads,
                     onOpenUrl = { onNavigate(it) },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onOpenEtchedXt = {
+                        settingsPageOverride = SettingsDestination.ETCHED_XT
+                        overlay = EtchedOverlay.SETTINGS
+                    },
                     onTriggerExtensionAction = onTriggerExtensionAction,
                     onFindInPage = onFindInPage,
                     onClearFind = onClearFind,
@@ -922,7 +928,7 @@ fun EtchedBrowserShell(
                 EtchedOverlay.SETTINGS -> SettingsScreen(
                     settings = settings,
                     currentState = currentState,
-                    extensionCount = extensions.size,
+                    extensionCount = BuiltInExtensions.filterUserExtensions(extensions).size,
                     extensions = extensions,
                     downloads = downloads,
                     sitePermissions = sitePermissions,
@@ -947,6 +953,10 @@ fun EtchedBrowserShell(
                         overlay = EtchedOverlay.TAB_SWITCHER
                     },
                     onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onRefreshExtensions = onRefreshExtensions,
+                    onSetExtensionEnabled = onSetExtensionEnabled,
+                    onSetExtensionPrivate = onSetExtensionPrivate,
+                    onOpenExtensionOptions = onOpenExtensionOptions,
                     onInstallUBlock = onInstallUBlock,
                     onSetSitePermission = onSetSitePermission,
                     onClearData = onClearData,
@@ -972,6 +982,11 @@ fun EtchedBrowserShell(
                     onOpenOptions = onOpenExtensionOptions,
                     onTriggerAction = onTriggerExtensionAction,
                     onRemove = onRemoveExtension,
+                    onOpenEtchedXt = {
+                        settingsPageOverride = SettingsDestination.ETCHED_XT
+                        overlay = EtchedOverlay.SETTINGS
+                    },
+                    onRefresh = onRefreshExtensions,
                     onBack = { overlay = EtchedOverlay.SETTINGS },
                 )
                 EtchedOverlay.SITE_PANEL -> {

@@ -14,6 +14,7 @@ import android.view.autofill.AutofillManager
 import com.etched.browser.engineapi.BlockedRequestCategory
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BrowserEngine
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ClearDataOption
 import com.etched.browser.engineapi.CookieBlockingPolicy
 import com.etched.browser.engineapi.DohMode
@@ -590,15 +591,20 @@ class GeckoEngine(
             }
             runtime = created
             extensionsManager.attachRuntime(created)
-            installBuiltInShield(created)
-            val readyCalled = AtomicBoolean(false)
-            val finishReady = {
-                if (readyCalled.compareAndSet(false, true)) {
-                    onReady()
+            onReady()
+            val installedBuiltIns = AtomicBoolean(false)
+            val triggerLazyBuiltIns = {
+                if (installedBuiltIns.compareAndSet(false, true)) {
+                    installBuiltInExtensionsLazy(created)
                 }
             }
-            mainHandler.postDelayed({ finishReady() }, 600L)
-            installBuiltInMediaBridge(created, finishReady)
+            runCatching {
+                Looper.getMainLooper().queue.addIdleHandler {
+                    triggerLazyBuiltIns()
+                    false
+                }
+            }
+            mainHandler.postDelayed({ triggerLazyBuiltIns() }, 350L)
         } finally {
             Trace.endSection()
         }
@@ -796,55 +802,68 @@ class GeckoEngine(
     }
 
 
-    private fun installBuiltInMediaBridge(rt: GeckoRuntime, onInstalled: () -> Unit = {}) {
-        val result = runCatching {
-            rt.webExtensionController
-                .ensureBuiltIn(
-                    "resource://android/assets/extensions/etched_media/",
-                    "etched-media@etched.browser",
-                )
-        }.getOrNull()
-        if (result == null) {
-            onInstalled()
-            return
+    private fun installBuiltInExtensionsLazy(rt: GeckoRuntime) {
+        BuiltInExtensions.ALL.forEach { spec ->
+            val call = runCatching {
+                rt.webExtensionController.ensureBuiltIn(spec.assetUri, spec.id)
+            }
+            val result = call.getOrNull()
+            if (result == null) {
+                val err = call.exceptionOrNull()?.message ?: "Unable to schedule built-in extension"
+                extensionsManager.onBuiltInError(spec.id, err)
+                return@forEach
+            }
+            result.accept(
+                { ext ->
+                    if (ext == null) {
+                        extensionsManager.onBuiltInError(spec.id, "Extension returned null")
+                        return@accept
+                    }
+                    when (spec.id) {
+                        BuiltInExtensions.ETCHED_SHIELD.id -> attachShieldMessageDelegate(ext)
+                        BuiltInExtensions.ETCHED_MEDIA.id -> attachMediaMessageDelegate(ext)
+                    }
+                    extensionsManager.onBuiltInInstalled(spec, ext)
+                },
+                { err ->
+                    extensionsManager.onBuiltInError(spec.id, err?.message ?: "Install failed")
+                },
+            )
         }
-        result.accept(
-            { ext ->
-                ext?.setMessageDelegate(
-                    object : WebExtension.MessageDelegate {
-                        override fun onConnect(port: WebExtension.Port) {
-                            mediaPort = port
-                            port.setDelegate(object : WebExtension.PortDelegate {
-                                override fun onPortMessage(message: Any, p: WebExtension.Port) {
-                                    val obj = message as? JSONObject ?: return
-                                    if (obj.optString("type") == "pip_video_meta") {
-                                        val w = obj.optInt("videoWidth", 0)
-                                        val h = obj.optInt("videoHeight", 0)
-                                        if (w > 0 && h > 0) {
-                                            val cur = _mediaState.value ?: return
-                                            _mediaState.value = cur.copy(
-                                                hasVideo = true,
-                                                videoWidth = w,
-                                                videoHeight = h,
-                                            )
-                                        }
-                                    }
-                                }
+    }
 
-                                override fun onDisconnect(p: WebExtension.Port) {
-                                    if (mediaPort === p) mediaPort = null
+    private fun attachMediaMessageDelegate(ext: WebExtension) {
+        ext.setMessageDelegate(
+            object : WebExtension.MessageDelegate {
+                override fun onConnect(port: WebExtension.Port) {
+                    mediaPort = port
+                    port.setDelegate(object : WebExtension.PortDelegate {
+                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                            val obj = message as? JSONObject ?: return
+                            if (obj.optString("type") == "pip_video_meta") {
+                                val w = obj.optInt("videoWidth", 0)
+                                val h = obj.optInt("videoHeight", 0)
+                                if (w > 0 && h > 0) {
+                                    val cur = _mediaState.value ?: return
+                                    _mediaState.value = cur.copy(
+                                        hasVideo = true,
+                                        videoWidth = w,
+                                        videoHeight = h,
+                                    )
                                 }
-                            })
-                            if (inPictureInPicture || pictureInPicturePlaybackExpected) {
-                                sendPipVideoIsolation(true)
                             }
                         }
-                    },
-                    "etched_media",
-                )
-                onInstalled()
+
+                        override fun onDisconnect(p: WebExtension.Port) {
+                            if (mediaPort === p) mediaPort = null
+                        }
+                    })
+                    if (inPictureInPicture || pictureInPicturePlaybackExpected) {
+                        sendPipVideoIsolation(true)
+                    }
+                }
             },
-            { onInstalled() },
+            "etched_media",
         )
     }
 
@@ -878,54 +897,42 @@ class GeckoEngine(
         }
     }
 
-    private fun installBuiltInShield(rt: GeckoRuntime) {
-        runCatching {
-            rt.webExtensionController
-                .ensureBuiltIn(
-                    "resource://android/assets/extensions/etched_shield/",
-                    "etched-shield@etched.browser",
-                )
-                .accept(
-                    { ext ->
-                        ext?.setMessageDelegate(
-                            object : WebExtension.MessageDelegate {
-                                override fun onConnect(port: WebExtension.Port) {
-                                    shieldPort = port
-                                    port.setDelegate(object : WebExtension.PortDelegate {
-                                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
-                                            val obj = message as? JSONObject ?: return
-                                            if (obj.optString("type") == "blocked") {
-                                                val url = obj.optString("url")
-                                                val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
-                                                val rule = obj.optString("rule")
-                                                val cat = when (obj.optString("category")) {
-                                                    "AD" -> BlockedRequestCategory.AD
-                                                    "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
-                                                    else -> BlockedRequestCategory.TRACKER
-                                                }
-                                                val tabId = activeSession?.tabId ?: return
-                                                recordBlockedEvent(
-                                                    tabId,
-                                                    BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
-                                                )
-                                            }
-                                        }
-
-                                        override fun onDisconnect(p: WebExtension.Port) {
-                                            if (shieldPort === p) shieldPort = null
-                                        }
-                                    })
-                                    pendingFilterPayloads.forEach { payload ->
-                                        runCatching { port.postMessage(payload) }
-                                    }
+    private fun attachShieldMessageDelegate(ext: WebExtension) {
+        ext.setMessageDelegate(
+            object : WebExtension.MessageDelegate {
+                override fun onConnect(port: WebExtension.Port) {
+                    shieldPort = port
+                    port.setDelegate(object : WebExtension.PortDelegate {
+                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                            val obj = message as? JSONObject ?: return
+                            if (obj.optString("type") == "blocked") {
+                                val url = obj.optString("url")
+                                val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
+                                val rule = obj.optString("rule")
+                                val cat = when (obj.optString("category")) {
+                                    "AD" -> BlockedRequestCategory.AD
+                                    "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
+                                    else -> BlockedRequestCategory.TRACKER
                                 }
-                            },
-                            "etched_shield",
-                        )
-                    },
-                    {},
-                )
-        }
+                                val tabId = activeSession?.tabId ?: return
+                                recordBlockedEvent(
+                                    tabId,
+                                    BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
+                                )
+                            }
+                        }
+
+                        override fun onDisconnect(p: WebExtension.Port) {
+                            if (shieldPort === p) shieldPort = null
+                        }
+                    })
+                    pendingFilterPayloads.forEach { payload ->
+                        runCatching { port.postMessage(payload) }
+                    }
+                }
+            },
+            "etched_shield",
+        )
     }
 
     override fun attachSession(session: EngineTabSession?) {

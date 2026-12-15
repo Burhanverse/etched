@@ -563,6 +563,7 @@ class MainActivity : ComponentActivity() {
                 onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
                 onUpdateExtension = { id -> engine.extensions.update(id) },
                 onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
+                onRefreshExtensions = { engine.extensions.refresh() },
                 onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
                 onRemoveExtension = { id -> engine.extensions.uninstall(id) },
                 onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
@@ -734,6 +735,7 @@ class MainActivity : ComponentActivity() {
                 return@captureVisiblePixels
             }
             BgExecutors.io.execute {
+                if (bmp.isRecycled) return@execute
                 val cropH = (bmp.height * 0.16f).toInt().coerceIn(1, bmp.height)
                 val cropY = if (isTopToolbar) 0 else (bmp.height - cropH).coerceAtLeast(0)
                 val cropped = Bitmap.createBitmap(bmp, 0, cropY, bmp.width, cropH)
@@ -786,13 +788,16 @@ class MainActivity : ComponentActivity() {
                 return@captureVisiblePixels
             }
             BgExecutors.io.execute {
-                if (tabId != null) {
-                    tabManager.saveThumbnail(tabId, bmp)
-                }
+                if (bmp.isRecycled) return@execute
                 val dw = (bmp.width / 4).coerceAtLeast(1)
                 val dh = (bmp.height / 4).coerceAtLeast(1)
                 val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
                 if (downscaled !== bmp) bmp.recycle()
+                if (tabId != null && !downscaled.isRecycled) {
+                    downscaled.copy(downscaled.config ?: Bitmap.Config.ARGB_8888, false)?.let { thumbCopy ->
+                        tabManager.saveThumbnail(tabId, thumbCopy)
+                    }
+                }
                 val avgArgb = sampleBottomHalfAverageArgb(downscaled)
                 if (SystemClock.uptimeMillis() - requestStartMs <= 1500L) {
                     runOnUiThread {

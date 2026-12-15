@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,18 +20,20 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.components.EtchedBadgeRole
@@ -51,6 +55,7 @@ import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import dev.chrisbanes.haze.rememberHazeState
@@ -69,12 +74,17 @@ fun ExtensionsScreen(
     onOpenOptions: (String) -> Unit,
     onTriggerAction: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onOpenEtchedXt: () -> Unit = {},
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit,
 ) {
+    LaunchedEffect(Unit) { onRefresh() }
     var installing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var customXpiUrl by remember { mutableStateOf("") }
-    val ublockInstalled = extensions.any { it.id.contains("ublock", ignoreCase = true) }
+    val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
+    val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
+    val ublockInstalled = userExtensions.any { it.id.contains("ublock", ignoreCase = true) }
     val hazeState = rememberHazeState()
 
     EtchedAmbientBackdrop(hazeState = hazeState) {
@@ -97,6 +107,20 @@ fun ExtensionsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp),
             ) {
+                EtchedSectionLabel("Built-in")
+                EtchedFrostedSection {
+                    EtchedNavRow(
+                        icon = SolarIcons.SHIELD,
+                        role = EtchedBadgeRole.TERTIARY,
+                        title = "Etched XT",
+                        value = "$activeBuiltInCount active",
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        position = SegmentPosition.SINGLE,
+                        onClick = onOpenEtchedXt,
+                    )
+                }
+
                 EtchedSectionLabel("Recommended")
                 EtchedFrostedSection {
                     EtchedFrostedCard(
@@ -166,15 +190,35 @@ fun ExtensionsScreen(
                         position = SegmentPosition.BOTTOM,
                     ) {
                         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                            OutlinedTextField(
-                                value = customXpiUrl,
-                                onValueChange = { customXpiUrl = it },
-                                label = { Text("Install signed .xpi URL") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (customXpiUrl.isEmpty()) {
+                                    Text(
+                                        text = "Install signed .xpi URL",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = customXpiUrl,
+                                    onValueChange = { customXpiUrl = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             Spacer(Modifier.height(8.dp))
-                            OutlinedButton(
+                            FilledTonalButton(
                                 enabled = !installing && customXpiUrl.isNotBlank(),
                                 onClick = {
                                     installing = true
@@ -187,6 +231,7 @@ fun ExtensionsScreen(
                                         )
                                     }
                                 },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text("Install .xpi")
                             }
@@ -203,8 +248,8 @@ fun ExtensionsScreen(
                     )
                 }
 
-                EtchedSectionLabel("Installed (${extensions.size})")
-                if (extensions.isEmpty()) {
+                EtchedSectionLabel("Installed (${userExtensions.size})")
+                if (userExtensions.isEmpty()) {
                     EtchedFrostedSection {
                         EtchedFrostedCard(hazeState, glassEnabled) {
                             Text(
@@ -215,7 +260,7 @@ fun ExtensionsScreen(
                         }
                     }
                 } else {
-                    extensions.forEach { ext ->
+                    userExtensions.forEach { ext ->
                         EtchedFrostedSection {
                             EtchedToggleRow(
                                 icon = SolarIcons.EXTENSIONS,

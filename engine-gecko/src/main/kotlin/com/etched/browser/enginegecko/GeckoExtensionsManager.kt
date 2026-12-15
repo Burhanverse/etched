@@ -4,6 +4,8 @@
 package com.etched.browser.enginegecko
 
 import android.content.Context
+import com.etched.browser.engineapi.BuiltInExtensionSpec
+import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.ExtensionsController
@@ -41,6 +43,13 @@ class GeckoExtensionsManager(
     private val privateAllowedIds = LinkedHashSet<String>().apply {
         addAll(prefs.getStringSet("private_allowed_ids", emptySet()) ?: emptySet())
     }
+    private val privateConfiguredIds = LinkedHashSet<String>().apply {
+        addAll(prefs.getStringSet("private_configured_ids", emptySet()) ?: emptySet())
+    }
+    private val disabledIds = LinkedHashSet<String>().apply {
+        addAll(prefs.getStringSet("disabled_ids", emptySet()) ?: emptySet())
+    }
+    private val builtInErrors = LinkedHashMap<String, String>()
     private val latestActions = HashMap<String, WebExtension.Action>()
     private var popupSession: GeckoSession? = null
 
@@ -48,6 +57,8 @@ class GeckoExtensionsManager(
         prefs.edit()
             .putStringSet("pinned_ids", HashSet(pinnedIds))
             .putStringSet("private_allowed_ids", HashSet(privateAllowedIds))
+            .putStringSet("private_configured_ids", HashSet(privateConfiguredIds))
+            .putStringSet("disabled_ids", HashSet(disabledIds))
             .apply()
     }
 
@@ -169,13 +180,51 @@ class GeckoExtensionsManager(
         return GeckoResult.fromValue(s)
     }
 
+    fun onBuiltInInstalled(spec: BuiltInExtensionSpec, ext: WebExtension) {
+        builtInErrors.remove(spec.id)
+        wireExtension(ext)
+        val wantEnabled = if (spec.id in disabledIds) false else spec.defaultEnabled
+        val wantPrivate = if (spec.id in privateConfiguredIds) {
+            spec.id in privateAllowedIds
+        } else {
+            spec.allowedInPrivateDefault
+        }
+        if (wantPrivate) {
+            privateAllowedIds.add(spec.id)
+        }
+        val rt = runtimeProvider()
+        if (rt != null) {
+            if (!wantEnabled && ext.metaData.disabledFlags == 0) {
+                rt.webExtensionController
+                    .disable(ext, WebExtensionController.EnableSource.USER)
+                    .accept({ refresh() }, { })
+            } else if (wantEnabled && ext.metaData.disabledFlags != 0) {
+                rt.webExtensionController
+                    .enable(ext, WebExtensionController.EnableSource.USER)
+                    .accept({ refresh() }, { })
+            }
+            if (ext.metaData.allowedInPrivateBrowsing != wantPrivate) {
+                rt.webExtensionController
+                    .setAllowedInPrivateBrowsing(ext, wantPrivate)
+                    .accept({ refresh() }, { })
+            }
+        }
+        publishSnapshot()
+        refresh()
+    }
+
+    fun onBuiltInError(id: String, reason: String) {
+        builtInErrors[id] = reason
+        publishSnapshot()
+    }
+
     override fun refresh() {
         val rt = runtimeProvider() ?: return
         rt.webExtensionController.list().accept({ list ->
             rawExtensions.clear()
             list?.forEach { ext ->
                 wireExtension(ext)
-                if (ext.id in privateAllowedIds) {
+                if (ext.id in privateAllowedIds && !ext.metaData.allowedInPrivateBrowsing) {
                     rt.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
                 }
             }
@@ -184,23 +233,48 @@ class GeckoExtensionsManager(
     }
 
     private fun publishSnapshot() {
-        _extensions.value = rawExtensions.values.map { ext ->
+        val mapped = rawExtensions.values.map { ext ->
             val meta = ext.metaData
             val action = latestActions[ext.id]
-            val enabled = meta.disabledFlags == 0
+            val enabled = meta.disabledFlags == 0 && ext.id !in disabledIds
+            val allowedInPrivate = if (ext.id in privateConfiguredIds) {
+                ext.id in privateAllowedIds
+            } else {
+                meta.allowedInPrivateBrowsing || ext.id in privateAllowedIds
+            }
             ExtensionInfo(
                 id = ext.id,
                 name = meta.name ?: ext.id,
                 version = meta.version ?: "",
                 description = meta.description ?: "",
                 enabled = enabled,
-                allowedInPrivate = ext.id in privateAllowedIds,
+                allowedInPrivate = allowedInPrivate,
                 pinned = ext.id in pinnedIds || ext.id.contains("ublock", ignoreCase = true),
                 optionsPageUrl = meta.optionsPageUrl,
                 badgeText = action?.badgeText,
                 hasAction = action != null,
+                isBuiltIn = ext.isBuiltIn || BuiltInExtensions.isBuiltInId(ext.id),
+                installError = builtInErrors[ext.id],
             )
         }
+        val errorFallbacks = BuiltInExtensions.ALL.mapNotNull { spec ->
+            val err = builtInErrors[spec.id]
+            if (spec.id !in rawExtensions && err != null) {
+                ExtensionInfo(
+                    id = spec.id,
+                    name = spec.displayName,
+                    version = spec.version,
+                    description = spec.description,
+                    enabled = false,
+                    allowedInPrivate = false,
+                    isBuiltIn = true,
+                    installError = err,
+                )
+            } else {
+                null
+            }
+        }
+        _extensions.value = mapped + errorFallbacks
     }
 
     override fun installFromUrl(xpiUrl: String, onComplete: (Result<ExtensionInfo>) -> Unit) {
@@ -233,6 +307,8 @@ class GeckoExtensionsManager(
     }
 
     override fun setEnabled(id: String, enabled: Boolean) {
+        if (enabled) disabledIds.remove(id) else disabledIds.add(id)
+        persistExtensionPrefs()
         val rt = runtimeProvider() ?: return
         val ext = rawExtensions[id] ?: return
         val call = if (enabled) {
@@ -240,15 +316,16 @@ class GeckoExtensionsManager(
         } else {
             rt.webExtensionController.disable(ext, WebExtensionController.EnableSource.USER)
         }
-        call.accept({ refresh() }, { })
+        call.accept({ refresh() }, { publishSnapshot() })
     }
 
     override fun setAllowedInPrivate(id: String, allowed: Boolean) {
-        val rt = runtimeProvider() ?: return
-        val ext = rawExtensions[id] ?: return
+        privateConfiguredIds.add(id)
         if (allowed) privateAllowedIds.add(id) else privateAllowedIds.remove(id)
         persistExtensionPrefs()
-        rt.webExtensionController.setAllowedInPrivateBrowsing(ext, allowed).accept({ refresh() }, { })
+        val rt = runtimeProvider() ?: return
+        val ext = rawExtensions[id] ?: return
+        rt.webExtensionController.setAllowedInPrivateBrowsing(ext, allowed).accept({ refresh() }, { publishSnapshot() })
     }
 
     override fun setPinned(id: String, pinned: Boolean) {
