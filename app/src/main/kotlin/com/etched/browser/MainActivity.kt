@@ -34,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
     private var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
     private var pillBackdropState by mutableStateOf(GlassBlurState.NONE)
     private var overlayBackdropState by mutableStateOf(GlassBlurState.NONE)
+    private var activeScrollY by mutableIntStateOf(0)
     private val pillGlassController = GlassSurfaceController("pill")
     private val overlayGlassController = GlassSurfaceController("overlay")
     private var overlayCaptureSeq = 0L
@@ -190,6 +192,10 @@ class MainActivity : ComponentActivity() {
             nextTrackAction = ACTION_PIP_NEXT,
         )
         engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
+        engine.onActiveScrollChanged = { _, scrollY ->
+            activeScrollY = scrollY
+            schedulePillBackdropCapture(150L)
+        }
         MediaPlaybackService.onTogglePlayPause = {
             if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
         }
@@ -429,6 +435,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     emptyList()
                 },
+                activeScrollY = activeScrollY,
+                onRevealPillRequest = { schedulePillBackdropCapture(0L) },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 // Reading faviconsMap subscribes the caller, so icons appear once loaded.
                 faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
@@ -448,6 +456,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onSelectTab = { id ->
                     captureCurrentThumbnail()
+                    activeScrollY = 0
                     tabManager.selectTab(id)
                     schedulePillBackdropCapture(120L)
                 },

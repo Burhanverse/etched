@@ -49,5 +49,8 @@
     - `GeckoView$Display.release()` (triggered by `GeckoView.releaseSession()` on tab switch) and `surfaceDestroyed()` (on backgrounding) both call `GeckoSession.maybeSetActive(false)`, which calls `session.setActive(false)` unless `session.sessionPictureInPicture.keepsActive()` is `true`.
     - `GeckoSession.sessionPictureInPicture.setKeepActive(boolean)` (UI thread; returns `true` if a deactivation was deferred) keeps a backgrounded or detached media session active across tab switches, PiP transitions, and app backgrounding.
     - `GeckoSession.compositorController.onPipModeChanged(boolean)` should only be called for fullscreen video sessions (calling it or `sessionPictureInPicture.request()` on non-fullscreen pages freezes the portrait viewport inside the PiP window).
-11. **Remaining runtime-only unverified items:**
+11. **Scroll & Immersive / Pull-to-Refresh (`javap` verified in GV 162):**
+    - `GeckoSession.ScrollDelegate.onScrollChanged(GeckoSession, int scrollX, int scrollY)` — called on main thread with current scroll coordinates (O(1) accumulator).
+    - `GeckoView.onTouchEventForDetailResult(MotionEvent) -> GeckoResult<PanZoomController.InputResultDetail>` (`handledResult()`, `scrollableDirections()`, `overscrollDirections()`).
+12. **Remaining runtime-only unverified items:**
     - `https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi` behavior, Autofill, Link Peek long-press, and DoH TRR resolution on live sites.

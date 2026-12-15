@@ -31,6 +31,12 @@ enum class ToolbarPosition {
     TOP,
 }
 
+enum class ImmersiveScrollingMode(val label: String) {
+    OFF("Off"),
+    PILL_ONLY("Pill only"),
+    PILL_AND_BARS("Pill + bars"),
+}
+
 enum class NewTabBehavior {
     START_PAGE,
     BLANK,
@@ -65,6 +71,7 @@ data class BrowserSettings(
     val customSearchUrlTemplate: String = "",
     val archiveAfterHours: Int = 24,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
+    val immersiveScrolling: ImmersiveScrollingMode = ImmersiveScrollingMode.PILL_ONLY,
     val restoreTabsOnLaunch: Boolean = true,
     val closedTabHistoryLimit: Int = 25,
     val newTabBehavior: NewTabBehavior = NewTabBehavior.START_PAGE,
@@ -130,6 +137,12 @@ class BrowserSettingsStore(context: Context) {
         toolbarPosition = runCatching {
             ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
         }.getOrDefault(ToolbarPosition.BOTTOM),
+        immersiveScrolling = runCatching {
+            ImmersiveScrollingMode.valueOf(
+                prefs.getString("immersive_scrolling", ImmersiveScrollingMode.PILL_ONLY.name)
+                    ?: ImmersiveScrollingMode.PILL_ONLY.name,
+            )
+        }.getOrDefault(ImmersiveScrollingMode.PILL_ONLY),
         restoreTabsOnLaunch = prefs.getBoolean("restore_launch", true),
         closedTabHistoryLimit = prefs.getInt("closed_limit", 25),
         newTabBehavior = runCatching {
@@ -172,6 +185,7 @@ class BrowserSettingsStore(context: Context) {
             .putString("custom_search_tpl", next.customSearchUrlTemplate)
             .putInt("archive_hours", next.archiveAfterHours)
             .putString("toolbar_pos", next.toolbarPosition.name)
+            .putString("immersive_scrolling", next.immersiveScrolling.name)
             .putBoolean("restore_launch", next.restoreTabsOnLaunch)
             .putInt("closed_limit", next.closedTabHistoryLimit)
             .putString("new_tab_behavior", next.newTabBehavior.name)
