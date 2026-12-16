@@ -24,6 +24,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
+ * Content identity for a backdrop frame. A frame is valid ONLY for its exact
+ * key: same tab, same URL (navigation generation proxy), same theme epoch,
+ * same region size. Consumers must treat a mismatched frame as missing
+ * (tint-only) — never show another tab/page's blur.
+ */
+data class BackdropContentKey(val tabId: String?, val url: String?, val themeEpoch: Int)
+
+data class BackdropKey(
+    val content: BackdropContentKey,
+    val widthPx: Int,
+    val heightPx: Int,
+) {
+    fun matches(other: BackdropKey): Boolean =
+        content == other.content && widthPx == other.widthPx && heightPx == other.heightPx
+}
+
+data class KeyedFrame(val bitmap: Bitmap, val key: BackdropKey)
+
+/**
  * The single shared live-backdrop pipeline for every glass surface.
  * Surfaces never capture or blur on their own: they read [pillBitmap] /
  * [fullBitmap] and draw them under the glass tint (GlassSurface).
@@ -31,8 +50,9 @@ import java.util.concurrent.atomic.AtomicLong
  * Refresh policy: captures are coalesced per channel, throttled by
  * [BackdropRefreshPolicy] (33ms scrolling / 66ms video / 120ms battery
  * saver), forced on navigation/tab switch, and stopped entirely when idle
- * or backgrounded. Results are sequence-guarded; the last good frame stays
- * published while a new capture is in flight.
+ * or backgrounded. Results are sequence- and key-guarded: a capture whose
+ * key is no longer the channel's latest requested key is dropped, never
+ * published; consumers additionally filter by the current content key.
  */
 class BackdropSource(
     private val capture: suspend (BackdropRegion, Int) -> ByteArray?,
@@ -43,11 +63,13 @@ class BackdropSource(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private val _pillBitmap = MutableStateFlow<Bitmap?>(null)
-    val pillBitmap: StateFlow<Bitmap?> = _pillBitmap.asStateFlow()
+    private val _pillBitmap = MutableStateFlow<KeyedFrame?>(null)
+    val pillBitmap: StateFlow<KeyedFrame?> = _pillBitmap.asStateFlow()
 
-    private val _fullBitmap = MutableStateFlow<Bitmap?>(null)
-    val fullBitmap: StateFlow<Bitmap?> = _fullBitmap.asStateFlow()
+    private val _fullBitmap = MutableStateFlow<KeyedFrame?>(null)
+    val fullBitmap: StateFlow<KeyedFrame?> = _fullBitmap.asStateFlow()
+
+    private val lastKeys = ConcurrentHashMap<String, BackdropKey>()
 
     /** Bottom-half average of the latest full frame (overlay tint support). */
     var onFullAverage: ((Int?) -> Unit)? = null
@@ -97,19 +119,20 @@ class BackdropSource(
         videoTickJob?.cancel()
         inFlight.clear()
         pending.clear()
-        recycleDelayed(_pillBitmap.value)
-        recycleDelayed(_fullBitmap.value)
+        recycleDelayed(_pillBitmap.value?.bitmap)
+        recycleDelayed(_fullBitmap.value?.bitmap)
         _pillBitmap.value = null
         _fullBitmap.value = null
+        lastKeys.clear()
         onFullAverage?.invoke(null)
     }
 
-    fun requestPill(region: BackdropRegion, force: Boolean = false) {
-        requestChannel(CHANNEL_PILL, region, PILL_MAX_DIMENSION_PX, force)
+    fun requestPill(region: BackdropRegion, key: BackdropKey, force: Boolean = false) {
+        requestChannel(CHANNEL_PILL, region, key, PILL_MAX_DIMENSION_PX, force)
     }
 
-    fun requestFull(region: BackdropRegion, force: Boolean = false) {
-        requestChannel(CHANNEL_FULL, region, FULL_MAX_DIMENSION_PX, force)
+    fun requestFull(region: BackdropRegion, key: BackdropKey, force: Boolean = false) {
+        requestChannel(CHANNEL_FULL, region, key, FULL_MAX_DIMENSION_PX, force)
     }
 
     private fun checkChannels() {
@@ -123,16 +146,25 @@ class BackdropSource(
 
     private fun requestPillThrottled() {
         val region = lastRegions[CHANNEL_PILL] ?: return
-        requestChannel(CHANNEL_PILL, region, PILL_MAX_DIMENSION_PX, force = false)
+        val key = lastKeys[CHANNEL_PILL] ?: return
+        requestChannel(CHANNEL_PILL, region, key, PILL_MAX_DIMENSION_PX, force = false)
     }
 
     private fun requestFullThrottled() {
         val region = lastRegions[CHANNEL_FULL] ?: return
-        requestChannel(CHANNEL_FULL, region, FULL_MAX_DIMENSION_PX, force = false)
+        val key = lastKeys[CHANNEL_FULL] ?: return
+        requestChannel(CHANNEL_FULL, region, key, FULL_MAX_DIMENSION_PX, force = false)
     }
 
-    private fun requestChannel(channel: String, region: BackdropRegion, maxDim: Int, force: Boolean) {
+    private fun requestChannel(
+        channel: String,
+        region: BackdropRegion,
+        key: BackdropKey,
+        maxDim: Int,
+        force: Boolean,
+    ) {
         lastRegions[channel] = region
+        lastKeys[channel] = key
         val now = clock()
         val last = lastStartMs[channel] ?: 0L
         if (!BackdropRefreshPolicy.shouldCapture(
@@ -158,8 +190,11 @@ class BackdropSource(
                 val bytes = capture(region, maxDim)
                 val bmp = bytes?.let { decode(it) }
                 val currentSeq = if (channel == CHANNEL_PILL) seqPill.get() else seqFull.get()
-                if (bmp != null && BackdropRefreshPolicy.isCurrent(seq, currentSeq)) {
-                    publish(channel, bmp)
+                // Key guard: a capture that finished after the content moved
+                // on (tab switch/navigation) must never be published.
+                val keyCurrent = lastKeys[channel]?.matches(key) == true
+                if (bmp != null && keyCurrent && BackdropRefreshPolicy.isCurrent(seq, currentSeq)) {
+                    publish(channel, bmp, key)
                     if (channel == CHANNEL_PILL) onPillResult?.invoke(true)
                     else {
                         onFullResult?.invoke(true)
@@ -173,17 +208,21 @@ class BackdropSource(
             } finally {
                 inFlight.remove(channel)
                 if (pending.remove(channel)) {
-                    requestChannel(channel, region, maxDim, force = false)
+                    val latestKey = lastKeys[channel]
+                    val latestRegion = lastRegions[channel]
+                    if (latestKey != null && latestRegion != null) {
+                        requestChannel(channel, latestRegion, latestKey, maxDim, force = false)
+                    }
                 }
             }
         }
     }
 
-    private fun publish(channel: String, bmp: Bitmap) {
+    private fun publish(channel: String, bmp: Bitmap, key: BackdropKey) {
         val flow = if (channel == CHANNEL_PILL) _pillBitmap else _fullBitmap
         val old = flow.value
-        flow.value = bmp
-        recycleDelayed(old)
+        flow.value = KeyedFrame(bmp, key)
+        recycleDelayed(old?.bitmap)
     }
 
     private fun decode(bytes: ByteArray): Bitmap? =

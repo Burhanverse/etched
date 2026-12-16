@@ -135,6 +135,15 @@ class GlassConsistencyTest {
     }
 
     @Test
+    fun `no cross-channel backdrop fallback`() {
+        // A pill-strip frame must never stand in for a full-frame backdrop
+        // (and vice versa): surfaces consume only their own keyed channel
+        // frame, or tint-only while no matching frame exists.
+        val fallback = Regex("""\?:\s*pillBackdropSnapshot\b""")
+        scan(fallback, "[GLASS-CROSS-CHANNEL-FALLBACK]")
+    }
+
+    @Test
     fun `no raw BackHandler outside the central dispatcher`() {
         // Every surface registers through RegisterBackHandler -> BackStack;
         // the only raw BackHandler is the Shell root dispatcher.

@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                     pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
                 } else if (pillGlassController.onCaptureFailed()) {
                     mainHandler.postDelayed({
-                        backdropSource.requestPill(pillRegionPx(), force = true)
+                        backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
                     }, 120L)
                 }
                 pillBackdropState = pillGlassController.state
@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
                     overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
                 } else if (overlayGlassController.onCaptureFailed()) {
                     mainHandler.postDelayed({
-                        backdropSource.requestFull(fullRegionPx(), force = true)
+                        backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
                     }, 120L)
                 }
                 overlayBackdropState = overlayGlassController.state
@@ -169,6 +169,35 @@ class MainActivity : ComponentActivity() {
         } else {
             com.etched.browser.engineapi.BackdropRegion(0, h - cropH, w, h)
         }
+    }
+
+    /**
+     * Current backdrop content identity: a frame is valid only while this is
+     * unchanged (same tab, same URL, same theme epoch). Any change nulls the
+     * exposed snapshots (tint-only) until a matching capture lands — a stale
+     * frame from another tab/page is never shown.
+     */
+    private fun currentContentKey(): com.etched.browser.coreui.theme.BackdropContentKey {
+        val s = settingsStore.state.value
+        val epoch = java.util.Objects.hash(
+            s.accentIndex, s.useMaterialYou, s.themeMode,
+            s.matchActiveTabColors, themeRefreshTick,
+        )
+        return com.etched.browser.coreui.theme.BackdropContentKey(
+            tabId = tabManager.selectedTabId.value,
+            url = runCatching { tabManager.currentState()?.url }.getOrNull(),
+            themeEpoch = epoch,
+        )
+    }
+
+    private fun pillBackdropKey(): com.etched.browser.coreui.theme.BackdropKey {
+        val r = pillRegionPx()
+        return com.etched.browser.coreui.theme.BackdropKey(currentContentKey(), r.width, r.height)
+    }
+
+    private fun fullBackdropKey(): com.etched.browser.coreui.theme.BackdropKey {
+        val r = fullRegionPx()
+        return com.etched.browser.coreui.theme.BackdropKey(currentContentKey(), r.width, r.height)
     }
 
     /** Created on first omnibox focus only; null until then (cold start untouched). */
@@ -221,6 +250,9 @@ class MainActivity : ComponentActivity() {
     private var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
     private var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
+
+    /** Identity of the content the exposed snapshots belong to; see [currentContentKey]. */
+    private var backdropContentKey by mutableStateOf<com.etched.browser.coreui.theme.BackdropContentKey?>(null)
     private var pillBackdropState by mutableStateOf(GlassBlurState.NONE)
     private var overlayBackdropState by mutableStateOf(GlassBlurState.NONE)
     private var activeScrollY by mutableIntStateOf(0)
@@ -381,12 +413,12 @@ class MainActivity : ComponentActivity() {
         )
         engine.onViewportTouchUp = {
             backdropSource.onScrollEvent()
-            backdropSource.requestPill(pillRegionPx(), force = false)
+            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = false)
         }
         engine.onActiveScrollChanged = { _, scrollY ->
             activeScrollY = scrollY
             backdropSource.onScrollEvent()
-            backdropSource.requestPill(pillRegionPx(), force = false)
+            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = false)
         }
         MediaPlaybackService.ownerValidator = { captured ->
             val ms = engine.media.state.value
@@ -668,9 +700,32 @@ class MainActivity : ComponentActivity() {
             // Live backdrop frames from the shared source feed the existing
             // snapshot slots consumed by GlassSurface (pill + overlays).
             val livePillBmp by backdropSource.pillBitmap.collectAsState()
-            LaunchedEffect(livePillBmp) { pillBackdropSnapshot = livePillBmp }
             val liveFullBmp by backdropSource.fullBitmap.collectAsState()
-            LaunchedEffect(liveFullBmp) { overlaySnapshot = liveFullBmp }
+            val backdropKeyNow = backdropContentKey
+            LaunchedEffect(livePillBmp, backdropKeyNow) {
+                val frame = livePillBmp
+                val r = pillRegionPx()
+                pillBackdropSnapshot = if (frame != null &&
+                    frame.key.content == backdropKeyNow &&
+                    frame.key.widthPx == r.width && frame.key.heightPx == r.height
+                ) {
+                    frame.bitmap
+                } else {
+                    null
+                }
+            }
+            LaunchedEffect(liveFullBmp, backdropKeyNow) {
+                val frame = liveFullBmp
+                val r = fullRegionPx()
+                overlaySnapshot = if (frame != null &&
+                    frame.key.content == backdropKeyNow &&
+                    frame.key.widthPx == r.width && frame.key.heightPx == r.height
+                ) {
+                    frame.bitmap
+                } else {
+                    null
+                }
+            }
             LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying) {
                 backdropSource.setVideoPlaying(
                     mediaState?.isActive == true && mediaState?.isPlaying == true,
@@ -679,6 +734,28 @@ class MainActivity : ComponentActivity() {
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
+            // Content identity changed (tab switch, navigation, theme/wallpaper
+            // or rotation epoch): exposed snapshots filter to null above
+            // (tint-only), controllers invalidate, and fresh captures are
+            // requested so the correct blur fades in — never a stale frame.
+            LaunchedEffect(
+                selectedId, currentState.url, settings.accentIndex,
+                settings.useMaterialYou, settings.themeMode,
+                settings.matchActiveTabColors, themeRefreshTick,
+            ) {
+                backdropContentKey = currentContentKey()
+                // Lazy: never create the backdrop pipeline from composition
+                // alone; it is created by the first real capture request.
+                if (!backdropSourceCreated) return@LaunchedEffect
+                pillGlassController.invalidate()
+                pillBackdropState = pillGlassController.state
+                overlayGlassController.invalidate()
+                overlayBackdropState = overlayGlassController.state
+                if (currentState.url != "about:blank") {
+                    schedulePillBackdropCapture(0L)
+                    backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+                }
+            }
 
             // Favicon-derived accent seeds (lowest priority source), off-main.
             LaunchedEffect(faviconsMap, tabs, settings.matchActiveTabColors) {
@@ -1440,7 +1517,7 @@ class MainActivity : ComponentActivity() {
             pillBackdropState = pillGlassController.state
             // Scheduled captures (navigation, tab switch, reveal) are already
             // debounced by the postDelayed above — always force the capture.
-            backdropSource.requestPill(pillRegionPx(), force = true)
+            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
         }
         pillCaptureRunnable = r
         mainHandler.postDelayed(r, delayMs)
@@ -1458,7 +1535,7 @@ class MainActivity : ComponentActivity() {
         overlayGlassController.onCaptureRequested()
         overlayBackdropState = overlayGlassController.state
         // Live backdrop via the shared source (region capture, downscaled).
-        backdropSource.requestFull(fullRegionPx(), force = true)
+        backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
         // Tab thumbnail still uses a full capturePixels readback (full-res copy).
         captureThumbnailOnly(id)
     }

@@ -121,6 +121,8 @@ fun OmniboxOverlay(
     historySuggestions: List<HistoryRecord>,
     suggestionsEnabled: Boolean = true,
     snapshot: Bitmap?,
+    /** Live homepage backdrop (shared pill haze) when on the start page; null on web pages. */
+    startPageHaze: dev.chrisbanes.haze.HazeState? = null,
     glassEnabled: Boolean,
     glassIntensity: Float,
     isLoading: Boolean,
@@ -141,7 +143,8 @@ fun OmniboxOverlay(
     onSetAsDefaultEngine: (SearchEngine) -> Unit = {},
     onManageEngines: () -> Unit = {},
 ) {
-    val hazeState = rememberHazeState()
+    val ownHazeState = rememberHazeState()
+    val hazeState = startPageHaze ?: ownHazeState
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
     val focusRequester = remember { FocusRequester() }

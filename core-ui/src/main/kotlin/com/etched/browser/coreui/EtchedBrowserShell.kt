@@ -740,7 +740,7 @@ fun EtchedBrowserShell(
             backdrop = OverlayBackdropContext(
                 hazeState = if (isStartPage) pillHaze else null,
                 hasHazeSource = isStartPage,
-                snapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                snapshot = overlaySnapshot,
                 backdropState = pillBackdropState,
                 glassEnabled = settings.glassEnabled,
                 glassIntensity = settings.glassIntensity,
@@ -1079,7 +1079,7 @@ fun EtchedBrowserShell(
             }
 
             if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
-                val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot ?: pillBackdropSnapshot)
+                val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot)
                     ?.takeUnless(Bitmap::isRecycled)
                 val pipBackdropTopDp = with(density) { appliedTopPx.coerceAtLeast(0).toDp() }
                 val pipBackdropLeftDp = with(density) { appliedLeftPx.coerceAtLeast(0).toDp() }
@@ -1567,7 +1567,8 @@ fun EtchedBrowserShell(
                     searchEngine = resolvedSearchEngine,
                     historySuggestions = history,
                     suggestionsEnabled = settings.searchSuggestionsEnabled,
-                    snapshot = overlaySnapshot,
+                    snapshot = if (isStartPage) null else overlaySnapshot,
+                    startPageHaze = if (isStartPage) pillHaze else null,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     isLoading = currentState.isLoading,
@@ -1676,7 +1677,7 @@ fun EtchedBrowserShell(
                     trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
                     blockedCountOnTab = blockedRequests[currentState.tabId].orEmpty().size,
                     canReopenClosed = closedTabs.isNotEmpty(),
-                    snapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    snapshot = overlaySnapshot,
                     startPageHaze = if (isStartPage) pillHaze else null,
                     backdropArgb = overlayBackdropArgb,
                     glassEnabled = settings.glassEnabled,
@@ -1899,7 +1900,7 @@ fun EtchedBrowserShell(
             if (!hideChrome && showCastSheet) {
                 CastRouteSheet(
                     routes = castRoutes,
-                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    backdropSnapshot = overlaySnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onRefresh = onRefreshCastRoutes,
@@ -1913,7 +1914,7 @@ fun EtchedBrowserShell(
                 LinkPeekSheet(
                     request = activeLinkPeek,
                     peekState = peekState,
-                    backdropSnapshot = overlaySnapshot ?: pillBackdropSnapshot,
+                    backdropSnapshot = overlaySnapshot,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
                     onOpenInTab = onOpenPeekInTab,
