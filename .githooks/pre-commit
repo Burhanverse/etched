@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ALLOWLIST_FILE="$HOOK_DIR/allowlist"
+. "$HOOK_DIR/common.sh"
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$staged_files" ]; then
+    exit 0
+fi
+
+fail=0
+old_ifs=$IFS
+IFS='
+'
+for path in $staged_files; do
+    [ -n "$path" ] || continue
+    if ! check_path_allowed "$path" "$ALLOWLIST_FILE"; then
+        fail=1
+        continue
+    fi
+    blob_size=$(git cat-file -s ":$path" 2>/dev/null || echo 0)
+    if [ "$blob_size" -gt "$MAX_BLOB_BYTES" ]; then
+        printf 'REJECTED (blob > 5 MB: %s bytes): %s\n' "$blob_size" "$path" >&2
+        fail=1
+    fi
+done
+IFS=$old_ifs
+
+if ! git diff --cached -U0 --no-color | scan_diff_for_secrets; then
+    fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+    printf 'pre-commit failed: remove internal, non-allowlisted, oversized, or secret content.\n' >&2
+    exit 1
+fi
+exit 0

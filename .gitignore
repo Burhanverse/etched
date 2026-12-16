@@ -1,32 +1,77 @@
-# Docs
-concepts/*
-docs/*
-.internal/*
+# internal material, never commit
+.internal/
+docs/
+scripts/
+.agent/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+FEATURES.md
+ROADMAP.md
+CHANGELOG-internal*
+manual-test*
+api-notes*
+STRUCTURE*
+glass-audit*
+*-audit.md
+*-bugs.md
+**/qa/
+**/spike/
+harness/
+**/harness/
+screenshots/
+concepts/
 
-# Gradle & Android
+# Binary media outside Android res/ and fastlane/metadata/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp4
+*.webm
+!**/res/**
+!fastlane/metadata/**
+
+# Logs, traces, dumps, backups, and scratch outputs
+*.log
+*.logcat
+*.trace
+*.perfetto
+*.hprof
+*.pcap
+*.har
+*.bak
+*.orig
+*.tmp
+*.swp
+*~
+test-results/
+reports/
+tmp/
+scratch/
+out/
+captures/
+release/
+
+# Gradle & Android build outputs
 .gradle/
 .kotlin/
+build/
 **/build/
-local.properties
 *.apk
 *.aab
 *.ap_
 *.dex
+
+# Secrets & local/IDE configuration
+local.properties
 *.jks
 *.keystore
-captures/
-
-# IDE & OS
-.agent/orchestrator/*
+.env
+.env.*
+google-services.json
+keys/
 .idea/
 *.iml
 .DS_Store
-*~
-*.swp
-
-# Chromium / Aerium local checkout
-chromium/
-out/
-release/
-keys/
-*.log

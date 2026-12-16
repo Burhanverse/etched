@@ -1,0 +1,10 @@
+# Explicit public paths and directory prefixes permitted in addition to the core allowlist
+# (app/, gradle/, build.gradle*, settings.gradle*, gradle.properties, gradlew*,
+#  README.md, LICENSE, .gitignore, .githooks/, fastlane/)
+browser/
+core-ui/
+engine-api/
+engine-gecko/
+LICENSES.md
+assets/icon.svg
+.github/workflows/
