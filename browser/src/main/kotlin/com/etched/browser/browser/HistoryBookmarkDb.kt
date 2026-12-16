@@ -14,7 +14,7 @@ import com.etched.browser.engineapi.HistoryRecord
  * Lazy SQLite store for bookmarks and history. Never opened during cold start.
  */
 class HistoryBookmarkDb(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "etched_places.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "etched_places.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -22,13 +22,17 @@ class HistoryBookmarkDb(context: Context) :
                 "folder TEXT NOT NULL DEFAULT '')",
         )
         db.execSQL(
-            "CREATE TABLE history (url TEXT PRIMARY KEY, title TEXT NOT NULL, visited_at INTEGER NOT NULL)",
+            "CREATE TABLE history (url TEXT PRIMARY KEY, title TEXT NOT NULL, visited_at INTEGER NOT NULL, " +
+                "visit_count INTEGER NOT NULL DEFAULT 1)",
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE bookmarks ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE history ADD COLUMN visit_count INTEGER NOT NULL DEFAULT 1")
         }
     }
 
@@ -103,20 +107,22 @@ class HistoryBookmarkDb(context: Context) :
 
     fun recordVisit(url: String, title: String) {
         if (url.isBlank() || url == "about:blank") return
-        val cv = ContentValues().apply {
-            put("url", url)
-            put("title", title.ifBlank { url })
-            put("visited_at", System.currentTimeMillis())
-        }
-        writableDatabase.insertWithOnConflict("history", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.execSQL(
+            "INSERT INTO history (url, title, visited_at, visit_count) VALUES (?, ?, ?, 1) " +
+                "ON CONFLICT(url) DO UPDATE SET title = excluded.title, " +
+                "visited_at = excluded.visited_at, visit_count = visit_count + 1",
+            arrayOf<Any>(url, title.ifBlank { url }, System.currentTimeMillis()),
+        )
     }
 
     fun listHistory(limit: Int = 50): List<HistoryRecord> {
         val out = ArrayList<HistoryRecord>()
-        readableDatabase.query("history", null, null, null, null, null, "visited_at DESC", "$limit")
-            .use { c ->
+        readableDatabase.query(
+            "history", arrayOf("url", "title", "visited_at", "visit_count"),
+            null, null, null, null, "visited_at DESC", "$limit",
+        ).use { c ->
                 while (c.moveToNext()) {
-                    out.add(HistoryRecord(c.getString(0), c.getString(1), c.getLong(2)))
+                    out.add(HistoryRecord(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3)))
                 }
             }
         return out
@@ -132,5 +138,21 @@ class HistoryBookmarkDb(context: Context) :
 
     fun clearHistory() {
         writableDatabase.delete("history", null, null)
+    }
+
+    /** Deletes only rows whose URL is a search-results page; returns rows removed. */
+    fun clearSearchHistory(): Int {
+        val urls = ArrayList<String>()
+        readableDatabase.query("history", arrayOf("url"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) urls.add(c.getString(0))
+        }
+        var removed = 0
+        for (url in urls) {
+            if (com.etched.browser.engineapi.isSearchResultUrl(url)) {
+                writableDatabase.delete("history", "url = ?", arrayOf(url))
+                removed++
+            }
+        }
+        return removed
     }
 }

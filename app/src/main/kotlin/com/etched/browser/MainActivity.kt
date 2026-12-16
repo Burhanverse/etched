@@ -63,6 +63,8 @@ import com.etched.browser.browser.download.MediaStoreDownloadStorage
 import com.etched.browser.browser.download.toDownloadManagerSettings
 import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.HttpSuggestionTransport
+import com.etched.browser.browser.RemoteSuggestionProvider
 import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThumbnailStore
@@ -98,6 +100,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
+
+    /** Created on first omnibox focus only; null until then (cold start untouched). */
+    private var suggestionProvider: RemoteSuggestionProvider? = null
+
+    private fun ensureSuggestionProvider(): RemoteSuggestionProvider =
+        suggestionProvider ?: RemoteSuggestionProvider(
+            engine.suggestionTransport ?: HttpSuggestionTransport,
+        ).also { suggestionProvider = it }
 
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
@@ -653,7 +663,19 @@ class MainActivity : ComponentActivity() {
                     tabManager.selectTab(id)
                     schedulePillBackdropCapture(120L)
                 },
-                onCloseTab = { tabManager.closeTab(it) },
+                onCloseTab = { tabId ->
+                    val closing = tabs.firstOrNull { it.id == tabId }
+                    tabManager.closeTab(tabId)
+                    if (closing?.isPrivate == true) suggestionProvider?.clearCache()
+                },
+                suggestionProviderFactory = { ensureSuggestionProvider() },
+                onClearSearchHistory = {
+                    BgExecutors.io.execute {
+                        placesDb.clearSearchHistory()
+                        val updated = placesDb.listHistory(50)
+                        runOnUiThread { historyState = updated }
+                    }
+                },
                 onTogglePinTab = { tabManager.togglePinTab(it) },
                 onUndoClose = { tabManager.undoLastClose() },
                 onReopenClosed = { tabManager.reopenClosedTab(it) },
@@ -783,6 +805,7 @@ class MainActivity : ComponentActivity() {
                     applyEngineSettings()
                 },
                 onClearData = { opts, range ->
+                    suggestionProvider?.clearCache()
                     engine.storage.clear(opts) {
                         if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
                             BgExecutors.io.execute {

@@ -154,6 +154,14 @@ interface BrowserEngine {
     val activeWebPrompt: StateFlow<WebPromptRequest?>
         get() = MutableStateFlow(null)
 
+    /**
+     * Anonymous transport for search suggestions (GeckoWebExecutor-backed on Gecko).
+     * Null on engines without one; callers fall back to a minimal HTTP transport.
+     * Must stay lazy — accessed only on first omnibox focus, never at cold start.
+     */
+    val suggestionTransport: SuggestionTransport?
+        get() = null
+
     fun setSelectedTabForPrompts(tabId: String) {}
 
     /** True when the main engine view is attached, measured (> 0x0), and has initial insets applied. */

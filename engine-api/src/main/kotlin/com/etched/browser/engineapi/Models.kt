@@ -118,6 +118,8 @@ data class HistoryRecord(
     val url: String,
     val title: String,
     val visitedAtEpochMs: Long,
+    /** Times this URL was visited — drives frecency ranking in the omnibox. */
+    val visitCount: Int = 1,
 )
 
 data class DownloadRecord(
@@ -251,6 +253,8 @@ data class SearchEngine(
     val id: String,
     val name: String,
     val searchUrlTemplate: String,
+    /** Custom-engine suggestions URL template with {searchTerms}; empty = local-only. */
+    val customSuggestUrlTemplate: String = "",
 ) {
     fun buildSearchUrl(query: String, encodedQuery: String): String =
         searchUrlTemplate.replace("{q}", encodedQuery)
@@ -268,9 +272,19 @@ data class SearchEngine(
         fun byId(id: String): SearchEngine =
             BUILT_IN.firstOrNull { it.id == id } ?: BUILT_IN.first()
 
-        fun resolve(id: String, customName: String, customUrlTemplate: String): SearchEngine {
+        fun resolve(
+            id: String,
+            customName: String,
+            customUrlTemplate: String,
+            customSuggestUrlTemplate: String = "",
+        ): SearchEngine {
             if (id == "custom" && customUrlTemplate.contains("{q}")) {
-                return SearchEngine("custom", customName.ifBlank { "Custom" }, customUrlTemplate)
+                return SearchEngine(
+                    "custom",
+                    customName.ifBlank { "Custom" },
+                    customUrlTemplate,
+                    customSuggestUrlTemplate,
+                )
             }
             return byId(id)
         }

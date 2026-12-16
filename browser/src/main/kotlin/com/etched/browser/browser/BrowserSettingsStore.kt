@@ -77,8 +77,18 @@ data class BrowserSettings(
     val downloadManualParts: Int = 0,
     val searchEngineId: String = "ddg",
     val searchSuggestionsEnabled: Boolean = true,
+    /** Live remote suggestions from the default engine (regular tabs). */
+    val remoteSuggestionsEnabled: Boolean = true,
+    val historySuggestionsEnabled: Boolean = true,
+    val bookmarkSuggestionsEnabled: Boolean = true,
+    val openTabSuggestionsEnabled: Boolean = true,
+    val inlineAutocompleteEnabled: Boolean = true,
+    /** Off by default: remote requests from private tabs. */
+    val privateTabRemoteSuggestionsEnabled: Boolean = false,
     val customSearchName: String = "",
     val customSearchUrlTemplate: String = "",
+    /** Custom-engine suggestions URL template with {searchTerms}; empty = local-only. */
+    val customSuggestUrlTemplate: String = "",
     val archiveAfterHours: Int = 24,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     /** Safe-area mode (default): web content starts below the status bar/cutout. */
@@ -164,8 +174,15 @@ class BrowserSettingsStore internal constructor(
         downloadManualParts = prefs.getInt("download_manual_parts", 0),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
         searchSuggestionsEnabled = prefs.getBoolean("search_suggestions", true),
+        remoteSuggestionsEnabled = prefs.getBoolean("remote_suggestions", true),
+        historySuggestionsEnabled = prefs.getBoolean("history_suggestions", true),
+        bookmarkSuggestionsEnabled = prefs.getBoolean("bookmark_suggestions", true),
+        openTabSuggestionsEnabled = prefs.getBoolean("open_tab_suggestions", true),
+        inlineAutocompleteEnabled = prefs.getBoolean("inline_autocomplete", true),
+        privateTabRemoteSuggestionsEnabled = prefs.getBoolean("private_remote_suggestions", false),
         customSearchName = prefs.getString("custom_search_name", "") ?: "",
         customSearchUrlTemplate = prefs.getString("custom_search_tpl", "") ?: "",
+        customSuggestUrlTemplate = prefs.getString("custom_suggest_tpl", "") ?: "",
         archiveAfterHours = prefs.getInt("archive_hours", 24),
         toolbarPosition = runCatching {
             ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
@@ -227,8 +244,15 @@ class BrowserSettingsStore internal constructor(
             .putInt("download_manual_parts", next.downloadManualParts)
             .putString("search_engine", next.searchEngineId)
             .putBoolean("search_suggestions", next.searchSuggestionsEnabled)
+            .putBoolean("remote_suggestions", next.remoteSuggestionsEnabled)
+            .putBoolean("history_suggestions", next.historySuggestionsEnabled)
+            .putBoolean("bookmark_suggestions", next.bookmarkSuggestionsEnabled)
+            .putBoolean("open_tab_suggestions", next.openTabSuggestionsEnabled)
+            .putBoolean("inline_autocomplete", next.inlineAutocompleteEnabled)
+            .putBoolean("private_remote_suggestions", next.privateTabRemoteSuggestionsEnabled)
             .putString("custom_search_name", next.customSearchName)
             .putString("custom_search_tpl", next.customSearchUrlTemplate)
+            .putString("custom_suggest_tpl", next.customSuggestUrlTemplate)
             .putInt("archive_hours", next.archiveAfterHours)
             .putString("toolbar_pos", next.toolbarPosition.name)
             .putBoolean("edge_to_edge_sites", next.edgeToEdgeWebsites)

@@ -426,7 +426,9 @@ class TabManager(
 
     private fun currentSearchEngine(): SearchEngine {
         val s = settings.state.value
-        return SearchEngine.resolve(s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate)
+        return SearchEngine.resolve(
+            s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate, s.customSuggestUrlTemplate,
+        )
     }
 
     fun defaultNewTabUrl(): String = when (settings.state.value.newTabBehavior) {

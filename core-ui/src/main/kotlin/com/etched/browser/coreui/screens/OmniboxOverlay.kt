@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,23 +41,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.Frecency
 import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.InlineAutocomplete
 import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.SearchSuggestionProvider
+import com.etched.browser.engineapi.SuggestionKind
+import com.etched.browser.engineapi.SuggestionMerger
+import com.etched.browser.engineapi.SuggestionPrivacy
+import com.etched.browser.engineapi.SuggestionRequestGate
+import com.etched.browser.engineapi.SuggestionRow
+import com.etched.browser.engineapi.SuggestionSettings
+import com.etched.browser.engineapi.TabRecord
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -72,27 +94,151 @@ fun OmniboxOverlay(
     isLoading: Boolean,
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
+    bookmarks: List<BookmarkRecord> = emptyList(),
+    openTabs: List<TabRecord> = emptyList(),
+    currentTabId: String? = null,
+    isPrivateTab: Boolean = false,
+    suggestionSettings: SuggestionSettings = SuggestionSettings(),
+    suggestionProviderFactory: (() -> SearchSuggestionProvider?)? = null,
+    onDeleteHistorySuggestion: (String) -> Unit = {},
+    onSwitchTab: (String) -> Unit = {},
+    acceptLanguage: String? = null,
 ) {
     val hazeState = rememberHazeState()
+    val haptic = LocalHapticFeedback.current
+    val animationsEnabled = rememberAnimationsEnabled()
     val focusRequester = remember { FocusRequester() }
     val initialText = if (initialUrl == "about:blank") "" else initialUrl
     var field by remember {
         mutableStateOf(TextFieldValue(initialText, selection = TextRange(0, initialText.length)))
+    }
+    // Lazily created on first omnibox composition (first focus); never at cold start.
+    val provider = remember(suggestionProviderFactory) { suggestionProviderFactory?.invoke() }
+    val gate = remember { SuggestionRequestGate() }
+    var remoteSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var remoteQuery by remember { mutableStateOf("") }
+    var dismissedCompletion by remember { mutableStateOf<String?>(null) }
+    val effectiveSettings = remember(suggestionSettings, suggestionsEnabled) {
+        suggestionSettings.copy(
+            remoteEnabled = suggestionSettings.remoteEnabled && suggestionsEnabled,
+            historyEnabled = suggestionSettings.historyEnabled && suggestionsEnabled,
+        )
+    }
+    val language = acceptLanguage ?: remember {
+        runCatching { Locale.getDefault().toLanguageTag() }.getOrNull()
+    }
+
+    // Hosts eligible for inline completion, most frequent/recent first.
+    val completionHosts = remember(historySuggestions, bookmarks, openTabs) {
+        val now = System.currentTimeMillis()
+        val rankedHistory = Frecency.rank(historySuggestions, { it.visitCount }, { it.visitedAtEpochMs }, now)
+        InlineAutocomplete.hostsOf(
+            rankedHistory.map { it.url } + bookmarks.map { it.url } + openTabs.map { it.url },
+        )
     }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
 
-    val filteredHistory = remember(field.text, historySuggestions, suggestionsEnabled) {
-        if (!suggestionsEnabled) emptyList()
-        else {
-            val q = field.text.trim()
-            if (q.isEmpty()) historySuggestions.take(5)
-            else historySuggestions.filter {
-                it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
-            }.take(5)
+    // Debounced remote fetch: cancelled on every keystroke (effect restart),
+    // generation-guarded against stale results, waits for IME composition to settle.
+    LaunchedEffect(field.text) {
+        val generation = gate.next()
+        val query = field.text.trim()
+        if (query.isEmpty() || provider == null) {
+            remoteSuggestions = emptyList()
+            remoteQuery = ""
+            return@LaunchedEffect
         }
+        delay(SuggestionRequestGate.DEBOUNCE_MS)
+        // Wait for composition to settle: while composing, poll until the
+        // composition clears and the text is stable for a settle window.
+        var stableText = field.text
+        var stableRounds = 0
+        while (field.composition != null && gate.isCurrent(generation)) {
+            delay(SuggestionRequestGate.COMPOSITION_SETTLE_MS)
+            if (field.text == stableText) {
+                stableRounds++
+                if (stableRounds >= 2) break
+            } else {
+                stableText = field.text
+                stableRounds = 0
+            }
+        }
+        if (!gate.isCurrent(generation)) return@LaunchedEffect
+        val settledQuery = field.text.trim()
+        if (settledQuery != query) return@LaunchedEffect
+        if (!gate.allowsFetch(settledQuery, composing = false, isPrivateTab, effectiveSettings)) {
+            remoteSuggestions = emptyList()
+            remoteQuery = ""
+            return@LaunchedEffect
+        }
+        val results = provider.suggestions(
+            query = settledQuery,
+            engine = searchEngine,
+            acceptLanguage = language,
+            isPrivateTab = isPrivateTab,
+            settings = effectiveSettings,
+        )
+        if (gate.isCurrent(generation) && field.text.trim() == settledQuery) {
+            remoteSuggestions = results
+            remoteQuery = settledQuery
+        }
+    }
+
+    val typedText = field.text.trim()
+    val rows = remember(
+        typedText, remoteSuggestions, remoteQuery,
+        historySuggestions, bookmarks, openTabs, currentTabId,
+        effectiveSettings, searchEngine.name, isPrivateTab,
+    ) {
+        SuggestionMerger.build(
+            input = typedText,
+            remote = if (remoteQuery.equals(typedText, ignoreCase = true)) remoteSuggestions else emptyList(),
+            history = historySuggestions,
+            bookmarks = bookmarks,
+            openTabs = openTabs,
+            currentTabId = currentTabId,
+            searchEngineName = searchEngine.name,
+            settings = effectiveSettings,
+            nowMs = System.currentTimeMillis(),
+        )
+    }
+
+    fun handleValueChange(newValue: TextFieldValue) {
+        val previous = field
+        val prevSelection = previous.selection
+        val hadCompletionSelection = prevSelection.end > prevSelection.start &&
+            prevSelection.end == previous.text.length
+        val baseText = if (hadCompletionSelection) {
+            previous.text.substring(0, prevSelection.start)
+        } else {
+            previous.text
+        }
+        // Backspace over a selected completion removes just the completion,
+        // and that dismissal sticks until the typed text changes by typing.
+        if (hadCompletionSelection && newValue.text == baseText) {
+            dismissedCompletion = previous.text
+            field = TextFieldValue(newValue.text, TextRange(newValue.selection.start))
+            return
+        }
+        val typed = newValue.text
+        if (typed != baseText) {
+            // Typing/paste moved past the dismissed state; allow future completions.
+            if (dismissedCompletion != null && !previous.text.startsWith(dismissedCompletion.orEmpty())) {
+                dismissedCompletion = null
+            }
+        }
+        val collapsedAtEnd = newValue.selection.collapsed && newValue.selection.start == typed.length
+        if (collapsedAtEnd && effectiveSettings.inlineAutocompleteEnabled) {
+            val completion = InlineAutocomplete.completion(typed, completionHosts, enabled = true)
+            if (completion != null && completion != dismissedCompletion) {
+                field = TextFieldValue(completion, TextRange(typed.length, completion.length))
+                return
+            }
+        }
+        field = newValue
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -162,7 +308,7 @@ fun OmniboxOverlay(
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
                         .padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -175,7 +321,7 @@ fun OmniboxOverlay(
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = field,
-                        onValueChange = { field = it },
+                        onValueChange = { handleValueChange(it) },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
@@ -208,6 +354,7 @@ fun OmniboxOverlay(
                             modifier = Modifier
                                 .size(48.dp)
                                 .etchedClickable(CircleShape, onClickLabel = "Clear") {
+                                    dismissedCompletion = null
                                     field = TextFieldValue("")
                                 },
                             contentAlignment = Alignment.Center,
@@ -220,48 +367,36 @@ fun OmniboxOverlay(
 
             Spacer(Modifier.height(14.dp))
 
-            if (filteredHistory.isNotEmpty()) {
+            if (rows.isNotEmpty()) {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    itemsIndexed(filteredHistory, key = { _, item -> item.url }) { index, item ->
-                        EtchedFrostedCard(
+                    items(rows, key = { it.stableKey }) { row ->
+                        SuggestionRowItem(
+                            row = row,
+                            typed = typedText,
+                            index = rows.indexOf(row),
+                            count = rows.size,
                             hazeState = hazeState,
                             glassEnabled = glassEnabled,
-                            position = segmentPositionFor(index, filteredHistory.size),
-                            onClick = { onSubmit(item.url) },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SolarIcon(
-                                    SolarIcons.HISTORY,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        item.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        item.url,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                            itemModifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                            onTap = {
+                                when (row.kind) {
+                                    SuggestionKind.OPEN_TAB -> row.tabId?.let(onSwitchTab)
+                                    else -> onSubmit(row.query ?: row.url ?: row.text)
                                 }
-                            }
-                        }
+                            },
+                            onFill = {
+                                field = TextFieldValue(row.fillText, TextRange(row.fillText.length))
+                            },
+                            onRemoveHistory = row.historyUrl?.let { url ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onDeleteHistorySuggestion(url)
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -276,6 +411,148 @@ fun OmniboxOverlay(
                         onClick = onDismiss,
                     ),
             )
+        }
+    }
+}
+
+private fun iconFor(kind: SuggestionKind): SolarIcons = when (kind) {
+    SuggestionKind.PRIMARY_SEARCH,
+    SuggestionKind.REMOTE_SEARCH,
+    SuggestionKind.RECENT_SEARCH,
+    -> SolarIcons.SEARCH
+    SuggestionKind.PRIMARY_GOTO -> SolarIcons.GLOBE
+    SuggestionKind.HISTORY -> SolarIcons.HISTORY
+    SuggestionKind.BOOKMARK -> SolarIcons.BOOKMARK
+    SuggestionKind.OPEN_TAB -> SolarIcons.TABS
+}
+
+private fun kindLabel(kind: SuggestionKind): String = when (kind) {
+    SuggestionKind.PRIMARY_SEARCH -> "Search"
+    SuggestionKind.PRIMARY_GOTO -> "Go to"
+    SuggestionKind.REMOTE_SEARCH -> "Search suggestion"
+    SuggestionKind.HISTORY -> "History"
+    SuggestionKind.BOOKMARK -> "Bookmark"
+    SuggestionKind.OPEN_TAB -> "Open tab"
+    SuggestionKind.RECENT_SEARCH -> "Recent search"
+}
+
+@Composable
+private fun SuggestionRowText(text: String, typed: String, isPrimary: Boolean) {
+    val style = MaterialTheme.typography.bodyMedium
+    if (typed.isNotEmpty() && text.length > typed.length && text.startsWith(typed, ignoreCase = true)) {
+        Text(
+            text = buildAnnotatedString {
+                append(typed)
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(text.substring(typed.length))
+                }
+            },
+            style = style.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    } else {
+        Text(
+            text = text,
+            style = style.copy(fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SuggestionRowItem(
+    row: SuggestionRow,
+    typed: String,
+    index: Int,
+    count: Int,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    glassEnabled: Boolean,
+    itemModifier: Modifier,
+    onTap: () -> Unit,
+    onFill: () -> Unit,
+    onRemoveHistory: (() -> Unit)?,
+) {
+    val isTab = row.kind == SuggestionKind.OPEN_TAB
+    val description = buildString {
+        append(kindLabel(row.kind))
+        append(": ")
+        append(row.text)
+        if (row.detail.isNotBlank()) append(", ").append(row.detail)
+        if (isTab) append(", Switch to tab")
+        if (onRemoveHistory != null) append(", long press to remove from history")
+    }
+    EtchedFrostedCard(
+        hazeState = hazeState,
+        glassEnabled = glassEnabled,
+        position = segmentPositionFor(index, count),
+        modifier = itemModifier,
+        onClick = null,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .etchedCombinedClickable(
+                    shape = RoundedCornerShape(18.dp),
+                    onClickLabel = if (isTab) "Switch to tab" else "Open ${row.text}",
+                    onLongClickLabel = if (onRemoveHistory != null) "Remove from history" else null,
+                    onLongClick = onRemoveHistory,
+                    onClick = onTap,
+                )
+                .semantics(mergeDescendants = true) { contentDescription = description }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SolarIcon(
+                iconFor(row.kind),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                SuggestionRowText(
+                    text = row.text,
+                    typed = typed,
+                    isPrimary = row.kind == SuggestionKind.PRIMARY_SEARCH ||
+                        row.kind == SuggestionKind.PRIMARY_GOTO,
+                )
+                if (row.detail.isNotBlank() && !row.detail.equals(row.text, ignoreCase = true)) {
+                    Text(
+                        row.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (isTab) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Switch to tab",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            if (row.kind != SuggestionKind.PRIMARY_SEARCH && row.kind != SuggestionKind.PRIMARY_GOTO) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .etchedClickable(CircleShape, onClickLabel = "Fill suggestion") { onFill() }
+                        .semantics { contentDescription = "Fill suggestion: ${row.fillText}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        SolarIcons.LINEAR_FORWARD,
+                        contentDescription = "Fill",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }

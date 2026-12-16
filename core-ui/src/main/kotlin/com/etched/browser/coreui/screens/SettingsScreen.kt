@@ -185,6 +185,7 @@ fun SettingsScreen(
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
+    onClearSearchHistory: () -> Unit = {},
     onOpenClearData: () -> Unit = {},
     onImportBookmarks: () -> Unit = {},
     onExportBookmarks: () -> Unit = {},
@@ -247,6 +248,7 @@ fun SettingsScreen(
             settings = settings,
             highlightedItemId = highlightedItemId,
             onUpdateSettings = onUpdateSettings,
+            onClearSearchHistory = onClearSearchHistory,
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.EXTENSIONS -> ExtensionsSettingsPage(
@@ -1140,6 +1142,7 @@ private fun SearchPage(
     settings: BrowserSettings,
     highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearSearchHistory: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
@@ -1147,10 +1150,14 @@ private fun SearchPage(
     var showCustomEngineEditor by remember { mutableStateOf(false) }
     var customName by remember(settings.customSearchName) { mutableStateOf(settings.customSearchName) }
     var customTemplate by remember(settings.customSearchUrlTemplate) { mutableStateOf(settings.customSearchUrlTemplate) }
+    var customSuggestTemplate by remember(settings.customSuggestUrlTemplate) {
+        mutableStateOf(settings.customSuggestUrlTemplate)
+    }
     val currentEngine = SearchEngine.resolve(
         settings.searchEngineId,
         settings.customSearchName,
         settings.customSearchUrlTemplate,
+        settings.customSuggestUrlTemplate,
     )
 
     EtchedPage(title = "Search", glassEnabled = glass, onBack = onBack) {
@@ -1168,9 +1175,54 @@ private fun SearchPage(
             EtchedSwitchRow(
                 icon = SolarIcons.FIND,
                 title = "Search Suggestions",
-                summary = if (settings.searchSuggestionsEnabled) "History suggestions shown in Omnibox" else "Suggestions hidden",
-                checked = settings.searchSuggestionsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(searchSuggestionsEnabled = it) } },
+                summary = if (settings.remoteSuggestionsEnabled) "Live suggestions from ${currentEngine.name}" else "Remote suggestions off — local only",
+                checked = settings.remoteSuggestionsEnabled,
+                onCheckedChange = {
+                    onUpdateSettings { s ->
+                        s.copy(remoteSuggestionsEnabled = it, searchSuggestionsEnabled = it)
+                    }
+                },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "History Suggestions",
+                summary = if (settings.historySuggestionsEnabled) "Visited pages in the address bar" else "History hidden",
+                checked = settings.historySuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(historySuggestionsEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.BOOKMARK,
+                title = "Bookmark Suggestions",
+                summary = if (settings.bookmarkSuggestionsEnabled) "Bookmarks in the address bar" else "Bookmarks hidden",
+                checked = settings.bookmarkSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(bookmarkSuggestionsEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.TABS,
+                title = "Open Tab Suggestions",
+                summary = if (settings.openTabSuggestionsEnabled) "Switch to a matching open tab" else "Open tabs hidden",
+                checked = settings.openTabSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(openTabSuggestionsEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.LINEAR_FORWARD,
+                title = "Inline URL Autocomplete",
+                summary = if (settings.inlineAutocompleteEnabled) "Completes frequent hosts as you type" else "No inline completion",
+                checked = settings.inlineAutocompleteEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(inlineAutocompleteEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.PRIVATE,
+                title = "Suggestions in Private Tabs",
+                summary = if (settings.privateTabRemoteSuggestionsEnabled) "Remote suggestions allowed in private tabs" else "No remote requests in private tabs",
+                checked = settings.privateTabRemoteSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabRemoteSuggestionsEnabled = it) } },
+            )
+            EtchedRow(
+                icon = SolarIcons.TRASH,
+                title = "Clear Search History",
+                summary = "Removes search-result pages from history",
+                onClick = onClearSearchHistory,
             )
             EtchedRow(
                 icon = SolarIcons.GLOBE,
@@ -1193,6 +1245,12 @@ private fun SearchPage(
                     placeholder = "https://example.org/search?q={q}",
                 )
                 Spacer(Modifier.height(8.dp))
+                EtchedTonalField(
+                    value = customSuggestTemplate,
+                    onValueChange = { customSuggestTemplate = it },
+                    placeholder = "Suggestions URL (optional) …?q={searchTerms}",
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { showCustomEngineEditor = false }) { Text("Cancel") }
                     Button(
@@ -1203,6 +1261,8 @@ private fun SearchPage(
                                     searchEngineId = "custom",
                                     customSearchName = customName.trim().ifBlank { "Custom" },
                                     customSearchUrlTemplate = customTemplate.trim(),
+                                    customSuggestUrlTemplate = customSuggestTemplate.trim()
+                                        .takeIf { t -> t.contains("{searchTerms}") } ?: "",
                                 )
                             }
                             showCustomEngineEditor = false

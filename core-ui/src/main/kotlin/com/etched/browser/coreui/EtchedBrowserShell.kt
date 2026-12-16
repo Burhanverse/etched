@@ -278,6 +278,9 @@ fun EtchedBrowserShell(
     onToggleDesktop: (Boolean) -> Unit,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
+    /** Lazily creates the remote suggestion provider on first omnibox focus. */
+    suggestionProviderFactory: (() -> com.etched.browser.engineapi.SearchSuggestionProvider?)? = null,
+    onClearSearchHistory: () -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetExtensionEnabled: (String, Boolean) -> Unit,
@@ -342,6 +345,7 @@ fun EtchedBrowserShell(
         settings.searchEngineId,
         settings.customSearchName,
         settings.customSearchUrlTemplate,
+        settings.customSuggestUrlTemplate,
     )
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
@@ -1375,6 +1379,24 @@ fun EtchedBrowserShell(
                         onNavigate(it)
                     },
                     onDismiss = { overlay = EtchedOverlay.NONE },
+                    bookmarks = bookmarks,
+                    openTabs = tabs,
+                    currentTabId = selectedTabId,
+                    isPrivateTab = currentState.isPrivate,
+                    suggestionSettings = com.etched.browser.engineapi.SuggestionSettings(
+                        remoteEnabled = settings.remoteSuggestionsEnabled,
+                        historyEnabled = settings.historySuggestionsEnabled,
+                        bookmarkEnabled = settings.bookmarkSuggestionsEnabled,
+                        openTabEnabled = settings.openTabSuggestionsEnabled,
+                        inlineAutocompleteEnabled = settings.inlineAutocompleteEnabled,
+                        privateTabRemoteEnabled = settings.privateTabRemoteSuggestionsEnabled,
+                    ),
+                    suggestionProviderFactory = suggestionProviderFactory,
+                    onDeleteHistorySuggestion = onDeleteHistory,
+                    onSwitchTab = {
+                        overlay = EtchedOverlay.NONE
+                        onSelectTab(it)
+                    },
                 )
             }
 
@@ -1535,6 +1557,7 @@ fun EtchedBrowserShell(
                     onInstallUBlock = onInstallUBlock,
                     onSetSitePermission = onSetSitePermission,
                     onClearData = onClearData,
+                    onClearSearchHistory = onClearSearchHistory,
                     onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
                     onImportBookmarks = onImportBookmarks,
                     onExportBookmarks = onExportBookmarks,

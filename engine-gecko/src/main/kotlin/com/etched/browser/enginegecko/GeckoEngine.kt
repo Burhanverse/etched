@@ -139,6 +139,11 @@ class GeckoEngine(
     /** Lazily created on first download; never touched during cold start. */
     val downloadTransport: DownloadTransport by lazy { GeckoDownloadTransport { runtime } }
 
+    /** Lazily created on first omnibox focus; never touched during cold start. */
+    override val suggestionTransport: com.etched.browser.engineapi.SuggestionTransport by lazy {
+        GeckoSuggestionTransport { runtime }
+    }
+
     private val activeInlineDrains: MutableSet<String> =
         ConcurrentHashMap.newKeySet<String>()
     private val downloadDrainExecutor = Executors.newCachedThreadPool { r ->
