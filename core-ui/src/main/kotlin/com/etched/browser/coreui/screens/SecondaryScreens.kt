@@ -24,13 +24,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +58,7 @@ import com.etched.browser.coreui.components.EtchedSectionLabel
 import com.etched.browser.coreui.components.EtchedSegmented
 import com.etched.browser.coreui.components.EtchedStatusChip
 import com.etched.browser.coreui.components.EtchedSwitchRow
+import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.LocalEtchedPageHazeState
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
@@ -68,6 +73,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.ClearDataOption
@@ -76,27 +86,10 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
-
-/**
- * One site per host: pinned first (pin order), then bookmarks, then most recent history.
- * Hosts the user removed are skipped unless pinned.
- */
-internal fun startPageShortcuts(
-    bookmarks: List<BookmarkRecord>,
-    history: List<HistoryRecord>,
-    max: Int = 8,
-    pinned: List<String> = emptyList(),
-    hiddenHosts: Set<String> = emptySet(),
-): List<Pair<String, String>> =
-    (pinned + (bookmarks.map { it.url } + history.map { it.url })
-        .filter { UrlParser.displayHost(it) !in hiddenHosts })
-        .filter { it.startsWith("http") }
-        .distinctBy { UrlParser.displayHost(it) }
-        .take(max)
-        .map { it to UrlParser.displayHost(it) }
 
 @Composable
 fun StartPage(
@@ -106,22 +99,41 @@ fun StartPage(
     bookmarks: List<BookmarkRecord> = emptyList(),
     history: List<HistoryRecord> = emptyList(),
     closedTabs: List<ClosedTabRecord> = emptyList(),
-    pinnedShortcuts: List<String> = emptyList(),
-    hiddenShortcutHosts: Set<String> = emptySet(),
+    shortcuts: List<com.etched.browser.engineapi.ShortcutRecord> = emptyList(),
+    shortcutsRows: Int = 2,
+    fillMostVisited: Boolean = false,
+    pickerTabs: List<TabRecord> = emptyList(),
     faviconFor: (String) -> android.graphics.Bitmap? = { null },
-    onTogglePinShortcut: (String) -> Unit = {},
+    onAddShortcut: (String, String) -> Unit = { _, _ -> },
+    onEditShortcut: (String, String, String, Int?) -> Unit = { _, _, _, _ -> },
     onRemoveShortcut: (String) -> Unit = {},
-    onRestoreShortcuts: () -> Unit = {},
+    onReorderShortcuts: (List<String>) -> Unit = {},
     onOpenOmnibox: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
+    onOpenUrlInNewTab: (String) -> Unit = {},
     onReopenClosed: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val hazeState = rememberHazeState()
-    val shortcuts = remember(bookmarks, history, pinnedShortcuts, hiddenShortcutHosts) {
-        startPageShortcuts(bookmarks, history, pinned = pinnedShortcuts, hiddenHosts = hiddenShortcutHosts)
+    val capacity = 4 * shortcutsRows.coerceIn(1, 3)
+    val sortedShortcuts = remember(shortcuts) {
+        com.etched.browser.engineapi.ShortcutRules.sorted(
+            com.etched.browser.engineapi.ShortcutRules.dedupe(shortcuts),
+        )
     }
+    val displayShortcuts = remember(sortedShortcuts, history, fillMostVisited, capacity) {
+        if (fillMostVisited) {
+            com.etched.browser.engineapi.ShortcutRules.fillWithMostVisited(
+                sortedShortcuts, history.map { it.url }, capacity,
+            )
+        } else {
+            sortedShortcuts.take(capacity)
+        }
+    }
+    val showAddTile = !isPrivate && displayShortcuts.size < capacity
+    var showAddSheet by remember { mutableStateOf(false) }
+    var editingShortcut by remember { mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null) }
     val recentClosed = remember(closedTabs) {
         closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }.take(3)
     }
@@ -224,34 +236,61 @@ fun StartPage(
                 }
             }
 
-            if (!isPrivate && shortcuts.isNotEmpty()) {
+            if (!isPrivate && (displayShortcuts.isNotEmpty() || showAddTile)) {
                 Spacer(Modifier.height(28.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { EtchedSectionLabel("Shortcuts") }
-                    if (hiddenShortcutHosts.isNotEmpty()) {
-                        androidx.compose.material3.TextButton(onClick = onRestoreShortcuts) {
-                            Text("Restore removed", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
+                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Shortcuts") }
                 Spacer(Modifier.height(8.dp))
-                shortcuts.chunked(4).forEach { row ->
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        row.forEach { (url, host) ->
-                            StartShortcut(
-                                host = host,
-                                icon = faviconFor(url),
-                                pinned = url in pinnedShortcuts,
-                                hazeState = hazeState,
-                                glassEnabled = glassEnabled,
-                                onClick = { onOpenUrl(url) },
-                                onOpenMenu = { shortcutMenuTarget = url },
-                                modifier = Modifier.weight(1f),
-                            )
+                androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val cellDp = (maxWidth.value / 4f)
+                    val tiles: List<ShortcutTile> = displayShortcuts.map { ShortcutTile.Record(it) } +
+                        if (showAddTile) listOf(ShortcutTile.Add) else emptyList()
+                    tiles.chunked(4).forEach { row ->
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            row.forEach { tile ->
+                                when (tile) {
+                                    is ShortcutTile.Add -> StartShortcutAddTile(
+                                        hazeState = hazeState,
+                                        glassEnabled = glassEnabled,
+                                        onClick = { showAddSheet = true },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    is ShortcutTile.Record -> {
+                                        val record = tile.record
+                                        val isFill = record.id.startsWith("fill:")
+                                        StartShortcut(
+                                            record = record,
+                                            icon = faviconFor(record.url),
+                                            hazeState = hazeState,
+                                            glassEnabled = glassEnabled,
+                                            cellDp = cellDp,
+                                            dragEnabled = !isFill,
+                                            onClick = { onOpenUrl(record.url) },
+                                            onOpenMenu = {
+                                                if (!isFill) shortcutMenuTarget = record.id
+                                            },
+                                            onDragStart = { shortcutMenuTarget = null },
+                                            onDragEnd = { dxDp, dyDp ->
+                                                val fromIndex = sortedShortcuts.indexOfFirst { it.id == record.id }
+                                                if (fromIndex >= 0) {
+                                                    val target = com.etched.browser.engineapi.ShortcutRules.dropIndex(
+                                                        fromIndex, dxDp, dyDp, columns = 4,
+                                                        cellDp = cellDp, count = sortedShortcuts.size,
+                                                    )
+                                                    val reordered = com.etched.browser.engineapi.ShortcutRules.reorder(
+                                                        sortedShortcuts, fromIndex, target,
+                                                    )
+                                                    onReorderShortcuts(reordered.map { it.id })
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Spacer(Modifier.height(12.dp))
                 }
             }
 
@@ -302,27 +341,62 @@ fun StartPage(
             }
         }
         val activeTarget = shortcutMenuTarget
-        if (activeTarget != null) {
-            val isPinned = activeTarget in pinnedShortcuts
+        val activeRecord = sortedShortcuts.firstOrNull { it.id == activeTarget }
+        if (activeRecord != null) {
             EtchedAnchoredMenu(
                 expanded = true,
                 items = listOf(
                     EtchedMenuOption(
-                        id = "pin",
-                        label = if (isPinned) "Unpin" else "Pin to front",
-                        icon = SolarIcons.OUTLINE_PIN,
-                        onClick = { onTogglePinShortcut(activeTarget) },
+                        id = "open",
+                        label = "Open",
+                        icon = SolarIcons.LINEAR_FORWARD,
+                        onClick = { onOpenUrl(activeRecord.url) },
+                    ),
+                    EtchedMenuOption(
+                        id = "open_new",
+                        label = "Open in new tab",
+                        icon = SolarIcons.OUTLINE_ADD,
+                        onClick = { onOpenUrlInNewTab(activeRecord.url) },
+                    ),
+                    EtchedMenuOption(
+                        id = "edit",
+                        label = "Edit",
+                        icon = SolarIcons.OUTLINE_EDIT,
+                        onClick = { editingShortcut = activeRecord },
                     ),
                     EtchedMenuOption(
                         id = "remove",
                         label = "Remove",
                         icon = SolarIcons.OUTLINE_TRASH,
                         isDestructive = true,
-                        onClick = { onRemoveShortcut(activeTarget) },
+                        onClick = { onRemoveShortcut(activeRecord.id) },
                     ),
                 ),
                 alignment = Alignment.Center,
                 onDismiss = { shortcutMenuTarget = null },
+            )
+        }
+
+        if (showAddSheet || editingShortcut != null) {
+            ShortcutEditorSheet(
+                editing = editingShortcut,
+                bookmarks = bookmarks,
+                history = history,
+                pickerTabs = pickerTabs,
+                onDismiss = {
+                    showAddSheet = false
+                    editingShortcut = null
+                },
+                onSave = { title, url, colorArgb ->
+                    val target = editingShortcut
+                    if (target != null) {
+                        onEditShortcut(target.id, title, url, colorArgb)
+                    } else {
+                        onAddShortcut(title, url)
+                    }
+                    showAddSheet = false
+                    editingShortcut = null
+                },
             )
         }
     }
@@ -347,64 +421,276 @@ internal fun SiteIcon(host: String, icon: android.graphics.Bitmap?, size: androi
     }
 }
 
+private sealed interface ShortcutTile {
+    data class Record(val record: com.etched.browser.engineapi.ShortcutRecord) : ShortcutTile
+    data object Add : ShortcutTile
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StartShortcut(
-    host: String,
+    record: com.etched.browser.engineapi.ShortcutRecord,
     icon: android.graphics.Bitmap?,
-    pinned: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState,
     glassEnabled: Boolean,
+    cellDp: Float = 80f,
+    dragEnabled: Boolean = true,
     onClick: () -> Unit,
     onOpenMenu: () -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragEnd: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    var dragOffsetX by remember(record.id) { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember(record.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(record.id) { mutableStateOf(false) }
+    // One gesture surface: tap opens, long-press-and-hold opens the menu on
+    // release, long-press-and-drag reorders. Detectors run concurrently in a
+    // single pointerInput so tap/long-press/drag arbitrate correctly.
+    val gestureModifier = if (dragEnabled) {
+        Modifier.pointerInput(record.id) {
+            coroutineScope {
+                launch {
+                    detectTapGestures(
+                        onTap = { onClick() },
+                        onLongPress = { onOpenMenu() },
+                    )
+                }
+                launch {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            onDragStart()
+                            dragging = true
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        },
+                        onDrag = { change, amount ->
+                            dragOffsetX += amount.x
+                            dragOffsetY += amount.y
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            val dxDp = dragOffsetX / density
+                            val dyDp = dragOffsetY / density
+                            dragOffsetX = 0f
+                            dragOffsetY = 0f
+                            dragging = false
+                            onDragEnd(dxDp, dyDp)
+                        },
+                        onDragCancel = {
+                            dragOffsetX = 0f
+                            dragOffsetY = 0f
+                            dragging = false
+                        },
+                    )
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
     Column(
         modifier = modifier
+            .then(gestureModifier)
+            .graphicsLayer {
+                translationX = dragOffsetX
+                translationY = dragOffsetY
+                alpha = if (dragging) 0.85f else 1f
+            }
             .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(
-                onClickLabel = "Open $host",
-                onLongClickLabel = "Shortcut options",
-                onLongClick = {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    onOpenMenu()
-                },
-                onClick = onClick,
+            .then(
+                if (dragEnabled) Modifier else Modifier.combinedClickable(
+                    onClickLabel = "Open ${record.title}",
+                    onClick = onClick,
+                ),
             )
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box {
-            GlassSurface(
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                shape = RoundedCornerShape(18.dp),
-                blurRadius = 28.dp,
-                modifier = Modifier.size(56.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SiteIcon(host, icon, 32.dp)
-                }
+        GlassSurface(
+            hazeState = hazeState,
+            glassEnabled = glassEnabled,
+            shape = RoundedCornerShape(18.dp),
+            blurRadius = 28.dp,
+            modifier = Modifier.size(56.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ShortcutTileIcon(record = record, icon = icon)
             }
-            if (pinned) {
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            record.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun ShortcutTileIcon(record: com.etched.browser.engineapi.ShortcutRecord, icon: android.graphics.Bitmap?) {
+    val scheme = MaterialTheme.colorScheme
+    if (icon != null && !icon.isRecycled) {
+        Image(
+            bitmap = icon.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
+        )
+        return
+    }
+    val custom = record.colorArgb
+    val containers = listOf(
+        scheme.primaryContainer to scheme.onPrimaryContainer,
+        scheme.secondaryContainer to scheme.onSecondaryContainer,
+        scheme.tertiaryContainer to scheme.onTertiaryContainer,
+        scheme.surfaceContainerHighest to scheme.onSurface,
+    )
+    val (bg, fg) = if (custom != null) {
+        val luminance = (0.299 * ((custom shr 16) and 0xFF) + 0.587 * ((custom shr 8) and 0xFF) +
+            0.114 * (custom and 0xFF)) / 255.0
+        androidx.compose.ui.graphics.Color(custom) to
+            if (luminance > 0.6) scheme.onSurface else scheme.background
+    } else {
+        containers[com.etched.browser.engineapi.ShortcutRules.hostColorIndex(record.url, containers.size)]
+    }
+    Box(
+        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = com.etched.browser.engineapi.ShortcutRules.letterFor(record.title, record.url),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun StartShortcutAddTile(
+    hazeState: dev.chrisbanes.haze.HazeState,
+    glassEnabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Add shortcut", onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlassSurface(
+            hazeState = hazeState,
+            glassEnabled = glassEnabled,
+            shape = RoundedCornerShape(18.dp),
+            blurRadius = 28.dp,
+            modifier = Modifier.size(56.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
-                    SolarIcons.OUTLINE_PIN,
-                    "Pinned",
+                    SolarIcons.ADD,
+                    "Add shortcut",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopEnd).size(14.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            host.substringBeforeLast('.').substringAfterLast('.').ifBlank { host },
+            "Add",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun ShortcutEditorSheet(
+    editing: com.etched.browser.engineapi.ShortcutRecord?,
+    bookmarks: List<BookmarkRecord>,
+    history: List<HistoryRecord>,
+    pickerTabs: List<TabRecord>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int?) -> Unit,
+) {
+    var title by remember(editing?.id) { mutableStateOf(editing?.title ?: "") }
+    var url by remember(editing?.id) { mutableStateOf(editing?.url ?: "") }
+    val normalized = remember(url) { com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url) }
+    val valid = normalized != null && title.isNotBlank()
+    com.etched.browser.coreui.overlays.EtchedSheet(
+        title = if (editing != null) "Edit shortcut" else "Add shortcut",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            EtchedTonalField(value = title, onValueChange = { title = it }, placeholder = "Title")
+            EtchedTonalField(value = url, onValueChange = { url = it }, placeholder = "https://example.com")
+            if (url.isNotBlank() && normalized == null) {
+                Text(
+                    "Enter a valid http(s) URL",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    enabled = valid,
+                    onClick = { onSave(title.trim(), normalized.orEmpty(), editing?.colorArgb) },
+                ) { Text(if (editing != null) "Save" else "Add") }
+            }
+            if (editing == null) {
+                fun valid(entries: List<Pair<String, String>>) =
+                    entries.filter { com.etched.browser.engineapi.ShortcutRules.normalizeUrl(it.second) != null }
+                ShortcutPickerRow("Bookmarks", valid(bookmarks.take(5).map { it.title to it.url })) { t, u ->
+                    title = t; url = u
+                }
+                ShortcutPickerRow("History", valid(history.take(5).map { it.title to it.url })) { t, u ->
+                    title = t; url = u
+                }
+                ShortcutPickerRow(
+                    "Open tabs",
+                    valid(pickerTabs.filter { !it.isPrivate }.take(5).map { it.title to it.url }),
+                ) { t, u -> title = t; url = u }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutPickerRow(label: String, entries: List<Pair<String, String>>, onPick: (String, String) -> Unit) {
+    if (entries.isEmpty()) return
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    entries.forEach { (t, u) ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = t) { onPick(t, u) }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(t.ifBlank { UrlParser.displayHost(u) }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(u, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

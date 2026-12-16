@@ -283,6 +283,16 @@ fun EtchedBrowserShell(
     onClearSearchHistory: () -> Unit = {},
     /** Persists an engine as default from the omnibox chip switcher. */
     onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
+    shortcuts: List<com.etched.browser.engineapi.ShortcutRecord> = emptyList(),
+    removedShortcut: com.etched.browser.engineapi.ShortcutRecord? = null,
+    onUndoRemoveShortcut: () -> Unit = {},
+    onDismissRemovedShortcut: () -> Unit = {},
+    onToggleShortcutForCurrent: (String, String) -> Unit = { _, _ -> },
+    onAddShortcut: (String, String) -> Unit = { _, _ -> },
+    onEditShortcut: (String, String, String, Int?) -> Unit = { _, _, _, _ -> },
+    onRemoveShortcut: (String) -> Unit = {},
+    onReorderShortcuts: (List<String>) -> Unit = {},
+    onOpenUrlInNewTab: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetExtensionEnabled: (String, Boolean) -> Unit,
@@ -973,28 +983,14 @@ fun EtchedBrowserShell(
                     bookmarks = bookmarks,
                     history = history,
                     closedTabs = closedTabs,
-                    pinnedShortcuts = settings.pinnedShortcuts,
-                    hiddenShortcutHosts = settings.hiddenShortcutHosts,
+                    shortcuts = shortcuts,
+                    pickerTabs = tabs.filter { !it.isPrivate },
                     faviconFor = faviconFor,
-                    onTogglePinShortcut = { url ->
-                        onUpdateSettings { s ->
-                            s.copy(
-                                pinnedShortcuts = if (url in s.pinnedShortcuts) s.pinnedShortcuts - url
-                                else s.pinnedShortcuts + url,
-                            )
-                        }
-                    },
-                    onRemoveShortcut = { url ->
-                        onUpdateSettings { s ->
-                            s.copy(
-                                pinnedShortcuts = s.pinnedShortcuts - url,
-                                hiddenShortcutHosts = s.hiddenShortcutHosts + UrlParser.displayHost(url),
-                            )
-                        }
-                    },
-                    onRestoreShortcuts = {
-                        onUpdateSettings { it.copy(hiddenShortcutHosts = emptySet()) }
-                    },
+                    onAddShortcut = onAddShortcut,
+                    onEditShortcut = onEditShortcut,
+                    onRemoveShortcut = onRemoveShortcut,
+                    onReorderShortcuts = onReorderShortcuts,
+                    onOpenUrlInNewTab = onOpenUrlInNewTab,
                     onOpenUrl = onNavigate,
                     onReopenClosed = { onReopenClosed(it) },
                     onOpenOmnibox = {
@@ -1144,6 +1140,23 @@ fun EtchedBrowserShell(
                     EtchedSnackbar(
                         message = snackbarMessage,
                         onDismiss = onDismissSnackbar,
+                    )
+                }
+            }
+
+            if (!hideChrome && removedShortcut != null && overlay == EtchedOverlay.NONE) {
+                val undoShortcutPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = undoShortcutPad),
+                ) {
+                    EtchedSnackbar(
+                        message = "Shortcut removed",
+                        actionLabel = "Undo",
+                        onAction = onUndoRemoveShortcut,
+                        onDismiss = onDismissRemovedShortcut,
                     )
                 }
             }
@@ -1493,6 +1506,10 @@ fun EtchedBrowserShell(
                     onCopyLink = onCopyLink,
                     onShare = onShare,
                     onToggleBookmark = onToggleBookmark,
+                    isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(shortcuts, currentState.url),
+                    onToggleShortcut = {
+                        onToggleShortcutForCurrent(currentState.title, currentState.url)
+                    },
                     onDeleteBookmark = onDeleteBookmark,
                     onRenameBookmark = onRenameBookmark,
                     onSetBookmarkFolder = onSetBookmarkFolder,
@@ -1731,6 +1748,9 @@ fun EtchedBrowserShell(
                     },
                     onDismiss = onDismissLinkPeek,
                     onDownloadLink = { url -> onDownloadLink(url) },
+                    onAddShortcutLink = if (peekState.isPrivate) null else ({ title, url ->
+                        onAddShortcut(title, url)
+                    }),
                     peekContentSlot = peekContentSlot,
                 )
             }

@@ -61,6 +61,7 @@ fun LinkPeekSheet(
     onShareUrl: (String, String) -> Unit,
     onDismiss: () -> Unit,
     onDownloadLink: (String) -> Unit = {},
+    onAddShortcutLink: ((String, String) -> Unit)? = null,
     peekContentSlot: @Composable () -> Unit,
 ) {
     BackHandler(enabled = true, onBack = onDismiss)
@@ -230,6 +231,16 @@ fun LinkPeekSheet(
                         label = "Download",
                         onClick = { onDownloadLink(request.imageUri ?: resolvedUrl) },
                     )
+                    if (onAddShortcutLink != null && !peekState.isPrivate) {
+                        PeekDockAction(
+                            icon = SolarIcons.ADD,
+                            label = "Shortcut",
+                            onClick = {
+                                onAddShortcutLink(title, resolvedUrl)
+                                onDismiss()
+                            },
+                        )
+                    }
                 }
             }
         }

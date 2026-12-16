@@ -147,6 +147,8 @@ fun CommandSheet(
     onCopyLink: () -> Unit,
     onShare: () -> Unit,
     onToggleBookmark: () -> Unit,
+    isShortcut: Boolean = false,
+    onToggleShortcut: () -> Unit = {},
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
     onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
@@ -943,6 +945,20 @@ fun CommandSheet(
                                 onOpenSettings()
                             },
                         )
+                    }
+                    if (!state.isPrivate) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SheetToggleTile(
+                                icon = SolarIcons.ADD,
+                                label = if (isShortcut) "Remove shortcut" else "Add shortcut",
+                                checked = isShortcut,
+                                modifier = Modifier.weight(1f),
+                                onToggle = onToggleShortcut,
+                            )
+                        }
                     }
                 }
 

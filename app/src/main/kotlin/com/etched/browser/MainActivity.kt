@@ -109,6 +109,44 @@ class MainActivity : ComponentActivity() {
             engine.suggestionTransport ?: HttpSuggestionTransport,
         ).also { suggestionProvider = it }
 
+    private fun refreshShortcuts() {
+        val updated = placesDb.listShortcuts()
+        runOnUiThread { shortcutsState = updated }
+    }
+
+    /** Adds a shortcut unless private/invalid/duplicate. Runs on the IO executor. */
+    private fun addShortcut(title: String, rawUrl: String, isPrivate: Boolean) {
+        if (isPrivate) {
+            runOnUiThread { snackbarMessage = "Shortcuts aren't available in private tabs" }
+            return
+        }
+        val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(rawUrl)
+        if (normalized == null) {
+            runOnUiThread { snackbarMessage = "Invalid shortcut URL" }
+            return
+        }
+        val record = com.etched.browser.engineapi.ShortcutRecord.create(
+            title = title,
+            url = normalized,
+            nowMs = System.currentTimeMillis(),
+        )
+        BgExecutors.io.execute {
+            val added = placesDb.addShortcut(record)
+            if (added) refreshShortcuts()
+            runOnUiThread {
+                snackbarMessage = if (added) "Added to shortcuts" else "Already in shortcuts"
+            }
+        }
+    }
+
+    private fun removeShortcutWithUndo(record: com.etched.browser.engineapi.ShortcutRecord) {
+        BgExecutors.io.execute {
+            placesDb.removeShortcut(record.id)
+            refreshShortcuts()
+            runOnUiThread { removedShortcutState = record }
+        }
+    }
+
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
@@ -127,6 +165,8 @@ class MainActivity : ComponentActivity() {
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
+    private var shortcutsState by mutableStateOf<List<com.etched.browser.engineapi.ShortcutRecord>>(emptyList())
+    private var removedShortcutState by mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null)
     private var downloadsState by mutableStateOf<List<DownloadItem>>(emptyList())
     private var legacyDownloadItems: List<DownloadItem> = emptyList()
     private var downloadManagerInstance: DownloadManager? = null
@@ -466,10 +506,27 @@ class MainActivity : ComponentActivity() {
         BgExecutors.io.execute {
             val b = placesDb.listBookmarks()
             val h = placesDb.listHistory(50)
+            // One-time migration: legacy pinned shortcuts seed the real shortcut store.
+            val pinnedSeed = settingsStore.state.value.pinnedShortcuts
+            if (pinnedSeed.isNotEmpty()) {
+                placesDb.seedShortcutsIfEmpty(
+                    pinnedSeed.mapNotNull { url ->
+                        com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)?.let { normalized ->
+                            com.etched.browser.engineapi.ShortcutRecord.create(
+                                title = com.etched.browser.engineapi.UrlParser.displayHost(normalized),
+                                url = normalized,
+                                nowMs = 0L,
+                            )
+                        }
+                    },
+                )
+            }
+            val shortcuts = placesDb.listShortcuts()
             val d = downloadStore.readDownloads()
             runOnUiThread {
                 bookmarksState = b
                 historyState = h
+                shortcutsState = shortcuts
                 legacyDownloadItems = d.map { rec ->
                     DownloadItem(
                         id = rec.id,
@@ -674,6 +731,55 @@ class MainActivity : ComponentActivity() {
                     applyEngineSettings()
                     snackbarMessage = "Default search engine: ${engine.name}"
                 },
+                shortcuts = shortcutsState,
+                removedShortcut = removedShortcutState,
+                onUndoRemoveShortcut = {
+                    removedShortcutState?.let { record ->
+                        BgExecutors.io.execute {
+                            placesDb.restoreShortcut(record)
+                            refreshShortcuts()
+                        }
+                    }
+                    removedShortcutState = null
+                },
+                onDismissRemovedShortcut = { removedShortcutState = null },
+                onToggleShortcutForCurrent = { title, url ->
+                    BgExecutors.io.execute {
+                        val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
+                        val existing = normalized?.let { target ->
+                            placesDb.listShortcuts().firstOrNull {
+                                com.etched.browser.engineapi.ShortcutRules.normalizeUrl(it.url) == target
+                            }
+                        }
+                        if (existing != null) {
+                            removeShortcutWithUndo(existing)
+                        } else {
+                            addShortcut(title, url, tabManager.currentState()?.isPrivate == true)
+                        }
+                    }
+                },
+                onAddShortcut = { title, url -> addShortcut(title, url, isPrivate = false) },
+                onEditShortcut = { id, title, url, color ->
+                    val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
+                    if (normalized == null) {
+                        snackbarMessage = "Invalid shortcut URL"
+                    } else {
+                        BgExecutors.io.execute {
+                            placesDb.updateShortcut(id, title, normalized, color)
+                            refreshShortcuts()
+                        }
+                    }
+                },
+                onRemoveShortcut = { id ->
+                    shortcutsState.firstOrNull { it.id == id }?.let { removeShortcutWithUndo(it) }
+                },
+                onReorderShortcuts = { ids ->
+                    BgExecutors.io.execute {
+                        placesDb.reorderShortcuts(ids)
+                        refreshShortcuts()
+                    }
+                },
+                onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
                 onClearSearchHistory = {
                     BgExecutors.io.execute {
                         placesDb.clearSearchHistory()
