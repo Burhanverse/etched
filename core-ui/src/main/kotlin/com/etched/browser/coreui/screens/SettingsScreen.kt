@@ -120,6 +120,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("theme", "Theme", "dark light system appearance", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.themeMode.label() }),
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
+    SearchableSetting("match_tab_colors", "Match Active Tab Colors", "tab theme color accent page follow site", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.matchActiveTabColors) "On" else "Off" }),
     SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("immersive_scroll", "Immersive Scrolling", "auto hide pill scroll fullscreen bars", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.immersiveScrolling.label }),
@@ -805,6 +806,66 @@ private fun AppearancePage(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "match_tab_colors") {
+            EtchedSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "Match active tab colors",
+                summary = if (settings.matchActiveTabColors) {
+                    "App accent follows the current tab"
+                } else {
+                    "Use the system accent everywhere"
+                },
+                checked = settings.matchActiveTabColors,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(matchActiveTabColors = it) } },
+            )
+            if (settings.matchActiveTabColors) {
+                Spacer(Modifier.height(10.dp))
+                val previewDark = when (settings.themeMode) {
+                    ThemeMode.DARK -> true
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                }
+                val sample = remember(previewDark) {
+                    com.etched.browser.coreui.theme.TabThemePalette.generate(
+                        com.etched.browser.coreui.theme.TabThemeSampleSeedArgb, previewDark,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        "Primary" to sample.primary,
+                        "Container" to sample.primaryContainer,
+                        "Tertiary" to sample.tertiary,
+                    ).forEach { (label, argb) ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb)),
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Sample: a red site like YouTube",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

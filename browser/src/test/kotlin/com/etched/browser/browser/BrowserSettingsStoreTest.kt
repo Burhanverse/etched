@@ -78,6 +78,7 @@ class BrowserSettingsStoreTest {
         val nonDefaults = BrowserSettings(
             accentIndex = 4,
             useMaterialYou = false,
+            matchActiveTabColors = true,
             glassEnabled = false,
             glassIntensity = 0.68f,
             themeMode = ThemeMode.DARK,

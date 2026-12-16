@@ -1782,6 +1782,12 @@ private class GeckoSessionWrapper(
     val session: GeckoSession
     val isPrivateTab: Boolean get() = isPrivate
     private var lastUrl: String = "about:blank"
+
+    fun themeHost(): String = UrlParser.displayHost(lastUrl)
+
+    fun reportThemeColor(argb: Int, source: com.etched.browser.engineapi.TabThemeSource) {
+        listener.onTabThemeColor(tabId, argb, source)
+    }
     private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
     private var isClosed = false
@@ -1943,6 +1949,13 @@ private class GeckoSessionWrapper(
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
                 listener.onFirstContentfulPaint(tabId)
+            }
+
+            override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) {
+                val color = runCatching { manifest.optString("theme_color") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: return
+                val argb = com.etched.browser.engineapi.CssColor.parse(color) ?: return
+                reportThemeColor(argb, com.etched.browser.engineapi.TabThemeSource.MANIFEST)
             }
 
             override fun onFullScreen(session: GeckoSession, enabled: Boolean) {

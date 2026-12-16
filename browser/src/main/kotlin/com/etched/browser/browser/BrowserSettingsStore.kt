@@ -52,6 +52,8 @@ enum class ClearTimeRange(val label: String, val windowMs: Long?) {
 data class BrowserSettings(
     val accentIndex: Int = 0,
     val useMaterialYou: Boolean = true,
+    /** Theme the app from the active tab's accent color (off = system accent). */
+    val matchActiveTabColors: Boolean = false,
     val glassEnabled: Boolean = true,
     val glassIntensity: Float = 0.78f,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -143,6 +145,7 @@ class BrowserSettingsStore internal constructor(
     private fun readInitial(): BrowserSettings = BrowserSettings(
         accentIndex = prefs.getInt("accent_index", 0),
         useMaterialYou = prefs.getBoolean("material_you", true),
+        matchActiveTabColors = prefs.getBoolean("match_tab_colors", false),
         glassEnabled = prefs.getBoolean("glass_enabled", true),
         glassIntensity = prefs.getFloat("glass_intensity", 0.78f),
         themeMode = runCatching {
@@ -237,6 +240,7 @@ class BrowserSettingsStore internal constructor(
         prefs.edit()
             .putInt("accent_index", next.accentIndex)
             .putBoolean("material_you", next.useMaterialYou)
+            .putBoolean("match_tab_colors", next.matchActiveTabColors)
             .putBoolean("glass_enabled", next.glassEnabled)
             .putFloat("glass_intensity", next.glassIntensity)
             .putString("theme_mode", next.themeMode.name)

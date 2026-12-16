@@ -37,6 +37,9 @@ class TabManager(
     private val onLinkLongPressCallback: (LinkPeekRequest) -> Unit = {},
     private val onExternalDownloadCallback: (com.etched.browser.engineapi.ExternalDownloadRequest) -> Unit = {},
     private val onTabClosedForDownloads: (String) -> Unit = {},
+    private val onTabThemeSeed: (String, Int, com.etched.browser.engineapi.TabThemeSource) -> Unit =
+        { _, _, _ -> },
+    private val onTabThemeClosed: (String) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -305,7 +308,12 @@ class TabManager(
         for (k in keys) finalizeClose(k)
     }
 
+    override fun onTabThemeColor(tabId: String, argb: Int, source: com.etched.browser.engineapi.TabThemeSource) {
+        onTabThemeSeed(tabId, argb, source)
+    }
+
     private fun finalizeClose(tabId: String) {
+        onTabThemeClosed(tabId)
         val pending = pendingCloses.remove(tabId) ?: return
         mainHandler.removeCallbacks(pending.timerRunnable)
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null

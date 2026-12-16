@@ -36,6 +36,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+/** Material baseline error roles shared by generated (tab-seeded) palettes. */
+internal val BaselineErrorLight = intArrayOf(0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFDAD6.toInt(), 0xFF93000A.toInt())
+internal val BaselineErrorDark = intArrayOf(0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0xFF93000A.toInt(), 0xFFFFDAD6.toInt())
+
+/** YouTube-red sample seed for the Appearance live preview. */
+internal val TabThemeSampleSeedArgb = 0xFFFF0000.toInt()
+
 enum class SampleAccentSeed(val label: String) {
     ROSE("Rose"),
     TEAL("Teal"),

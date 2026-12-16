@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -100,6 +101,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
+
+    /** Tab accent seeds for "Match active tab colors"; prefs load lazily on collect. */
+    private val tabThemeSeeds by lazy { com.etched.browser.browser.TabThemeSeedStore(applicationContext) }
 
     /** Created on first omnibox focus only; null until then (cold start untouched). */
     private var suggestionProvider: RemoteSuggestionProvider? = null
@@ -432,6 +436,19 @@ class MainActivity : ComponentActivity() {
             onExternalDownloadCallback = { request ->
                 handleExternalDownloadRequest(request)
             },
+            onTabThemeSeed = { tabId, argb, source ->
+                val isPrivate = runCatching {
+                    tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
+                }.getOrDefault(false)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "etched.theme",
+                        "seed src=$source argb=${Integer.toHexString(argb)} private=$isPrivate",
+                    )
+                }
+                tabThemeSeeds.record(tabId, argb, source, isPrivate)
+            },
+            onTabThemeClosed = { tabThemeSeeds.clear(it) },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
             },
@@ -571,8 +588,80 @@ class MainActivity : ComponentActivity() {
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
 
+            // Favicon-derived accent seeds (lowest priority source), off-main.
+            LaunchedEffect(faviconsMap, tabs, settings.matchActiveTabColors) {
+                if (!settings.matchActiveTabColors) return@LaunchedEffect
+                tabs.forEach { tab ->
+                    if (tabThemeSeeds.seedFor(tab.id) != null) return@forEach
+                    val host = com.etched.browser.engineapi.UrlParser.displayHost(tab.url)
+                        .substringBefore(':').lowercase()
+                    // Kick the favicon fetch; the icons flow update re-runs this effect.
+                    faviconStore.iconFor(tab.url)
+                    val bmp = faviconsMap[host] ?: return@forEach
+                    BgExecutors.io.execute {
+                        val argb = com.etched.browser.browser.FaviconDominantColor.dominantArgb(bmp)
+                            ?: return@execute
+                        if (BuildConfig.DEBUG) {
+                            android.util.Log.d(
+                                "etched.theme",
+                                "seed src=FAVICON argb=${Integer.toHexString(argb)} host=$host",
+                            )
+                        }
+                        tabThemeSeeds.record(
+                            tab.id, argb,
+                            com.etched.browser.engineapi.TabThemeSource.FAVICON, tab.isPrivate,
+                        )
+                    }
+                }
+            }
+
+            // "Match active tab colors": generate from the active tab's seed and
+            // crossfade (200ms) between palettes; null = system/preset behavior.
+            val tabSeeds by tabThemeSeeds.seeds.collectAsState()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val effectiveDark = when (settings.themeMode) {
+                com.etched.browser.browser.ThemeMode.LIGHT -> false
+                com.etched.browser.browser.ThemeMode.DARK -> true
+                com.etched.browser.browser.ThemeMode.SYSTEM -> systemDark
+            }
+            val targetPalette = remember(
+                settings.matchActiveTabColors, tabSeeds[selectedId], effectiveDark,
+            ) {
+                val seed = if (settings.matchActiveTabColors) tabSeeds[selectedId] else null
+                if (seed != null && com.etched.browser.engineapi.TabThemeSeedRules.isUsableSeed(seed)) {
+                    com.etched.browser.coreui.theme.TabThemePalette.generate(seed, effectiveDark)
+                } else {
+                    null
+                }
+            }
+            var displayedPalette by remember {
+                mutableStateOf<com.etched.browser.coreui.theme.EtchedRolePalette?>(null)
+            }
+            val animationsEnabled = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+            LaunchedEffect(targetPalette) {
+                val from = displayedPalette
+                if (targetPalette == null || from == null || from.isDark != targetPalette.isDark) {
+                    displayedPalette = targetPalette
+                } else if (from != targetPalette) {
+                    if (!animationsEnabled) {
+                        displayedPalette = targetPalette
+                    } else {
+                        val anim = androidx.compose.animation.core.Animatable(0f)
+                        anim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = androidx.compose.animation.core.tween(220),
+                        ) {
+                            displayedPalette =
+                                com.etched.browser.coreui.theme.TabThemePalette.lerp(from, targetPalette, value)
+                        }
+                        displayedPalette = targetPalette
+                    }
+                }
+            }
+
             EtchedBrowserShell(
                 settings = settings,
+                paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
@@ -918,6 +1007,9 @@ class MainActivity : ComponentActivity() {
                     applyEngineSettings()
                 },
                 onClearData = { opts, range ->
+                    if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
+                        tabThemeSeeds.clearPersisted()
+                    }
                     suggestionProvider?.clearCache()
                     engine.storage.clear(opts) {
                         if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {

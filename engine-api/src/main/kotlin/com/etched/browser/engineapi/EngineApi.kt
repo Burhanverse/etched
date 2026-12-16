@@ -51,6 +51,12 @@ interface EngineSessionListener {
     }
 
     fun onLinkLongPress(request: LinkPeekRequest) {}
+
+    /**
+     * The page reported an accent color (meta theme-color via the etched-theme
+     * extension, or manifest theme_color via GeckoView). [argb] is opaque ARGB.
+     */
+    fun onTabThemeColor(tabId: String, argb: Int, source: TabThemeSource) {}
 }
 
 interface ExtensionsController {
