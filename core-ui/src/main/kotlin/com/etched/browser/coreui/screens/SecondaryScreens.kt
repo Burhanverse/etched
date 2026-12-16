@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -96,8 +99,16 @@ import dev.chrisbanes.haze.rememberHazeState
 
 /** Homepage rhythm (8dp grid): search bar to first shortcut row, section gap. */
 object HomepageLayout {
-    val SEARCH_TO_GRID = 32.dp
+    val SEARCH_TO_GRID = 48.dp
     val SECTION_GAP = 24.dp
+    val LOGO_TO_GREETING = 16.dp
+    val GREETING_TO_SEARCH = 24.dp
+    /** Pill region reserved at the bottom (120dp) plus 16dp breathing room. */
+    val BOTTOM_PADDING = 136.dp
+    /** Customize button offset below the status-bar inset. */
+    val CUSTOMIZE_TOP = 12.dp
+    /** Hero visual center as a fraction of the status-to-pill band. */
+    const val HERO_CENTER_FRACTION = 0.36f
 }
 
 @Composable
@@ -167,42 +178,31 @@ fun StartPage(
     var shortcutMenuTarget by remember { mutableStateOf<String?>(null) }
 
     EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            var heroHeightPx by remember { mutableIntStateOf(0) }
+            val statusTopDp = with(density) {
+                androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density).toDp().value
+            }
+            val availDp = (maxHeight.value - statusTopDp - HomepageLayout.BOTTOM_PADDING.value)
+                .coerceAtLeast(0f)
+            val heroHeightDp = if (heroHeightPx > 0) heroHeightPx / density.density else 212f
+            val heroTopDp = ((availDp * HomepageLayout.HERO_CENTER_FRACTION) - heroHeightDp / 2f)
+                .coerceAtLeast(16f)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                // Leave room for the floating pill bar.
-                .padding(top = 48.dp, bottom = 128.dp),
+                .padding(bottom = HomepageLayout.BOTTOM_PADDING),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (!isPrivate && homepageSettings != null) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.weight(1f))
-                    GlassSurface(
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        shape = CircleShape,
-                        blurRadius = 32.dp,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
-                                onShowCustomizeSheet()
-                            },
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            SolarIcon(
-                                SolarIcons.TUNING,
-                                "Customize homepage",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
+            Spacer(Modifier.height(heroTopDp.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.onSizeChanged { heroHeightPx = it.height },
+            ) {
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
@@ -229,7 +229,7 @@ fun StartPage(
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(HomepageLayout.LOGO_TO_GREETING))
             Text(
                 if (isPrivate) "Private tab" else greeting,
                 style = MaterialTheme.typography.headlineMedium,
@@ -246,7 +246,7 @@ fun StartPage(
                     textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(HomepageLayout.GREETING_TO_SEARCH))
 
             // Search field (opens the omnibox overlay).
             GlassSurface(
@@ -280,64 +280,72 @@ fun StartPage(
                     )
                 }
             }
+            } // hero block (logo + greeting + search), measured for optical placement
 
             val shortcutsSection: @Composable () -> Unit = {
-                Spacer(Modifier.height(HomepageLayout.SEARCH_TO_GRID))
-                androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val cellDp = (maxWidth.value / 4f)
-                    val tiles: List<ShortcutTile> = displayShortcuts.map { ShortcutTile.Record(it) } +
-                        if (showAddTile) listOf(ShortcutTile.Add) else emptyList()
-                    tiles.chunked(4).forEach { row ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            row.forEach { tile ->
-                                when (tile) {
-                                    is ShortcutTile.Add -> StartShortcutAddTile(
-                                        hazeState = hazeState,
-                                        glassEnabled = glassEnabled,
-                                        onClick = onShowAddSheet,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    is ShortcutTile.Record -> {
-                                        val record = tile.record
-                                        val isFill = record.id.startsWith("fill:")
-                                        StartShortcut(
-                                            record = record,
-                                            icon = faviconFor(record.url),
-                                            hazeState = hazeState,
-                                            glassEnabled = glassEnabled,
-                                            cellDp = cellDp,
-                                            dragEnabled = !isFill,
-                                            onClick = { onOpenUrl(record.url) },
-                                            onOpenMenu = {
-                                                if (!isFill) shortcutMenuTarget = record.id
-                                            },
-                                            onDragStart = { shortcutMenuTarget = null },
-                                            onDragEnd = { dxDp, dyDp ->
-                                                val fromIndex = sortedShortcuts.indexOfFirst { it.id == record.id }
-                                                if (fromIndex >= 0) {
-                                                    val target = com.etched.browser.engineapi.ShortcutRules.dropIndex(
-                                                        fromIndex, dxDp, dyDp, columns = 4,
-                                                        cellDp = cellDp, count = sortedShortcuts.size,
-                                                    )
-                                                    val reordered = com.etched.browser.engineapi.ShortcutRules.reorder(
-                                                        sortedShortcuts, fromIndex, target,
-                                                    )
-                                                    onReorderShortcuts(reordered.map { it.id })
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(HomepageLayout.SEARCH_TO_GRID))
+                    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val cellDp = (maxWidth.value / 4f)
+                        val tiles: List<ShortcutTile> = displayShortcuts.map { ShortcutTile.Record(it) } +
+                            if (showAddTile) listOf(ShortcutTile.Add) else emptyList()
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            tiles.chunked(4).forEach { row ->
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    row.forEach { tile ->
+                                        when (tile) {
+                                            is ShortcutTile.Add -> StartShortcutAddTile(
+                                                hazeState = hazeState,
+                                                glassEnabled = glassEnabled,
+                                                onClick = onShowAddSheet,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            is ShortcutTile.Record -> {
+                                                val record = tile.record
+                                                val isFill = record.id.startsWith("fill:")
+                                                StartShortcut(
+                                                    record = record,
+                                                    icon = faviconFor(record.url),
+                                                    hazeState = hazeState,
+                                                    glassEnabled = glassEnabled,
+                                                    cellDp = cellDp,
+                                                    dragEnabled = !isFill,
+                                                    onClick = { onOpenUrl(record.url) },
+                                                    onOpenMenu = {
+                                                        if (!isFill) shortcutMenuTarget = record.id
+                                                    },
+                                                    onDragStart = { shortcutMenuTarget = null },
+                                                    onDragEnd = { dxDp, dyDp ->
+                                                        val fromIndex = sortedShortcuts.indexOfFirst { it.id == record.id }
+                                                        if (fromIndex >= 0) {
+                                                            val target = com.etched.browser.engineapi.ShortcutRules.dropIndex(
+                                                                fromIndex, dxDp, dyDp, columns = 4,
+                                                                cellDp = cellDp, count = sortedShortcuts.size,
+                                                            )
+                                                            val reordered = com.etched.browser.engineapi.ShortcutRules.reorder(
+                                                                sortedShortcuts, fromIndex, target,
+                                                            )
+                                                            onReorderShortcuts(reordered.map { it.id })
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
                                     }
+                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
-                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
             val recentSection: @Composable () -> Unit = {
-                Spacer(Modifier.height(HomepageLayout.SECTION_GAP))
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(HomepageLayout.SECTION_GAP))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onClearClosed) {
@@ -425,6 +433,7 @@ fun StartPage(
                         }
                     }
                 }
+                }
             }
             val sectionEnter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 6 }
             val sectionExit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 6 }
@@ -450,6 +459,31 @@ fun StartPage(
 
         }
 
+        if (!isPrivate && homepageSettings != null) {
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = CircleShape,
+                blurRadius = 32.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = HomepageLayout.CUSTOMIZE_TOP, end = 20.dp)
+                    .size(48.dp)
+                    .etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
+                        onShowCustomizeSheet()
+                    },
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SolarIcon(
+                        SolarIcons.TUNING,
+                        "Customize homepage",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
         val activeTarget = shortcutMenuTarget
         val activeRecord = sortedShortcuts.firstOrNull { it.id == activeTarget }
         if (activeRecord != null) {
@@ -486,7 +520,7 @@ fun StartPage(
                 onDismiss = { shortcutMenuTarget = null },
             )
         }
-
+        } // BoxWithConstraints
     }
 }
 

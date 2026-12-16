@@ -3,6 +3,14 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.5" android:pathData="M21 11.5C21 16.7467 16.7467 21 11.5 21C6.25329 21 2 16.7467 2 11.5C2 6.25329 6.25329 2 11.5 2C16.7467 2 21 6.25329 21 11.5Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M21.7891 20.7656C22.0713 21.0479 22.0711 21.5058 21.7891 21.7881C21.5068 22.0704 21.0489 22.0704 20.7666 21.7881L17.6855 18.707C18.0516 18.3926 18.3926 18.0506 18.707 17.6846L21.7891 20.7656Z"/>
+    <!-- Secondary layer: translucent filled disc (alpha survives tinting). -->
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.35" android:pathData="M21 11.5C21 16.7467 16.7467 21 11.5 21C6.25329 21 2 16.7467 2 11.5C2 6.25329 6.25329 2 11.5 2C16.7467 2 21 6.25329 21 11.5Z"/>
+    <!-- Primary layer: solid ring + handle strokes at full strength. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M11.5,20A8.5,8.5 0,1 1,20 11.5A8.5,8.5 0,0 1,11.5 20ZM18.5,18.5L21.5,21.5" />
 </vector>
