@@ -22,6 +22,7 @@ object OverlayRegistry {
         RegisteredOverlay("etched_snackbar", "EtchedSnackbar", "Snackbar", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_tooltip", "EtchedTooltip", "Tooltip", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_choice_sheet", "EtchedChoiceSheet", "ChoiceSheet", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
+        RegisteredOverlay("etched_picker_sheet", "EtchedPickerSheet", "ChoiceSheet", "EtchedPageKit", "components/EtchedPageKit.kt"),
         RegisteredOverlay("web_prompt_overlay", "WebPromptOverlay", "GeckoPrompt", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("command_sheet", "CommandSheet", "MenuSheet", "Shell", "screens/CommandSheet.kt"),
         RegisteredOverlay("cast_route_sheet", "CastRouteSheet", "Sheet", "Media", "components/MediaMiniPlayer.kt"),
