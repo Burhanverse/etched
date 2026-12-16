@@ -1,0 +1,6 @@
+- Download files with pause, resume and notifications.
+- Watch videos in picture-in-picture or background playback.
+- Add and customize your own homepage shortcuts.
+- Get live suggestions and switch search engines easily.
+- Colors from pages now theme the app and status bar.
+- Fixed downloads, back button and blur glitches.

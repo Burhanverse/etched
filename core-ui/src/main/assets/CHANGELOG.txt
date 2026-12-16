@@ -1,5 +1,27 @@
 # Etched Changelog
 
+## 0.4.0 (2026-12-17)
+
+### New
+- Download files with pause, resume and notifications.
+- Watch videos in picture-in-picture or background playback.
+- Add and customize your own homepage shortcuts.
+- Get live search suggestions as you type.
+- Switch search engines right from the address bar.
+- Open installed extensions quickly from the menu.
+
+### Improved
+- Match app colors to colors from visited pages.
+- Follow page colors in the top status bar.
+- Frosted glass now follows live pages everywhere.
+- Page content stays clear of top and bottom bars.
+
+### Fixed
+- Downloads no longer start paused or duplicate.
+- Back button no longer closes the app unexpectedly.
+- Address bar blur no longer shows previous pages.
+- Fixed layout glitches in menus and sheets.
+
 ## 0.3.0 (2026-12-15)
 
 ### New
