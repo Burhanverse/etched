@@ -55,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -296,6 +297,10 @@ fun EtchedBrowserShell(
     onOpenUrlInNewTab: (String) -> Unit = {},
     onRemoveClosedTab: (String) -> Unit = {},
     onClearClosedTabs: () -> Unit = {},
+    onMoveTaskToBack: () -> Unit = {},
+    onFinishActivity: () -> Unit = {},
+    onBackDecision: (String) -> Unit = {},
+    onShowSnackbar: (String) -> Unit = {},
     /** Exact active-page top color for the status-bar backdrop; null = app surface. */
     pageStatusBarColor: Int? = null,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
@@ -351,6 +356,8 @@ fun EtchedBrowserShell(
     var showCastSheet by remember { mutableStateOf(false) }
     // DL-15: download dialogs/sheets hoisted here (full-screen overlay slot).
     var downloadDeleteCandidate by remember { mutableStateOf<DownloadItem?>(null) }
+    val backStack = remember { com.etched.browser.browser.BackStack() }
+    var lastExitBackMs by remember { mutableLongStateOf(0L) }
     // Homepage sheets are hosted here (above the pill) so their scrim covers the
     // pill and their glass blurs the start page instead of sitting under it.
     var showCustomizeSheet by remember { mutableStateOf(false) }
@@ -620,29 +627,98 @@ fun EtchedBrowserShell(
         refreshKey = themeRefreshKey,
         statusBarUseDarkIcons = statusBarDarkIcons,
     ) {
-        BackHandler(
-            enabled = activePopupTitle != null ||
-                activeWebPrompt != null ||
-                showCastSheet ||
-                activeLinkPeek != null ||
-                overlay != EtchedOverlay.NONE ||
-                isInAppPip ||
-                currentState.isFullscreen ||
-                currentState.canGoBack,
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.etched.browser.coreui.theme.LocalBackStack provides backStack,
         ) {
+        // Central back dispatch: surfaces register into backStack; anything
+        // unhandled falls through to the root fallback below — never to a
+        // platform-default finish().
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.ADDRESS_EDITING,
+            enabled = overlay == EtchedOverlay.OMNIBOX,
+        ) { overlay = EtchedOverlay.NONE }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.POPUP,
+            enabled = activeWebPrompt != null,
+        ) { activeWebPrompt?.let { onCompleteWebPrompt(it.id, WebPromptOutcome.Dismissed) } }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.POPUP,
+            enabled = activePopupTitle != null,
+        ) { onDismissPopup() }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.POPUP,
+            enabled = showCastSheet,
+        ) { showCastSheet = false }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.POPUP,
+            enabled = activeLinkPeek != null,
+        ) { onDismissLinkPeek() }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.FULLSCREEN,
+            enabled = isInAppPip,
+        ) { onExitInAppPip() }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.FULLSCREEN,
+            enabled = currentState.isFullscreen,
+        ) { onExitFullscreen() }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
+            enabled = overlay == EtchedOverlay.TAB_SWITCHER,
+        ) {
+            switcherInitialArchive = false
+            overlay = EtchedOverlay.NONE
+        }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.PAGE,
+            enabled = overlay == EtchedOverlay.EXTENSIONS ||
+                overlay == EtchedOverlay.CLEAR_DATA ||
+                overlay == EtchedOverlay.SETTINGS ||
+                overlay == EtchedOverlay.SITE_PANEL ||
+                overlay == EtchedOverlay.ONBOARDING,
+        ) {
+            overlay = if (overlay == EtchedOverlay.EXTENSIONS || overlay == EtchedOverlay.CLEAR_DATA) {
+                EtchedOverlay.SETTINGS
+            } else {
+                EtchedOverlay.NONE
+            }
+        }
+        BackHandler(enabled = true) {
+            if (backStack.dispatch()) {
+                onBackDecision("stack")
+                return@BackHandler
+            }
+            // Root fallback in spec order; canGoBack is re-read from current
+            // state at dispatch time (never a cached value from composition).
             when {
-                activeWebPrompt != null -> onCompleteWebPrompt(activeWebPrompt.id, WebPromptOutcome.Dismissed)
-                activePopupTitle != null -> onDismissPopup()
-                showCastSheet -> showCastSheet = false
-                activeLinkPeek != null -> onDismissLinkPeek()
-                overlay == EtchedOverlay.EXTENSIONS || overlay == EtchedOverlay.CLEAR_DATA -> overlay = EtchedOverlay.SETTINGS
-                overlay != EtchedOverlay.NONE -> {
-                    switcherInitialArchive = false
-                    overlay = EtchedOverlay.NONE
+                currentState.canGoBack -> {
+                    onBackDecision("web-history")
+                    onBack()
                 }
-                isInAppPip -> onExitInAppPip()
-                currentState.isFullscreen -> onExitFullscreen()
-                currentState.canGoBack -> onBack()
+                tabs.size > 1 -> {
+                    val target = tabs.filter { it.id != currentState.tabId }
+                        .maxByOrNull { it.lastActiveEpochMs }
+                    onBackDecision("owner-tab")
+                    if (target != null) {
+                        onSelectTab(target.id)
+                        onCloseTab(currentState.tabId)
+                    }
+                }
+                else -> {
+                    val busy = isInPipMode || mediaState?.isActive == true ||
+                        downloads.any { it.status in com.etched.browser.engineapi.DownloadStatus.RUNNING_OR_QUEUED }
+                    val now = System.currentTimeMillis()
+                    if (settings.exitOnBackAtHomepage && !busy && now - lastExitBackMs in 1..2000) {
+                        onBackDecision("exit-confirmed")
+                        onFinishActivity()
+                    } else {
+                        onBackDecision("move-task-to-back")
+                        if (settings.exitOnBackAtHomepage && !busy) {
+                            lastExitBackMs = now
+                            onShowSnackbar("Press back again to exit")
+                        }
+                        onMoveTaskToBack()
+                    }
+                }
             }
         }
 
@@ -1964,5 +2040,6 @@ fun EtchedBrowserShell(
             }
         },
     )
+    } // LocalBackStack provider
     }
 }

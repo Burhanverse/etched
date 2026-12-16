@@ -58,6 +58,8 @@ data class BrowserSettings(
     val statusBarFollowsPage: Boolean = true,
     val glassEnabled: Boolean = true,
     val glassIntensity: Float = 0.78f,
+    /** Off (default): back at the last tab/homepage backgrounds the task. On: second back press exits. */
+    val exitOnBackAtHomepage: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val tabLayout: TabLayoutMode = TabLayoutMode.STACK,
     val trackingProtection: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD,
@@ -151,6 +153,7 @@ class BrowserSettingsStore internal constructor(
         statusBarFollowsPage = prefs.getBoolean("statusbar_follows_page", true),
         glassEnabled = prefs.getBoolean("glass_enabled", true),
         glassIntensity = prefs.getFloat("glass_intensity", 0.78f),
+        exitOnBackAtHomepage = prefs.getBoolean("exit_on_back_at_homepage", false),
         themeMode = runCatching {
             ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM),
@@ -258,6 +261,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("statusbar_follows_page", next.statusBarFollowsPage)
             .putBoolean("glass_enabled", next.glassEnabled)
             .putFloat("glass_intensity", next.glassIntensity)
+            .putBoolean("exit_on_back_at_homepage", next.exitOnBackAtHomepage)
             .putString("theme_mode", next.themeMode.name)
             .putString("tab_layout", next.tabLayout.name)
             .putString("tracking_protection", next.trackingProtection.name)

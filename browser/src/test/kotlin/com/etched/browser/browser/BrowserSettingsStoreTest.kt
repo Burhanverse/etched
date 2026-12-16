@@ -82,6 +82,7 @@ class BrowserSettingsStoreTest {
             statusBarFollowsPage = false,
             glassEnabled = false,
             glassIntensity = 0.68f,
+            exitOnBackAtHomepage = true,
             themeMode = ThemeMode.DARK,
             tabLayout = TabLayoutMode.COVER_FLOW,
             trackingProtection = TrackingProtectionLevel.STRICT,

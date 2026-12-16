@@ -1018,6 +1018,13 @@ class MainActivity : ComponentActivity() {
                 onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
                 onRemoveClosedTab = { tabManager.removeClosedTab(it) },
                 onClearClosedTabs = { tabManager.clearClosedTabs() },
+                onMoveTaskToBack = { moveTaskToBack(true) },
+                onFinishActivity = { finish() },
+                onBackDecision = { decision ->
+                    recordDiag("back:$decision finishing=$isFinishing")
+                    android.util.Log.i("EtchedBack", "decision=$decision")
+                },
+                onShowSnackbar = { snackbarMessage = it },
                 onClearSearchHistory = {
                     BgExecutors.io.execute {
                         placesDb.clearSearchHistory()
@@ -1653,8 +1660,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Records exit/back diagnostics (no URLs) so unexpected closes are visible without a PC. */
+    private fun recordDiag(event: String) {
+        runCatching {
+            val prefs = getSharedPreferences("etched_diag", MODE_PRIVATE)
+            prefs.edit()
+                .putString("last_event", event)
+                .putLong("last_event_ms", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
+        recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         if (backdropSourceCreated) backdropSource.clear()
         captureCurrentThumbnail()
         engine.onActivityStop()

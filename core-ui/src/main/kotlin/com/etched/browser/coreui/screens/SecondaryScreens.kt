@@ -1073,7 +1073,10 @@ fun OnboardingScreen(
     var uBlockStatus by remember { mutableStateOf("Tap") }
     val scheme = MaterialTheme.colorScheme
 
-    BackHandler(enabled = step > 0) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.PAGE,
+        enabled = step > 0,
+    ) {
         step--
     }
 

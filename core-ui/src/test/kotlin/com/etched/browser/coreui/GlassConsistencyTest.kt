@@ -135,6 +135,16 @@ class GlassConsistencyTest {
     }
 
     @Test
+    fun `no raw BackHandler outside the central dispatcher`() {
+        // Every surface registers through RegisterBackHandler -> BackStack;
+        // the only raw BackHandler is the Shell root dispatcher.
+        val rawBack = Regex("""(?<![A-Za-z])BackHandler\(""")
+        scan(rawBack, "[RAW-BACK-HANDLER]", filter = { rel ->
+            !rel.endsWith("EtchedBrowserShell.kt")
+        })
+    }
+
+    @Test
     fun `overlay registry is complete and every source file exists`() {
         val root = repoRoot()
         val ids = OverlayRegistry.ALL.map { it.id }

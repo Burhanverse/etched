@@ -166,7 +166,9 @@ fun EtchedDialog(
         }
     }
 
-    BackHandler { onDismiss() }
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.POPUP,
+    ) { onDismiss() }
 
     CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
         Box(
@@ -333,7 +335,9 @@ fun EtchedSheet(
         }
     }
 
-    BackHandler { dismissAnimated() }
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.POPUP,
+    ) { dismissAnimated() }
 
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
@@ -489,7 +493,9 @@ fun EtchedAnchoredMenu(
     val depth = LocalOverlayStackDepth.current
     val backdrop = LocalOverlayBackdrop.current
 
-    BackHandler { onDismiss() }
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.POPUP,
+    ) { onDismiss() }
 
     CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
         Box(

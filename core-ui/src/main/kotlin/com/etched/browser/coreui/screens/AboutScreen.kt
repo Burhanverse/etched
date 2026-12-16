@@ -79,7 +79,10 @@ fun AboutScreen(
     var subPage by remember { mutableStateOf(AboutSubPage.MAIN) }
     var copiedReport by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = subPage != AboutSubPage.MAIN) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.PAGE,
+        enabled = subPage != AboutSubPage.MAIN,
+    ) {
         subPage = AboutSubPage.MAIN
     }
 

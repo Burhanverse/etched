@@ -254,13 +254,13 @@ fun CommandSheet(
         }
     }
 
-    BackHandler(enabled = true) {
-        if (drawer != SheetSubDrawer.MAIN) {
-            drawer = SheetSubDrawer.MAIN
-        } else if (showFindBar) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
+        if (showFindBar) {
             showFindBar = false
             findQuery = ""
             onClearFind()
+        } else if (drawer != SheetSubDrawer.MAIN) {
+            drawer = SheetSubDrawer.MAIN
         } else {
             dismissAnimated()
         }

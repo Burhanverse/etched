@@ -132,7 +132,10 @@ fun TabSwitcherScreen(
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
 
-    BackHandler(enabled = showRecentlyClosed || showArchive) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
+        enabled = showRecentlyClosed || showArchive,
+    ) {
         showRecentlyClosed = false
         showArchive = false
     }

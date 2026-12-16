@@ -64,7 +64,9 @@ fun LinkPeekSheet(
     onAddShortcutLink: ((String, String) -> Unit)? = null,
     peekContentSlot: @Composable () -> Unit,
 ) {
-    BackHandler(enabled = true, onBack = onDismiss)
+    com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
+        onDismiss()
+    }
 
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors

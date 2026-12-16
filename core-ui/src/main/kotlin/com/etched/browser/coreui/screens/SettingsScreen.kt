@@ -204,7 +204,10 @@ fun SettingsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var highlightedItemId by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = page != SettingsDestination.MAIN || searchQuery.isNotEmpty()) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.PAGE,
+        enabled = page != SettingsDestination.MAIN || searchQuery.isNotEmpty(),
+    ) {
         if (page != SettingsDestination.MAIN) {
             page = SettingsDestination.MAIN
             highlightedItemId = null
@@ -771,6 +774,16 @@ private fun AppearancePage(
                 ),
                 selected = settings.themeMode,
                 onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
+            )
+        }
+
+        EtchedSection(title = "Back Button", glassEnabled = glass) {
+            EtchedSwitchRow(
+                icon = SolarIcons.BACK,
+                title = "Exit on back at homepage",
+                summary = "Off: back at the last tab sends Etched to the background. On: press back again to exit.",
+                checked = settings.exitOnBackAtHomepage,
+                onCheckedChange = { v -> onUpdateSettings { it.copy(exitOnBackAtHomepage = v) } },
             )
         }
 

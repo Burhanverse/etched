@@ -85,7 +85,10 @@ fun ExtensionsScreen(
     val selectedExt = selectedExtensionId?.let { id -> userExtensions.firstOrNull { it.id == id } }
     val scheme = MaterialTheme.colorScheme
 
-    BackHandler(enabled = selectedExtensionId != null) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.PAGE,
+        enabled = selectedExtensionId != null,
+    ) {
         selectedExtensionId = null
     }
 
