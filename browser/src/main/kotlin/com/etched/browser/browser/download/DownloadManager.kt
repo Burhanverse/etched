@@ -102,11 +102,32 @@ class DownloadManager(
     private val mutableItems = HashMap<String, DownloadItem>()
     private val controls = ConcurrentHashMap<String, TransferControl>()
     private val jobs = ConcurrentHashMap<String, Job>()
+    // Concurrency slots: id -> generation that owns the slot (C3 limit checks
+    // this map; generation ownership prevents a dying worker's finally from
+    // releasing a slot its replacement already took).
+    private val transferSlots = ConcurrentHashMap<String, Long>()
     private val activeParts = ConcurrentHashMap<String, MutableList<PartRange>>()
     private val generations = DownloadGenerations()
     private val notificationQueue = DownloadNotificationQueue()
     private val globalLimiter = SpeedLimiter()
     private val hostLimiter = HostConnectionLimiter()
+    // Per-host fetch gate: at most this many simultaneous fetches (probe +
+    // parts, across all items of the host) enter the transport at once.
+    // Excess parts wait cancellably here instead of queueing invisibly
+    // inside Gecko's smaller per-host pool and timing out.
+    private val hostGates = ConcurrentHashMap<String, kotlinx.coroutines.sync.Semaphore>()
+
+    private fun connectionGateFor(host: String): ConnectionGate {
+        if (host.isBlank()) return ConnectionGate.Unbounded
+        val sem = hostGates.computeIfAbsent(host) {
+            kotlinx.coroutines.sync.Semaphore(PER_HOST_CONNECTION_LIMIT)
+        }
+        return ConnectionGate {
+            sem.acquire()
+            val release: () -> Unit = { runCatching { sem.release() } }
+            release
+        }
+    }
     private val stallMonitor = DownloadStallMonitor()
     private val samplers = ConcurrentHashMap<String, SpeedSampler>()
     private val lastCheckpointMs = ConcurrentHashMap<String, Long>()
@@ -164,6 +185,56 @@ class DownloadManager(
                 .forEach { item -> if (ResumeEligibility.canResume(item, sameProcess = false)) launchTransfer(item.id) }
             resumeWaiting()
             updateService()
+            // Periodic orphan reconciler while transfers are active: an item in
+            // an active phase without a live job is relaunched; jobs/controls
+            // without items (or for paused/terminal items) are cancelled.
+            scope.launch {
+                while (true) {
+                    delay(RECONCILE_INTERVAL_MS)
+                    if (activeCount() > 0) reconcile("periodic", relaunchMissing = true)
+                }
+            }
+        }
+    }
+
+    /** Called when the Downloads list opens: sync jobs/controls/notifications with items. */
+    fun onListOpened() {
+        reconcile("list-open", relaunchMissing = true)
+    }
+
+    /**
+     * Orphan guard: guarantees the invariant "an active item has exactly one
+     * live job; a paused/terminal/missing item has none". Never leaves a
+     * transfer running invisibly or an active item jobless.
+     */
+    fun reconcile(reason: String, relaunchMissing: Boolean) {
+        val snapshot = synchronized(itemsMutex) { mutableItems.values.toList() }
+        val liveIds = snapshot.mapTo(HashSet()) { it.id }
+        for (orphanId in jobs.keys.toList()) {
+            if (orphanId !in liveIds) {
+                android.util.Log.w(TAG, "reconcile($reason): orphan job id=$orphanId cancelled")
+                controls[orphanId]?.cancel()
+                jobs[orphanId]?.cancel()
+                jobs.remove(orphanId)
+                controls.remove(orphanId)
+                transferSlots.remove(orphanId)
+            }
+        }
+        for (item in snapshot) {
+            val jobActive = jobs[item.id]?.isActive == true
+            val wantsRun = item.status in DownloadStatus.ACTIVELY_WORKING
+            if (wantsRun && !jobActive) {
+                if (relaunchMissing) {
+                    android.util.Log.w(TAG, "reconcile($reason): active item without job id=${item.id} status=${item.status} relaunched")
+                    launchTransfer(item.id, caller = "reconcile", force = true)
+                }
+            } else if (!wantsRun && jobActive &&
+                (item.status == DownloadStatus.PAUSED || item.status in DownloadStatus.TERMINAL)
+            ) {
+                android.util.Log.w(TAG, "reconcile($reason): stray job for ${item.status} item id=${item.id} cancelled")
+                controls[item.id]?.cancel()
+                jobs[item.id]?.cancel()
+            }
         }
     }
 
@@ -297,6 +368,10 @@ class DownloadManager(
 
     fun resume(id: String) {
         val current = item(id) ?: return
+        if (current.status in DownloadStatus.RUNNING_OR_QUEUED) {
+            android.util.Log.d(TAG, "resume ignored (already active) id=$id status=${current.status}")
+            return
+        }
         if (current.status in DownloadStatus.TERMINAL && current.status != DownloadStatus.FAILED) return
         // DL-01: explicit user resume overrides the unmetered-only wait for this item.
         val resumed = DownloadLifecycle.userResume(current)
@@ -333,6 +408,8 @@ class DownloadManager(
     fun requeue(id: String) {
         val current = item(id) ?: return
         if (current.status == DownloadStatus.COMPLETE) return
+        controls[id]?.cancel()
+        jobs[id]?.cancel()
         cleanupPartial(current)
         activeParts.remove(id)
         val fresh = current.copy(
@@ -342,7 +419,7 @@ class DownloadManager(
         )
         update(fresh)
         checkpoint(fresh)
-        launchTransfer(id)
+        launchTransfer(id, caller = "requeue", force = true)
     }
 
     fun delete(id: String) {
@@ -497,12 +574,27 @@ class DownloadManager(
         pendingUris.computeIfAbsent(id) { ConcurrentHashMap.newKeySet() }.add(uri.toString())
     }
 
-    private fun launchTransfer(id: String) {
+    /**
+     * The ONLY entry point that starts a transfer worker. Single-flight per id:
+     * external callers are skipped while a job is already active; internal
+     * relaunches (force) first cancel the previous TransferControl — closing
+     * its HTTP bodies — so a superseded generation stops transferring instead
+     * of running invisibly alongside its replacement.
+     */
+    private fun launchTransfer(id: String, caller: String = "internal", force: Boolean = false) {
         val current = item(id) ?: return
+        val existing = jobs[id]
+        if (!force && existing != null && existing.isActive) {
+            android.util.Log.d(TAG, "launchTransfer skipped (already running) id=$id caller=$caller")
+            return
+        }
+        android.util.Log.d(TAG, "launchTransfer id=$id caller=$caller force=$force status=${current.status}")
+        controls[id]?.cancel()
         val generation = generations.next(id)
         val control = TransferControl()
         controls[id] = control
-        jobs[id]?.cancel()
+        transferSlots[id] = generation
+        existing?.cancel()
         jobs[id] = scope.launch {
             // DL-07: foreground service must come up when a transfer starts, not only
             // when one finishes (updateService was previously only called from finally).
@@ -527,13 +619,14 @@ class DownloadManager(
                         )
                         update(fresh)
                         checkpoint(fresh)
-                        launchTransfer(id)
+                        launchTransfer(id, caller = "validator-restart", force = true)
                     }
                 } else if (generations.isCurrent(id, generation)) {
                     failWithRetry(id, generation, t.toDownloadFailure(), t)
                 }
             } finally {
                 if (controls[id] === control) controls.remove(id)
+                if (transferSlots[id] == generation) transferSlots.remove(id)
                 updateService()
             }
         }
@@ -541,6 +634,10 @@ class DownloadManager(
 
     private suspend fun runTransfer(id: String, generation: Long, control: TransferControl) {
         val initial = item(id) ?: return
+        if (!generations.isCurrent(id, generation)) {
+            android.util.Log.d(TAG, "runTransfer dropped (stale generation) id=$id")
+            return
+        }
         ensureInitialized()
         globalLimiter.updateLimit(settingsProvider().globalSpeedLimitBytesPerSec)
 
@@ -574,7 +671,10 @@ class DownloadManager(
         }
 
         update(initial.copy(status = DownloadStatus.CONNECTING, generation = generation))
-        val engine = DownloadTransferEngine(transportProvider(), stallMonitor)
+        val engine = DownloadTransferEngine(
+            transportProvider(), stallMonitor,
+            connectionGate = connectionGateFor(initial.host),
+        )
         val host = initial.host
         if (!hostLimiter.tryAcquire(host)) {
             // Host saturated: wait briefly in QUEUED rather than failing, but
@@ -591,7 +691,7 @@ class DownloadManager(
             }
             update(initial.copy(status = DownloadStatus.QUEUED, generation = generation))
             delay(HOST_RETRY_DELAY_MS)
-            if (generations.isCurrent(id, generation)) launchTransfer(id)
+            if (generations.isCurrent(id, generation)) launchTransfer(id, caller = "host-wait", force = true)
             return
         }
         hostWaitAttempts.remove(id)
@@ -605,8 +705,8 @@ class DownloadManager(
             val resumable = ResumeEligibility.canResume(initial, sameProcess = true)
             val startOffset = if (resumable) initial.bytesDownloaded else 0L
             val probe = try {
-                kotlinx.coroutines.withTimeoutOrNull(20_000) {
-                    engine.probe(request.copy(headers = validatorHeaders(initial, resumable)))
+                kotlinx.coroutines.withTimeoutOrNull(PROBE_WAIT_TIMEOUT_MS) {
+                    engine.probe(request.copy(headers = validatorHeaders(initial, resumable)), control = control)
                 } ?: throw IllegalStateException("Timed out connecting to server")
             } catch (t: Throwable) {
                 if (DownloadLifecycle.shouldFallBackToSingle(true, initial.bytesDownloaded, resumable)) {
@@ -650,6 +750,10 @@ class DownloadManager(
                     update(renamed)
                     checkpoint(renamed)
                 }
+            }
+            if (!generations.isCurrent(id, generation)) {
+                android.util.Log.d(TAG, "runTransfer dropped after probe (stale generation) id=$id")
+                return
             }
             val manualParts = initial.multithreadingParts
             val parts = if (total > 0L) {
@@ -942,7 +1046,7 @@ class DownloadManager(
                     val still = item(id)
                     if (still != null && still.status == DownloadStatus.RETRYING) {
                         update(still.copy(retryDelaySec = 0L))
-                        launchTransfer(id)
+                        launchTransfer(id, caller = "retry-after", force = true)
                     }
                 }
             }
@@ -1047,6 +1151,10 @@ class DownloadManager(
         const val CHECKPOINT_INTERVAL_MS = 1_000L
         const val HOST_RETRY_DELAY_MS = 500L
         const val HOST_WAIT_MAX_ATTEMPTS = 12
+        const val RECONCILE_INTERVAL_MS = 15_000L
+        const val PER_HOST_CONNECTION_LIMIT = 6
+        const val PROBE_WAIT_TIMEOUT_MS = 60_000L
+        const val TAG = "etched.download"
     }
 }
 

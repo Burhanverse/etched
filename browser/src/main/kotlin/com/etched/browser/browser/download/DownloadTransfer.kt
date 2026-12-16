@@ -78,6 +78,15 @@ class TransferControl {
     }
 }
 
+/** Bounds concurrent fetches per host (the transport's own pool is smaller
+ * than our part count; queueing inside it times out invisibly). */
+fun interface ConnectionGate {
+    suspend fun acquire(): () -> Unit
+    companion object {
+        val Unbounded: ConnectionGate = ConnectionGate { { } }
+    }
+}
+
 /**
  * Single-stream + segmented transfer engine over a [DownloadTransport]
  * (GeckoWebExecutor in production). Range probe with `Accept-Encoding: identity`,
@@ -87,6 +96,7 @@ class TransferControl {
 class DownloadTransferEngine(
     private val transport: DownloadTransport,
     private val stallMonitor: DownloadStallMonitor = DownloadStallMonitor(),
+    private val connectionGate: ConnectionGate = ConnectionGate.Unbounded,
 ) {
     private val bufferSize = 64 * 1024
 
@@ -98,9 +108,17 @@ class DownloadTransferEngine(
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { transport.execute(request) }
             ?: throw IOException("fetch timed out after ${timeoutMs}ms")
 
-    suspend fun probe(base: DownloadRequest, timeoutMs: Long = PROBE_TIMEOUT_MS + 5_000L): ProbeResult = withContext(Dispatchers.IO) {
+    suspend fun probe(
+        base: DownloadRequest,
+        timeoutMs: Long = PROBE_TIMEOUT_MS + 5_000L,
+        control: TransferControl? = null,
+    ): ProbeResult = withContext(Dispatchers.IO) {
+        control?.checkActive()
         val request = base.copy(rangeStart = 0L, rangeEnd = 0L, readTimeoutMs = PROBE_TIMEOUT_MS)
+        val release = connectionGate.acquire()
+        try {
         val response = executeBounded(request, timeoutMs)
+        control?.register(response)
         response.use { resp ->
             val body = resp.body
             body?.skipBytesCapped(1L)
@@ -120,6 +138,9 @@ class DownloadTransferEngine(
                 contentDisposition = resp.header("Content-Disposition"),
                 contentType = resp.header("Content-Type")?.substringBefore(';')?.trim(),
             )
+        }
+        } finally {
+            release()
         }
     }
 
@@ -145,6 +166,8 @@ class DownloadTransferEngine(
         } else {
             request.copy(rangeStart = null, rangeEnd = null)
         }
+        val release = connectionGate.acquire()
+        try {
         val response = executeBounded(resumeRequest, FETCH_TIMEOUT_MS)
         control.register(response)
         try {
@@ -198,6 +221,9 @@ class DownloadTransferEngine(
             control.unregister(response)
             runCatching { response.close() }
         }
+        } finally {
+            release()
+        }
     }
 
     /**
@@ -236,7 +262,13 @@ class DownloadTransferEngine(
                     val partRequest = request.copy(
                         headers = headers, rangeStart = start, rangeEnd = requestedEnd,
                     )
-                    val response = executeBounded(partRequest, FETCH_TIMEOUT_MS)
+                    val release = connectionGate.acquire()
+                    val response = try {
+                        executeBounded(partRequest, FETCH_TIMEOUT_MS)
+                    } catch (t: Throwable) {
+                        release()
+                        throw t
+                    }
                     control.register(response)
                     try {
                         if (response.statusCode != 206) {
@@ -273,6 +305,7 @@ class DownloadTransferEngine(
                     } finally {
                         control.unregister(response)
                         runCatching { response.close() }
+                        release()
                     }
                 }
             } finally {
@@ -285,8 +318,8 @@ class DownloadTransferEngine(
                 try {
                     runPart(part)
                     synchronized(partsLock) {
-                        if (!control.isCancelled && failures.isEmpty()) {
-                            val victim = parts.filter { !it.complete && it !== part }
+                        if (!control.isCancelled && failures.isEmpty() && parts.size < MAX_PARTS) {
+                            val victim = parts.filter { !it.complete && it !== part && !it.active }
                                 .maxByOrNull { it.remaining }
                             if (victim != null) {
                                 val split = PartMap.splitInHalf(victim, minSplitBytes)
@@ -332,6 +365,7 @@ class DownloadTransferEngine(
         const val PROBE_TIMEOUT_MS = 15_000L
         const val FETCH_TIMEOUT_MS = 30_000L
         const val CHECK_INTERVAL_MS = 50L
+        const val MAX_PARTS = 16
     }
 }
 

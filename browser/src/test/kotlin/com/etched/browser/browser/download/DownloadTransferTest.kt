@@ -46,8 +46,12 @@ class DownloadTransferTest {
         private val ignoreRange: Boolean = false,
     ) : DownloadTransport {
         var lastRequest: DownloadRequest? = null
+        var requestCount = 0
+        var bytesServed = 0L
 
         override suspend fun execute(request: DownloadRequest): DownloadResponse {
+            requestCount++
+            bytesServed += (request.rangeEnd ?: (bytes.size - 1).toLong()) - (request.rangeStart ?: 0L) + 1
             lastRequest = request
             val start = request.rangeStart ?: 0L
             val end = request.rangeEnd ?: (bytes.size - 1).toLong()
@@ -110,6 +114,48 @@ class DownloadTransferTest {
         }
         assertArrayEquals(data, file.readBytes())
         assertTrue(parts.all { it.complete })
+    }
+
+    @Test fun segmentedNeverSplitsActiveParts() = runBlocking {
+        // Regression: split-on-demand used to split in-flight parts, duplicating
+        // in-flight ranges (~10% wasted bytes on a 300 MB download).
+        val transport = FakeTransport(data)
+        val engine = DownloadTransferEngine(transport)
+        val file = tempFolder.newFile("nosplit.bin")
+        preallocate(file, data.size.toLong())
+        val parts = PartMap.equal(data.size.toLong(), 4)
+        FilePartSink(file).use { sink ->
+            engine.downloadSegmented(
+                request(), sink, parts, data.size.toLong(), validator = "\"v1\"",
+                control = TransferControl(), minSplitBytes = 1_000L,
+            )
+        }
+        assertArrayEquals(data, file.readBytes())
+        // No range may be served twice: total served bytes == file size even
+        // though a not-yet-started part may have been split safely.
+        assertEquals(data.size.toLong(), transport.bytesServed)
+        assertTrue(parts.size <= DownloadTransferEngine.MAX_PARTS)
+    }
+
+    @Test fun cancelledControlStopsSegmentedDownload() = runBlocking {
+        val engine = DownloadTransferEngine(FakeTransport(data))
+        val file = tempFolder.newFile("cancelled.bin")
+        preallocate(file, data.size.toLong())
+        val parts = PartMap.equal(data.size.toLong(), 4)
+        val control = TransferControl()
+        var threw = false
+        try {
+            FilePartSink(file).use { sink ->
+                engine.downloadSegmented(
+                    request(), sink, parts, data.size.toLong(), validator = "\"v1\"",
+                    control = control, minSplitBytes = 10_000L,
+                    onProgress = { control.cancel() },
+                )
+            }
+        } catch (e: DownloadCancelledException) {
+            threw = true
+        }
+        assertTrue(threw)
     }
 
     @Test fun probeReportsRangesAndValidator() = runBlocking {
