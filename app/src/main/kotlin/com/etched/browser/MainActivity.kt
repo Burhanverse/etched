@@ -110,6 +110,67 @@ class MainActivity : ComponentActivity() {
 
     private val lastSnapshotSamples = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    /**
+     * Shared live backdrop pipeline for every glass surface (pill + overlays).
+     * Created lazily on first capture request; nothing runs before first frame.
+     */
+    private var backdropSourceCreated = false
+
+    private val backdropSource: com.etched.browser.coreui.theme.BackdropSource by lazy {
+        com.etched.browser.coreui.theme.BackdropSource(
+            capture = { region, maxDim ->
+                engine.backdropCapture?.captureRegion(region, maxDim)
+            },
+            batterySaver = {
+                runCatching {
+                    getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+                }.getOrDefault(false)
+            },
+        ).also { source ->
+            backdropSourceCreated = true
+            source.onPillResult = { ok ->
+                if (ok) {
+                    pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                } else if (pillGlassController.onCaptureFailed()) {
+                    mainHandler.postDelayed({
+                        backdropSource.requestPill(pillRegionPx(), force = true)
+                    }, 120L)
+                }
+                pillBackdropState = pillGlassController.state
+            }
+            source.onFullResult = { ok ->
+                if (ok) {
+                    overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                } else if (overlayGlassController.onCaptureFailed()) {
+                    mainHandler.postDelayed({
+                        backdropSource.requestFull(fullRegionPx(), force = true)
+                    }, 120L)
+                }
+                overlayBackdropState = overlayGlassController.state
+            }
+            source.onFullAverage = { overlayBackdropArgb = it }
+        }
+    }
+
+    private fun fullRegionPx(): com.etched.browser.engineapi.BackdropRegion {
+        val w = window.decorView.width.coerceAtLeast(1)
+        val h = window.decorView.height.coerceAtLeast(1)
+        return com.etched.browser.engineapi.BackdropRegion(0, 0, w, h)
+    }
+
+    private fun pillRegionPx(): com.etched.browser.engineapi.BackdropRegion {
+        val w = window.decorView.width.coerceAtLeast(1)
+        val h = window.decorView.height.coerceAtLeast(1)
+        val cropH = (h * 0.16f).toInt().coerceIn(1, h)
+        val isTopToolbar = settingsStore.state.value.toolbarPosition ==
+            com.etched.browser.browser.ToolbarPosition.TOP
+        return if (isTopToolbar) {
+            com.etched.browser.engineapi.BackdropRegion(0, 0, w, cropH)
+        } else {
+            com.etched.browser.engineapi.BackdropRegion(0, h - cropH, w, h)
+        }
+    }
+
     /** Created on first omnibox focus only; null until then (cold start untouched). */
     private var suggestionProvider: RemoteSuggestionProvider? = null
 
@@ -318,10 +379,14 @@ class MainActivity : ComponentActivity() {
             togglePlayAction = ACTION_PIP_TOGGLE_PLAY,
             nextTrackAction = ACTION_PIP_NEXT,
         )
-        engine.onViewportTouchUp = { schedulePillBackdropCapture(180L) }
+        engine.onViewportTouchUp = {
+            backdropSource.onScrollEvent()
+            backdropSource.requestPill(pillRegionPx(), force = false)
+        }
         engine.onActiveScrollChanged = { _, scrollY ->
             activeScrollY = scrollY
-            schedulePillBackdropCapture(150L)
+            backdropSource.onScrollEvent()
+            backdropSource.requestPill(pillRegionPx(), force = false)
         }
         MediaPlaybackService.ownerValidator = { captured ->
             val ms = engine.media.state.value
@@ -599,6 +664,18 @@ class MainActivity : ComponentActivity() {
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
+
+            // Live backdrop frames from the shared source feed the existing
+            // snapshot slots consumed by GlassSurface (pill + overlays).
+            val livePillBmp by backdropSource.pillBitmap.collectAsState()
+            LaunchedEffect(livePillBmp) { pillBackdropSnapshot = livePillBmp }
+            val liveFullBmp by backdropSource.fullBitmap.collectAsState()
+            LaunchedEffect(liveFullBmp) { overlaySnapshot = liveFullBmp }
+            LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying) {
+                backdropSource.setVideoPlaying(
+                    mediaState?.isActive == true && mediaState?.isPlaying == true,
+                )
+            }
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
             val isBookmarked = bookmarksState.any { it.url == currentState.url }
@@ -1349,55 +1426,17 @@ class MainActivity : ComponentActivity() {
                 pillBackdropState = pillGlassController.state
                 return@Runnable
             }
-            val seq = ++pillCaptureSeq
             pillGlassController.onCaptureRequested()
             pillBackdropState = pillGlassController.state
-            capturePillRegionWithRetry(seq)
+            // Scheduled captures (navigation, tab switch, reveal) are already
+            // debounced by the postDelayed above — always force the capture.
+            backdropSource.requestPill(pillRegionPx(), force = true)
         }
         pillCaptureRunnable = r
         mainHandler.postDelayed(r, delayMs)
     }
 
-    private fun capturePillRegionWithRetry(seq: Long) {
-        val isTopToolbar = settingsStore.state.value.toolbarPosition == com.etched.browser.browser.ToolbarPosition.TOP
-        engine.captureVisiblePixels { bmp ->
-            if (bmp == null) {
-                val shouldRetry = pillGlassController.onCaptureFailed()
-                pillBackdropState = pillGlassController.state
-                if (shouldRetry && seq == pillCaptureSeq) {
-                    window.decorView.post { capturePillRegionWithRetry(seq) }
-                }
-                return@captureVisiblePixels
-            }
-            BgExecutors.io.execute {
-                if (bmp.isRecycled) return@execute
-                val cropH = (bmp.height * 0.16f).toInt().coerceIn(1, bmp.height)
-                val cropY = if (isTopToolbar) 0 else (bmp.height - cropH).coerceAtLeast(0)
-                val cropped = Bitmap.createBitmap(bmp, 0, cropY, bmp.width, cropH)
-                bmp.recycle()
-                val dw = (cropped.width / 8).coerceAtLeast(1)
-                val dh = (cropped.height / 8).coerceAtLeast(1)
-                val downscaled = Bitmap.createScaledBitmap(cropped, dw, dh, true)
-                if (downscaled !== cropped) cropped.recycle()
-                runOnUiThread {
-                    if (seq == pillCaptureSeq) {
-                        val old = pillBackdropSnapshot
-                        pillBackdropSnapshot = downscaled
-                        pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                        pillBackdropState = pillGlassController.state
-                        if (old != null && old !== downscaled && !old.isRecycled) {
-                            mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
-                        }
-                    } else if (!downscaled.isRecycled) {
-                        downscaled.recycle()
-                    }
-                }
-            }
-        }
-    }
-
     private fun captureOverlayAndThumbnail() {
-        val seq = ++overlayCaptureSeq
         val activeUrl = tabManager.currentState()?.url
         if (activeUrl == "about:blank") {
             overlayGlassController.invalidate()
@@ -1406,98 +1445,42 @@ class MainActivity : ComponentActivity() {
             return
         }
         val id = tabManager.selectedTabId.value
-        val requestStartMs = SystemClock.uptimeMillis()
         overlayGlassController.onCaptureRequested()
         overlayBackdropState = overlayGlassController.state
-        captureOverlayPixelsWithRetry(seq, id, requestStartMs)
+        // Live backdrop via the shared source (region capture, downscaled).
+        backdropSource.requestFull(fullRegionPx(), force = true)
+        // Tab thumbnail still uses a full capturePixels readback (full-res copy).
+        captureThumbnailOnly(id)
     }
 
-    private fun captureOverlayPixelsWithRetry(seq: Long, tabId: String?, requestStartMs: Long) {
+    private fun captureThumbnailOnly(tabId: String?) {
         engine.captureVisiblePixels { bmp ->
-            if (bmp == null) {
-                val shouldRetry = overlayGlassController.onCaptureFailed()
-                overlayBackdropState = overlayGlassController.state
-                if (shouldRetry && seq == overlayCaptureSeq) {
-                    window.decorView.post { captureOverlayPixelsWithRetry(seq, tabId, requestStartMs) }
-                }
-                return@captureVisiblePixels
-            }
+            if (bmp == null) return@captureVisiblePixels
             BgExecutors.io.execute {
                 if (bmp.isRecycled) return@execute
-                // Copy full-resolution capture for the tab switcher BEFORE downscaling to 1/4 for blur.
-                val fullThumbCopy = if (tabId != null) {
+                val thumb = if (tabId != null) {
                     val spec = com.etched.browser.browser.ThumbnailStore.computePortraitDimensions(bmp.width, bmp.height)
                     val cropped = if (spec.cropHeight < bmp.height) {
                         Bitmap.createBitmap(bmp, 0, 0, bmp.width, spec.cropHeight)
                     } else {
                         bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
                     }
-                    if (cropped !== null && spec.targetWidth < cropped.width) {
-                        val scaled = Bitmap.createScaledBitmap(cropped, spec.targetWidth, spec.targetHeight, true)
-                        if (scaled !== cropped && !cropped.isRecycled) cropped.recycle()
-                        scaled
+                    val scaled = if (cropped !== null && spec.targetWidth < cropped.width) {
+                        Bitmap.createScaledBitmap(cropped, spec.targetWidth, spec.targetHeight, true)
+                            .also { if (it !== cropped && !cropped.isRecycled) cropped.recycle() }
                     } else {
                         cropped
                     }
+                    scaled
                 } else {
                     null
                 }
-                val dw = (bmp.width / 4).coerceAtLeast(1)
-                val dh = (bmp.height / 4).coerceAtLeast(1)
-                val downscaled = Bitmap.createScaledBitmap(bmp, dw, dh, true)
-                if (downscaled !== bmp) bmp.recycle()
-                if (tabId != null && fullThumbCopy != null && !fullThumbCopy.isRecycled) {
-                    tabManager.saveThumbnail(tabId, fullThumbCopy)
-                }
-                val avgArgb = sampleBottomHalfAverageArgb(downscaled)
-                if (SystemClock.uptimeMillis() - requestStartMs <= 1500L) {
-                    runOnUiThread {
-                        if (seq == overlayCaptureSeq) {
-                            val old = overlaySnapshot
-                            overlaySnapshot = downscaled
-                            overlayBackdropArgb = avgArgb
-                            overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                            overlayBackdropState = overlayGlassController.state
-                            if (old != null && old !== downscaled && !old.isRecycled) {
-                                mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
-                            }
-                        } else if (!downscaled.isRecycled) {
-                            downscaled.recycle()
-                        }
-                    }
-                } else if (!downscaled.isRecycled) {
-                    downscaled.recycle()
+                if (!bmp.isRecycled) bmp.recycle()
+                if (tabId != null && thumb != null && !thumb.isRecycled) {
+                    tabManager.saveThumbnail(tabId, thumb)
                 }
             }
         }
-    }
-
-    private fun sampleBottomHalfAverageArgb(bmp: Bitmap): Int? {
-        val startY = bmp.height / 2
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0L
-        val stepX = (bmp.width / 8).coerceAtLeast(1)
-        val stepY = ((bmp.height - startY) / 8).coerceAtLeast(1)
-        var y = startY
-        while (y < bmp.height) {
-            var x = 0
-            while (x < bmp.width) {
-                val px = bmp.getPixel(x, y)
-                rSum += (px ushr 16) and 0xFF
-                gSum += (px ushr 8) and 0xFF
-                bSum += px and 0xFF
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        if (count == 0L) return null
-        val r = (rSum / count).toInt().coerceIn(0, 255)
-        val g = (gSum / count).toInt().coerceIn(0, 255)
-        val b = (bSum / count).toInt().coerceIn(0, 255)
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun captureCurrentThumbnail() {
@@ -1672,6 +1655,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (backdropSourceCreated) backdropSource.clear()
         captureCurrentThumbnail()
         engine.onActivityStop()
         tabManager.finalizeAllPendingCloses()
@@ -1680,6 +1664,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+            backdropSourceCreated
+        ) {
+            backdropSource.clear()
+        }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             tabManager.finalizeAllPendingCloses()
         }

@@ -120,6 +120,21 @@ class GlassConsistencyTest {
     }
 
     @Test
+    fun `no ad-hoc backdrop capture outside the shared pipeline`() {
+        // PixelCopy lives only in GeckoBackdropCapture (engine-gecko);
+        // capturePixels only in GeckoEngine/GeckoBackdropCapture. All other
+        // surfaces consume BackdropSource bitmaps via GlassSurface params.
+        val pixelCopy = Regex("""PixelCopy""")
+        scan(pixelCopy, "[GLASS-ADHOC-CAPTURE]", filter = { rel ->
+            !rel.endsWith("GeckoBackdropCapture.kt")
+        })
+        val capturePixels = Regex("""capturePixels\(""")
+        scan(capturePixels, "[GLASS-ADHOC-CAPTURE]", filter = { rel ->
+            !rel.endsWith("GeckoEngine.kt") && !rel.endsWith("GeckoBackdropCapture.kt")
+        })
+    }
+
+    @Test
     fun `overlay registry is complete and every source file exists`() {
         val root = repoRoot()
         val ids = OverlayRegistry.ALL.map { it.id }

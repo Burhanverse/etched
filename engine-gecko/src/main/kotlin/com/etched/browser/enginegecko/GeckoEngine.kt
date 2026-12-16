@@ -144,6 +144,11 @@ class GeckoEngine(
         GeckoSuggestionTransport { runtime }
     }
 
+    /** Live backdrop region capture for glass surfaces; created lazily on first capture. */
+    override val backdropCapture: com.etched.browser.engineapi.BackdropCapture by lazy {
+        GeckoBackdropCapture { geckoView }
+    }
+
     private val activeInlineDrains: MutableSet<String> =
         ConcurrentHashMap.newKeySet<String>()
     private val downloadDrainExecutor = Executors.newCachedThreadPool { r ->

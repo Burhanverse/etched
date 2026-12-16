@@ -175,6 +175,14 @@ interface BrowserEngine {
     val suggestionTransport: SuggestionTransport?
         get() = null
 
+    /**
+     * Live region capture from the web surface for glass backdrops.
+     * Null on engines without support; callers fall back to snapshot capture.
+     * Must stay lazy — accessed only from the backdrop pipeline.
+     */
+    val backdropCapture: BackdropCapture?
+        get() = null
+
     fun setSelectedTabForPrompts(tabId: String) {}
 
     /** True when the main engine view is attached, measured (> 0x0), and has initial insets applied. */
