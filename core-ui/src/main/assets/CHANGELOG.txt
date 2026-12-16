@@ -1,21 +1,41 @@
 # Etched Changelog
 
 ## 0.3.0 (2026-12-15)
-- **Cover Flow & Grid Tab Switcher Redesign:** Full-bleed borderless preview cards (`1080px` portrait WebP thumbnails via `thumbs_v3`) with floating title/favicon headers in Cover Flow and frosted floating title + close pills in Grid.
-- **Native Markdown Changelog & Licenses:** About screens now render `CHANGELOG.txt` and `LICENSES.txt` natively as frosted glass cards with headings, bullets, inline code badges, and clickable links.
-- **Unified Glass Overlay Kit (`EtchedOverlayKit`):** Migrated all dialogs, anchored menus, snackbars, tooltips, choice sheets, extension install prompts, and 25 `GeckoSession.PromptDelegate` callbacks onto one zero-outline snapshot-blur pipeline.
-- **Etched XT & Mozilla AMO Support:** Added the `BuiltInExtensions` registry (`Etched Shield`, `Etched Media Bridge`), fixed private-browsing `onReady` restart loops (`ExtensionPrivateSyncGuard`), and enabled `addons.mozilla.org` (`Add to Firefox`) installs.
-- **Immersive Browsing & Unified `EtchedPageKit`:** Added scroll auto-hide pill (`Off` / `Pill only` / `Pill + system bars`), pull-to-refresh with GeckoView overscroll detection, double-buffered 1/8 cropped pill blur, non-wrapping directional pill tab swipes (swipe left past the end opens a new tab), centered onboarding, and unified non-browsing pages onto `EtchedPageKit`.
+
+### New
+- Install extensions directly from Firefox Add-ons.
+- Pull down on a page to reload.
+- Auto-hide the bottom bar while scrolling.
+
+### Improved
+- Redesigned cover-flow and grid tab switchers.
+- Sharper tab previews across the switcher.
+- Centered onboarding steps with clearer feature highlights.
+- Unified frosted glass dialogs, menus, and sheets.
+
+### Fixed
+- Swipe between tabs without unexpected wrapping.
+- Keep built-in extensions active in private tabs.
+- Prevent blur backgrounds from flashing stale pages.
 
 ## 0.2.0 (2026-12-14)
-- Redesigned Settings with a live Hero Preview, cross-page search, segmented chips, glass bottom-sheet pickers, and all sibling pages.
-- Rebuilt Command Sheet with 4x2 Solar BoldDuotone tile grid, copy-link header, and 64dp Solar Linear 6-button bottom dock.
-- Unified Material You dynamic color role table (`system_accent1..3` / `system_neutral1..2`) with live `uiMode` & wallpaper refresh and WCAG `ContrastTest`.
-- Added spring/drag Command Sheet motion, off-thread 1/4-scale `RenderEffect` snapshot blur, and zero-allocation draw paths.
-- Added detailed in-app About page with offline licenses, changelog, and privacy-safe debug info export.
+
+### New
+- Live appearance preview and searchable settings pages.
+- Command sheet grid with six quick actions.
+- Offline changelog and open-source licenses viewer.
+
+### Improved
+- Adaptive dynamic colors for light and dark themes.
+- Smoother frosted glass menus and sheet animations.
+- Privacy-safe device info copy in settings.
 
 ## 0.1.0 (2026-12-13)
-- Initial GeckoView 162 Lite (`arm64-v8a`) browser shell with 4-pill floating bottom bar.
-- Lazy tab restore, Tier 1 6-second Undo banner, Tier 2 closed-tab RingBuffer, and Idle Tab Archive.
-- WebExtensions support with one-tap uBlock Origin install, signed `.xpi` install, and extension popup sheet.
-- Tracking Protection (`Off` / `Standard` / `Strict`), HTTPS-Only mode, and Private Tabs (zero disk persistence).
+
+### New
+- Fast four-pill floating bottom navigation bar.
+- Undo recently closed tabs and archive idle ones.
+- One-tap content blocker setup and private tabs.
+- Tracking protection levels and HTTPS-only browsing mode.
+
+[Full commit history](https://github.com/Burhanverse/etched/commits)

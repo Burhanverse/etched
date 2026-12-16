@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+msg_file="${1:-}"
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+
+cleaned=$(grep -v '^#' "$msg_file" || true)
+subject=$(printf '%s\n' "$cleaned" | sed -n '/[^[:space:]]/{p;q;}')
+
+[ -n "$subject" ] || {
+    printf 'REJECTED: empty commit message\n' >&2
+    exit 1
+}
+
+# Allow merge and revert commits.
+case "$subject" in
+    Merge\ *|Revert\ *|revert:\ *)
+        exit 0
+        ;;
+esac
+
+# Validate format: type(scope): lowercase summary, under 72 chars.
+if [ "${#subject}" -ge 72 ]; then
+    printf 'REJECTED: commit subject must be under 72 characters (%s chars)\n' "${#subject}" >&2
+    exit 1
+fi
+
+if ! printf '%s\n' "$subject" | grep -qE '^(feat|fix|perf|refactor|style|build|chore)(\([a-z0-9._-]+\))?: [a-z0-9]'; then
+    printf 'REJECTED: commit subject must match "type(scope): lowercase summary" (types: feat, fix, perf, refactor, style, build, chore)\n' >&2
+    exit 1
+fi
+
+# Reject restricted paths or non-public terms in commit messages.
+forbidden='(\.internal/|docs/|scripts/|\.agent/|AGENTS\.md|CLAUDE\.md|GEMINI\.md|FEATURES\.md|ROADMAP\.md|STRUCTURE\.md|manual-test|api-notes|-audit\.md|-bugs\.md|test[[:space:]]+matri(x|ces)|adb[[:space:]]+dump|antigravity|claude|copilot|chatgpt|subagent)'
+if printf '%s\n' "$cleaned" | grep -qiE "$forbidden"; then
+    printf 'REJECTED: commit message mentions restricted path or non-public term\n' >&2
+    exit 1
+fi
+
+exit 0

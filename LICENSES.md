@@ -2,6 +2,7 @@
 
 ## Etched
 - **License:** GNU General Public License v3.0 only (`GPL-3.0-only`). See [LICENSE](LICENSE).
+- **Source:** https://github.com/Burhanverse/etched
 
 ## Mozilla GeckoView
 - **Artifact:** `org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261204170453` (Lite / Stable, `https://maven.mozilla.org/maven2/`)
@@ -11,14 +12,17 @@
 ## Haze (Frosted Glass for Compose)
 - **Artifacts:** `dev.chrisbanes.haze:haze`, `dev.chrisbanes.haze:haze-materials`
 - **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/chrisbanes/haze
 
 ## AndroidX / Material Design 3 Expressive
-- **Artifacts:** `androidx.compose.material3:material3`, `androidx.graphics:graphics-shapes`, `androidx.activity:activity-compose`
+- **Artifacts:** `androidx.compose.*`, `androidx.compose.material3:material3`, `androidx.graphics:graphics-shapes`, `androidx.activity:activity-compose`, `androidx.annotation:annotation`, `androidx.core:core`
 - **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://developer.android.com/jetpack/androidx
 
 ## Kotlin & Kotlinx Coroutines
-- **Artifacts:** `org.jetbrains.kotlin.*`, `org.jetbrains.kotlinx:kotlinx-coroutines-android`
+- **Artifacts:** `org.jetbrains.kotlin.*`, `org.jetbrains.kotlinx:kotlinx-coroutines-core`, `org.jetbrains.kotlinx:kotlinx-coroutines-android`
 - **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/Kotlin/kotlinx.coroutines
 
 ## Solar Icon Set (`BoldDuotone`, `Outline`, `Broken`, `Linear`)
 - **Source:** 480 Design / `https://github.com/saoudi-h/solar-icons`

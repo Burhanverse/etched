@@ -1,0 +1,5 @@
+- Install extensions directly from Firefox Add-ons.
+- Pull down on a page to reload and auto-hide the bottom bar on scroll.
+- Redesigned cover-flow and grid tab switchers with sharper previews.
+- Unified frosted glass dialogs, menus, and sheets.
+- Fixed tab-swipe wrapping and stale blur backgrounds.

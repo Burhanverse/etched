@@ -74,4 +74,91 @@ class FeatureRegistryTest {
             )
         }
     }
+
+    @Test
+    fun licensesCoverAllDeclaredDependenciesAndAdaptedSources() {
+        val repoRoot = listOf(File(".."), File(".")).first { File(it, "settings.gradle.kts").exists() }
+        val licensesMdFile = File(repoRoot, "LICENSES.md")
+        val licensesTxtFile = File(repoRoot, "core-ui/src/main/assets/LICENSES.txt")
+        assertTrue("Missing LICENSES.md", licensesMdFile.isFile)
+        assertTrue("Missing core-ui/src/main/assets/LICENSES.txt", licensesTxtFile.isFile)
+
+        val mdText = licensesMdFile.readText(Charsets.UTF_8)
+        val txtText = licensesTxtFile.readText(Charsets.UTF_8)
+
+        fun verifySections(label: String, content: String) {
+            var secName: String? = null
+            val body = StringBuilder()
+            fun flush() {
+                val name = secName ?: return
+                val secText = body.toString()
+                assertTrue(
+                    "$label section '$name' missing license",
+                    Regex("License", RegexOption.IGNORE_CASE).containsMatchIn(secText),
+                )
+                assertTrue(
+                    "$label section '$name' missing URL",
+                    Regex("""https?://|\(LICENSE\)""").containsMatchIn(secText),
+                )
+            }
+            for (line in content.lines()) {
+                if (line.startsWith("## ")) {
+                    flush()
+                    secName = line.removePrefix("## ").trim()
+                    body.clear()
+                } else if (secName != null) {
+                    body.appendLine(line)
+                }
+            }
+            flush()
+        }
+
+        verifySections("LICENSES.md", mdText)
+        verifySections("LICENSES.txt", txtText)
+
+        val modules = listOf("app", "browser", "core-ui", "engine-api", "engine-gecko")
+        val coordRegex = Regex("""(?:implementation|api)\(\s*(?:platform\()?"([^":]+:[^":]+)(?::[^"]+)?"\s*\)?""")
+        val declaredDeps = mutableSetOf<String>()
+        for (mod in modules) {
+            val buildFile = File(repoRoot, "$mod/build.gradle.kts")
+            if (!buildFile.isFile) continue
+            for (line in buildFile.readLines(Charsets.UTF_8)) {
+                if (line.trimStart().startsWith("testImplementation")) continue
+                coordRegex.findAll(line).forEach { match ->
+                    declaredDeps += match.groupValues[1]
+                }
+            }
+        }
+        assertTrue("Expected declared dependencies across modules", declaredDeps.isNotEmpty())
+        for (dep in declaredDeps) {
+            val group = dep.substringBefore(':')
+            val needle = if (dep.startsWith("androidx.compose.")) "androidx.compose.*" else dep
+            assertTrue(
+                "LICENSES.md missing dependency '$dep'",
+                mdText.contains(needle) || mdText.contains(group),
+            )
+            assertTrue(
+                "LICENSES.txt missing dependency '$dep'",
+                txtText.contains(needle) || txtText.contains(group),
+            )
+        }
+
+        val adaptedRegex = Regex("""Adapted from\s+([A-Za-z0-9_.-]+)""")
+        val adaptedProjects = mutableSetOf<String>()
+        for (mod in modules) {
+            val srcMain = File(repoRoot, "$mod/src/main")
+            if (!srcMain.exists()) continue
+            srcMain.walkTopDown()
+                .filter { it.isFile && it.extension in setOf("kt", "java", "js") }
+                .forEach { file ->
+                    adaptedRegex.findAll(file.readText(Charsets.UTF_8)).forEach { match ->
+                        adaptedProjects += match.groupValues[1]
+                    }
+                }
+        }
+        for (proj in adaptedProjects) {
+            assertTrue("LICENSES.md missing adapted project '$proj'", mdText.contains(proj))
+            assertTrue("LICENSES.txt missing adapted project '$proj'", txtText.contains(proj))
+        }
+    }
 }
