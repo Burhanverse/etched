@@ -1324,6 +1324,9 @@ class MainActivity : ComponentActivity() {
             onDownloadCompleted = { item ->
                 runOnUiThread { downloadCompleteItem = item }
             },
+            onAlreadyDownloading = { name ->
+                runOnUiThread { snackbarMessage = "Already downloading $name" }
+            },
         )
         downloadManagerInstance = manager
         DownloadHub.manager = manager

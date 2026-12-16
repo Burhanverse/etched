@@ -178,6 +178,76 @@ object DownloadPrivacyPolicy {
 
 enum class DuplicateAction { OPEN_EXISTING, DOWNLOAD_AGAIN, CANCEL }
 
+/**
+ * Same-source policy (Chrome-like): while a download of the same normalized
+ * URL (same private session) is queued/running, a second user action must
+ * not start another transfer. After completion the filename duplicate
+ * prompt applies instead.
+ */
+object ActiveDownloadPolicy {
+
+    val ACTIVE_STATUSES: Set<DownloadStatus> = setOf(
+        DownloadStatus.QUEUED, DownloadStatus.CONNECTING, DownloadStatus.DOWNLOADING,
+        DownloadStatus.RETRYING, DownloadStatus.FINALIZING,
+    )
+
+    fun normalizeUrl(url: String): String {
+        val noFragment = url.substringBefore('#')
+        val schemeEnd = noFragment.indexOf("://")
+        if (schemeEnd < 0) return noFragment
+        val scheme = noFragment.substring(0, schemeEnd).lowercase()
+        val rest = noFragment.substring(schemeEnd + 3)
+        val tailStart = rest.indexOfFirst { it == '/' || it == '?' }
+        val authority = if (tailStart < 0) rest else rest.substring(0, tailStart)
+        val tail = if (tailStart < 0) "" else rest.substring(tailStart)
+        return "$scheme://${authority.lowercase()}$tail"
+    }
+
+    fun activeKey(url: String, isPrivate: Boolean): String =
+        (if (isPrivate) "p|" else "n|") + normalizeUrl(url)
+
+    fun findActive(
+        items: Collection<DownloadItem>,
+        url: String,
+        isPrivate: Boolean,
+    ): DownloadItem? {
+        val key = activeKey(url, isPrivate)
+        return items.firstOrNull {
+            it.status in ACTIVE_STATUSES && activeKey(it.url, it.isPrivate) == key
+        }
+    }
+}
+
+/**
+ * Intercept-level idempotency: the same response delivered twice within
+ * [windowMs] (redirect hops, reload, session re-attach, concurrent drains
+ * before the first item exists) is consumed once. Once the matching item
+ * COMPLETES, [allowIfCompleted] reopens the gate so the normal
+ * duplicate-file prompt decides instead of a silent drop.
+ */
+class InterceptTokenSet(
+    private val windowMs: Long = DEFAULT_WINDOW_MS,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private val seen = ConcurrentHashMap<String, Long>()
+
+    fun tryConsume(key: String, allowIfCompleted: () -> Boolean): Boolean {
+        val now = clock()
+        // Prune expired entries opportunistically (map stays tiny).
+        seen.entries.removeAll { now - it.value >= windowMs }
+        val prev = seen[key]
+        if (prev != null && now - prev < windowMs && !allowIfCompleted()) return false
+        seen[key] = now
+        return true
+    }
+
+    fun reset() = seen.clear()
+
+    companion object {
+        const val DEFAULT_WINDOW_MS = 10_000L
+    }
+}
+
 object DuplicatePolicy {
     /** Exact-name match among finished files in the same destination folder (case-insensitive). */
     fun findDuplicate(filename: String, existingNames: Collection<String>): String? =

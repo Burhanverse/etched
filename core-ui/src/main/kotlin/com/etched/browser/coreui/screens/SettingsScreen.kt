@@ -1635,6 +1635,7 @@ private fun DownloadsSettingsPage(
     var showSpeedPicker by remember { mutableStateOf(false) }
     var showRetryPicker by remember { mutableStateOf(false) }
     var showPartsPicker by remember { mutableStateOf(false) }
+    var showConcurrentPicker by remember { mutableStateOf(false) }
 
     EtchedPage(title = "Downloads", glassEnabled = glass, onBack = onBack) {
         EtchedCard(glassEnabled = glass) {
@@ -1675,6 +1676,13 @@ private fun DownloadsSettingsPage(
                 summary = "${settings.downloadMaxRetries} automatic retries",
                 showChevron = true,
                 onClick = { showRetryPicker = true },
+            )
+            EtchedRow(
+                icon = SolarIcons.DOWNLOAD,
+                title = "Simultaneous downloads",
+                summary = "${settings.maxConcurrentDownloads} at a time",
+                showChevron = true,
+                onClick = { showConcurrentPicker = true },
             )
             EtchedRow(
                 icon = SolarIcons.DOWNLOAD,
@@ -1730,6 +1738,21 @@ private fun DownloadsSettingsPage(
             glassEnabled = glass,
             onSelect = { v -> onUpdateSettings { it.copy(downloadMaxRetries = v) } },
             onDismiss = { showRetryPicker = false },
+        )
+    }
+    if (showConcurrentPicker) {
+        EtchedPickerSheet(
+            title = "Simultaneous downloads",
+            options = listOf(
+                1 to "1 download",
+                2 to "2 downloads",
+                3 to "3 downloads",
+                5 to "5 downloads",
+            ),
+            selected = settings.maxConcurrentDownloads,
+            glassEnabled = glass,
+            onSelect = { v -> onUpdateSettings { it.copy(maxConcurrentDownloads = v) } },
+            onDismiss = { showConcurrentPicker = false },
         )
     }
     if (showPartsPicker) {

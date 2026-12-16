@@ -98,6 +98,7 @@ class BrowserSettingsStoreTest {
             downloadUnmeteredOnly = true,
             downloadGlobalSpeedLimitBytesPerSec = 1024L * 1024L,
             downloadMaxRetries = 3,
+            maxConcurrentDownloads = 5,
             downloadManualParts = 4,
             searchEngineId = "custom",
             searchSuggestionsEnabled = false,

@@ -301,6 +301,44 @@ class DownloadPureLogicTest {
         assertEquals(DownloadStatus.COMPLETE, state[0].status)
     }
 
+    @Test fun activeDownloadPolicyMatchesNormalizedUrlAndSession() {
+        val running = item(id = "a", status = DownloadStatus.DOWNLOADING)
+        val items = listOf(running)
+        // Same URL (scheme/host case + fragment differ) in same session -> active hit.
+        assertEquals(
+            "a",
+            ActiveDownloadPolicy.findActive(items, "HTTPS://EXAMPLE.org/file.bin#frag", false)?.id,
+        )
+        // Different private session -> no hit.
+        assertEquals(null, ActiveDownloadPolicy.findActive(items, "https://example.org/file.bin", true))
+        // Different path -> no hit.
+        assertEquals(null, ActiveDownloadPolicy.findActive(items, "https://example.org/other.bin", false))
+        // Terminal statuses are not active.
+        val done = item(id = "b", status = DownloadStatus.COMPLETE)
+        assertEquals(null, ActiveDownloadPolicy.findActive(listOf(done), "https://example.org/file.bin", false))
+        val paused = item(id = "c", status = DownloadStatus.PAUSED)
+        assertEquals(null, ActiveDownloadPolicy.findActive(listOf(paused), "https://example.org/file.bin", false))
+        val queued = item(id = "d", status = DownloadStatus.QUEUED)
+        assertEquals("d", ActiveDownloadPolicy.findActive(listOf(queued), "https://example.org/file.bin", false)?.id)
+    }
+
+    @Test fun interceptTokenSuppressesSecondDeliveryWithinWindow() {
+        var now = 100_000L
+        val tokens = InterceptTokenSet(windowMs = 10_000L, clock = { now })
+        assertTrue(tokens.tryConsume("k") { false })
+        // Immediate redelivery suppressed (and does not extend the window).
+        assertFalse(tokens.tryConsume("k") { false })
+        now += 5_000L
+        assertFalse(tokens.tryConsume("k") { false })
+        // Completed item reopens the gate (duplicate-file prompt decides).
+        assertTrue(tokens.tryConsume("k") { true })
+        // After the window, a fresh delivery consumes again.
+        now += 11_000L
+        assertTrue(tokens.tryConsume("k") { false })
+        // Different key unaffected.
+        assertTrue(tokens.tryConsume("other") { false })
+    }
+
     @Test fun duplicatePolicyMatchesCaseInsensitive() {
         assertEquals("FILE.ZIP", DuplicatePolicy.findDuplicate("file.zip", listOf("FILE.ZIP", "other.txt")))
         assertNull(DuplicatePolicy.findDuplicate("missing.zip", listOf("other.txt")))

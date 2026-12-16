@@ -81,6 +81,8 @@ data class BrowserSettings(
     val downloadMaxRetries: Int = 5,
     /** Native engine: segmented download parts (0 = auto). */
     val downloadManualParts: Int = 0,
+    /** Max simultaneous transfers; the rest wait QUEUED (Chrome-like). */
+    val maxConcurrentDownloads: Int = 3,
     val searchEngineId: String = "ddg",
     val searchSuggestionsEnabled: Boolean = true,
     /** Live remote suggestions from the default engine (regular tabs). */
@@ -188,6 +190,7 @@ class BrowserSettingsStore internal constructor(
         downloadGlobalSpeedLimitBytesPerSec = prefs.getLong("download_speed_limit", 0L),
         downloadMaxRetries = prefs.getInt("download_max_retries", 5),
         downloadManualParts = prefs.getInt("download_manual_parts", 0),
+        maxConcurrentDownloads = prefs.getInt("max_concurrent_downloads", 3),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
         searchSuggestionsEnabled = prefs.getBoolean("search_suggestions", true),
         remoteSuggestionsEnabled = prefs.getBoolean("remote_suggestions", true),
@@ -278,6 +281,7 @@ class BrowserSettingsStore internal constructor(
             .putLong("download_speed_limit", next.downloadGlobalSpeedLimitBytesPerSec)
             .putInt("download_max_retries", next.downloadMaxRetries)
             .putInt("download_manual_parts", next.downloadManualParts)
+            .putInt("max_concurrent_downloads", next.maxConcurrentDownloads)
             .putString("search_engine", next.searchEngineId)
             .putBoolean("search_suggestions", next.searchSuggestionsEnabled)
             .putBoolean("remote_suggestions", next.remoteSuggestionsEnabled)

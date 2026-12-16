@@ -105,6 +105,7 @@ fun DownloadConfirmSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     var name by remember(request.requestId) { mutableStateOf(request.filename) }
+    var tapped by remember(request.requestId) { mutableStateOf(false) }
     EtchedSheet(
         title = "Download file?",
         subtitle = listOfNotNull(
@@ -141,7 +142,11 @@ fun DownloadConfirmSheet(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) { Text("Cancel") }
             Button(
-                onClick = { onConfirm(name) },
+                enabled = !tapped,
+                onClick = {
+                    tapped = true
+                    onConfirm(name)
+                },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
                 SolarIcon(SolarIcons.DOWNLOAD, contentDescription = null, modifier = Modifier.size(18.dp))

@@ -39,6 +39,7 @@ data class DownloadManagerSettings(
     val globalSpeedLimitBytesPerSec: Long = 0L,
     val maxRetries: Int = 5,
     val manualParts: Int = 0, // 0 = auto
+    val maxConcurrent: Int = 3,
 ) {
     val needsConfirm: Boolean get() = askEachTime || !autoStart
 }
@@ -96,6 +97,7 @@ class DownloadManager(
     private val networkProvider: () -> NetworkState = { NetworkState() },
     private val onExtensionInstall: (String) -> Unit = {},
     private val onDownloadCompleted: (DownloadItem) -> Unit = {},
+    private val onAlreadyDownloading: (String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val itemsMutex = Any()
@@ -109,6 +111,8 @@ class DownloadManager(
     private val activeParts = ConcurrentHashMap<String, MutableList<PartRange>>()
     private val generations = DownloadGenerations()
     private val notificationQueue = DownloadNotificationQueue()
+    private val interceptTokens = InterceptTokenSet()
+    private val confirmLock = Any()
     private val globalLimiter = SpeedLimiter()
     private val hostLimiter = HostConnectionLimiter()
     // Per-host fetch gate: at most this many simultaneous fetches (probe +
@@ -220,6 +224,7 @@ class DownloadManager(
                 transferSlots.remove(orphanId)
             }
         }
+        promoteQueued()
         for (item in snapshot) {
             val jobActive = jobs[item.id]?.isActive == true
             val wantsRun = item.status in DownloadStatus.ACTIVELY_WORKING
@@ -258,6 +263,24 @@ class DownloadManager(
                 return
             }
             else -> Unit
+        }
+        // Intercept idempotency: a second delivery of the same response
+        // within the window (redirect hop, reload, concurrent drains) is
+        // dropped unless its item already completed (dup prompt decides).
+        val tokenKey = request.tabId + "|" +
+            ActiveDownloadPolicy.activeKey(request.url, request.isPrivate) + "|" + request.filename
+        val tokenAllowed = interceptTokens.tryConsume(tokenKey) {
+            synchronized(itemsMutex) { mutableItems.values }
+                .any {
+                    ActiveDownloadPolicy.activeKey(it.url, it.isPrivate) ==
+                        ActiveDownloadPolicy.activeKey(request.url, request.isPrivate) &&
+                        it.status == DownloadStatus.COMPLETE
+                }
+        }
+        if (!tokenAllowed) {
+            android.util.Log.d(TAG, "duplicate intercept delivery ignored url=${request.url} tab=${request.tabId}")
+            deleteDrained(request)
+            return
         }
         // Duplicate check first (same destination/display name).
         val filename = resolveFilename(request)
@@ -306,16 +329,24 @@ class DownloadManager(
     }
 
     fun confirmPending(filenameOverride: String? = null) {
-        val request = _pendingConfirm.value ?: return
-        _pendingConfirm.value = null
+        // One-shot: the pending request is consumed atomically so a double
+        // tap (or a re-entrant composition) can never start two downloads.
+        val request = synchronized(confirmLock) {
+            val r = _pendingConfirm.value
+            _pendingConfirm.value = null
+            r
+        } ?: return
         val name = DownloadFilenameResolver.sanitize(filenameOverride ?: request.filename)
         val deduped = DownloadFilenameResolver.deduplicate(name, storage.existingDisplayNames())
         startFromRequest(request, deduped)
     }
 
     fun cancelPending() {
-        val request = _pendingConfirm.value ?: return
-        _pendingConfirm.value = null
+        val request = synchronized(confirmLock) {
+            val r = _pendingConfirm.value
+            _pendingConfirm.value = null
+            r
+        } ?: return
         deleteDrained(request)
     }
 
@@ -531,6 +562,16 @@ class DownloadManager(
     // ---- Transfer execution ----
 
     private fun startFromRequest(request: ExternalDownloadRequest, filename: String) {
+        val active = ActiveDownloadPolicy.findActive(
+            synchronized(itemsMutex) { mutableItems.values.toList() },
+            request.url, request.isPrivate,
+        )
+        if (active != null) {
+            android.util.Log.d(TAG, "already downloading (same source) id=${active.id} url=${request.url}")
+            deleteDrained(request)
+            onAlreadyDownloading(filename)
+            return
+        }
         val now = System.currentTimeMillis()
         val host = runCatching { Uri.parse(request.url).host }.getOrNull().orEmpty()
         val item = DownloadItem(
@@ -581,11 +622,33 @@ class DownloadManager(
      * its HTTP bodies — so a superseded generation stops transferring instead
      * of running invisibly alongside its replacement.
      */
+    /**Admits QUEUED items (oldest first) while concurrency slots are free. */
+    private fun promoteQueued() {
+        resumeWaiting()
+        val limit = settingsProvider().maxConcurrent.coerceAtLeast(1)
+        if (transferSlots.size >= limit) return
+        val queued = synchronized(itemsMutex) { mutableItems.values.toList() }
+            .filter { it.status == DownloadStatus.QUEUED }
+            .sortedBy { it.createdAt }
+        for (queuedItem in queued) {
+            if (transferSlots.size >= limit) break
+            if (jobs[queuedItem.id]?.isActive == true) continue
+            launchTransfer(queuedItem.id, caller = "promote")
+        }
+    }
+
     private fun launchTransfer(id: String, caller: String = "internal", force: Boolean = false) {
         val current = item(id) ?: return
         val existing = jobs[id]
         if (!force && existing != null && existing.isActive) {
             android.util.Log.d(TAG, "launchTransfer skipped (already running) id=$id caller=$caller")
+            return
+        }
+        // Global concurrency limit: excess items stay QUEUED until a slot
+        // frees (promoteQueued runs from worker finally / reconcile).
+        val limit = settingsProvider().maxConcurrent.coerceAtLeast(1)
+        if (!transferSlots.containsKey(id) && transferSlots.size >= limit) {
+            android.util.Log.d(TAG, "queued (concurrency limit $limit) id=$id caller=$caller")
             return
         }
         android.util.Log.d(TAG, "launchTransfer id=$id caller=$caller force=$force status=${current.status}")
@@ -627,6 +690,7 @@ class DownloadManager(
             } finally {
                 if (controls[id] === control) controls.remove(id)
                 if (transferSlots[id] == generation) transferSlots.remove(id)
+                promoteQueued()
                 updateService()
             }
         }
@@ -1173,4 +1237,5 @@ fun BrowserSettings.toDownloadManagerSettings(): DownloadManagerSettings = Downl
     globalSpeedLimitBytesPerSec = downloadGlobalSpeedLimitBytesPerSec,
     maxRetries = downloadMaxRetries,
     manualParts = downloadManualParts,
+    maxConcurrent = maxConcurrentDownloads,
 )
