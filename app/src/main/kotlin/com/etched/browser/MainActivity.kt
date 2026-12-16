@@ -780,6 +780,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
+                onRemoveClosedTab = { tabManager.removeClosedTab(it) },
+                onClearClosedTabs = { tabManager.clearClosedTabs() },
                 onClearSearchHistory = {
                     BgExecutors.io.execute {
                         placesDb.clearSearchHistory()

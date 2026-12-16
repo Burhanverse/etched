@@ -288,6 +288,18 @@ class TabManager(
         }
     }
 
+    /** Removes one entry from the closed ring buffer (homepage Recently closed). */
+    fun removeClosedTab(closedId: String) {
+        _closedTabs.value = _closedTabs.value.filterNot { it.record.id == closedId }
+        persistClosedAsync()
+    }
+
+    /** Clears the whole closed ring buffer. */
+    fun clearClosedTabs() {
+        _closedTabs.value = emptyList()
+        persistClosedAsync()
+    }
+
     fun finalizeAllPendingCloses() {
         val keys = pendingCloses.keys.toList()
         for (k in keys) finalizeClose(k)

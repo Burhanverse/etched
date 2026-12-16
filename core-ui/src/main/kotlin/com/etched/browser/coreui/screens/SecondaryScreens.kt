@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedBadgeRole
 import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.EtchedFrostedSection
+import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.EtchedNavRow
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedChipTone
@@ -86,6 +88,7 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.PermissionRadarEvent
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
@@ -102,6 +105,15 @@ fun StartPage(
     shortcuts: List<com.etched.browser.engineapi.ShortcutRecord> = emptyList(),
     shortcutsRows: Int = 2,
     fillMostVisited: Boolean = false,
+    showShortcutsSection: Boolean = true,
+    showRecentClosedSection: Boolean = true,
+    shortcutsFirst: Boolean = true,
+    recentClosedCount: Int = 3,
+    thumbnailFor: (String) -> android.graphics.Bitmap? = { null },
+    onRemoveClosed: (String) -> Unit = {},
+    onClearClosed: () -> Unit = {},
+    homepageSettings: BrowserSettings? = null,
+    onUpdateHomepageSettings: ((BrowserSettings) -> BrowserSettings) -> Unit = {},
     pickerTabs: List<TabRecord> = emptyList(),
     faviconFor: (String) -> android.graphics.Bitmap? = { null },
     onAddShortcut: (String, String) -> Unit = { _, _ -> },
@@ -134,9 +146,11 @@ fun StartPage(
     val showAddTile = !isPrivate && displayShortcuts.size < capacity
     var showAddSheet by remember { mutableStateOf(false) }
     var editingShortcut by remember { mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null) }
-    val recentClosed = remember(closedTabs) {
-        closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }.take(3)
+    val recentClosed = remember(closedTabs, recentClosedCount) {
+        closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }
+            .take(recentClosedCount.coerceIn(1, 8))
     }
+    var showCustomizeSheet by remember { mutableStateOf(false) }
     val greeting = remember {
         when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -236,7 +250,7 @@ fun StartPage(
                 }
             }
 
-            if (!isPrivate && (displayShortcuts.isNotEmpty() || showAddTile)) {
+            val shortcutsSection: @Composable () -> Unit = {
                 Spacer(Modifier.height(28.dp))
                 Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Shortcuts") }
                 Spacer(Modifier.height(8.dp))
@@ -293,24 +307,116 @@ fun StartPage(
                     }
                 }
             }
-
-            if (!isPrivate && recentClosed.isNotEmpty()) {
+            val recentSection: @Composable () -> Unit = {
                 Spacer(Modifier.height(16.dp))
-                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Recently closed") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { EtchedSectionLabel("Recently closed") }
+                    TextButton(onClick = onClearClosed) {
+                        Text("Clear", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 EtchedFrostedSection {
                     recentClosed.forEachIndexed { i, closed ->
-                        EtchedNavRow(
-                            SolarIcons.UNDO,
-                            EtchedBadgeRole.PRIMARY,
-                            closed.record.title.ifBlank { UrlParser.displayHost(closed.record.url) },
-                            UrlParser.displayHost(closed.record.url),
+                        val closedId = closed.record.id
+                        val thumb = thumbnailFor(closedId)
+                        EtchedFrostedCard(
                             hazeState = hazeState,
                             glassEnabled = glassEnabled,
                             position = segmentPositionFor(i, recentClosed.size),
-                        ) { onReopenClosed(closed.record.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .etchedCombinedClickable(
+                                        shape = RoundedCornerShape(16.dp),
+                                        onClickLabel = "Restore ${closed.record.title}",
+                                        onLongClickLabel = "Remove from recently closed",
+                                        onLongClick = { onRemoveClosed(closedId) },
+                                        onClick = { onReopenClosed(closedId) },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 44.dp, height = 32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (thumb != null && !thumb.isRecycled) {
+                                        Image(
+                                            bitmap = thumb.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        SolarIcon(
+                                            SolarIcons.UNDO,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        closed.record.title.ifBlank { UrlParser.displayHost(closed.record.url) },
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        UrlParser.displayHost(closed.record.url),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .etchedClickable(CircleShape, onClickLabel = "Remove") {
+                                            onRemoveClosed(closedId)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SolarIcon(
+                                        SolarIcons.OUTLINE_CLOSE,
+                                        "Remove",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            }
+            val sectionEnter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 6 }
+            val sectionExit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 6 }
+            if (shortcutsFirst) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showShortcutsSection && !isPrivate && (displayShortcuts.isNotEmpty() || showAddTile),
+                    enter = sectionEnter, exit = sectionExit,
+                ) { shortcutsSection() }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showRecentClosedSection && recentClosed.isNotEmpty(),
+                    enter = sectionEnter, exit = sectionExit,
+                ) { recentSection() }
+            } else {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showRecentClosedSection && recentClosed.isNotEmpty(),
+                    enter = sectionEnter, exit = sectionExit,
+                ) { recentSection() }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showShortcutsSection && !isPrivate && (displayShortcuts.isNotEmpty() || showAddTile),
+                    enter = sectionEnter, exit = sectionExit,
+                ) { shortcutsSection() }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -339,6 +445,46 @@ fun StartPage(
                     )
                 }
             }
+
+            if (!isPrivate && homepageSettings != null) {
+                Spacer(Modifier.height(14.dp))
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    shape = CircleShape,
+                    blurRadius = 32.dp,
+                    modifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
+                        showCustomizeSheet = true
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SolarIcon(
+                            SolarIcons.TUNING,
+                            null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Customize",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showCustomizeSheet && homepageSettings != null) {
+            HomepageCustomizeSheet(
+                settings = homepageSettings,
+                onUpdateSettings = onUpdateHomepageSettings,
+                onClearClosed = onClearClosed,
+                onDismiss = { showCustomizeSheet = false },
+            )
         }
         val activeTarget = shortcutMenuTarget
         val activeRecord = sortedShortcuts.firstOrNull { it.id == activeTarget }
@@ -665,6 +811,84 @@ private fun ShortcutEditorSheet(
                     valid(pickerTabs.filter { !it.isPrivate }.take(5).map { it.title to it.url }),
                 ) { t, u -> title = t; url = u }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomepageCustomizeSheet(
+    settings: BrowserSettings,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearClosed: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    com.etched.browser.coreui.overlays.EtchedSheet(
+        title = "Customize homepage",
+        onDismiss = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            EtchedSwitchRow(
+                icon = SolarIcons.ADD,
+                title = "Shortcuts",
+                summary = if (settings.homepageShortcutsEnabled) "Your saved sites" else "Section hidden",
+                checked = settings.homepageShortcutsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "Recently closed",
+                summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
+                checked = settings.homepageRecentClosedEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageRecentClosedEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "Fill with most visited",
+                summary = if (settings.homepageFillMostVisited) "Empty slots show top sites" else "Only your shortcuts",
+                checked = settings.homepageFillMostVisited,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageFillMostVisited = it) } },
+            )
+            Text(
+                "Shortcut rows",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            EtchedSegmented(
+                options = listOf(1 to "1 row", 2 to "2 rows", 3 to "3 rows"),
+                selected = settings.homepageShortcutsRows,
+                enabled = settings.homepageShortcutsEnabled,
+                onSelect = { rows -> onUpdateSettings { it.copy(homepageShortcutsRows = rows) } },
+            )
+            Text(
+                "Section order",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            EtchedSegmented(
+                options = listOf(true to "Shortcuts first", false to "Recently closed first"),
+                selected = settings.homepageShortcutsFirst,
+                onSelect = { first -> onUpdateSettings { it.copy(homepageShortcutsFirst = first) } },
+            )
+            Text(
+                "Recently closed shown",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            EtchedSegmented(
+                options = listOf(3 to "3", 5 to "5", 8 to "8"),
+                selected = settings.homepageRecentClosedCount,
+                enabled = settings.homepageRecentClosedEnabled,
+                onSelect = { count -> onUpdateSettings { it.copy(homepageRecentClosedCount = count) } },
+            )
+            EtchedRow(
+                icon = SolarIcons.OUTLINE_TRASH,
+                title = "Clear recently closed",
+                summary = "Removes all closed-tab entries",
+                onClick = {
+                    onClearClosed()
+                    onDismiss()
+                },
+            )
         }
     }
 }

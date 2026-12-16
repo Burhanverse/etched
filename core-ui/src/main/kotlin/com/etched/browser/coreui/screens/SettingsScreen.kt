@@ -95,6 +95,7 @@ enum class SettingsDestination {
     PRIVACY,
     TABS,
     SEARCH,
+    HOMEPAGE,
     EXTENSIONS,
     ETCHED_XT,
     DOWNLOADS,
@@ -139,6 +140,9 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("search_engine", "Default Search Engine", "duckduckgo google brave startpage kagi ecosia", SettingsDestination.SEARCH, "Search", { s, _ -> SearchEngine.resolve(s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate).name }),
     SearchableSetting("search_suggestions", "Search Suggestions", "autocomplete omnibox", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.searchSuggestionsEnabled) "On" else "Off" }),
     SearchableSetting("custom_engine", "Custom Search Engine", "url template", SettingsDestination.SEARCH, "Search", { s, _ -> if (s.customSearchUrlTemplate.contains("{q}")) s.customSearchName.ifBlank { "Configured" } else "Not set" }),
+    SearchableSetting("homepage_shortcuts", "Homepage Shortcuts", "home start page tiles sites", SettingsDestination.HOMEPAGE, "Homepage", { s, _ -> if (s.homepageShortcutsEnabled) "${s.homepageShortcutsRows} rows" else "Off" }),
+    SearchableSetting("homepage_recent", "Recently Closed on Homepage", "home reopen closed tabs restore", SettingsDestination.HOMEPAGE, "Homepage", { s, _ -> if (s.homepageRecentClosedEnabled) "${s.homepageRecentClosedCount} shown" else "Off" }),
+    SearchableSetting("homepage_fill", "Fill Shortcuts with Most Visited", "home top sites frecency fill empty slots", SettingsDestination.HOMEPAGE, "Homepage", { s, _ -> if (s.homepageFillMostVisited) "On" else "Off" }),
     SearchableSetting("extensions", "Installed Extensions", "ublock xpi addons", SettingsDestination.EXTENSIONS, "Extensions", { _, extCount -> "$extCount installed" }),
     SearchableSetting("etched_xt", "Etched XT", "built-in bundled extensions shield media pip xt", SettingsDestination.ETCHED_XT, "Etched XT", { _, _ -> "${BuiltInExtensions.ALL.size} built-in" }),
     SearchableSetting("downloads_loc", "Download Location", "folder storage", SettingsDestination.DOWNLOADS, "Downloads", { s, _ -> s.downloadLocation }),
@@ -185,6 +189,7 @@ fun SettingsScreen(
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
+    onClearClosedTabs: () -> Unit = {},
     onClearSearchHistory: () -> Unit = {},
     onOpenClearData: () -> Unit = {},
     onImportBookmarks: () -> Unit = {},
@@ -242,6 +247,12 @@ fun SettingsScreen(
             highlightedItemId = highlightedItemId,
             onUpdateSettings = onUpdateSettings,
             onOpenArchive = onOpenArchive,
+            onBack = { page = SettingsDestination.MAIN },
+        )
+        SettingsDestination.HOMEPAGE -> HomepageSettingsPage(
+            settings = settings,
+            onUpdateSettings = onUpdateSettings,
+            onClearClosedTabs = onClearClosedTabs,
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.SEARCH -> SearchPage(
@@ -415,6 +426,14 @@ private fun SettingsMainPage(
                 Triple(SolarIcons.SHIELD, "Privacy", privacySummary) to SettingsDestination.PRIVACY,
                 Triple(SolarIcons.TABS, "Tabs & startup", tabsSummary) to SettingsDestination.TABS,
                 Triple(SolarIcons.SEARCH, "Search", searchSummary) to SettingsDestination.SEARCH,
+                Triple(
+                    SolarIcons.GLOBE,
+                    "Homepage",
+                    listOfNotNull(
+                        if (settings.homepageShortcutsEnabled) "Shortcuts" else null,
+                        if (settings.homepageRecentClosedEnabled) "Recently closed" else null,
+                    ).joinToString(" · ").ifBlank { "Sections hidden" },
+                ) to SettingsDestination.HOMEPAGE,
                 Triple(SolarIcons.EXTENSIONS, "Extensions", extSummary) to SettingsDestination.EXTENSIONS,
                 Triple(SolarIcons.DOWNLOAD, "Downloads", downloadsSummary) to SettingsDestination.DOWNLOADS,
                 Triple(SolarIcons.LOCK, "Site settings", siteSummary) to SettingsDestination.SITE_SETTINGS,
@@ -1134,6 +1153,90 @@ private fun TabsStartupPage(
             onSelect = { sec -> onUpdateSettings { it.copy(undoCloseWindowSeconds = sec) } },
             onDismiss = { showUndoWindowPicker = false },
         )
+    }
+}
+
+@Composable
+private fun HomepageSettingsPage(
+    settings: BrowserSettings,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearClosedTabs: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val glass = settings.glassEnabled
+    EtchedPage(title = "Homepage", glassEnabled = glass, onBack = onBack) {
+        EtchedCard(glassEnabled = glass) {
+            EtchedSwitchRow(
+                icon = SolarIcons.ADD,
+                title = "Shortcuts",
+                summary = if (settings.homepageShortcutsEnabled) "Your saved sites section" else "Section hidden",
+                checked = settings.homepageShortcutsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "Recently closed",
+                summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
+                checked = settings.homepageRecentClosedEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageRecentClosedEnabled = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "Fill with most visited",
+                summary = if (settings.homepageFillMostVisited) "Empty slots show top sites" else "Only your shortcuts",
+                checked = settings.homepageFillMostVisited,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageFillMostVisited = it) } },
+            )
+        }
+
+        EtchedSection(title = "Layout", glassEnabled = glass) {
+            Text(
+                "Shortcut rows",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            EtchedSegmented(
+                options = listOf(1 to "1 row", 2 to "2 rows", 3 to "3 rows"),
+                selected = settings.homepageShortcutsRows,
+                enabled = settings.homepageShortcutsEnabled,
+                onSelect = { rows -> onUpdateSettings { it.copy(homepageShortcutsRows = rows) } },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Section order",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            EtchedSegmented(
+                options = listOf(true to "Shortcuts first", false to "Recently closed first"),
+                selected = settings.homepageShortcutsFirst,
+                onSelect = { first -> onUpdateSettings { it.copy(homepageShortcutsFirst = first) } },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Recently closed shown",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            EtchedSegmented(
+                options = listOf(3 to "3", 5 to "5", 8 to "8"),
+                selected = settings.homepageRecentClosedCount,
+                enabled = settings.homepageRecentClosedEnabled,
+                onSelect = { count -> onUpdateSettings { it.copy(homepageRecentClosedCount = count) } },
+            )
+        }
+
+        EtchedCard(glassEnabled = glass) {
+            EtchedRow(
+                icon = SolarIcons.OUTLINE_TRASH,
+                title = "Clear recently closed",
+                summary = "Removes all closed-tab entries",
+                onClick = onClearClosedTabs,
+            )
+        }
     }
 }
 

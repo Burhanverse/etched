@@ -90,6 +90,13 @@ data class BrowserSettings(
     /** Custom-engine suggestions URL template with {searchTerms}; empty = local-only. */
     val customSuggestUrlTemplate: String = "",
     val archiveAfterHours: Int = 24,
+    /** Homepage sections (both default on; defaults reproduce the legacy layout). */
+    val homepageShortcutsEnabled: Boolean = true,
+    val homepageRecentClosedEnabled: Boolean = true,
+    val homepageShortcutsRows: Int = 2,
+    val homepageFillMostVisited: Boolean = false,
+    val homepageShortcutsFirst: Boolean = true,
+    val homepageRecentClosedCount: Int = 3,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     /** Safe-area mode (default): web content starts below the status bar/cutout. */
     val edgeToEdgeWebsites: Boolean = false,
@@ -184,6 +191,12 @@ class BrowserSettingsStore internal constructor(
         customSearchUrlTemplate = prefs.getString("custom_search_tpl", "") ?: "",
         customSuggestUrlTemplate = prefs.getString("custom_suggest_tpl", "") ?: "",
         archiveAfterHours = prefs.getInt("archive_hours", 24),
+        homepageShortcutsEnabled = prefs.getBoolean("homepage_shortcuts", true),
+        homepageRecentClosedEnabled = prefs.getBoolean("homepage_recent_closed", true),
+        homepageShortcutsRows = prefs.getInt("homepage_shortcuts_rows", 2).coerceIn(1, 3),
+        homepageFillMostVisited = prefs.getBoolean("homepage_fill_visited", false),
+        homepageShortcutsFirst = prefs.getBoolean("homepage_shortcuts_first", true),
+        homepageRecentClosedCount = prefs.getInt("homepage_recent_count", 3).coerceIn(1, 8),
         toolbarPosition = runCatching {
             ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
         }.getOrDefault(ToolbarPosition.BOTTOM),
@@ -254,6 +267,12 @@ class BrowserSettingsStore internal constructor(
             .putString("custom_search_tpl", next.customSearchUrlTemplate)
             .putString("custom_suggest_tpl", next.customSuggestUrlTemplate)
             .putInt("archive_hours", next.archiveAfterHours)
+            .putBoolean("homepage_shortcuts", next.homepageShortcutsEnabled)
+            .putBoolean("homepage_recent_closed", next.homepageRecentClosedEnabled)
+            .putInt("homepage_shortcuts_rows", next.homepageShortcutsRows.coerceIn(1, 3))
+            .putBoolean("homepage_fill_visited", next.homepageFillMostVisited)
+            .putBoolean("homepage_shortcuts_first", next.homepageShortcutsFirst)
+            .putInt("homepage_recent_count", next.homepageRecentClosedCount.coerceIn(1, 8))
             .putString("toolbar_pos", next.toolbarPosition.name)
             .putBoolean("edge_to_edge_sites", next.edgeToEdgeWebsites)
             .putString(

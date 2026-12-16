@@ -23,6 +23,7 @@ object PageRegistry {
         RegisteredPage("settings_privacy", "Privacy & security", SolarIcons.SHIELD, "SettingsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_tabs", "Tabs & startup", SolarIcons.TABS, "SettingsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_search", "Search", SolarIcons.SEARCH, "SettingsScreen.kt", migratedToEtchedPage = true),
+        RegisteredPage("settings_homepage", "Homepage", SolarIcons.GLOBE, "SettingsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_extensions", "Extensions", SolarIcons.EXTENSIONS, "SettingsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_etched_xt", "Etched XT", SolarIcons.SHIELD, "EtchedXtScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_downloads", "Downloads", SolarIcons.DOWNLOAD, "SettingsScreen.kt", migratedToEtchedPage = true),
