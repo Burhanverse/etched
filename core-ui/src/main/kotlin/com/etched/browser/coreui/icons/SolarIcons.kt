@@ -60,6 +60,7 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     OUTLINE_TABS(R.drawable.ic_solar_outline_tabs),
     OUTLINE_MENU_VERTICAL(R.drawable.ic_solar_outline_menu_vertical),
     OUTLINE_SEARCH(R.drawable.ic_solar_outline_search),
+    OUTLINE_CHEVRON_DOWN(R.drawable.ic_solar_outline_chevron_down),
     OUTLINE_CLOSE(R.drawable.ic_solar_outline_close),
     OUTLINE_PIN(R.drawable.ic_solar_outline_pin),
     OUTLINE_TRASH(R.drawable.ic_solar_outline_trash),

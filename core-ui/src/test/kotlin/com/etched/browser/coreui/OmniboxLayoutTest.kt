@@ -16,7 +16,9 @@ class OmniboxLayoutTest {
         assertEquals(56.dp, OmniboxLayout.FIELD_HEIGHT)
         assertEquals(OmniboxLayout.FIELD_HEIGHT, OmniboxLayout.HEADER_HEIGHT)
         assertEquals(OmniboxLayout.FIELD_HEIGHT, OmniboxLayout.CLOSE_DIAMETER)
-        assertEquals(OmniboxLayout.FIELD_HEIGHT - 16.dp, OmniboxLayout.CHIP_HEIGHT)
+        assertEquals(OmniboxLayout.FIELD_HEIGHT - 8.dp, OmniboxLayout.CHIP_HEIGHT)
+        // Chip is a tappable control: at least the 48dp minimum touch target.
+        assertTrue(OmniboxLayout.CHIP_HEIGHT >= 48.dp)
     }
 
     @Test

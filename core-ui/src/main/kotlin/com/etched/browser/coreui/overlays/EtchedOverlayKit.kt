@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
@@ -463,6 +465,14 @@ data class EtchedMenuOption(
     val label: String,
     val icon: SolarIcons? = null,
     val isDestructive: Boolean = false,
+    /** Shows a Solar check trailing the label and marks the row selected for TalkBack. */
+    val selected: Boolean = false,
+    /** Letter tile shown instead of [icon] (e.g. custom search engine fallback). */
+    val leadingLetter: String? = null,
+    /** Optional trailing control (e.g. "Set default"); consumes its own taps. */
+    val trailing: (@Composable () -> Unit)? = null,
+    val onLongClickLabel: String? = null,
+    val onLongClick: (() -> Unit)? = null,
     val onClick: () -> Unit,
 )
 
@@ -472,6 +482,7 @@ fun EtchedAnchoredMenu(
     items: List<EtchedMenuOption>,
     alignment: Alignment = Alignment.TopEnd,
     onDismiss: () -> Unit,
+    topPadding: androidx.compose.ui.unit.Dp = 56.dp,
 ) {
     if (!expanded) return
     val scheme = MaterialTheme.colorScheme
@@ -508,28 +519,63 @@ fun EtchedAnchoredMenu(
                 modifier = Modifier
                     .align(alignment)
                     .statusBarsPadding()
-                    .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = topPadding, start = 16.dp, end = 16.dp)
                     .widthIn(min = 210.dp, max = 280.dp),
             ) {
-                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                ) {
                     items.forEach { item ->
+                        val rowClickModifier = if (item.onLongClick != null) {
+                            Modifier.etchedCombinedClickable(
+                                shape = RoundedCornerShape(14.dp),
+                                onClickLabel = item.label,
+                                onLongClickLabel = item.onLongClickLabel,
+                                onLongClick = item.onLongClick,
+                                onClick = {
+                                    onDismiss()
+                                    item.onClick()
+                                },
+                            )
+                        } else {
+                            Modifier.etchedClickable(
+                                shape = RoundedCornerShape(14.dp),
+                                onClickLabel = item.label,
+                                onClick = {
+                                    onDismiss()
+                                    item.onClick()
+                                },
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .etchedClickable(
-                                    shape = RoundedCornerShape(14.dp),
-                                    onClickLabel = item.label,
-                                    onClick = {
-                                        onDismiss()
-                                        item.onClick()
-                                    },
-                                )
+                                .then(rowClickModifier)
+                                .semantics { selected = item.selected }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (item.icon != null) {
+                            if (item.leadingLetter != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(scheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = item.leadingLetter.take(1).uppercase(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = scheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                    )
+                                }
+                            } else if (item.icon != null) {
                                 SolarIcon(
                                     icon = item.icon,
                                     contentDescription = null,
@@ -543,7 +589,17 @@ fun EtchedAnchoredMenu(
                                 color = if (item.isDestructive) scheme.error else scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            item.trailing?.invoke()
+                            if (item.selected) {
+                                SolarIcon(
+                                    icon = SolarIcons.CHECK,
+                                    contentDescription = "Selected",
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

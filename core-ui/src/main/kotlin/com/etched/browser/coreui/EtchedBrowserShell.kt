@@ -281,6 +281,8 @@ fun EtchedBrowserShell(
     /** Lazily creates the remote suggestion provider on first omnibox focus. */
     suggestionProviderFactory: (() -> com.etched.browser.engineapi.SearchSuggestionProvider?)? = null,
     onClearSearchHistory: () -> Unit = {},
+    /** Persists an engine as default from the omnibox chip switcher. */
+    onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetExtensionEnabled: (String, Boolean) -> Unit,
@@ -1396,6 +1398,13 @@ fun EtchedBrowserShell(
                     onSwitchTab = {
                         overlay = EtchedOverlay.NONE
                         onSelectTab(it)
+                    },
+                    availableEngines = SearchEngine.BUILT_IN +
+                        if (resolvedSearchEngine.id == "custom") listOf(resolvedSearchEngine) else emptyList(),
+                    onSetAsDefaultEngine = onSetDefaultSearchEngine,
+                    onManageEngines = {
+                        settingsPageOverride = SettingsDestination.SEARCH
+                        overlay = EtchedOverlay.SETTINGS
                     },
                 )
             }

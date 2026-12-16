@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,12 +68,17 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.EngineOverrideState
 import com.etched.browser.engineapi.Frecency
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.InlineAutocomplete
 import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.SearchEngineKeywords
 import com.etched.browser.engineapi.SearchSuggestionProvider
+import com.etched.browser.engineapi.UrlParser
 import com.etched.browser.engineapi.SuggestionKind
 import com.etched.browser.engineapi.SuggestionMerger
 import com.etched.browser.engineapi.SuggestionPrivacy
@@ -94,7 +101,8 @@ object OmniboxLayout {
     val FIELD_HEIGHT = 56.dp
     val HEADER_HEIGHT = FIELD_HEIGHT
     val CLOSE_DIAMETER = FIELD_HEIGHT
-    val CHIP_HEIGHT = 40.dp
+    /** 48dp = FIELD_HEIGHT − 8; also the chip's minimum touch target. */
+    val CHIP_HEIGHT = 48.dp
     val CONTENT_INSET = 16.dp
     val TRAILING_INSET = 8.dp
     val ICON_BOX = 24.dp
@@ -126,6 +134,11 @@ fun OmniboxOverlay(
     onDeleteHistorySuggestion: (String) -> Unit = {},
     onSwitchTab: (String) -> Unit = {},
     acceptLanguage: String? = null,
+    /** Engines offered by the chip switcher; chip is inert with a single engine. */
+    availableEngines: List<SearchEngine> = SearchEngine.BUILT_IN,
+    /** Persists [engine] as the default (Settings > Search > Default Search Engine). */
+    onSetAsDefaultEngine: (SearchEngine) -> Unit = {},
+    onManageEngines: () -> Unit = {},
 ) {
     val hazeState = rememberHazeState()
     val haptic = LocalHapticFeedback.current
@@ -141,6 +154,29 @@ fun OmniboxOverlay(
     var remoteSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var remoteQuery by remember { mutableStateOf("") }
     var dismissedCompletion by remember { mutableStateOf<String?>(null) }
+    // One-off engine override for this editor session only; recomposition-scoped
+    // state dies with the overlay, so closing the editor reverts to the default.
+    val engineOverride = remember { EngineOverrideState() }
+    var overrideTick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION") overrideTick
+    val effectiveEngine = engineOverride.effective(searchEngine)
+    var showEngineMenu by remember { mutableStateOf(false) }
+    val chipTappable = availableEngines.size > 1
+
+    fun submitText(raw: String) {
+        if (engineOverride.override == null) {
+            onSubmit(raw)
+        } else {
+            val target = UrlParser.parseOrSearch(raw, effectiveEngine)
+            if (com.etched.browser.coreui.BuildConfig.DEBUG) {
+                android.util.Log.d(
+                    "etched.omnibox",
+                    "submit engine=${effectiveEngine.id} host=${UrlParser.displayHost(target)}",
+                )
+            }
+            onSubmit(target)
+        }
+    }
     val effectiveSettings = remember(suggestionSettings, suggestionsEnabled) {
         suggestionSettings.copy(
             remoteEnabled = suggestionSettings.remoteEnabled && suggestionsEnabled,
@@ -166,7 +202,7 @@ fun OmniboxOverlay(
 
     // Debounced remote fetch: cancelled on every keystroke (effect restart),
     // generation-guarded against stale results, waits for IME composition to settle.
-    LaunchedEffect(field.text) {
+    LaunchedEffect(field.text, effectiveEngine.id) {
         val generation = gate.next()
         val query = field.text.trim()
         if (query.isEmpty() || provider == null) {
@@ -199,7 +235,7 @@ fun OmniboxOverlay(
         }
         val results = provider.suggestions(
             query = settledQuery,
-            engine = searchEngine,
+            engine = effectiveEngine,
             acceptLanguage = language,
             isPrivateTab = isPrivateTab,
             settings = effectiveSettings,
@@ -214,7 +250,7 @@ fun OmniboxOverlay(
     val rows = remember(
         typedText, remoteSuggestions, remoteQuery,
         historySuggestions, bookmarks, openTabs, currentTabId,
-        effectiveSettings, searchEngine.name, isPrivateTab,
+        effectiveSettings, effectiveEngine.name, isPrivateTab,
     ) {
         SuggestionMerger.build(
             input = typedText,
@@ -223,7 +259,7 @@ fun OmniboxOverlay(
             bookmarks = bookmarks,
             openTabs = openTabs,
             currentTabId = currentTabId,
-            searchEngineName = searchEngine.name,
+            searchEngineName = effectiveEngine.name,
             settings = effectiveSettings,
             nowMs = System.currentTimeMillis(),
         )
@@ -254,6 +290,22 @@ fun OmniboxOverlay(
             }
         }
         val collapsedAtEnd = newValue.selection.collapsed && newValue.selection.start == typed.length
+        if (collapsedAtEnd) {
+            // Quick keyword: "<keyword> " / "@name " at the start selects that
+            // engine for this search and strips the prefix from the field.
+            val parsed = SearchEngineKeywords.parsePrefix(typed, availableEngines)
+            if (parsed != null) {
+                val tokenEnd = parsed.prefixLength - 1
+                val justTypedSpace = baseText == typed.substring(0, tokenEnd) || baseText.isEmpty()
+                if (justTypedSpace && parsed.engine.id != effectiveEngine.id) {
+                    engineOverride.select(parsed.engine)
+                    overrideTick++
+                    dismissedCompletion = null
+                    field = TextFieldValue(parsed.remainder, TextRange(parsed.remainder.length))
+                    return
+                }
+            }
+        }
         if (collapsedAtEnd && effectiveSettings.inlineAutocompleteEnabled) {
             val completion = InlineAutocomplete.completion(typed, completionHosts, enabled = true)
             if (completion != null && completion != dismissedCompletion) {
@@ -291,12 +343,23 @@ fun OmniboxOverlay(
                     glassEnabled = glassEnabled,
                     shape = CircleShape,
                     blurRadius = 36.dp,
+                    innerModifier = if (chipTappable) {
+                        Modifier.etchedCombinedClickable(
+                            shape = CircleShape,
+                            onClickLabel = "Search engine: ${effectiveEngine.name}, double tap to change",
+                            onClick = { showEngineMenu = !showEngineMenu },
+                        )
+                    } else {
+                        Modifier
+                    },
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .heightIn(min = OmniboxLayout.CHIP_HEIGHT),
+                        .height(OmniboxLayout.CHIP_HEIGHT),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = OmniboxLayout.CONTENT_INSET),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = OmniboxLayout.CONTENT_INSET),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -312,11 +375,23 @@ fun OmniboxOverlay(
                         }
                         Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
                         Text(
-                            text = searchEngine.name,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            text = effectiveEngine.name,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (chipTappable) {
+                            Spacer(Modifier.width(4.dp))
+                            SolarIcon(
+                                SolarIcons.OUTLINE_CHEVRON_DOWN,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
                 GlassIconButton(
@@ -379,14 +454,14 @@ fun OmniboxOverlay(
                             textStyle = fieldTextStyle,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = { onSubmit(field.text) }),
+                            keyboardActions = KeyboardActions(onGo = { submitText(field.text) }),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
                             decorationBox = { inner ->
                                 if (field.text.isEmpty()) {
                                     Text(
-                                        "Search ${searchEngine.name} or enter URL",
+                                        "Search ${effectiveEngine.name} or enter URL",
                                         style = fieldTextStyle.copy(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         ),
@@ -440,7 +515,7 @@ fun OmniboxOverlay(
                             onTap = {
                                 when (row.kind) {
                                     SuggestionKind.OPEN_TAB -> row.tabId?.let(onSwitchTab)
-                                    else -> onSubmit(row.query ?: row.url ?: row.text)
+                                    else -> submitText(row.query ?: row.url ?: row.text)
                                 }
                             },
                             onFill = {
@@ -466,6 +541,64 @@ fun OmniboxOverlay(
                         indication = null,
                         onClick = onDismiss,
                     ),
+            )
+        }
+
+        if (chipTappable && showEngineMenu) {
+            val menuItems = availableEngines.map { engine ->
+                EtchedMenuOption(
+                    id = engine.id,
+                    label = engine.name,
+                    icon = if (engine.id == "custom") null else SolarIcons.OUTLINE_SEARCH,
+                    leadingLetter = if (engine.id == "custom") engine.name else null,
+                    selected = engine.id == effectiveEngine.id,
+                    trailing = if (engine.id != searchEngine.id) {
+                        {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    onSetAsDefaultEngine(engine)
+                                    showEngineMenu = false
+                                },
+                            ) {
+                                Text(
+                                    "Set default",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    onLongClickLabel = "Set ${engine.name} as default",
+                    onLongClick = if (engine.id != searchEngine.id) {
+                        {
+                            onSetAsDefaultEngine(engine)
+                            engineOverride.select(engine)
+                            overrideTick++
+                            showEngineMenu = false
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        engineOverride.select(engine)
+                        overrideTick++
+                    },
+                )
+            } + EtchedMenuOption(
+                id = "__manage__",
+                label = "Manage search engines",
+                icon = SolarIcons.SETTINGS,
+                onClick = onManageEngines,
+            )
+            EtchedAnchoredMenu(
+                expanded = true,
+                items = menuItems,
+                alignment = Alignment.TopStart,
+                onDismiss = { showEngineMenu = false },
+                topPadding = OmniboxLayout.SCREEN_INSET + OmniboxLayout.HEADER_HEIGHT +
+                    OmniboxLayout.GAP_AFTER_HEADER,
             )
         }
     }

@@ -456,6 +456,64 @@ class SuggestionRequestGate {
     }
 }
 
+/**
+ * One-off engine selection for a single omnibox session. The override lives only
+ * in the editor composition: when the editor closes it is gone and the default
+ * engine applies again. Pure state holder so the rules are unit-testable.
+ */
+class EngineOverrideState {
+    var override: SearchEngine? = null
+        private set
+
+    fun effective(default: SearchEngine): SearchEngine = override ?: default
+
+    fun select(engine: SearchEngine) {
+        override = engine
+    }
+
+    fun clear() {
+        override = null
+    }
+}
+
+/** Quick keywords that select an engine for the current search ("g ", "@google "). */
+object SearchEngineKeywords {
+
+    val KEYWORDS: Map<String, String> = mapOf(
+        "google" to "g",
+        "ddg" to "ddg",
+        "brave" to "b",
+        "ecosia" to "e",
+        "startpage" to "sp",
+        "kagi" to "k",
+    )
+
+    data class Parsed(val engine: SearchEngine, val remainder: String, val prefixLength: Int)
+
+    /**
+     * Parses a leading "<keyword> " or "@<id-or-name> " prefix. Returns null when
+     * the input does not start with a known keyword/name followed by a space.
+     */
+    fun parsePrefix(input: String, engines: List<SearchEngine>): Parsed? {
+        val space = input.indexOf(' ')
+        if (space <= 0) return null
+        val token = input.substring(0, space)
+        val remainder = input.substring(space + 1)
+        val engine = engines.firstOrNull { matches(it, token) } ?: return null
+        return Parsed(engine, remainder, prefixLength = space + 1)
+    }
+
+    fun matches(engine: SearchEngine, tokenRaw: String): Boolean {
+        val token = tokenRaw.removePrefix("@").lowercase()
+        if (token.isEmpty() || token.contains(' ') || token.contains('@')) return false
+        if (token == engine.id.lowercase()) return true
+        KEYWORDS[engine.id]?.let { if (token == it) return true }
+        val name = engine.name.lowercase()
+        if (token == name || token == name.substringBefore(' ')) return true
+        return false
+    }
+}
+
 /** True when [url] is a built-in engine search-results URL (for "clear search history"). */
 fun isSearchResultUrl(url: String): Boolean {
     val u = url.lowercase()

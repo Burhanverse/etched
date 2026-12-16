@@ -669,6 +669,11 @@ class MainActivity : ComponentActivity() {
                     if (closing?.isPrivate == true) suggestionProvider?.clearCache()
                 },
                 suggestionProviderFactory = { ensureSuggestionProvider() },
+                onSetDefaultSearchEngine = { engine ->
+                    settingsStore.update { it.copy(searchEngineId = engine.id) }
+                    applyEngineSettings()
+                    snackbarMessage = "Default search engine: ${engine.name}"
+                },
                 onClearSearchHistory = {
                     BgExecutors.io.execute {
                         placesDb.clearSearchHistory()

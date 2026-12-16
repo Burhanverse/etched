@@ -214,6 +214,41 @@ class SearchSuggestionsTest {
     }
 
     @Test
+    fun `engine override applies per session then reverts`() {
+        val state = EngineOverrideState()
+        val ddg = SearchEngine.byId("ddg")
+        val google = SearchEngine.byId("google")
+        assertEquals(ddg, state.effective(ddg))
+        state.select(google)
+        assertEquals(google, state.effective(ddg))
+        // Default changed underneath (set-as-default): override still wins this session.
+        assertEquals(google, state.effective(SearchEngine.byId("brave")))
+        state.clear()
+        assertEquals(SearchEngine.byId("brave"), state.effective(SearchEngine.byId("brave")))
+    }
+
+    @Test
+    fun `engine keyword prefix parsing`() {
+        val engines = SearchEngine.BUILT_IN
+        val g = SearchEngineKeywords.parsePrefix("g etched browser", engines)
+        assertEquals("google", g?.engine?.id)
+        assertEquals("etched browser", g?.remainder)
+        assertEquals(2, g?.prefixLength)
+        assertEquals("ddg", SearchEngineKeywords.parsePrefix("ddg x", engines)?.engine?.id)
+        assertEquals("google", SearchEngineKeywords.parsePrefix("@google x", engines)?.engine?.id)
+        assertEquals("google", SearchEngineKeywords.parsePrefix("@Google x", engines)?.engine?.id)
+        assertEquals("brave", SearchEngineKeywords.parsePrefix("brave x", engines)?.engine?.id)
+        assertEquals("brave", SearchEngineKeywords.parsePrefix("b x", engines)?.engine?.id)
+        assertEquals("ecosia", SearchEngineKeywords.parsePrefix("@ecosia x", engines)?.engine?.id)
+        // No false positives.
+        assertNull(SearchEngineKeywords.parsePrefix("etched browser", engines))
+        assertNull(SearchEngineKeywords.parsePrefix("g", engines))
+        assertNull(SearchEngineKeywords.parsePrefix("gmail login", engines))
+        assertNull(SearchEngineKeywords.parsePrefix("@someone hello", engines))
+        assertNull(SearchEngineKeywords.parsePrefix("", engines))
+    }
+
+    @Test
     fun `search result url detection`() {
         assertTrue(isSearchResultUrl("https://duckduckgo.com/?q=etched"))
         assertTrue(isSearchResultUrl("https://www.google.com/search?q=etched"))
