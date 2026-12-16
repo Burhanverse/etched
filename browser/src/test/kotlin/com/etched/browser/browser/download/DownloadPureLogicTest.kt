@@ -180,6 +180,40 @@ class DownloadPureLogicTest {
         assertTrue(parked.unmeteredOnly)
     }
 
+    @Test fun recoverParkedAtInitOnlyForSystemWaitsAtZeroBytes() {
+        // The pre-fix broken state: PAUSED at 0 B by UNMETERED_ONLY (default-on
+        // unmetered wait on metered-hint Wi-Fi) must auto-recover on next start.
+        val parked = item(status = DownloadStatus.PAUSED, done = 0L)
+            .copy(waitReason = DownloadWaitReason.UNMETERED_ONLY, unmeteredOnly = true)
+        val recovered = DownloadLifecycle.recoverParkedAtInit(parked)
+        assertNotNull(recovered)
+        assertEquals(DownloadStatus.QUEUED, recovered!!.status)
+        assertFalse(recovered.unmeteredOnly)
+        assertEquals(DownloadWaitReason.NONE, recovered.waitReason)
+        // User pauses and in-progress pauses are never auto-recovered.
+        val userPaused = parked.copy(waitReason = DownloadWaitReason.USER)
+        assertNull(DownloadLifecycle.recoverParkedAtInit(userPaused))
+        val progressed = parked.copy(bytesDownloaded = 500L)
+        assertNull(DownloadLifecycle.recoverParkedAtInit(progressed))
+        val running = item(status = DownloadStatus.DOWNLOADING, done = 0L)
+        assertNull(DownloadLifecycle.recoverParkedAtInit(running))
+    }
+
+    @Test fun probeFallbackOnlyForFreshDownloads() {
+        assertTrue(DownloadLifecycle.shouldFallBackToSingle(true, 0L, false))
+        assertFalse(DownloadLifecycle.shouldFallBackToSingle(true, 10L, false))
+        assertFalse(DownloadLifecycle.shouldFallBackToSingle(true, 0L, true))
+        assertFalse(DownloadLifecycle.shouldFallBackToSingle(false, 0L, false))
+    }
+
+    @Test fun watchdogStallDetection() {
+        assertTrue(DownloadLifecycle.isStalled(DownloadStatus.CONNECTING, 0L, 21_000L))
+        assertTrue(DownloadLifecycle.isStalled(DownloadStatus.QUEUED, 0L, 60_000L))
+        assertFalse(DownloadLifecycle.isStalled(DownloadStatus.CONNECTING, 0L, 5_000L))
+        assertFalse(DownloadLifecycle.isStalled(DownloadStatus.DOWNLOADING, 0L, 60_000L))
+        assertFalse(DownloadLifecycle.isStalled(DownloadStatus.CONNECTING, 100L, 60_000L))
+    }
+
     @Test fun generationsRejectStale() {
         val gens = DownloadGenerations()
         val g1 = gens.next("x"); val g2 = gens.next("x")

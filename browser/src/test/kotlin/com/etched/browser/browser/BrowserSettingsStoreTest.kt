@@ -94,7 +94,7 @@ class BrowserSettingsStoreTest {
             downloadLocation = "Downloads/Etched",
             downloadAskEachTime = true,
             downloadAutoStart = false,
-            downloadUnmeteredOnly = false,
+            downloadUnmeteredOnly = true,
             downloadGlobalSpeedLimitBytesPerSec = 1024L * 1024L,
             downloadMaxRetries = 3,
             downloadManualParts = 4,

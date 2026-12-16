@@ -1220,6 +1220,7 @@ class MainActivity : ComponentActivity() {
 
     /** Lazily creates the native download manager (first download / Downloads page). Cold start untouched. */
     private fun ensureDownloadManager(): DownloadManager {
+        settingsStore.migrateUnmeteredDefaultOnce()
         downloadManagerInstance?.let { return it }
         val monitor = DownloadNetworkMonitor(applicationContext) {
             downloadManagerInstance?.resumeWaiting()

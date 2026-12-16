@@ -98,7 +98,13 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
                 DownloadStatus.COMPLETE -> builder.setContentText("Download complete")
                 DownloadStatus.FAILED -> builder.setContentText(item.failure?.message ?: "Download failed")
                 DownloadStatus.CANCELLED -> builder.setContentText("Download cancelled")
-                DownloadStatus.PAUSED -> builder.setContentText("Paused")
+                DownloadStatus.PAUSED -> builder.setContentText(
+                    when (item.waitReason) {
+                        com.etched.browser.engineapi.DownloadWaitReason.OFFLINE -> "Waiting for network"
+                        com.etched.browser.engineapi.DownloadWaitReason.UNMETERED_ONLY -> "Waiting for Wi-Fi"
+                        else -> "Paused"
+                    },
+                )
                 DownloadStatus.RETRYING -> builder.setContentText("Retrying…")
                 else -> item.host.takeIf { it.isNotBlank() }?.let { builder.setContentText(it) }
             }

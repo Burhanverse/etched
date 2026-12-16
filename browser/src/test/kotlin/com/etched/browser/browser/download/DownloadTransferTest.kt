@@ -9,6 +9,7 @@ import com.etched.browser.engineapi.DownloadTransport
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -189,6 +190,34 @@ class DownloadTransferTest {
             assertTrue(e.message!!.contains("timed out"))
         }
         assertTrue(System.currentTimeMillis() - start < 5_000L)
+    }
+
+    @Test fun probeRejectionFallsBackToSingleStream() = runBlocking {
+        // Real-site pattern: the range probe is rejected (403) but a plain
+        // full GET succeeds. The manager falls back to single-stream on probe
+        // failure; this pins both halves of that contract at the engine level.
+        val transport = object : DownloadTransport {
+            override suspend fun execute(request: DownloadRequest): DownloadResponse {
+                return if (request.rangeStart != null) {
+                    FakeResponse(403, mapOf("Content-Type" to "text/html"), "<html>blocked</html>".toByteArray())
+                } else {
+                    FakeResponse(200, mapOf("ETag" to "\"v1\""), data)
+                }
+            }
+        }
+        val engine = DownloadTransferEngine(transport)
+        // Probe reports the rejection as data (no throw): total unknown and
+        // ranges refused, which routes the manager to the single-stream path.
+        val probe = engine.probe(request())
+        assertEquals(403, probe.statusCode)
+        assertEquals(-1L, probe.totalBytes)
+        assertFalse(probe.acceptsRanges)
+        val file = tempFolder.newFile("fallback.bin")
+        FilePartSink(file).use { sink ->
+            val outcome = engine.downloadSingle(request(), sink, control = TransferControl())
+            assertEquals(data.size.toLong(), outcome.bytesWritten)
+        }
+        assertArrayEquals(data, file.readBytes())
     }
 
     @Test fun cancellationStopsTransfer() = runBlocking {

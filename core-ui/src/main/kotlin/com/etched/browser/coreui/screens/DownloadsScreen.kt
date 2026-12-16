@@ -475,7 +475,13 @@ private fun DownloadRow(
         DownloadStatus.COMPLETE -> "Saved · ${formatDownloadBytes(item.bytesDownloaded)}"
         DownloadStatus.FAILED -> item.failure?.message ?: "Failed"
         DownloadStatus.CANCELLED -> "Cancelled"
-        DownloadStatus.PAUSED -> "Paused · ${formatDownloadBytes(item.bytesDownloaded)}"
+        DownloadStatus.PAUSED -> when (item.waitReason) {
+            com.etched.browser.engineapi.DownloadWaitReason.OFFLINE ->
+                "Waiting for network · ${formatDownloadBytes(item.bytesDownloaded)}"
+            com.etched.browser.engineapi.DownloadWaitReason.UNMETERED_ONLY ->
+                "Waiting for Wi-Fi · ${formatDownloadBytes(item.bytesDownloaded)}"
+            else -> "Paused · ${formatDownloadBytes(item.bytesDownloaded)}"
+        }
         DownloadStatus.FINALIZING -> "Finishing… ${item.finalizingProgress}%"
         DownloadStatus.QUEUED -> "Queued"
         DownloadStatus.CONNECTING -> "Connecting…"
@@ -596,7 +602,15 @@ private fun DownloadRow(
                             DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
                         }
                         DownloadStatus.PAUSED -> {
-                            DownloadIconButton(SolarIcons.PLAY, "Resume download", onResume)
+                            DownloadIconButton(
+                                SolarIcons.PLAY,
+                                if (item.waitReason == com.etched.browser.engineapi.DownloadWaitReason.UNMETERED_ONLY) {
+                                    "Download anyway"
+                                } else {
+                                    "Resume download"
+                                },
+                                onResume,
+                            )
                             DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel download", onCancel)
                             DownloadIconButton(SolarIcons.TUNING, "Download options", onOptions)
                         }

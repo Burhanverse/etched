@@ -79,6 +79,38 @@ object DownloadLifecycle {
             DownloadWaitReason.UNMETERED_ONLY -> networkAvailable && !isMetered
             else -> networkAvailable
         }
+
+    /**
+     * Startup recovery for items persisted in the broken parked state:
+     * PAUSED at 0 B by a system wait (never a user pause) is re-queued with
+     * the unmetered-only flag cleared, so it dispatches on the next start.
+     * Returns null when the item must stay exactly as persisted.
+     */
+    fun recoverParkedAtInit(item: DownloadItem): DownloadItem? {
+        if (item.status != DownloadStatus.PAUSED) return null
+        if (item.waitReason == DownloadWaitReason.USER) return null
+        if (item.bytesDownloaded > 0L) return null
+        return item.copy(
+            status = DownloadStatus.QUEUED,
+            waitReason = DownloadWaitReason.NONE,
+            unmeteredOnly = false,
+            failure = null,
+            speedBytesPerSec = 0L,
+        )
+    }
+
+    /**
+     * Probe-fallback decision: a fresh (non-resumable, 0 B) download whose
+     * probe/range request was rejected falls back to a plain single-stream
+     * GET instead of failing — the first tap must work on real sites.
+     */
+    fun shouldFallBackToSingle(probeFailed: Boolean, bytesDownloaded: Long, resumable: Boolean): Boolean =
+        probeFailed && bytesDownloaded <= 0L && !resumable
+
+    /** Watchdog: QUEUED/CONNECTING at 0 B for over [limitMs] is stalled. */
+    fun isStalled(status: DownloadStatus, bytesDownloaded: Long, elapsedMs: Long, limitMs: Long = 20_000L): Boolean =
+        (status == DownloadStatus.QUEUED || status == DownloadStatus.CONNECTING) &&
+            bytesDownloaded <= 0L && elapsedMs > limitMs
 }
 
 /** Per-id monotonic generations so late worker callbacks for a superseded run are dropped. */

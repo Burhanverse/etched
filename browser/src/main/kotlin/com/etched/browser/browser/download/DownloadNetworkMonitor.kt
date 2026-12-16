@@ -48,6 +48,9 @@ class DownloadNetworkMonitor(
             )
             registered = true
         }
+        // Read the current state synchronously at registration so waits are
+        // re-evaluated immediately instead of lingering until the next change.
+        if (registered) onChanged(state())
     }
 
     fun unregister() {
@@ -60,8 +63,11 @@ class DownloadNetworkMonitor(
         val cm = connectivity ?: return NetworkState(available = false)
         val network = cm.activeNetwork ?: return NetworkState(available = false)
         val caps = cm.getNetworkCapabilities(network) ?: return NetworkState(available = false)
-        val available = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        // VALIDATED is intentionally not required: it lags or never arrives on
+        // some Wi-Fi/VPN setups, which parked every download as OFFLINE at 0 B.
+        // An INTERNET-capable active network is enough to attempt a transfer;
+        // real failures surface as FAILED/RETRYING with a reason.
+        val available = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         return NetworkState(available = available, metered = metered)
     }

@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class DownloadManagerSettings(
     val autoStart: Boolean = true,
     val askEachTime: Boolean = false,
-    val unmeteredOnly: Boolean = true,
+    val unmeteredOnly: Boolean = false,
     val globalSpeedLimitBytesPerSec: Long = 0L,
     val maxRetries: Int = 5,
     val manualParts: Int = 0, // 0 = auto
@@ -148,9 +148,21 @@ class DownloadManager(
             }
             publish()
             notificationSink.clearStale()
+            // Recovery: items persisted PAUSED at 0 B by a system wait (the
+            // pre-fix unmetered/offline park) are re-queued once here; the
+            // transfer re-parks itself only if the wait still genuinely holds.
+            synchronized(itemsMutex) { mutableItems.values.toList() }
+                .mapNotNull { DownloadLifecycle.recoverParkedAtInit(it) }
+                .forEach { recovered ->
+                    synchronized(itemsMutex) { mutableItems[recovered.id] = recovered }
+                    checkpoint(recovered)
+                }
+            publish()
             // Restart-resume eligible rows are re-queued automatically.
-            restored.filter { it.status == DownloadStatus.QUEUED }
+            synchronized(itemsMutex) { mutableItems.values.toList() }
+                .filter { it.status == DownloadStatus.QUEUED }
                 .forEach { item -> if (ResumeEligibility.canResume(item, sameProcess = false)) launchTransfer(item.id) }
+            resumeWaiting()
             updateService()
         }
     }
@@ -472,6 +484,8 @@ class DownloadManager(
 
     private val drainedPaths = ConcurrentHashMap<String, String>()
 
+    private val hostWaitAttempts = ConcurrentHashMap<String, Int>()
+
     // DL-11: item ids that already used their one clean-restart after a validator mismatch.
     private val validatorRestarted: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -541,6 +555,11 @@ class DownloadManager(
 
         val settings = settingsProvider()
         val network = networkProvider()
+        android.util.Log.d(
+            "etched.download",
+            "dispatch available=${network.available} metered=${network.metered} " +
+                "unmeteredOnly=${settings.unmeteredOnly}/${initial.unmeteredOnly}",
+        )
         if (!network.available) {
             parkPaused(id, generation, DownloadWaitReason.OFFLINE)
             return
@@ -558,12 +577,24 @@ class DownloadManager(
         val engine = DownloadTransferEngine(transportProvider(), stallMonitor)
         val host = initial.host
         if (!hostLimiter.tryAcquire(host)) {
-            // Host saturated: wait briefly in QUEUED rather than failing.
+            // Host saturated: wait briefly in QUEUED rather than failing, but
+            // never loop forever invisibly — give up to FAILED after the cap.
+            val attempts = (hostWaitAttempts[id] ?: 0) + 1
+            hostWaitAttempts[id] = attempts
+            if (attempts > HOST_WAIT_MAX_ATTEMPTS) {
+                hostWaitAttempts.remove(id)
+                failTerminal(
+                    id, generation,
+                    DownloadFailure(FailureKind.TRANSIENT, null, "Server busy, please retry"),
+                )
+                return
+            }
             update(initial.copy(status = DownloadStatus.QUEUED, generation = generation))
             delay(HOST_RETRY_DELAY_MS)
             if (generations.isCurrent(id, generation)) launchTransfer(id)
             return
         }
+        hostWaitAttempts.remove(id)
         try {
             val request = DownloadRequest(
                 url = initial.url,
@@ -574,9 +605,29 @@ class DownloadManager(
             val resumable = ResumeEligibility.canResume(initial, sameProcess = true)
             val startOffset = if (resumable) initial.bytesDownloaded else 0L
             val probe = try {
-                engine.probe(request.copy(headers = validatorHeaders(initial, resumable)))
+                kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                    engine.probe(request.copy(headers = validatorHeaders(initial, resumable)))
+                } ?: throw IllegalStateException("Timed out connecting to server")
             } catch (t: Throwable) {
-                throw t
+                if (DownloadLifecycle.shouldFallBackToSingle(true, initial.bytesDownloaded, resumable)) {
+                    android.util.Log.d(
+                        "etched.download",
+                        "probe failed (${t.javaClass.simpleName}), falling back to single-stream",
+                    )
+                    ProbeResult(
+                        statusCode = -1,
+                        totalBytes = initial.totalBytes,
+                        etag = null,
+                        lastModified = null,
+                        acceptsRanges = false,
+                        contentEncoding = null,
+                        finalUri = initial.url,
+                        contentDisposition = null,
+                        contentType = initial.mimeType,
+                    )
+                } else {
+                    throw t
+                }
             }
             val total = when {
                 probe.totalBytes > 0L -> probe.totalBytes
@@ -937,7 +988,18 @@ class DownloadManager(
     }
 
     private fun update(item: DownloadItem) {
-        synchronized(itemsMutex) { mutableItems[item.id] = item }
+        val previous = synchronized(itemsMutex) { mutableItems.put(item.id, item) }
+        if (previous != null &&
+            (previous.status != item.status || previous.waitReason != item.waitReason ||
+                previous.failure?.kind != item.failure?.kind)
+        ) {
+            android.util.Log.d(
+                "etched.download",
+                "state ${previous.status}->${item.status} wait=${item.waitReason} " +
+                    "fail=${item.failure?.kind} bytes=${item.bytesDownloaded} " +
+                    "host=${if (item.isPrivate) "private" else item.host}",
+            )
+        }
         publish()
         if (item.status in DownloadStatus.RUNNING_OR_QUEUED || item.status == DownloadStatus.PAUSED) {
             for (due in notificationQueue.offerItems(item, System.currentTimeMillis())) {
@@ -984,6 +1046,7 @@ class DownloadManager(
     companion object {
         const val CHECKPOINT_INTERVAL_MS = 1_000L
         const val HOST_RETRY_DELAY_MS = 500L
+        const val HOST_WAIT_MAX_ATTEMPTS = 12
     }
 }
 

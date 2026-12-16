@@ -72,7 +72,7 @@ data class BrowserSettings(
     /** Native engine: start downloads immediately without a confirm sheet. */
     val downloadAutoStart: Boolean = true,
     /** Native engine: only download on unmetered networks by default. */
-    val downloadUnmeteredOnly: Boolean = true,
+    val downloadUnmeteredOnly: Boolean = false,
     /** Native engine: global speed limit in bytes/sec (0 = unlimited). */
     val downloadGlobalSpeedLimitBytesPerSec: Long = 0L,
     /** Native engine: automatic retry attempts for transient failures. */
@@ -181,7 +181,7 @@ class BrowserSettingsStore internal constructor(
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
         downloadAskEachTime = prefs.getBoolean("download_ask", false),
         downloadAutoStart = prefs.getBoolean("download_auto_start", true),
-        downloadUnmeteredOnly = prefs.getBoolean("download_unmetered_only", true),
+        downloadUnmeteredOnly = prefs.getBoolean("download_unmetered_only", false),
         downloadGlobalSpeedLimitBytesPerSec = prefs.getLong("download_speed_limit", 0L),
         downloadMaxRetries = prefs.getInt("download_max_retries", 5),
         downloadManualParts = prefs.getInt("download_manual_parts", 0),
@@ -236,6 +236,17 @@ class BrowserSettingsStore internal constructor(
         pinnedShortcuts = prefs.getString("pinned_shortcuts", "").orEmpty().split('\n').filter { it.isNotBlank() },
         hiddenShortcutHosts = prefs.getStringSet("hidden_shortcut_hosts", emptySet()).orEmpty().toSet(),
     )
+
+    /**
+     * One-time migration: installs that persisted the old default-on
+     * unmetered-only value get the new default OFF (it was never an explicit
+     * user choice). Runs once; afterwards the user's own toggle stands.
+     */
+    fun migrateUnmeteredDefaultOnce() {
+        if (prefs.getBoolean("unmetered_migrated_v2", false)) return
+        update { it.copy(downloadUnmeteredOnly = false) }
+        prefs.edit().putBoolean("unmetered_migrated_v2", true).apply()
+    }
 
     fun update(transform: (BrowserSettings) -> BrowserSettings) {
         val next = transform(_state.value)
