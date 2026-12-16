@@ -31,6 +31,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
 import com.etched.browser.browser.BrowserSettings
@@ -222,6 +224,13 @@ class MainActivity : ComponentActivity() {
         }
         settingsStore = BrowserSettingsStore(applicationContext)
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
+            engine.onRootWindowInsetsChanged(insets)
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }
+        engine.setOnMainViewReadyListener {
+            tabManager.attachSelectedIfReady()
+        }
         pipController = MainActivityPictureInPictureController(
             activity = this,
             engine = engine,
@@ -469,6 +478,9 @@ class MainActivity : ComponentActivity() {
             val settings by settingsStore.state.collectAsState()
             val tabs by tabManager.tabs.collectAsState()
             val selectedId by tabManager.selectedTabId.collectAsState()
+            LaunchedEffect(selectedId) {
+                activeScrollY = engine.currentActiveScrollY()
+            }
             val runtimeMap by tabManager.runtimeStates.collectAsState()
             val closedTabs by tabManager.closedTabs.collectAsState()
             val archivedTabs by tabManager.archivedTabs.collectAsState()
@@ -607,6 +619,15 @@ class MainActivity : ComponentActivity() {
                 },
                 activeScrollY = activeScrollY,
                 onRevealPillRequest = { schedulePillBackdropCapture(0L) },
+                onDynamicToolbarChanged = { reservationPx, clippingPx ->
+                    engine.setDynamicToolbar(reservationPx, clippingPx)
+                },
+                onSafeAreaInsetsChanged = { topPx, rightPx, bottomPx, leftPx ->
+                    engine.setSafeAreaInsets(topPx, rightPx, bottomPx, leftPx)
+                },
+                onBrowserChromeOwnsImeChanged = { ownsIme ->
+                    engine.setBrowserChromeOwnsIme(ownsIme)
+                },
                 onRegisterPullTouchHandler = { handler -> engine.onPullTouchEvent = handler },
                 onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
@@ -646,6 +667,7 @@ class MainActivity : ComponentActivity() {
                     tabManager.navigateCurrent(it)
                 },
                 onBack = { tabManager.currentSession()?.goBack() },
+                onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
                 onForward = { tabManager.currentSession()?.goForward() },
                 onReloadOrStop = {
                     val s = tabManager.currentSession()
@@ -1333,8 +1355,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
+        ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
+            ViewCompat.requestApplyInsets(window.decorView)
+        }
     }
 
     override fun onStop() {

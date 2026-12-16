@@ -123,6 +123,8 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("immersive_scroll", "Immersive Scrolling", "auto hide pill scroll fullscreen bars", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.immersiveScrolling.label }),
     SearchableSetting("pull_to_refresh", "Pull to Refresh", "swipe down reload gesture", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.pullToRefreshEnabled) "On" else "Off" }),
+    SearchableSetting("edge_to_edge_sites", "Edge-to-Edge Websites", "safe area status bar cutout viewport-fit cover", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.edgeToEdgeWebsites) "On" else "Safe area" }),
+    SearchableSetting("page_under_pill", "Page Extends Under Pill", "floating pill reservation bottom bar dynamic toolbar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.pageExtendsUnderPill) "On" else "Off" }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
     SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules hosts github remote subscription list", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & remote hosts" }),
@@ -837,6 +839,26 @@ private fun AppearancePage(
                 summary = "Swipe down from the top of a page to reload",
                 checked = settings.pullToRefreshEnabled,
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(pullToRefreshEnabled = enabled) } },
+            )
+        }
+
+        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "edge_to_edge_sites") {
+            EtchedSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "Edge-to-Edge Websites",
+                summary = "Off (default): pages start below the status bar and cutout. On: sites may draw under the status bar and receive real safe-area insets. Per-site override lives in the site panel.",
+                checked = settings.edgeToEdgeWebsites,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(edgeToEdgeWebsites = enabled) } },
+            )
+        }
+
+        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "page_under_pill") {
+            EtchedSwitchRow(
+                icon = SolarIcons.MENU,
+                title = "Page Extends Under Pill",
+                summary = "Off (default): bottom viewport follows the pill (reserves pill space when visible, expands to screen bottom when hidden). On: pages always use full height behind the pill.",
+                checked = settings.pageExtendsUnderPill,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageExtendsUnderPill = enabled) } },
             )
         }
     }

@@ -5,11 +5,14 @@ package com.etched.browser.enginegecko
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.view.ViewGroup
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import android.util.Base64
 import android.util.Log
 import android.view.MotionEvent
@@ -63,6 +66,7 @@ import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSafeAreaBridge
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
@@ -552,12 +556,168 @@ class GeckoEngine(
         }
     }
 
+    // Dynamic-toolbar reservation + explicit safe-area / IME forwarding via GeckoSafeAreaBridge.
+    @Volatile private var dynamicToolbarReservationPx = 0
+    @Volatile private var dynamicToolbarClippingPx = 0
+    @Volatile private var lastAppliedReservationPx = -1
+    @Volatile private var lastAppliedClippingPx = -1
+    @Volatile private var safeAreaTopPx = 0
+    @Volatile private var safeAreaRightPx = 0
+    @Volatile private var safeAreaBottomPx = 0
+    @Volatile private var safeAreaLeftPx = 0
+    @Volatile private var hasInitialSafeAreaInsets = false
+    @Volatile private var browserChromeOwnsIme = false
+    private var latestRootWindowInsets: WindowInsetsCompat? = null
+    private var onMainViewReadyListener: (() -> Unit)? = null
+
+    override val isMainViewReady: Boolean
+        get() = mainGeckoView?.let {
+            it.isAttachedToWindow && it.width > 0 && it.height > 0 && hasInitialSafeAreaInsets
+        } == true
+
+    override fun setOnMainViewReadyListener(listener: (() -> Unit)?) {
+        onMainViewReadyListener = listener
+        if (isMainViewReady) listener?.invoke()
+    }
+
+    private fun notifyMainViewReadyIfReady() {
+        if (isMainViewReady) {
+            onMainViewReadyListener?.invoke()
+        }
+    }
+
+    override fun setDynamicToolbar(reservationPx: Int, clippingPx: Int) {
+        val view = mainGeckoView
+        val maxAllowed = view?.height?.takeIf { it > 1 }?.let { it - 1 } ?: Int.MAX_VALUE
+        val reservation = reservationPx.coerceIn(0, maxAllowed)
+        val clipping = clippingPx.coerceIn(0, reservation)
+        val unchanged = reservation == dynamicToolbarReservationPx &&
+            clipping == dynamicToolbarClippingPx &&
+            reservation == lastAppliedReservationPx &&
+            clipping == lastAppliedClippingPx
+        if (unchanged) return
+        dynamicToolbarReservationPx = reservation
+        dynamicToolbarClippingPx = clipping
+        if (view == null) return
+        applyDynamicToolbarToView(view)
+    }
+
+    private fun applyDynamicToolbarToView(view: GeckoView) {
+        val maxAllowed = view.height.takeIf { it > 1 }?.let { it - 1 } ?: Int.MAX_VALUE
+        val reservation = dynamicToolbarReservationPx.coerceIn(0, maxAllowed)
+        val clipping = dynamicToolbarClippingPx.coerceIn(0, reservation)
+        // GV162 subtracts setDynamicToolbarMaxHeight(reservation) from the CSS viewport AND
+        // shifts fixed-bottom elements up by setVerticalClipping(offset). Using the delta
+        // (clipping - reservation) avoids double-subtracting while the pill is visible (= 0).
+        val relativeOffset = clipping - reservation
+        val resChanged = reservation != lastAppliedReservationPx
+        if (resChanged) {
+            view.setDynamicToolbarMaxHeight(reservation)
+            lastAppliedReservationPx = reservation
+        }
+        if (resChanged || relativeOffset != lastAppliedClippingPx) {
+            view.setVerticalClipping(relativeOffset)
+            lastAppliedClippingPx = relativeOffset
+        }
+    }
+
+    override fun setSafeAreaInsets(topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) {
+        val top = topPx.coerceAtLeast(0)
+        val right = rightPx.coerceAtLeast(0)
+        val bottom = bottomPx.coerceAtLeast(0)
+        val left = leftPx.coerceAtLeast(0)
+        val changed = !hasInitialSafeAreaInsets ||
+            top != safeAreaTopPx ||
+            right != safeAreaRightPx ||
+            bottom != safeAreaBottomPx ||
+            left != safeAreaLeftPx
+        safeAreaTopPx = top
+        safeAreaRightPx = right
+        safeAreaBottomPx = bottom
+        safeAreaLeftPx = left
+        hasInitialSafeAreaInsets = true
+        if (changed) {
+            mainGeckoView?.replaySafeAreaInsets()
+        }
+        notifyMainViewReadyIfReady()
+    }
+
+    override fun setBrowserChromeOwnsIme(ownsIme: Boolean) {
+        if (browserChromeOwnsIme == ownsIme) return
+        browserChromeOwnsIme = ownsIme
+        mainGeckoView?.dispatchEffectiveWindowInsets()
+    }
+
+    fun onRootWindowInsetsChanged(insets: WindowInsetsCompat) {
+        latestRootWindowInsets = insets
+        mainGeckoView?.dispatchEffectiveWindowInsets()
+    }
+
+    private fun effectiveWindowInsetsForRenderer(): WindowInsetsCompat? {
+        val raw = latestRootWindowInsets ?: return null
+        if (!browserChromeOwnsIme) return raw
+        return WindowInsetsCompat.Builder(raw)
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+            .setVisible(WindowInsetsCompat.Type.ime(), false)
+            .build()
+    }
+
+    private fun replaySafeAreaOnView(view: GeckoView) {
+        applyDynamicToolbarToView(view)
+        (view as? EtchedGeckoView)?.replayAllInsets()
+    }
+
     var onViewportTouchUp: (() -> Unit)? = null
     var onViewportTap: (() -> Unit)? = null
     var onActiveScrollChanged: ((scrollX: Int, scrollY: Int) -> Unit)? = null
     var onPullTouchEvent: ((action: Int, dx: Float, dy: Float, canPullAtTop: Boolean) -> Unit)? = null
 
-    private inner class EtchedGeckoView(context: Context) : GeckoView(context) {
+    private inner class EtchedGeckoView(context: Context) : GeckoSafeAreaBridge(context) {
+        fun replaySafeAreaInsets() {
+            if (!hasInitialSafeAreaInsets) return
+            dispatchSafeAreaInsets(safeAreaTopPx, safeAreaRightPx, safeAreaBottomPx, safeAreaLeftPx)
+        }
+
+        fun dispatchEffectiveWindowInsets() {
+            effectiveWindowInsetsForRenderer()?.let { dispatchGeckoWindowInsets(it) }
+        }
+
+        fun replayAllInsets() {
+            replaySafeAreaInsets()
+            dispatchEffectiveWindowInsets()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            replaySafeAreaOnView(this)
+            post {
+                replaySafeAreaOnView(this)
+                notifyMainViewReadyIfReady()
+            }
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            replaySafeAreaInsets()
+        }
+
+        override fun gatherTransparentRegion(region: Region?): Boolean {
+            val gathered = super.gatherTransparentRegion(region)
+            replaySafeAreaInsets()
+            return gathered
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0 && h > 0) {
+                replaySafeAreaOnView(this)
+                post {
+                    replaySafeAreaOnView(this)
+                    notifyMainViewReadyIfReady()
+                }
+            }
+        }
+
         private var downX = 0f
         private var downY = 0f
         private var gestureCanPullTop = false
@@ -714,6 +874,10 @@ class GeckoEngine(
             view.releaseSession()
             view.setSession(current)
         }
+        lastAppliedReservationPx = -1
+        lastAppliedClippingPx = -1
+        replaySafeAreaOnView(view)
+        view.post { replaySafeAreaOnView(view) }
     }
 
     private fun bindPopupView(view: GeckoView?) {
@@ -1426,6 +1590,8 @@ class GeckoEngine(
         )
     }
 
+    override fun currentActiveScrollY(): Int = activeSession?.currentScrollY ?: 0
+
     override fun attachSession(session: EngineTabSession?) {
         val wrapper = session as? GeckoSessionWrapper
         activeSession = wrapper
@@ -1452,6 +1618,9 @@ class GeckoEngine(
             view.releaseSession()
             view.setSession(gecko)
         }
+        replaySafeAreaOnView(view)
+        view.post { replaySafeAreaOnView(view) }
+        onActiveScrollChanged?.invoke(0, wrapper.currentScrollY)
     }
 
     fun setMiniPlayerMode(enabled: Boolean, mediaTabId: String?) {
@@ -1560,6 +1729,7 @@ class GeckoEngine(
             }
             wrapper.setActive(true)
             wrapper.session.setFocused(true)
+            replaySafeAreaOnView(view)
             view.invalidate()
             view.requestLayout()
             if (resumeMedia && _mediaState.value?.isPlaying != true) {
@@ -1717,13 +1887,15 @@ private class GeckoSessionWrapper(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
+                currentScrollY = 0
+                onScrollChangedCallback(tabId, 0, 0)
                 val newHost = UrlParser.displayHost(url).lowercase().removePrefix("www.")
                 if (newHost.isNotEmpty() && newHost != lastReportedHost) {
                     lastReportedHost = newHost
                     onPageHostChanged(tabId, newHost)
                 }
                 listener.onStateChanged(tabId) {
-                    it.copy(url = url, isLoading = true, progress = 5, errorMessage = null)
+                    it.copy(url = url, isLoading = true, progress = 5, errorMessage = null, isFullscreen = false)
                 }
             }
 
@@ -1766,6 +1938,12 @@ private class GeckoSessionWrapper(
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
                 listener.onFirstContentfulPaint(tabId)
+            }
+
+            override fun onFullScreen(session: GeckoSession, enabled: Boolean) {
+                // DOM/media fullscreen: the shell drops safe-area margins + pill reservation
+                // and hides system bars; exit restores the exact previous plan.
+                listener.onStateChanged(tabId) { it.copy(isFullscreen = enabled) }
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -2563,6 +2741,8 @@ private class GeckoSessionWrapper(
     override fun reload() = session.reload()
 
     override fun stop() = session.stop()
+
+    override fun exitFullScreen() = session.exitFullScreen()
 
     override fun setActive(active: Boolean) {
         session.setActive(active)

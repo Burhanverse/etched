@@ -25,4 +25,5 @@ dependencies {
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261204170453")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("androidx.annotation:annotation:1.9.1")
+    implementation("androidx.core:core:1.18.0")
 }

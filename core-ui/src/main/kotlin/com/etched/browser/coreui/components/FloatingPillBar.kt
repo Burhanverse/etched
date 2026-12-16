@@ -96,13 +96,19 @@ fun FloatingPillBar(
     onOpenMenu: () -> Unit,
     onNewTab: () -> Unit,
     onSwipeTab: (Int) -> Unit,
+    isTopToolbar: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                start = 12.dp,
+                top = if (isTopToolbar) 10.dp else 0.dp,
+                end = 12.dp,
+                bottom = 10.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -123,7 +129,7 @@ fun FloatingPillBar(
                 onClick = onNewTab,
                 onClickLabel = "New Tab",
             ),
-            modifier = Modifier.size(46.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
@@ -407,7 +413,7 @@ fun FloatingPillBar(
                 onClickLabel = "Open Tabs",
                 onLongClickLabel = "Reopen closed tab",
             ),
-            modifier = Modifier.size(46.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
@@ -444,7 +450,7 @@ fun FloatingPillBar(
                 onClickLabel = "Command sheet",
                 onClick = onOpenMenu,
             ),
-            modifier = Modifier.size(46.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(

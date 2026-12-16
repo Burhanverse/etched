@@ -42,6 +42,8 @@ data class TabRuntimeState(
     val findCurrent: Int = 0,
     val findTotal: Int = 0,
     val errorMessage: String? = null,
+    /** True while DOM/media fullscreen is active (the only truly edge-to-edge state). */
+    val isFullscreen: Boolean = false,
 )
 
 data class ExtensionInfo(

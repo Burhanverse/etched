@@ -60,8 +60,8 @@ class PillAutoHideController(
         accumulatedDy = 0f
     }
 
-    fun resetForTabOrNavigation() {
-        scrollY = 0
+    fun resetForTabOrNavigation(initialScrollY: Int = 0) {
+        scrollY = initialScrollY.coerceAtLeast(0)
         isHidden = false
         accumulatedDy = 0f
     }
