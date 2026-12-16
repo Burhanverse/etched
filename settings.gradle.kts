@@ -22,4 +22,6 @@ include(":engine-gecko")
 include(":browser")
 include(":core-ui")
 include(":app")
-include(":harness")
+if (file("harness").exists()) {
+    include(":harness")
+}

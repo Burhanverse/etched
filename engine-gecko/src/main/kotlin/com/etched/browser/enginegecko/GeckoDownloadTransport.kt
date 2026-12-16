@@ -17,9 +17,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Sole HTTP transport for downloads: GeckoWebExecutor (javap-verified GV 162, see
- * docs/api-notes.md §15–16). Cookies stay inside Gecko's normal/private jar selected
- * by FETCH_FLAGS_PRIVATE; Cookie/Authorization headers are never read or persisted.
+ * Sole HTTP transport for downloads: GeckoWebExecutor (verified against pinned GV 162 AAR).
+ * Cookies stay inside Gecko's normal/private jar selected by FETCH_FLAGS_PRIVATE;
+ * Cookie/Authorization headers are never read or persisted.
  */
 class GeckoDownloadTransport(
     private val runtimeProvider: () -> GeckoRuntime?,

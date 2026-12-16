@@ -23,11 +23,6 @@ nice -n 15 ionice -c 3 ./gradlew :app:assembleRelease --max-workers=2 --no-daemo
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-## Status
-
-- Feature inventory: [docs/FEATURES.md](docs/FEATURES.md)
-- Roadmap & placeholders: [docs/ROADMAP.md](docs/ROADMAP.md)
-
 ## License & Credits
 
 - **Etched:** `GPL-3.0-only` ([LICENSE](LICENSE))

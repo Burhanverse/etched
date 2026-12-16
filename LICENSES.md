@@ -16,6 +16,10 @@
 - **Artifacts:** `androidx.compose.material3:material3`, `androidx.graphics:graphics-shapes`, `androidx.activity:activity-compose`
 - **License:** Apache License 2.0 (`Apache-2.0`)
 
+## Kotlin & Kotlinx Coroutines
+- **Artifacts:** `org.jetbrains.kotlin.*`, `org.jetbrains.kotlinx:kotlinx-coroutines-android`
+- **License:** Apache License 2.0 (`Apache-2.0`)
+
 ## Solar Icon Set (`BoldDuotone`, `Outline`, `Broken`, `Linear`)
 - **Source:** 480 Design / `https://github.com/saoudi-h/solar-icons`
 - **License:** Creative Commons Attribution 4.0 International (`CC BY 4.0`)

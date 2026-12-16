@@ -27,7 +27,6 @@ class OverlayGuardTest {
         val overlayRegex = Regex(
             """\b(AlertDialog|MaterialAlertDialogBuilder|DialogFragment|BottomSheetDialog|BottomSheetDialogFragment|PopupMenu|PopupWindow|ListPopupWindow|DropdownMenu|DropdownMenuItem|Spinner|Toast|DatePickerDialog|TimePickerDialog|ProgressDialog|ModalBottomSheet|registerForContextMenu)\b|Snackbar\.make|\btooltipText\b|\bTooltipCompat\b""",
         )
-        val allowlist = loadAllowlist(File(root, "scripts/guard/allowlist.txt"))
         val scanDirs = listOf(
             File(root, "core-ui/src/main/kotlin"),
             File(root, "app/src/main/kotlin"),
@@ -39,7 +38,7 @@ class OverlayGuardTest {
                 val rel = file.relativeTo(root).path.replace('\\', '/')
                 if (rel.contains("/overlays/")) return@forEach
                 file.readLines().forEachIndexed { idx, line ->
-                    if (overlayRegex.containsMatchIn(line) && !isAllowlisted(allowlist, "UI-OVERLAY", rel, line)) {
+                    if (overlayRegex.containsMatchIn(line)) {
                         violations += "$rel:${idx + 1} [UI-OVERLAY] ${line.trim()}"
                     }
                 }
@@ -52,7 +51,6 @@ class OverlayGuardTest {
     fun `no platform dialog or popup styles in values xml`() {
         val root = repoRoot()
         val styleRegex = Regex("""(alertDialogTheme|dialogTheme|popupMenuStyle|listPopupWindowStyle|spinnerStyle|snackbarStyle)""")
-        val allowlist = loadAllowlist(File(root, "scripts/guard/allowlist.txt"))
         val violations = mutableListOf<String>()
         for (mod in listOf("app/src/main/res", "core-ui/src/main/res")) {
             val resDir = File(root, mod)
@@ -62,7 +60,7 @@ class OverlayGuardTest {
                 .forEach { file ->
                     val rel = file.relativeTo(root).path.replace('\\', '/')
                     file.readLines().forEachIndexed { idx, line ->
-                        if (styleRegex.containsMatchIn(line) && !isAllowlisted(allowlist, "UI-OVERLAY-STYLE", rel, line)) {
+                        if (styleRegex.containsMatchIn(line)) {
                             violations += "$rel:${idx + 1} [UI-OVERLAY-STYLE] ${line.trim()}"
                         }
                     }
@@ -109,20 +107,4 @@ class OverlayGuardTest {
         }
         assertTrue("Missing PromptDelegate overrides in GeckoEngine.kt: $missing", missing.isEmpty())
     }
-
-    private data class AllowEntry(val rule: String, val file: String, val match: String)
-
-    private fun loadAllowlist(file: File): List<AllowEntry> {
-        if (!file.exists()) return emptyList()
-        return file.readLines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .mapNotNull { line ->
-                val parts = line.split("|")
-                if (parts.size >= 5) AllowEntry(parts[0], parts[1], parts[2]) else null
-            }
-    }
-
-    private fun isAllowlisted(entries: List<AllowEntry>, rule: String, relPath: String, text: String): Boolean =
-        entries.any { it.rule == rule && relPath.contains(it.file) && text.contains(it.match) }
 }
