@@ -178,6 +178,7 @@ fun GlassIconButton(
     enabled: Boolean = true,
     tint: Color? = null,
     modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 48.dp,
     onClick: () -> Unit,
 ) {
     GlassSurface(
@@ -186,7 +187,7 @@ fun GlassIconButton(
         shape = CircleShape,
         elevated = false,
         innerModifier = Modifier.etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
-        modifier = modifier.size(48.dp),
+        modifier = modifier.size(size),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val resolvedTint = tint ?: if (enabled) {

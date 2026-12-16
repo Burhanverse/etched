@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,6 +82,27 @@ import com.etched.browser.engineapi.TabRecord
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import java.util.Locale
+
+/**
+ * Shared layout spec for the address editor header + input (8dp rhythm).
+ * Chip, field and close button share insets, icon box and centerlines;
+ * the suggestion list below the field is unaffected by these heights
+ * (surfaces use min-heights, never clipping fixed heights).
+ */
+object OmniboxLayout {
+    val SCREEN_INSET = 16.dp
+    val FIELD_HEIGHT = 56.dp
+    val HEADER_HEIGHT = FIELD_HEIGHT
+    val CLOSE_DIAMETER = FIELD_HEIGHT
+    val CHIP_HEIGHT = 40.dp
+    val CONTENT_INSET = 16.dp
+    val TRAILING_INSET = 8.dp
+    val ICON_BOX = 24.dp
+    val ICON_SIZE = 20.dp
+    val ICON_TEXT_GAP = 8.dp
+    val GAP_AFTER_HEADER = 8.dp
+    val GAP_FIELD_LIST = 16.dp
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -254,10 +277,12 @@ fun OmniboxOverlay(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .imePadding()
-                .padding(16.dp),
+                .padding(OmniboxLayout.SCREEN_INSET),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(OmniboxLayout.HEADER_HEIGHT),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -266,21 +291,31 @@ fun OmniboxOverlay(
                     glassEnabled = glassEnabled,
                     shape = CircleShape,
                     blurRadius = 36.dp,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(min = OmniboxLayout.CHIP_HEIGHT),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = OmniboxLayout.CONTENT_INSET),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SolarIcon(
-                            SolarIcons.SEARCH,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.size(OmniboxLayout.ICON_BOX),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                SolarIcons.OUTLINE_SEARCH,
+                                null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                            )
+                        }
+                        Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
                         Text(
                             text = searchEngine.name,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -289,11 +324,12 @@ fun OmniboxOverlay(
                     contentDescription = "Close",
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
+                    size = OmniboxLayout.CLOSE_DIAMETER,
                     onClick = onDismiss,
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(OmniboxLayout.GAP_AFTER_HEADER))
 
             GlassSurface(
                 hazeState = hazeState,
@@ -302,46 +338,66 @@ fun OmniboxOverlay(
                 shape = RoundedCornerShape(32.dp),
                 blurRadius = 40.dp,
                 elevated = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp),
+                        .heightIn(min = OmniboxLayout.FIELD_HEIGHT)
+                        .padding(
+                            start = OmniboxLayout.CONTENT_INSET,
+                            end = OmniboxLayout.TRAILING_INSET,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SolarIcon(
-                        icon = SolarIcons.SEARCH,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                    Box(
+                        modifier = Modifier.size(OmniboxLayout.ICON_BOX),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_SEARCH,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                        )
+                    }
+                    Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
+                    val fieldTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
                     )
-                    Spacer(Modifier.width(10.dp))
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { handleValueChange(it) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { onSubmit(field.text) }),
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .focusRequester(focusRequester),
-                        decorationBox = { inner ->
-                            if (field.text.isEmpty()) {
-                                Text(
-                                    "Search ${searchEngine.name} or enter URL",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            inner()
-                        },
-                    )
+                            .heightIn(min = OmniboxLayout.FIELD_HEIGHT),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        BasicTextField(
+                            value = field,
+                            onValueChange = { handleValueChange(it) },
+                            singleLine = true,
+                            textStyle = fieldTextStyle,
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { onSubmit(field.text) }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                            decorationBox = { inner ->
+                                if (field.text.isEmpty()) {
+                                    Text(
+                                        "Search ${searchEngine.name} or enter URL",
+                                        style = fieldTextStyle.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                    }
                     if (isLoading) {
                         LoadingIndicator(
                             modifier = Modifier.size(22.dp),
@@ -365,7 +421,7 @@ fun OmniboxOverlay(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(OmniboxLayout.GAP_FIELD_LIST))
 
             if (rows.isNotEmpty()) {
                 LazyColumn(
@@ -419,7 +475,7 @@ private fun iconFor(kind: SuggestionKind): SolarIcons = when (kind) {
     SuggestionKind.PRIMARY_SEARCH,
     SuggestionKind.REMOTE_SEARCH,
     SuggestionKind.RECENT_SEARCH,
-    -> SolarIcons.SEARCH
+    -> SolarIcons.OUTLINE_SEARCH
     SuggestionKind.PRIMARY_GOTO -> SolarIcons.GLOBE
     SuggestionKind.HISTORY -> SolarIcons.HISTORY
     SuggestionKind.BOOKMARK -> SolarIcons.BOOKMARK
