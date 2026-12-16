@@ -1291,7 +1291,7 @@ private fun HomepageSettingsPage(
                 onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
             )
             EtchedSwitchRow(
-                icon = SolarIcons.HISTORY,
+                icon = SolarIcons.UNDO,
                 title = "Recently closed",
                 summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
                 checked = settings.homepageRecentClosedEnabled,

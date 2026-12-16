@@ -94,6 +94,12 @@ import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.rememberHazeState
 
+/** Homepage rhythm (8dp grid): search bar to first shortcut row, section gap. */
+object HomepageLayout {
+    val SEARCH_TO_GRID = 32.dp
+    val SECTION_GAP = 24.dp
+}
+
 @Composable
 fun StartPage(
     glassEnabled: Boolean = true,
@@ -121,7 +127,9 @@ fun StartPage(
     onRemoveShortcut: (String) -> Unit = {},
     onReorderShortcuts: (List<String>) -> Unit = {},
     onOpenOmnibox: () -> Unit,
-    onOpenExtensions: () -> Unit,
+    onShowCustomizeSheet: () -> Unit = {},
+    onShowAddSheet: () -> Unit = {},
+    onShowEditShortcut: (com.etched.browser.engineapi.ShortcutRecord) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     onOpenUrlInNewTab: (String) -> Unit = {},
     onReopenClosed: (String) -> Unit = {},
@@ -144,13 +152,10 @@ fun StartPage(
         }
     }
     val showAddTile = !isPrivate && displayShortcuts.size < capacity
-    var showAddSheet by remember { mutableStateOf(false) }
-    var editingShortcut by remember { mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null) }
     val recentClosed = remember(closedTabs, recentClosedCount) {
         closedTabs.filter { !it.record.isPrivate && it.record.url != "about:blank" }
             .take(recentClosedCount.coerceIn(1, 8))
     }
-    var showCustomizeSheet by remember { mutableStateOf(false) }
     val greeting = remember {
         when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -169,9 +174,35 @@ fun StartPage(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 // Leave room for the floating pill bar.
-                .padding(top = 56.dp, bottom = 120.dp),
+                .padding(top = 48.dp, bottom = 128.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (!isPrivate && homepageSettings != null) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.weight(1f))
+                    GlassSurface(
+                        hazeState = hazeState,
+                        glassEnabled = glassEnabled,
+                        shape = CircleShape,
+                        blurRadius = 32.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
+                                onShowCustomizeSheet()
+                            },
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            SolarIcon(
+                                SolarIcons.TUNING,
+                                "Customize homepage",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
@@ -251,9 +282,7 @@ fun StartPage(
             }
 
             val shortcutsSection: @Composable () -> Unit = {
-                Spacer(Modifier.height(28.dp))
-                Box(Modifier.fillMaxWidth()) { EtchedSectionLabel("Shortcuts") }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(HomepageLayout.SEARCH_TO_GRID))
                 androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val cellDp = (maxWidth.value / 4f)
                     val tiles: List<ShortcutTile> = displayShortcuts.map { ShortcutTile.Record(it) } +
@@ -265,7 +294,7 @@ fun StartPage(
                                     is ShortcutTile.Add -> StartShortcutAddTile(
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
-                                        onClick = { showAddSheet = true },
+                                        onClick = onShowAddSheet,
                                         modifier = Modifier.weight(1f),
                                     )
                                     is ShortcutTile.Record -> {
@@ -308,9 +337,9 @@ fun StartPage(
                 }
             }
             val recentSection: @Composable () -> Unit = {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(HomepageLayout.SECTION_GAP))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { EtchedSectionLabel("Recently closed") }
+                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = onClearClosed) {
                         Text("Clear", style = MaterialTheme.typography.labelMedium)
                     }
@@ -419,73 +448,8 @@ fun StartPage(
                 ) { shortcutsSection() }
             }
 
-            Spacer(Modifier.height(24.dp))
-            GlassSurface(
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 32.dp,
-                modifier = Modifier.etchedClickable(CircleShape, onClick = onOpenExtensions),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SolarIcon(
-                        SolarIcons.EXTENSIONS,
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Extensions & uBlock Origin",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            if (!isPrivate && homepageSettings != null) {
-                Spacer(Modifier.height(14.dp))
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    shape = CircleShape,
-                    blurRadius = 32.dp,
-                    modifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
-                        showCustomizeSheet = true
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SolarIcon(
-                            SolarIcons.TUNING,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Customize",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
         }
 
-        if (showCustomizeSheet && homepageSettings != null) {
-            HomepageCustomizeSheet(
-                settings = homepageSettings,
-                onUpdateSettings = onUpdateHomepageSettings,
-                onClearClosed = onClearClosed,
-                onDismiss = { showCustomizeSheet = false },
-            )
-        }
         val activeTarget = shortcutMenuTarget
         val activeRecord = sortedShortcuts.firstOrNull { it.id == activeTarget }
         if (activeRecord != null) {
@@ -508,7 +472,7 @@ fun StartPage(
                         id = "edit",
                         label = "Edit",
                         icon = SolarIcons.OUTLINE_EDIT,
-                        onClick = { editingShortcut = activeRecord },
+                        onClick = { onShowEditShortcut(activeRecord) },
                     ),
                     EtchedMenuOption(
                         id = "remove",
@@ -523,28 +487,6 @@ fun StartPage(
             )
         }
 
-        if (showAddSheet || editingShortcut != null) {
-            ShortcutEditorSheet(
-                editing = editingShortcut,
-                bookmarks = bookmarks,
-                history = history,
-                pickerTabs = pickerTabs,
-                onDismiss = {
-                    showAddSheet = false
-                    editingShortcut = null
-                },
-                onSave = { title, url, colorArgb ->
-                    val target = editingShortcut
-                    if (target != null) {
-                        onEditShortcut(target.id, title, url, colorArgb)
-                    } else {
-                        onAddShortcut(title, url)
-                    }
-                    showAddSheet = false
-                    editingShortcut = null
-                },
-            )
-        }
     }
 }
 
@@ -758,7 +700,7 @@ private fun StartShortcutAddTile(
 }
 
 @Composable
-private fun ShortcutEditorSheet(
+internal fun ShortcutEditorSheet(
     editing: com.etched.browser.engineapi.ShortcutRecord?,
     bookmarks: List<BookmarkRecord>,
     history: List<HistoryRecord>,
@@ -816,7 +758,7 @@ private fun ShortcutEditorSheet(
 }
 
 @Composable
-private fun HomepageCustomizeSheet(
+internal fun HomepageCustomizeSheet(
     settings: BrowserSettings,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearClosed: () -> Unit,
@@ -828,14 +770,14 @@ private fun HomepageCustomizeSheet(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             EtchedSwitchRow(
-                icon = SolarIcons.ADD,
+                icon = SolarIcons.BOOKMARK,
                 title = "Shortcuts",
                 summary = if (settings.homepageShortcutsEnabled) "Your saved sites" else "Section hidden",
                 checked = settings.homepageShortcutsEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
             )
             EtchedSwitchRow(
-                icon = SolarIcons.HISTORY,
+                icon = SolarIcons.UNDO,
                 title = "Recently closed",
                 summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
                 checked = settings.homepageRecentClosedEnabled,

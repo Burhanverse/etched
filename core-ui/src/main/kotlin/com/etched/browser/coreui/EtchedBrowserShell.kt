@@ -351,6 +351,11 @@ fun EtchedBrowserShell(
     var showCastSheet by remember { mutableStateOf(false) }
     // DL-15: download dialogs/sheets hoisted here (full-screen overlay slot).
     var downloadDeleteCandidate by remember { mutableStateOf<DownloadItem?>(null) }
+    // Homepage sheets are hosted here (above the pill) so their scrim covers the
+    // pill and their glass blurs the start page instead of sitting under it.
+    var showCustomizeSheet by remember { mutableStateOf(false) }
+    var showAddShortcutSheet by remember { mutableStateOf(false) }
+    var editingShortcut by remember { mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null) }
     var showClearDownloadsConfirm by remember { mutableStateOf(false) }
     var downloadOptionsItem by remember { mutableStateOf<DownloadItem?>(null) }
 
@@ -668,7 +673,14 @@ fun EtchedBrowserShell(
             // Blur the Compose start page behind the tab switcher. Web pages render in a
             // SurfaceView (RenderEffect can't reach it) and use the capturePixels snapshot blur.
             val startPageBlur by animateDpAsState(
-                targetValue = if (overlay == EtchedOverlay.TAB_SWITCHER && settings.glassEnabled) 28.dp else 0.dp,
+                targetValue = if (
+                    (overlay == EtchedOverlay.TAB_SWITCHER || showCustomizeSheet ||
+                        showAddShortcutSheet || editingShortcut != null) && settings.glassEnabled
+                ) {
+                    28.dp
+                } else {
+                    0.dp
+                },
                 animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
                 label = "startPageBlur",
             )
@@ -1047,7 +1059,18 @@ fun EtchedBrowserShell(
                         onCaptureOverlaySnapshot()
                         overlay = EtchedOverlay.OMNIBOX
                     },
-                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
+                    onShowCustomizeSheet = {
+                        onCaptureOverlaySnapshot()
+                        showCustomizeSheet = true
+                    },
+                    onShowAddSheet = {
+                        onCaptureOverlaySnapshot()
+                        showAddShortcutSheet = true
+                    },
+                    onShowEditShortcut = { record ->
+                        onCaptureOverlaySnapshot()
+                        editingShortcut = record
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
@@ -1424,6 +1447,39 @@ fun EtchedBrowserShell(
 
             val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
 
+            // Homepage sheets render here: above the pill, so the scrim covers the
+            // pill and the glass blurs the (snapshot/haze) homepage behind them.
+            if (showCustomizeSheet) {
+                com.etched.browser.coreui.screens.HomepageCustomizeSheet(
+                    settings = settings,
+                    onUpdateSettings = onUpdateSettings,
+                    onClearClosed = onClearClosedTabs,
+                    onDismiss = { showCustomizeSheet = false },
+                )
+            }
+            if (showAddShortcutSheet || editingShortcut != null) {
+                com.etched.browser.coreui.screens.ShortcutEditorSheet(
+                    editing = editingShortcut,
+                    bookmarks = bookmarks,
+                    history = history,
+                    pickerTabs = tabs.filter { !it.isPrivate },
+                    onDismiss = {
+                        showAddShortcutSheet = false
+                        editingShortcut = null
+                    },
+                    onSave = { title, url, colorArgb ->
+                        val target = editingShortcut
+                        if (target != null) {
+                            onEditShortcut(target.id, title, url, colorArgb)
+                        } else {
+                            onAddShortcut(title, url)
+                        }
+                        showAddShortcutSheet = false
+                        editingShortcut = null
+                    },
+                )
+            }
+
             // Animated Tab Switcher & Omnibox (alpha only so blurred backdrop never re-blurs per frame)
             AnimatedVisibility(
                 visible = overlay == EtchedOverlay.OMNIBOX,
@@ -1560,6 +1616,9 @@ fun EtchedBrowserShell(
                     onToggleShortcut = {
                         onToggleShortcutForCurrent(currentState.title, currentState.url)
                     },
+                    onSetExtensionEnabled = onSetExtensionEnabled,
+                    onOpenExtensionOptions = onOpenExtensionOptions,
+                    onRemoveExtension = onRemoveExtension,
                     onDeleteBookmark = onDeleteBookmark,
                     onRenameBookmark = onRenameBookmark,
                     onSetBookmarkFolder = onSetBookmarkFolder,

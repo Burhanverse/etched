@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.components.EtchedBadgeRole
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.EtchedFrostedSection
 import com.etched.browser.coreui.components.EtchedHeaderBar
@@ -149,6 +151,9 @@ fun CommandSheet(
     onToggleBookmark: () -> Unit,
     isShortcut: Boolean = false,
     onToggleShortcut: () -> Unit = {},
+    onSetExtensionEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenExtensionOptions: (String) -> Unit = {},
+    onRemoveExtension: (String) -> Unit = {},
     onDeleteBookmark: (String) -> Unit = {},
     onRenameBookmark: (String, String) -> Unit = { _, _ -> },
     onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
@@ -186,6 +191,7 @@ fun CommandSheet(
     val animationsEnabled = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
+    var extMenuTarget by remember { mutableStateOf<String?>(null) }
     var drawerFilter by remember { mutableStateOf("") }
     val downloadEta = remember { DownloadEta() }
     androidx.compose.runtime.LaunchedEffect(downloads) {
@@ -643,63 +649,135 @@ fun CommandSheet(
                                 )
                             }
                             SheetSubDrawer.EXTENSIONS -> {
-                                val activeBuiltInCount = BuiltInExtensions.activeBuiltInCount(extensions)
-                                val enabledExts = BuiltInExtensions.filterUserExtensions(extensions).filter { it.enabled }
-                                EtchedNavRow(
-                                    icon = SolarIcons.GLOBE,
-                                    role = EtchedBadgeRole.PRIMARY,
-                                    title = "Browse Firefox Add-ons",
-                                    value = "AMO",
-                                    hazeState = hazeState,
-                                    glassEnabled = glassEnabled,
-                                    position = SegmentPosition.TOP,
-                                ) {
-                                    onDismiss()
-                                    onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
-                                }
-                                EtchedNavRow(
-                                    icon = SolarIcons.SHIELD,
-                                    role = EtchedBadgeRole.TERTIARY,
-                                    title = "Etched XT",
-                                    value = "$activeBuiltInCount active",
-                                    hazeState = hazeState,
-                                    glassEnabled = glassEnabled,
-                                    position = SegmentPosition.BOTTOM,
-                                ) {
-                                    onDismiss()
-                                    onOpenEtchedXt()
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                if (enabledExts.isEmpty()) {
+                                val userExts = BuiltInExtensions.filterUserExtensions(extensions)
+                                    .sortedWith(
+                                        compareByDescending<com.etched.browser.engineapi.ExtensionInfo> { it.enabled }
+                                            .thenBy { it.name.lowercase() },
+                                    )
+                                if (userExts.isEmpty()) {
                                     EtchedFrostedCard(hazeState, glassEnabled) {
                                         Text(
-                                            "No active extensions. Open manager to install uBlock Origin.",
+                                            "No extensions installed",
                                             modifier = Modifier.padding(16.dp),
                                         )
                                     }
+                                    Spacer(Modifier.height(10.dp))
+                                    Button(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) {
+                                        Text("Browse Firefox Add-ons")
+                                    }
                                 } else {
-                                    enabledExts.forEachIndexed { i, ext ->
-                                        EtchedNavRow(
-                                            icon = SolarIcons.EXTENSIONS,
-                                            role = if (ext.hasAction || !ext.badgeText.isNullOrBlank()) {
-                                                EtchedBadgeRole.TERTIARY
-                                            } else {
-                                                EtchedBadgeRole.PRIMARY
-                                            },
-                                            title = ext.name,
-                                            value = ext.badgeText ?: if (ext.pinned) "Pinned" else null,
+                                    userExts.forEachIndexed { i, ext ->
+                                        val notAllowedPrivate = state.isPrivate && !ext.allowedInPrivate
+                                        val containers = listOf(
+                                            scheme.primaryContainer,
+                                            scheme.secondaryContainer,
+                                            scheme.tertiaryContainer,
+                                            scheme.surfaceContainerHighest,
+                                        )
+                                        val tileColor = containers[
+                                            kotlin.math.abs(ext.name.hashCode()) % containers.size
+                                        ]
+                                        EtchedFrostedCard(
                                             hazeState = hazeState,
                                             glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, enabledExts.size),
+                                            position = segmentPositionFor(i, userExts.size),
                                         ) {
-                                            if (ext.hasAction) {
-                                                onDismiss()
-                                                onTriggerExtensionAction(ext.id)
-                                            } else {
-                                                onDismiss()
-                                                onOpenExtensions()
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .etchedCombinedClickable(
+                                                        shape = RoundedCornerShape(16.dp),
+                                                        onClickLabel = ext.name,
+                                                        onClick = {
+                                                            onDismiss()
+                                                            if (ext.hasAction) {
+                                                                onTriggerExtensionAction(ext.id)
+                                                            } else {
+                                                                onOpenExtensionOptions(ext.id)
+                                                            }
+                                                        },
+                                                    )
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(tileColor),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        ext.name.firstOrNull()?.uppercase() ?: "?",
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        color = scheme.onSurface,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        ext.name,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontWeight = FontWeight.Medium,
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        when {
+                                                            notAllowedPrivate -> "Not available in private tabs"
+                                                            ext.installError != null -> "Failed to load"
+                                                            !ext.enabled -> "Disabled"
+                                                            else -> ext.badgeText ?: "Enabled"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                androidx.compose.material3.Switch(
+                                                    checked = ext.enabled,
+                                                    enabled = !notAllowedPrivate && ext.installError == null,
+                                                    onCheckedChange = { onSetExtensionEnabled(ext.id, it) },
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .etchedClickable(
+                                                            CircleShape,
+                                                            onClickLabel = "More actions for ${ext.name}",
+                                                        ) { extMenuTarget = ext.id },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    SolarIcon(
+                                                        SolarIcons.MENU_VERTICAL,
+                                                        "More actions",
+                                                        tint = scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
                                             }
                                         }
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
+                                        },
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    ) {
+                                        Text("Browse add-ons")
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
@@ -711,6 +789,32 @@ fun CommandSheet(
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     Text("Manage extensions")
+                                }
+                                val menuExt = userExts.firstOrNull { it.id == extMenuTarget }
+                                if (menuExt != null) {
+                                    EtchedAnchoredMenu(
+                                        expanded = true,
+                                        items = listOf(
+                                            EtchedMenuOption(
+                                                id = "options",
+                                                label = "Options",
+                                                icon = SolarIcons.SETTINGS,
+                                                onClick = {
+                                                    onDismiss()
+                                                    onOpenExtensionOptions(menuExt.id)
+                                                },
+                                            ),
+                                            EtchedMenuOption(
+                                                id = "remove",
+                                                label = "Remove",
+                                                icon = SolarIcons.OUTLINE_TRASH,
+                                                isDestructive = true,
+                                                onClick = { onRemoveExtension(menuExt.id) },
+                                            ),
+                                        ),
+                                        alignment = Alignment.Center,
+                                        onDismiss = { extMenuTarget = null },
+                                    )
                                 }
                             }
                             SheetSubDrawer.MAIN -> {}
@@ -785,26 +889,72 @@ fun CommandSheet(
                     }
                     Spacer(Modifier.width(10.dp))
                     if (state.url.startsWith("http")) {
-                        // Reader view toggle (built-in extension; tap again or reload to exit)
+                        // Reader view: icon-only (48dp target, tonal circle).
                         Box(
                             modifier = Modifier
-                                .height(32.dp)
-                                .clip(CircleShape)
-                                .background(scheme.secondaryContainer)
-                                .etchedClickable(CircleShape, onClickLabel = "Toggle reader view") {
+                                .size(48.dp)
+                                .etchedClickable(CircleShape, onClickLabel = "Reader view") {
                                     onToggleReader()
                                     onDismiss()
-                                }
-                                .padding(horizontal = 12.dp),
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                "Reader",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onSecondaryContainer,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    SolarIcons.FIND,
+                                    "Reader view",
+                                    tint = scheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(2.dp))
+                    }
+                    if (!state.isPrivate &&
+                        (state.url.startsWith("https://") || state.url.startsWith("http://"))
+                    ) {
+                        // Add/remove shortcut, directly beside the shield chip.
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .etchedCombinedClickable(
+                                    shape = CircleShape,
+                                    onClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                                    onLongClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                                    onLongClick = onToggleShortcut,
+                                    onClick = onToggleShortcut,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isShortcut) scheme.primaryContainer
+                                        else scheme.surfaceContainerHighest,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
+                                    if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                                    tint = if (isShortcut) {
+                                        scheme.onPrimaryContainer
+                                    } else {
+                                        scheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(2.dp))
                     }
                     Row(
                         modifier = Modifier
@@ -945,20 +1095,6 @@ fun CommandSheet(
                                 onOpenSettings()
                             },
                         )
-                    }
-                    if (!state.isPrivate) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            SheetToggleTile(
-                                icon = SolarIcons.ADD,
-                                label = if (isShortcut) "Remove shortcut" else "Add shortcut",
-                                checked = isShortcut,
-                                modifier = Modifier.weight(1f),
-                                onToggle = onToggleShortcut,
-                            )
-                        }
                     }
                 }
 

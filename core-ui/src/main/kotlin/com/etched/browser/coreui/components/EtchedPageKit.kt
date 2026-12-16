@@ -543,7 +543,8 @@ fun <T> EtchedSegmented(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.52f)
             .clip(containerShape)
-            .background(scheme.surfaceContainerHighest.copy(alpha = 0.65f))
+            // No tonal track fill: the selected chip alone carries the surface,
+            // so no track outline/edge shows against glass sheets.
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
