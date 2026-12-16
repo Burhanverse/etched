@@ -454,7 +454,7 @@ fun EtchedShieldPage(
                 value = testQuery,
                 onValueChange = { testQuery = it },
                 placeholder = "ads.doubleclick.net",
-                leadingIcon = SolarIcons.OUTLINE_SEARCH,
+                leadingIcon = SolarIcons.SEARCH,
             )
             val trimmedTest = testQuery.trim()
             if (trimmedTest.isNotEmpty()) {
@@ -522,7 +522,7 @@ fun EtchedShieldPage(
                         value = ruleSearch,
                         onValueChange = { ruleSearch = it },
                         placeholder = "Search rules",
-                        leadingIcon = SolarIcons.OUTLINE_SEARCH,
+                        leadingIcon = SolarIcons.SEARCH,
                     )
                 }
                 Spacer(Modifier.height(10.dp))

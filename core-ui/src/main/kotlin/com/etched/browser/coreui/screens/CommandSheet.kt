@@ -106,7 +106,7 @@ internal data class MenuTileSpec(
 )
 
 internal val COMMAND_SHEET_TILES = listOf(
-    MenuTileSpec("find", "Find", "Find on page", SolarIcons.FIND),
+    MenuTileSpec("find", "Find", "Find on page", SolarIcons.SEARCH),
     MenuTileSpec("reopen", "Reopen", "Reopen closed tab", SolarIcons.UNDO),
     MenuTileSpec("bookmarks", "Bookmarks", "Open bookmarks", SolarIcons.BOOKMARK),
     MenuTileSpec("history", "History", "Open history", SolarIcons.HISTORY),
@@ -374,7 +374,7 @@ fun CommandSheet(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 20.dp),
             ) {
                 // Handle: 10dp top inset, 36x4dp bar, 14dp below
                 Box(
@@ -880,7 +880,7 @@ fun CommandSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         SheetTile(
-                            icon = SolarIcons.FIND,
+                            icon = SolarIcons.SEARCH,
                             label = "Find",
                             modifier = Modifier.weight(1f),
                             onClick = { showFindBar = !showFindBar },

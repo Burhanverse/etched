@@ -539,7 +539,7 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SolarIcon(SolarIcons.FIND, null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                SolarIcon(SolarIcons.SEARCH, null, tint = scheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Find", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
             }
@@ -1173,7 +1173,7 @@ private fun SearchPage(
 
         EtchedCard(glassEnabled = glass) {
             EtchedSwitchRow(
-                icon = SolarIcons.FIND,
+                icon = SolarIcons.SEARCH,
                 title = "Search Suggestions",
                 summary = if (settings.remoteSuggestionsEnabled) "Live suggestions from ${currentEngine.name}" else "Remote suggestions off — local only",
                 checked = settings.remoteSuggestionsEnabled,

@@ -377,7 +377,10 @@ fun TabSwitcherScreen(
                             HorizontalPager(
                                 state = pagerState,
                                 pageSize = PageSize.Fixed(cardW),
-                                contentPadding = PaddingValues(horizontal = ((screenW - cardW) / 2f).coerceAtLeast(16.dp)),
+                                contentPadding = PaddingValues(
+                                    horizontal = ((screenW - cardW) / 2f).coerceAtLeast(16.dp),
+                                    vertical = 16.dp,
+                                ),
                                 pageSpacing = 14.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { page ->
@@ -448,7 +451,7 @@ fun TabSwitcherScreen(
                     layoutMode == TabLayoutMode.LIST -> {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(filtered, key = { it.id }) { tab ->
@@ -481,7 +484,7 @@ fun TabSwitcherScreen(
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(14.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {

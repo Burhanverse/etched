@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -367,7 +368,7 @@ fun OmniboxOverlay(
                             contentAlignment = Alignment.Center,
                         ) {
                             SolarIcon(
-                                SolarIcons.OUTLINE_SEARCH,
+                                SolarIcons.SEARCH,
                                 null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
@@ -430,7 +431,7 @@ fun OmniboxOverlay(
                         contentAlignment = Alignment.Center,
                     ) {
                         SolarIcon(
-                            icon = SolarIcons.OUTLINE_SEARCH,
+                            icon = SolarIcons.SEARCH,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
@@ -501,6 +502,15 @@ fun OmniboxOverlay(
             if (rows.isNotEmpty()) {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
+                    // Shadow margin: etchedSoftShadow extends ~8dp sides/top and
+                    // ~16dp below each row; the lazy viewport clips beyond its
+                    // bounds, so the padding must contain the full shadow extent.
+                    contentPadding = PaddingValues(
+                        start = 8.dp,
+                        top = 8.dp,
+                        end = 8.dp,
+                        bottom = 16.dp,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(rows, key = { it.stableKey }) { row ->
@@ -549,7 +559,7 @@ fun OmniboxOverlay(
                 EtchedMenuOption(
                     id = engine.id,
                     label = engine.name,
-                    icon = if (engine.id == "custom") null else SolarIcons.OUTLINE_SEARCH,
+                    icon = if (engine.id == "custom") null else SolarIcons.SEARCH,
                     leadingLetter = if (engine.id == "custom") engine.name else null,
                     selected = engine.id == effectiveEngine.id,
                     trailing = if (engine.id != searchEngine.id) {
@@ -608,7 +618,7 @@ private fun iconFor(kind: SuggestionKind): SolarIcons = when (kind) {
     SuggestionKind.PRIMARY_SEARCH,
     SuggestionKind.REMOTE_SEARCH,
     SuggestionKind.RECENT_SEARCH,
-    -> SolarIcons.OUTLINE_SEARCH
+    -> SolarIcons.SEARCH
     SuggestionKind.PRIMARY_GOTO -> SolarIcons.GLOBE
     SuggestionKind.HISTORY -> SolarIcons.HISTORY
     SuggestionKind.BOOKMARK -> SolarIcons.BOOKMARK
