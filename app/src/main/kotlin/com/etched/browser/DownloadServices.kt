@@ -65,14 +65,20 @@ class DownloadForegroundService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val active = runCatching { DownloadHub.manager?.activeCount() }.getOrNull() ?: 0
+        val summaryText = when (active) {
+            1 -> "1 download in progress"
+            else -> if (active > 1) "$active downloads in progress" else "Downloads in progress"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Downloading")
-            .setContentText("Downloads in progress")
+            .setContentText(summaryText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
             .setGroup("etched_downloads_group")
+            .setGroupSummary(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .build()
     }

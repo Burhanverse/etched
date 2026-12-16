@@ -339,6 +339,36 @@ class DownloadPureLogicTest {
         assertTrue(tokens.tryConsume("other") { false })
     }
 
+    @Test fun notificationChannelsAndIdsAreStable() {
+        assertEquals(
+            AndroidDownloadNotifications.CHANNEL_DONE_ID,
+            AndroidDownloadNotifications.channelFor(DownloadStatus.COMPLETE),
+        )
+        assertEquals(
+            AndroidDownloadNotifications.CHANNEL_DONE_ID,
+            AndroidDownloadNotifications.channelFor(DownloadStatus.FAILED),
+        )
+        assertEquals(
+            AndroidDownloadNotifications.CHANNEL_ID,
+            AndroidDownloadNotifications.channelFor(DownloadStatus.DOWNLOADING),
+        )
+        assertEquals(
+            AndroidDownloadNotifications.CHANNEL_ID,
+            AndroidDownloadNotifications.channelFor(DownloadStatus.PAUSED),
+        )
+        // One stable notification id per download id, never zero.
+        val id = AndroidDownloadNotifications.notificationId("abc-123")
+        assertEquals(id, AndroidDownloadNotifications.notificationId("abc-123"))
+        assertTrue(id > 0)
+        assertTrue(AndroidDownloadNotifications.notificationId("xyz") != id)
+    }
+
+    @Test fun notificationEtaFormats() {
+        assertEquals("45 s left", AndroidDownloadNotifications.etaTextOf(45))
+        assertEquals("1 min left", AndroidDownloadNotifications.etaTextOf(119))
+        assertEquals("1 h 2 min left", AndroidDownloadNotifications.etaTextOf(3720))
+    }
+
     @Test fun duplicatePolicyMatchesCaseInsensitive() {
         assertEquals("FILE.ZIP", DuplicatePolicy.findDuplicate("file.zip", listOf("FILE.ZIP", "other.txt")))
         assertNull(DuplicatePolicy.findDuplicate("missing.zip", listOf("other.txt")))

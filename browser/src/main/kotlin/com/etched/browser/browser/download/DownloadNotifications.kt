@@ -24,6 +24,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
             ACTION_PAUSE -> manager.pause(id)
             ACTION_RESUME -> manager.resume(id)
             ACTION_CANCEL -> manager.cancel(id)
+            ACTION_RETRY -> manager.requeue(id)
         }
     }
 
@@ -31,6 +32,7 @@ class DownloadActionReceiver : BroadcastReceiver() {
         const val ACTION_PAUSE = "com.etched.browser.download.PAUSE"
         const val ACTION_RESUME = "com.etched.browser.download.RESUME"
         const val ACTION_CANCEL = "com.etched.browser.download.CANCEL"
+        const val ACTION_RETRY = "com.etched.browser.download.RETRY"
         const val EXTRA_ID = "etched_download_id"
     }
 }
@@ -50,8 +52,16 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
         val nm = notificationManager ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Download progress and completion"
+                NotificationChannel(CHANNEL_ID, "Downloads in progress", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Ongoing download progress"
+                    setShowBadge(false)
+                }
+            )
+        }
+        if (nm.getNotificationChannel(CHANNEL_DONE_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_DONE_ID, "Downloads completed", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Finished and failed downloads"
                     setShowBadge(false)
                 }
             )
@@ -82,7 +92,8 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
     private fun build(item: DownloadItem): Notification {
         val privateMasked = item.isPrivate
         val title = DownloadPrivacyPolicy.notificationTitle(item)
-        val builder = Notification.Builder(appContext, CHANNEL_ID)
+        val channelId = channelFor(item.status)
+        val builder = Notification.Builder(appContext, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setOnlyAlertOnce(true)
@@ -106,7 +117,9 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
                     },
                 )
                 DownloadStatus.RETRYING -> builder.setContentText("Retrying…")
-                else -> item.host.takeIf { it.isNotBlank() }?.let { builder.setContentText(it) }
+                DownloadStatus.FINALIZING -> builder.setContentText("Finalizing… ${item.finalizingProgress}%")
+                DownloadStatus.CONNECTING -> builder.setContentText("Connecting…")
+                else -> builder.setContentText(progressText(item) ?: item.host.takeIf { it.isNotBlank() })
             }
         }
         val percent = item.progressPercent
@@ -115,13 +128,50 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
             if (pct >= 0) builder.setProgress(100, pct, false) else builder.setProgress(0, 0, true)
         }
         builder.setContentIntent(contentIntent(item))
-        if (item.status in DownloadStatus.NOT_FINISHED) {
-            builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_PAUSE, "Pause", 1))
-            builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_RESUME, "Resume", 2))
-            builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+        when (item.status) {
+            DownloadStatus.QUEUED, DownloadStatus.CONNECTING,
+            DownloadStatus.DOWNLOADING, DownloadStatus.RETRYING -> {
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_PAUSE, "Pause", 1))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+            }
+            DownloadStatus.FINALIZING -> {
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+            }
+            DownloadStatus.PAUSED -> {
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_RESUME, "Resume", 2))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+            }
+            DownloadStatus.FAILED -> {
+                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_RETRY, "Retry", 4))
+            }
+            else -> Unit
         }
         return builder.build()
     }
+
+    /** "45 MB of 300 MB \u2022 3.2 MB/s \u2022 1 min left" (parts omitted when unknown). */
+    private fun progressText(item: DownloadItem): String? {
+        if (item.isPrivate) return null
+        fun fmt(bytes: Long): String =
+            android.text.format.Formatter.formatShortFileSize(appContext, bytes)
+        val speed = item.speedBytesPerSec
+        val parts = mutableListOf<String>()
+        when {
+            item.totalBytes > 0L -> parts += "${fmt(item.bytesDownloaded)} of ${fmt(item.totalBytes)}"
+            item.bytesDownloaded > 0L -> parts += fmt(item.bytesDownloaded)
+            else -> return null
+        }
+        if (speed > 0L) {
+            parts += "${fmt(speed)}/s"
+            if (item.totalBytes > item.bytesDownloaded) {
+                val etaSec = (item.totalBytes - item.bytesDownloaded) / speed
+                parts += etaText(etaSec)
+            }
+        }
+        return parts.joinToString(" \u2022 ")
+    }
+
+    private fun etaText(etaSeconds: Long): String = etaTextOf(etaSeconds)
 
     private fun contentIntent(item: DownloadItem): PendingIntent {
         // Completion taps open the saved file; everything else opens the Downloads page in Etched.
@@ -167,12 +217,27 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
 
     companion object {
         const val CHANNEL_ID = "etched_downloads"
+        const val CHANNEL_DONE_ID = "etched_downloads_done"
         const val GROUP_KEY = "etched_downloads_group"
         const val TAG = "etched-download"
         const val EXTRA_OPEN_DOWNLOADS = "etched_open_downloads"
 
         fun notificationId(id: String): Int = (id.hashCode() and 0x7fffffff).let {
             if (it == 0) 1 else it
+        }
+
+        /** Terminal states report on the completion channel; everything else is progress. */
+        fun channelFor(status: DownloadStatus): String =
+            if (status == DownloadStatus.COMPLETE || status == DownloadStatus.FAILED) {
+                CHANNEL_DONE_ID
+            } else {
+                CHANNEL_ID
+            }
+
+        fun etaTextOf(etaSeconds: Long): String = when {
+            etaSeconds < 60L -> "$etaSeconds s left"
+            etaSeconds < 3600L -> "${etaSeconds / 60} min left"
+            else -> "${etaSeconds / 3600} h ${(etaSeconds % 3600) / 60} min left"
         }
     }
 }
