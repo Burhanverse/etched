@@ -29,6 +29,15 @@ All 22 items (`RM-01`..`RM-22`) from the initial audit have been implemented on 
 - **`RM-29` `[PromptDelegate]` Web Share API Prompt (Effort: S):** Route `GeckoEngine.kt` (`onSharePrompt`) to Android `Intent.createChooser` (system-exempt) and complete `GeckoResult` with `confirm()`/`dismiss()`. *Acceptance:* `navigator.share(...)` opens Android share sheet and resolves JS promise.
 - **`RM-30` `[PromptDelegate]` Remaining GeckoView Prompts (Effort: M):** Implement UX for `onRedirectPrompt`, `onWebAuthnRelatedOriginPrompt`, `onRequestCertificate`, `onLoginSave`/`Select`, `onAddressSave`/`Select`, `onCreditCardSave`/`Select`, and `IdentityCredential` (`FedCM`) prompts currently safe-defaulting to `dismiss()` in `GeckoEngine.kt`. *Acceptance:* Each prompt completes `GeckoResult` cleanly via `EtchedOverlayKit` or system-exempt API.
 
+## Safe Area & Pill–Viewport Bottom Sync (`fix/safe-area`)
+- **Safe-area viewport & pill–viewport sync — Completed (verified on `00323662L001973`):** Default mode places `GeckoView` below `max(status bar, cutout)` with a static role status-bar backdrop and drives GeckoView's dynamic-toolbar reservation (`setDynamicToolbarMaxHeight` + `setVerticalClipping(clipping - reservation)`) directly from `pillHiddenFraction` (`0f -> 1f`) so fixed-bottom UIs move down above the nav/gesture bar with zero empty gap (`1.90%` jank over 10s scroll); *Page Extends Under Pill* keeps full height when enabled; IME shrinks bottom margin while Omnibox/Find keep `chromeOwnsIme`; DOM fullscreen exits cleanly on Back; opt-in edge-to-edge + per-site overrides persist and reset on clear site data. See `.internal/docs/pill-viewport-audit.md` and `docs/safe-area-audit.md`.
+- **`RM-31` `[safe-area]` Edge-to-edge compat content script (Effort: M, deferred):** Built-in
+  (Etched XT, hidden) script that, only in edge-to-edge mode, offsets bounded fixed/sticky top
+  anchors by the top inset for sites ignoring `env(safe-area-inset-*)`. *Acceptance:* ships
+  only after the native-margin path is device-verified; never runs in safe-area mode, never on
+  private-restricted contexts unless the built-in is allowed there, and cancels broad DOM work
+  while scrolling.
+
 ## Known Unverified Assumptions (Device Verification Needed)
 1. Live AMO `latest.xpi` download + WebExtension popup rendering (`uBlock Origin`) and `setAllowedInPrivateBrowsing` persistence across cold starts on physical phone network.
 2. `GeckoView.BACKEND_SURFACE_VIEW` + `capturePixels()` + `onActivityResume()` multi-minute backgrounding behavior on Android 17 (`00323662L001973`).

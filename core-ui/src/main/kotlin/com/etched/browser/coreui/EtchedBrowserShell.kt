@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameNanos
@@ -76,11 +78,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.SafeAreaRules
+import com.etched.browser.browser.SystemInsetsPx
+import com.etched.browser.browser.normalizeSiteHost
 import com.etched.browser.browser.ImmersiveScrollingMode
 import com.etched.browser.browser.MiniPlayerRules
 import com.etched.browser.browser.ToolbarPosition
@@ -215,6 +221,9 @@ fun EtchedBrowserShell(
     glassDebugLines: List<String> = emptyList(),
     activeScrollY: Int = 0,
     onRevealPillRequest: () -> Unit = {},
+    onDynamicToolbarChanged: (reservationPx: Int, clippingPx: Int) -> Unit = { _, _ -> },
+    onSafeAreaInsetsChanged: (topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) -> Unit = { _, _, _, _ -> },
+    onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
     onRegisterPullTouchHandler: (((Int, Float, Float, Boolean) -> Unit)?) -> Unit = {},
     onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
     thumbnailProvider: (String) -> Bitmap?,
@@ -228,6 +237,7 @@ fun EtchedBrowserShell(
     onNewTab: (Boolean) -> Unit,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
+    onExitFullscreen: () -> Unit = {},
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onCopyLink: () -> Unit,
@@ -335,7 +345,7 @@ fun EtchedBrowserShell(
     )
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val hideChrome = isInPipMode
+    val hideChrome = isInPipMode || currentState.isFullscreen
     val density = LocalDensity.current
     val hideThresholdPx = with(density) { 24.dp.toPx() }
     val revealThresholdPx = with(density) { 12.dp.toPx() }
@@ -361,6 +371,7 @@ fun EtchedBrowserShell(
         (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
         activeWebPrompt != null
     val mediaPlayingActive = !isStartPage && !isInAppPip && mediaState?.isActive == true && mediaState.isPlaying
+    val mediaOnActiveTab = mediaState?.tabId == selectedTabId
 
     LaunchedEffect(selectedTabId, currentState.isLoading) {
         if (currentState.isLoading) {
@@ -369,7 +380,7 @@ fun EtchedBrowserShell(
         }
     }
     LaunchedEffect(selectedTabId) {
-        autoHideController.resetForTabOrNavigation()
+        autoHideController.resetForTabOrNavigation(initialScrollY = activeScrollY)
         pillHidden = false
         mediaChromeHidden = mediaChromeController.reset()
         mediaChromeTouchTick++
@@ -507,7 +518,7 @@ fun EtchedBrowserShell(
     )
     val viewportNudgePx = if (pullVisible) (pullIndicatorOffsetPx * 0.28f).coerceIn(0f, pullMaxNudgePx) else 0f
 
-    val effectivePillHidden = pillHidden || mediaChromeHidden
+    val effectivePillHidden = pillHidden || (mediaChromeHidden && mediaOnActiveTab)
     val pillHiddenFraction by animateFloatAsState(
         targetValue = if (effectivePillHidden) 1f else 0f,
         animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
@@ -520,10 +531,10 @@ fun EtchedBrowserShell(
     )
 
     val hostView = LocalView.current
-    val hideSystemBars = !hideChrome &&
+    val hideSystemBars = !isInPipMode &&
         overlay == EtchedOverlay.NONE &&
-        settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS &&
-        pillHidden
+        (currentState.isFullscreen ||
+            (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && pillHidden))
     DisposableEffect(hideSystemBars, hostView) {
         val window = generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>()
@@ -566,6 +577,7 @@ fun EtchedBrowserShell(
                 activeLinkPeek != null ||
                 overlay != EtchedOverlay.NONE ||
                 isInAppPip ||
+                currentState.isFullscreen ||
                 currentState.canGoBack,
         ) {
             when {
@@ -579,6 +591,7 @@ fun EtchedBrowserShell(
                     overlay = EtchedOverlay.NONE
                 }
                 isInAppPip -> onExitInAppPip()
+                currentState.isFullscreen -> onExitFullscreen()
                 currentState.canGoBack -> onBack()
             }
         }
@@ -591,6 +604,10 @@ fun EtchedBrowserShell(
             pendingSitePermissionPrompt != null ||
             (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
             activeWebPrompt != null
+        val chromeOwnsIme = hasBlockingOverlay
+        LaunchedEffect(chromeOwnsIme) {
+            onBrowserChromeOwnsImeChanged(chromeOwnsIme)
+        }
 
         EtchedOverlayHost(
             hasActiveOverlay = hasBlockingOverlay,
@@ -644,6 +661,139 @@ fun EtchedBrowserShell(
                 bottomInsetPx = bottomInsetPx + with(density) { 80.dp.toPx() },
                 marginPx = with(density) { 12.dp.toPx() },
             )
+            // ── Safe area: native margins keep the CSS viewport below status bar/cutout;
+            // the pill region is reserved via GeckoView dynamic-toolbar clipping (no relayout).
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val statusTopComposePx = with(density) { WindowInsets.statusBars.getTop(density) }
+            val navBottomComposePx = with(density) { WindowInsets.navigationBars.getBottom(density) }
+            val cutoutTopComposePx = with(density) { WindowInsets.displayCutout.getTop(density) }
+            val cutoutBottomComposePx = with(density) { WindowInsets.displayCutout.getBottom(density) }
+            val cutoutLeftComposePx = with(density) { WindowInsets.displayCutout.getLeft(density, layoutDirection) }
+            val cutoutRightComposePx = with(density) { WindowInsets.displayCutout.getRight(density, layoutDirection) }
+            val imeBottomPx = with(density) { WindowInsets.ime.getBottom(density) }
+            val stableRootInsets = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                ViewCompat.getRootWindowInsets(hostView)?.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.statusBars() or
+                        WindowInsetsCompat.Type.navigationBars() or
+                        WindowInsetsCompat.Type.displayCutout(),
+                )
+            } else {
+                null
+            }
+            val systemInsetsPx = if (stableRootInsets != null) {
+                SystemInsetsPx(
+                    statusTopPx = maxOf(statusTopComposePx, stableRootInsets.top),
+                    navigationBottomPx = maxOf(navBottomComposePx, stableRootInsets.bottom),
+                    cutoutTopPx = maxOf(cutoutTopComposePx, stableRootInsets.top),
+                    cutoutBottomPx = cutoutBottomComposePx,
+                    cutoutLeftPx = maxOf(cutoutLeftComposePx, stableRootInsets.left),
+                    cutoutRightPx = maxOf(cutoutRightComposePx, stableRootInsets.right),
+                    imeBottomPx = imeBottomPx,
+                )
+            } else {
+                SystemInsetsPx(
+                    statusTopPx = statusTopComposePx,
+                    navigationBottomPx = navBottomComposePx,
+                    cutoutTopPx = cutoutTopComposePx,
+                    cutoutBottomPx = cutoutBottomComposePx,
+                    cutoutLeftPx = cutoutLeftComposePx,
+                    cutoutRightPx = cutoutRightComposePx,
+                    imeBottomPx = imeBottomPx,
+                )
+            }
+            val pillRegionPx = if (!isTopToolbar && !isStartPage && !isInPipMode) {
+                if (pillHeightPx > 0) {
+                    // FloatingPillBar's outer Row already includes navigationBarsPadding() and vertical padding.
+                    SafeAreaRules.pillRegionPx(
+                        pillHeightPx = pillHeightPx,
+                        pillBottomMarginPx = 0,
+                        navigationBottomPx = 0,
+                    )
+                } else {
+                    SafeAreaRules.pillRegionPx(
+                        pillHeightPx = with(density) { 48.dp.roundToPx() },
+                        pillBottomMarginPx = with(density) { 10.dp.roundToPx() },
+                        navigationBottomPx = systemInsetsPx.navigationBottomPx,
+                    )
+                }
+            } else {
+                0
+            }
+            val systemBarsHidden = !isInPipMode &&
+                overlay == EtchedOverlay.NONE &&
+                (currentState.isFullscreen ||
+                    (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && pillHidden))
+            val safeAreaPlan = SafeAreaRules.compute(
+                system = systemInsetsPx,
+                globalEdgeToEdge = settings.edgeToEdgeWebsites,
+                perSiteOverride = settings.edgeToEdgeOverrideFor(
+                    normalizeSiteHost(UrlParser.displayHost(currentState.url)),
+                ),
+                fullscreen = currentState.isFullscreen || isInPipMode,
+                pillRegionPx = pillRegionPx,
+                pillHiddenFraction = pillHiddenFraction,
+                pageExtendsUnderPill = settings.pageExtendsUnderPill,
+                reservePill = pillRegionPx > 0,
+                chromeOwnsIme = chromeOwnsIme,
+                systemBarsHidden = systemBarsHidden,
+            )
+            // Native margins apply in a single pass and never mid-scroll/fling: defer until
+            // scrollY is stable, then ease only the visual offset (transform) to avoid a jump.
+            var appliedTopPx by remember { mutableIntStateOf(-1) }
+            var appliedLeftPx by remember { mutableIntStateOf(0) }
+            var appliedRightPx by remember { mutableIntStateOf(0) }
+            val appliedBottomPx = safeAreaPlan.bottomMarginPx
+            val marginEase = remember { Animatable(0f) }
+            val currentScrollY by rememberUpdatedState(activeScrollY)
+            LaunchedEffect(safeAreaPlan.topMarginPx, safeAreaPlan.leftMarginPx, safeAreaPlan.rightMarginPx) {
+                if (appliedTopPx < 0) {
+                    appliedTopPx = safeAreaPlan.topMarginPx
+                    appliedLeftPx = safeAreaPlan.leftMarginPx
+                    appliedRightPx = safeAreaPlan.rightMarginPx
+                    return@LaunchedEffect
+                }
+                if (appliedTopPx == safeAreaPlan.topMarginPx &&
+                    appliedLeftPx == safeAreaPlan.leftMarginPx &&
+                    appliedRightPx == safeAreaPlan.rightMarginPx
+                ) {
+                    return@LaunchedEffect
+                }
+                var lastScroll = currentScrollY
+                var stableReads = 0
+                while (stableReads < 2) {
+                    kotlinx.coroutines.delay(80L)
+                    if (currentScrollY == lastScroll) {
+                        stableReads++
+                    } else {
+                        stableReads = 0
+                        lastScroll = currentScrollY
+                    }
+                }
+                val oldTopPx = appliedTopPx
+                appliedTopPx = safeAreaPlan.topMarginPx
+                appliedLeftPx = safeAreaPlan.leftMarginPx
+                appliedRightPx = safeAreaPlan.rightMarginPx
+                if (animationsEnabled && oldTopPx != appliedTopPx) {
+                    marginEase.snapTo((oldTopPx - appliedTopPx).toFloat())
+                    marginEase.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 380f))
+                }
+            }
+            LaunchedEffect(
+                safeAreaPlan.forwardedTopPx,
+                safeAreaPlan.forwardedRightPx,
+                safeAreaPlan.forwardedBottomPx,
+                safeAreaPlan.forwardedLeftPx,
+            ) {
+                onSafeAreaInsetsChanged(
+                    safeAreaPlan.forwardedTopPx,
+                    safeAreaPlan.forwardedRightPx,
+                    safeAreaPlan.forwardedBottomPx,
+                    safeAreaPlan.forwardedLeftPx,
+                )
+            }
+            LaunchedEffect(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx) {
+                onDynamicToolbarChanged(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx)
+            }
             var miniCorner by remember { mutableStateOf(MiniPlayerRules.Corner.BOTTOM_END) }
             var miniOffset by remember { mutableStateOf(MiniPlayerRules.OffsetPx(0f, 0f)) }
             var miniDragging by remember { mutableStateOf(false) }
@@ -729,11 +879,23 @@ fun EtchedBrowserShell(
                             )
                         }
                 } else {
+                    val topPadDp = with(density) { appliedTopPx.coerceAtLeast(0).toDp() }
+                    val leftPadDp = with(density) { appliedLeftPx.coerceAtLeast(0).toDp() }
+                    val rightPadDp = with(density) { appliedRightPx.coerceAtLeast(0).toDp() }
+                    val bottomPadDp = with(density) { appliedBottomPx.coerceAtLeast(0).toDp() }
                     Modifier
                         .zIndex(0f)
+                        .then(
+                            if (topPadDp > 0.dp || leftPadDp > 0.dp || rightPadDp > 0.dp || bottomPadDp > 0.dp) {
+                                Modifier.padding(leftPadDp, topPadDp, rightPadDp, bottomPadDp)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .graphicsLayer {
-                            if (viewportNudgePx > 0.5f) {
-                                translationY = viewportNudgePx
+                            val easeY = marginEase.value
+                            if (viewportNudgePx > 0.5f || easeY != 0f) {
+                                translationY = viewportNudgePx + easeY
                             }
                         }
                 },
@@ -761,14 +923,29 @@ fun EtchedBrowserShell(
                 engineContentSlot()
             }
 
+            // Static themed backdrop behind the status bar in safe-area mode (role color only,
+            // no outline/tint animation, so it never flashes or jumps across navigations).
+            if (safeAreaPlan.showStatusBackdrop && appliedTopPx > 0 && !isStartPage) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(with(density) { appliedTopPx.toDp() })
+                        .background(MaterialTheme.colorScheme.surface),
+                )
+            }
+
             if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
                 val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot ?: pillBackdropSnapshot)
                     ?.takeUnless(Bitmap::isRecycled)
+                val pipBackdropTopDp = with(density) { appliedTopPx.coerceAtLeast(0).toDp() }
+                val pipBackdropLeftDp = with(density) { appliedLeftPx.coerceAtLeast(0).toDp() }
+                val pipBackdropRightDp = with(density) { appliedRightPx.coerceAtLeast(0).toDp() }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(EtchedThemeTokens.colors.canvas)
-                        .statusBarsPadding(),
+                        .padding(start = pipBackdropLeftDp, top = pipBackdropTopDp, end = pipBackdropRightDp),
                 ) {
                     if (crispPage != null) {
                         Image(
@@ -1002,11 +1179,13 @@ fun EtchedBrowserShell(
                 } else {
                     pullUiState.progress * 260f
                 }
+                val pullTopPadDp = with(density) {
+                    maxOf(appliedTopPx.coerceAtLeast(0), systemInsetsPx.statusTopPx, systemInsetsPx.cutoutTopPx).toDp()
+                } + 8.dp
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 8.dp)
+                        .padding(top = pullTopPadDp)
                         .graphicsLayer {
                             translationY = pullIndicatorOffsetPx * 0.65f
                             scaleX = indicatorScale
@@ -1042,20 +1221,6 @@ fun EtchedBrowserShell(
 
             // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
             if (!hideChrome && overlay == EtchedOverlay.NONE) {
-                // Fade status bar scrim when scrolled down in immersive mode
-                if (!isTopToolbar && !isStartPage) {
-                    val statusTopH = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-                    if (statusTopH > 0.dp) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(statusTopH)
-                                .graphicsLayer { alpha = (1f - pillHiddenFraction).coerceIn(0f, 1f) }
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)),
-                        )
-                    }
-                }
                 val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
                 val slideBasePx = (pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
                     bottomInsetPx +
@@ -1107,6 +1272,7 @@ fun EtchedBrowserShell(
                             overlay = EtchedOverlay.MENU
                         },
                         onNewTab = { onNewTab(currentState.isPrivate) },
+                        isTopToolbar = isTopToolbar,
                         onSwipeTab = { delta ->
                             when (
                                 val action = com.etched.browser.coreui.components.resolvePillTabSwipe(
@@ -1449,7 +1615,28 @@ fun EtchedBrowserShell(
                             settingsPageOverride = SettingsDestination.ETCHED_SHIELD
                             overlay = EtchedOverlay.SETTINGS
                         },
+                        edgeToEdgeOverride = settings.edgeToEdgeOverrideFor(normalizeSiteHost(host)),
+                        onSetEdgeToEdgeOverride = { override ->
+                            val cleanHost = normalizeSiteHost(host)
+                            if (cleanHost.isNotEmpty()) {
+                                onUpdateSettings { s ->
+                                    val next = s.edgeToEdgeSiteOverrides.toMutableMap()
+                                    if (override == null) next.remove(cleanHost) else next[cleanHost] = override
+                                    s.copy(edgeToEdgeSiteOverrides = next)
+                                }
+                            }
+                        },
                         onClearSiteData = {
+                            // Clear-site-data also resets this host's edge-to-edge override.
+                            val cleanHost = normalizeSiteHost(host)
+                            if (cleanHost.isNotEmpty()) {
+                                onUpdateSettings { s ->
+                                    s.copy(
+                                        edgeToEdgeSiteOverrides =
+                                            s.edgeToEdgeSiteOverrides.filterKeys { it != cleanHost },
+                                    )
+                                }
+                            }
                             onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
                             overlay = EtchedOverlay.NONE
                         },

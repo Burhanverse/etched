@@ -1,6 +1,7 @@
 # Docs
 concepts/*
 docs/*
+.internal/*
 
 # Gradle & Android
 .gradle/

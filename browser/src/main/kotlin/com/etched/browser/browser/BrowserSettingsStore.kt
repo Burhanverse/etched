@@ -81,6 +81,12 @@ data class BrowserSettings(
     val customSearchUrlTemplate: String = "",
     val archiveAfterHours: Int = 24,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
+    /** Safe-area mode (default): web content starts below the status bar/cutout. */
+    val edgeToEdgeWebsites: Boolean = false,
+    /** Per-host edge-to-edge overrides (normalized host -> allow edge-to-edge). Reset on clear site data. */
+    val edgeToEdgeSiteOverrides: Map<String, Boolean> = emptyMap(),
+    /** False (default): pill region is always reserved. True: page may extend under it only while pill hidden. */
+    val pageExtendsUnderPill: Boolean = false,
     val immersiveScrolling: ImmersiveScrollingMode = ImmersiveScrollingMode.PILL_ONLY,
     val pullToRefreshEnabled: Boolean = true,
     val restoreTabsOnLaunch: Boolean = true,
@@ -97,7 +103,15 @@ data class BrowserSettings(
     val pinnedShortcuts: List<String> = emptyList(),
     /** Start page: hosts the user removed from Shortcuts. */
     val hiddenShortcutHosts: Set<String> = emptySet(),
-)
+) {
+    /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
+    fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
+        edgeToEdgeSiteOverrides.entries.firstOrNull { it.key.equals(normalizedHost, ignoreCase = true) }?.value
+}
+
+/** Normalizes a host for per-site settings keys (lowercase, no `www.` prefix). */
+fun normalizeSiteHost(host: String): String =
+    host.trim().lowercase().removePrefix("www.")
 
 class BrowserSettingsStore internal constructor(
     private val prefs: SharedPreferences,
@@ -156,6 +170,13 @@ class BrowserSettingsStore internal constructor(
         toolbarPosition = runCatching {
             ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
         }.getOrDefault(ToolbarPosition.BOTTOM),
+        edgeToEdgeWebsites = prefs.getBoolean("edge_to_edge_sites", false),
+        edgeToEdgeSiteOverrides = prefs.getString("edge_to_edge_overrides", "").orEmpty()
+            .lineSequence().mapNotNull { line ->
+                val sep = line.lastIndexOf('=')
+                if (sep <= 0) null else line.substring(0, sep) to (line.substring(sep + 1) == "true")
+            }.toMap(),
+        pageExtendsUnderPill = prefs.getBoolean("page_under_pill", false),
         immersiveScrolling = runCatching {
             ImmersiveScrollingMode.valueOf(
                 prefs.getString("immersive_scrolling", ImmersiveScrollingMode.PILL_ONLY.name)
@@ -210,6 +231,12 @@ class BrowserSettingsStore internal constructor(
             .putString("custom_search_tpl", next.customSearchUrlTemplate)
             .putInt("archive_hours", next.archiveAfterHours)
             .putString("toolbar_pos", next.toolbarPosition.name)
+            .putBoolean("edge_to_edge_sites", next.edgeToEdgeWebsites)
+            .putString(
+                "edge_to_edge_overrides",
+                next.edgeToEdgeSiteOverrides.entries.joinToString("\n") { "${it.key}=${it.value}" },
+            )
+            .putBoolean("page_under_pill", next.pageExtendsUnderPill)
             .putString("immersive_scrolling", next.immersiveScrolling.name)
             .putBoolean("pull_to_refresh", next.pullToRefreshEnabled)
             .putBoolean("restore_launch", next.restoreTabsOnLaunch)

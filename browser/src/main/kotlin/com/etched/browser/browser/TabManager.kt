@@ -105,7 +105,7 @@ class TabManager(
     }
 
     fun attachSelectedIfReady() {
-        if (!engine.isStarted) return
+        if (!engine.isStarted || !engine.isMainViewReady) return
         val id = _selectedTabId.value ?: return
         selectTab(id)
     }
@@ -118,7 +118,7 @@ class TabManager(
         rec.lastActiveEpochMs = System.currentTimeMillis()
         schedulePersistTabs()
 
-        if (!engine.isStarted) return
+        if (!engine.isStarted || !engine.isMainViewReady) return
         val prevIsPlayingMedia = prevId != null &&
             prevId != tabId &&
             _runtimeStates.value[prevId]?.let { !it.isPrivate && it.isMediaPlaying } == true

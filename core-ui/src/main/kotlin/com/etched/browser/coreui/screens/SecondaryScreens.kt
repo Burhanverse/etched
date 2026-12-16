@@ -422,6 +422,9 @@ fun SitePanelSheet(
     onBlockHostRule: (String) -> Unit = {},
     onAllowHostRule: (String) -> Unit = {},
     onOpenEtchedShield: () -> Unit = {},
+    /** Null = follow the global "Edge-to-edge websites" setting. */
+    edgeToEdgeOverride: Boolean? = null,
+    onSetEdgeToEdgeOverride: (Boolean?) -> Unit = {},
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -451,6 +454,41 @@ fun SitePanelSheet(
                 onAllowHostRule = onAllowHostRule,
                 onOpenEtchedShield = onOpenEtchedShield,
             )
+
+            EtchedSection(title = "Edge-to-Edge Display", glassEnabled = glassEnabled) {
+                val edgeSelection = when (edgeToEdgeOverride) {
+                    null -> "global"
+                    true -> "edge"
+                    false -> "safe"
+                }
+                EtchedSegmented(
+                    options = listOf(
+                        "global" to "Default",
+                        "safe" to "Safe area",
+                        "edge" to "Edge-to-edge",
+                    ),
+                    selected = edgeSelection,
+                    onSelect = { picked ->
+                        onSetEdgeToEdgeOverride(
+                            when (picked) {
+                                "edge" -> true
+                                "safe" -> false
+                                else -> null
+                            },
+                        )
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = when (edgeSelection) {
+                        "edge" -> "This site may draw under the status bar. Sites that use env(safe-area-inset-*) get the real inset."
+                        "safe" -> "This site always starts below the status bar and cutout, even if edge-to-edge is allowed globally."
+                        else -> "Follows the global Edge-to-edge websites setting (safe area by default)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             EtchedCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
                 Text(

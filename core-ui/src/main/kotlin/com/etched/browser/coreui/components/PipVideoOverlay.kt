@@ -46,7 +46,9 @@ fun PipVideoViewportHost(
         modifier
             .fillMaxSize()
             .background(if (isVideoOnlyPresentation) Color.Black else EtchedThemeTokens.colors.canvas)
-            .then(if (isVideoOnlyPresentation) Modifier else Modifier.statusBarsPadding())
+        // Safe-area top/left/right margins are owned by the shell's SafeAreaRules plan
+        // (applied via padding on this host's modifier); do NOT also statusBarsPadding here
+        // or the inset is applied twice. Fullscreen/videoOnly stays truly edge-to-edge.
     }
 
     Box(

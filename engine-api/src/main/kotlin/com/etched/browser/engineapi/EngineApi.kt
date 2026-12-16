@@ -21,6 +21,8 @@ interface EngineTabSession {
 
     fun stop()
 
+    fun exitFullScreen() {}
+
     fun setActive(active: Boolean)
 
     fun setDesktopMode(enabled: Boolean)
@@ -153,6 +155,34 @@ interface BrowserEngine {
         get() = MutableStateFlow(null)
 
     fun setSelectedTabForPrompts(tabId: String) {}
+
+    /** True when the main engine view is attached, measured (> 0x0), and has initial insets applied. */
+    val isMainViewReady: Boolean
+        get() = true
+
+    fun setOnMainViewReadyListener(listener: (() -> Unit)?) {}
+
+    /**
+     * Drives GeckoView's dynamic-toolbar reservation: [reservationPx] is the max toolbar height
+     * (pill region) and [clippingPx] the current vertical clipping. Compositor-level only;
+     * must not relayout the view. No-op on engines without support.
+     */
+    fun setDynamicToolbar(reservationPx: Int, clippingPx: Int) {}
+
+    /** Current vertical scroll offset (px) of the active session, or 0 if unscrolled/detached. */
+    fun currentActiveScrollY(): Int = 0
+
+    /**
+     * Forwards effective CSS safe-area insets (`env(safe-area-inset-*)` in px) after native
+     * margins and pill reservation have been accounted for. No-op on engines without support.
+     */
+    fun setSafeAreaInsets(topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) {}
+
+    /**
+     * When true (Omnibox/Find/Settings/Sheets open), strips IME insets before forwarding window
+     * insets to the renderer so browser-chrome keyboards never resize the website.
+     */
+    fun setBrowserChromeOwnsIme(ownsIme: Boolean) {}
 
     fun cancelPromptsForTab(tabId: String) {}
 

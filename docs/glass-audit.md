@@ -2,6 +2,14 @@
 
 Static + GeckoView audit on branch `glass-overlays` (from `xt-layout-amo` `eecdaa0`).
 
+**Safe-area re-audit (`fix/safe-area`, 2026-12-16):** the pill/menu/overlay glass pipeline is
+unchanged (`capturePixels()` snapshot blur + 66–78% tint floor + `surfaceContainerHigh` solid
+fallback); the only shell change near glass is removal of the old translucent status-bar scrim
+(alpha followed pill auto-hide) and its replacement with a static role-colored backdrop *outside*
+the web surface in safe-area mode. The GeckoView now sits below the status bar and its bottom is
+clipped by the dynamic-toolbar reservation, so pill/menu backdrop captures no longer include a
+status-bar strip. Before/after pill, menu, and overlay screenshots: `docs/screens/safe-area/`.
+
 ## 1. App & UI Overlays
 | Kind | Trigger | File:Line | Current Impl | Glass | Planned Fix / Status |
 |---|---|---|---|---|---|

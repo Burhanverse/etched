@@ -66,4 +66,42 @@ class PillAutoHideStateTest {
         ctrl.onScrollY(300, enabled = false, blockedByUi = false)
         assertFalse(ctrl.isHidden)
     }
+
+    @Test
+    fun resetWithInitialScrollYDoesNotFalselyHideOnTabSwitch() {
+        val ctrl = PillAutoHideController(hideThresholdPx = 72f, revealThresholdPx = 36f)
+        ctrl.resetForTabOrNavigation(initialScrollY = 1200)
+        assertFalse(ctrl.isHidden)
+
+        // Switching to a tab already scrolled to 1200 must keep pill visible until downward delta >= 72
+        ctrl.onScrollY(1200, enabled = true, blockedByUi = false)
+        assertFalse(ctrl.isHidden)
+
+        ctrl.onScrollY(1280, enabled = true, blockedByUi = false)
+        assertTrue(ctrl.isHidden)
+    }
+
+    @Test
+    fun overviewRoundTripAndPullToRefreshKeepReservationVisible() {
+        val ctrl = PillAutoHideController(hideThresholdPx = 72f, revealThresholdPx = 36f)
+        ctrl.onScrollY(1200, enabled = true, blockedByUi = false)
+        assertTrue(ctrl.isHidden)
+
+        // Entering tab overview sets blockedByUi=true -> pill reveals; returning at same scrollY stays visible
+        ctrl.onScrollY(1200, enabled = true, blockedByUi = true)
+        assertFalse(ctrl.isHidden)
+        ctrl.onScrollY(1200, enabled = true, blockedByUi = false)
+        assertFalse(ctrl.isHidden)
+
+        // Fast downward fling then immediate upward reversal reveals cleanly
+        ctrl.onScrollY(1500, enabled = true, blockedByUi = false)
+        assertTrue(ctrl.isHidden)
+        ctrl.onScrollY(1460, enabled = true, blockedByUi = false)
+        assertFalse(ctrl.isHidden)
+
+        // Short page / scroll top + pull-to-refresh reveal keeps visible
+        ctrl.onScrollY(0, enabled = true, blockedByUi = false)
+        ctrl.reveal()
+        assertFalse(ctrl.isHidden)
+    }
 }

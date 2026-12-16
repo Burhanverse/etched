@@ -13,6 +13,7 @@ description: Use whenever creating or modifying Compose UI, themes, glass surfac
 5. **Icons:** Solar icons only (`SolarIcons.kt`: `BoldDuotone` primary, `Outline` bar/dock, `Broken` accents).
 6. **Settings Scaffold:** Use `SettingsPageScaffold` (no top banner/search bar icon on subpages; Live Preview only on Appearance).
 7. **Motion & A11y:** Transform/alpha springs only (`EtchedMotion`), respect `animator_duration_scale == 0`, 48dp touch targets, content descriptions. See [tokens-and-components.md](references/tokens-and-components.md).
+8. **Bottom Viewport Sync:** Viewport bottom follows pill state; never a static reservation while the pill is hidden (`SafeAreaRules` + dynamic toolbar).
 
 ## Commands
 ```bash

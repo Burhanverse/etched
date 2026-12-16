@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Etched Cookie Banner QA</title>
+<style>
+  html,body{margin:0;padding:0;background:#1d2b36;color:#fff;font-family:sans-serif}
+  header{position:fixed;top:0;left:0;right:0;height:52px;background:#d35400;display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:10}
+  header button{background:#fff;color:#d35400;border:0;border-radius:8px;padding:8px 14px;font-weight:700}
+  main{padding:72px 16px 140px}
+  #banner{position:fixed;left:0;right:0;bottom:0;background:#fff;color:#111;padding:14px 16px;box-shadow:0 -4px 16px rgba(0,0,0,.35);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;z-index:30}
+  #accept{background:#0b57d0;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:700}
+  #reject{background:#e5e7eb;color:#111;border:0;border-radius:10px;padding:10px 14px;font-weight:600}
+</style>
+</head>
+<body>
+<header><span>COOKIE SITE HEADER</span><button id="hdrBtn" onclick="log('HDR')">Menu</button></header>
+<main>
+  <h1>Cookie Banner Test</h1>
+  <p id="out">State: banner visible</p>
+  <p>Verifies fixed top bar clears status bar/cutout and fixed bottom consent banner clears floating pill.</p>
+  <div style="height:1800px;opacity:0.7;padding-top:16px">Long scrollable body for hide-on-scroll pill sync verification...</div>
+</main>
+<div id="banner">
+  <span>We use cookies to test bottom pill clearance.</span>
+  <div>
+    <button id="reject" onclick="dismiss('Rejected')">Reject</button>
+    <button id="accept" onclick="dismiss('Accepted')">Accept</button>
+  </div>
+</div>
+<script>
+function log(m){document.getElementById('out').textContent='State: '+m+' '+new Date().toLocaleTimeString();}
+function dismiss(choice){
+  document.getElementById('banner').style.display='none';
+  log(choice);
+}
+</script>
+</body>
+</html>

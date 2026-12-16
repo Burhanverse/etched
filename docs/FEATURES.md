@@ -77,6 +77,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 - [x] **Default browser system settings shortcut** (`Working`) — `SettingsScreen.kt:283-287`: launches `ACTION_MANAGE_DEFAULT_APPS_SETTINGS`.
 - [x] **Media playback, In-App PiP, System PiP, Background Audio & Cast routing** (`Working`) — `MediaIdentityRules.kt`, `PipRules.kt`, `PipRestorationGate.kt`, `MiniPlayerRules.kt`, `VideoLayoutBridge.kt`, `GeckoEngine.kt` (`inlineVideoMetaByTab`, `mediaStatesByTab`, `deactivatedMediaSessionRef`, `setMiniPlayerMode`, `1_200L` restore ack timeout), `PipPolicy.kt`, `MainActivityPictureInPictureController.kt`, `PipVideoOverlay.kt`, `MediaChromeAutoHideController` (`PillAutoHideController.kt`), `EtchedBrowserShell.kt` (`inAppPipPageSnapshot` unblurred backdrop & aspect-fit mini-player), `TabManager.kt`, `etched_media/manifest.json` (`all_frames: false`), `etched_media/background.js` (`pip_video_meta` relay), `etched_media/pip_video.js`, `MediaPlaybackService.kt`, `CastHelper.kt`, `MediaMiniPlayer.kt` (compact 4-icon capsule + auto-fading `VideoMiniPlayerChrome`), `MainActivity.kt`: play video -> compact floating pill appears -> tap PiP enters draggable aspect-fit in-app PiP over unblurred page -> minimize transitions into Android system PiP -> expand returns cleanly via `PipRestorationGate`; YouTube/Sintel/audio-only/task swipe-away verified on SDK 37 (`00323662L001973`); Android 14 (`<= API 34`), landscape rotation, Overview tap-2 expand, and live Private tab video run still pending manual verification.
 - [x] **Android Autofill bridge** (`Working`, `unverified on device`) — `GeckoEngine.kt:452-475`: `Autofill.Delegate` forwarding to `AutofillManager`.
+- [x] **Safe-area web viewport & dynamic-toolbar pill sync** (`Working`) — `SafeAreaRules.kt`, `SafeAreaRulesTest.kt`, `GeckoSafeAreaBridge.java`, `GeckoEngine.kt`, `EtchedBrowserShell.kt`, `PillAutoHideController.kt`, `PillAutoHideStateTest.kt`: default safe-area margins keep fixed headers clear of status bar/cutout (`Top`/`Left`/`Right`) with static role backdrop; dynamic-toolbar reservation + signed `setVerticalClipping(clipping - reservation)` moves fixed footers in lockstep with pill hide/show (settling above nav/gesture bar when hidden, zero gap, `1.90%` jank over 10s Wikipedia scroll); *Page Extends Under Pill*, opt-in edge-to-edge + per-site overrides, IME bottom margin + chrome-IME isolation, DOM fullscreen + Back exit, and landscape cutout verified on `00323662L001973` (`RM-31` compat script deferred).
 
 ## 12. Performance
 - [x] **Shell-first startup & deferred engine init** (`Working`) — `MainActivity.kt:270-285`: attaches `GeckoEngine.start()` after `OnPreDrawListener` + `Trace` sections.
@@ -92,7 +93,7 @@ Items marked `unverified on device` are wired in code/compiled but not yet exerc
 | Status | Count |
 |---|---:|
 | Working (`[x]`) | 56 |
-| Partial (`[~]`) | 0 |
+| Partial (`[~]`) | 1 |
 | Placeholder (`[ ]` with UI) | 0 |
 | Missing (`[ ]` no UI) | 0 |
-| **Total** | **56** |
+| **Total** | **57** |

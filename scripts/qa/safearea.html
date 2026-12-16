@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Etched safe-area QA</title>
+<style>
+  html,body{margin:0;padding:0;background:#203040;color:#fff;font-family:sans-serif}
+  #hdr{position:fixed;top:0;left:0;right:0;height:56px;background:#c0392b;color:#fff;
+       display:flex;align-items:center;gap:12px;padding:0 16px;z-index:10}
+  #hdr button{background:#fff;color:#c0392b;border:0;border-radius:8px;padding:8px 14px;font-weight:700}
+  #ftr{position:fixed;bottom:0;left:0;right:0;height:64px;background:#2471a3;color:#fff;
+       display:flex;align-items:center;gap:12px;padding:0 16px;z-index:10}
+  #ftr button{background:#fff;color:#2471a3;border:0;border-radius:8px;padding:8px 14px;font-weight:700}
+  main{padding:90px 16px 110px}
+  .probe{background:rgba(255,255,255,.95);color:#111;border-radius:12px;padding:12px 16px;margin:12px 0}
+  .probe code{display:block;white-space:pre-wrap;word-break:break-all}
+  input{font-size:16px;padding:10px;width:90%}
+</style>
+</head>
+<body>
+<header id="hdr"><span>FIXED HEADER</span><button id="hdrBtn" onclick="tap('hdr')">Tap header</button></header>
+<main>
+  <h1>Safe-area QA page</h1>
+  <div class="probe"><b>env(safe-area-inset-*)</b><code id="envout">measuring…</code></div>
+  <div class="probe"><b>static env() probes (padding-top)</b>
+    <div id="pTop" style="padding-top:env(safe-area-inset-top);background:#888;height:4px"></div>
+    <div id="pBot" style="padding-bottom:env(safe-area-inset-bottom);background:#555;height:4px"></div>
+    <code id="pout">measuring…</code></div>
+  <div class="probe"><b>meta / matchMedia</b><code id="metaout">measuring…</code></div>
+  <div class="probe"><b>visualViewport / inner</b><code id="vvout">measuring…</code></div>
+  <div class="probe"><b>Taps</b><code id="tapout">none yet</code></div>
+  <div class="probe"><label>Keyboard test input <input id="kb" placeholder="type here"></label></div>
+  <div class="probe"><button id="fsBtn" onclick="document.documentElement.requestFullscreen().catch(e=>{})">Enter fullscreen</button></div>
+  <p>Scroll filler 1</p><p>Scroll filler 2</p><p>Scroll filler 3</p><p>Scroll filler 4</p>
+  <p>Scroll filler 5</p><p>Scroll filler 6</p><p>Scroll filler 7</p><p>Scroll filler 8</p>
+</main>
+<footer id="ftr"><span>FIXED FOOTER</span><button id="ftrBtn" onclick="tap('ftr')">Tap footer</button></footer>
+<script>
+  function tap(which){
+    var el=document.getElementById('tapout');
+    el.textContent = which.toUpperCase()+' tapped at '+new Date().toLocaleTimeString();
+  }
+  function measure(){
+    var probe=document.createElement('div');
+    probe.style.cssText='position:fixed;top:0;left:0;visibility:hidden;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);';
+    document.body.appendChild(probe);
+    var cs=getComputedStyle(probe);
+    document.getElementById('envout').textContent =
+      'top='+cs.paddingTop+' left='+cs.paddingLeft+' right='+cs.paddingRight+' bottom='+cs.paddingBottom;
+    probe.remove();
+    var vv=window.visualViewport;
+    document.getElementById('vvout').textContent =
+      'inner='+window.innerWidth+'x'+window.innerHeight+
+      (vv?(' vv='+vv.width+'x'+vv.height+' offTop='+vv.offsetTop+' offLeft='+vv.offsetLeft):'');
+  }
+  function measureStatic(){
+    var pt=getComputedStyle(document.getElementById('pTop')).paddingTop;
+    var pb=getComputedStyle(document.getElementById('pBot')).paddingBottom;
+    document.getElementById('pout').textContent='staticTop='+pt+' staticBottom='+pb;
+    var meta=document.querySelector('meta[name=viewport]');
+    document.getElementById('metaout').textContent=
+      'meta='+(meta?meta.content:'(none)')+
+      ' fitCoverSupports='+window.matchMedia('viewport-fit: cover').matches+
+      ' outer='+window.outerWidth+'x'+window.outerHeight;
+  }
+  measure(); measureStatic();
+  addEventListener('resize', function(){ measure(); measureStatic(); });
+  if (window.visualViewport) visualViewport.addEventListener('resize', measure);
+</script>
+</body>
+</html>
