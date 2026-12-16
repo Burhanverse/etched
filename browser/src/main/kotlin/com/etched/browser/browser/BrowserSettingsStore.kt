@@ -54,6 +54,8 @@ data class BrowserSettings(
     val useMaterialYou: Boolean = true,
     /** Theme the app from the active tab's accent color (off = system accent). */
     val matchActiveTabColors: Boolean = false,
+    /** Status-bar backdrop follows the active page's top color (on = seamless). */
+    val statusBarFollowsPage: Boolean = true,
     val glassEnabled: Boolean = true,
     val glassIntensity: Float = 0.78f,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -146,6 +148,7 @@ class BrowserSettingsStore internal constructor(
         accentIndex = prefs.getInt("accent_index", 0),
         useMaterialYou = prefs.getBoolean("material_you", true),
         matchActiveTabColors = prefs.getBoolean("match_tab_colors", false),
+        statusBarFollowsPage = prefs.getBoolean("statusbar_follows_page", true),
         glassEnabled = prefs.getBoolean("glass_enabled", true),
         glassIntensity = prefs.getFloat("glass_intensity", 0.78f),
         themeMode = runCatching {
@@ -241,6 +244,7 @@ class BrowserSettingsStore internal constructor(
             .putInt("accent_index", next.accentIndex)
             .putBoolean("material_you", next.useMaterialYou)
             .putBoolean("match_tab_colors", next.matchActiveTabColors)
+            .putBoolean("statusbar_follows_page", next.statusBarFollowsPage)
             .putBoolean("glass_enabled", next.glassEnabled)
             .putFloat("glass_intensity", next.glassIntensity)
             .putString("theme_mode", next.themeMode.name)

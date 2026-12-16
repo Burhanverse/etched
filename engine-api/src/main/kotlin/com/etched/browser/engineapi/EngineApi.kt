@@ -57,6 +57,13 @@ interface EngineSessionListener {
      * extension, or manifest theme_color via GeckoView). [argb] is opaque ARGB.
      */
     fun onTabThemeColor(tabId: String, argb: Int, source: TabThemeSource) {}
+
+    /**
+     * The page's exact top color (manifest theme_color today; meta when a
+     * channel exists; snapshot samples from the app side). Raw color, no
+     * usability filtering — the status-bar backdrop blends with the page.
+     */
+    fun onTabPageColor(tabId: String, argb: Int, source: PageColorSource) {}
 }
 
 interface ExtensionsController {

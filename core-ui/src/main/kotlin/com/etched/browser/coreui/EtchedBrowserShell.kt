@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -295,6 +296,8 @@ fun EtchedBrowserShell(
     onOpenUrlInNewTab: (String) -> Unit = {},
     onRemoveClosedTab: (String) -> Unit = {},
     onClearClosedTabs: () -> Unit = {},
+    /** Exact active-page top color for the status-bar backdrop; null = app surface. */
+    pageStatusBarColor: Int? = null,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetExtensionEnabled: (String, Boolean) -> Unit,
@@ -582,11 +585,35 @@ fun EtchedBrowserShell(
         SolarIcons.entries.forEach { runCatching { prewarmContext.getDrawable(it.resId) } }
     }
 
+    // Status-bar backdrop follows the page color (exact ARGB, crossfaded in the
+    // backdrop Box below); icons flip at the crossfade midpoint.
+    val statusBackdropArgb: Int? = if (
+        settings.statusBarFollowsPage &&
+        overlay == EtchedOverlay.NONE &&
+        !hideChrome &&
+        !currentState.isFullscreen
+    ) {
+        pageStatusBarColor
+    } else {
+        null
+    }
+    var statusBarDarkIcons by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(statusBackdropArgb) {
+        if (statusBackdropArgb == null) {
+            statusBarDarkIcons = null
+        } else {
+            if (animationsEnabled) kotlinx.coroutines.delay(100)
+            statusBarDarkIcons =
+                com.etched.browser.engineapi.StatusBarColorRules.useDarkIcons(statusBackdropArgb)
+        }
+    }
+
     EtchedTheme(
         settings = settings,
         isPrivate = currentState.isPrivate,
         paletteOverride = paletteOverride,
         refreshKey = themeRefreshKey,
+        statusBarUseDarkIcons = statusBarDarkIcons,
     ) {
         BackHandler(
             enabled = activePopupTitle != null ||
@@ -941,15 +968,25 @@ fun EtchedBrowserShell(
                 engineContentSlot()
             }
 
-            // Static themed backdrop behind the status bar in safe-area mode (role color only,
-            // no outline/tint animation, so it never flashes or jumps across navigations).
+            // Static backdrop behind the status bar in safe-area mode: the page's
+            // exact top color when following is on (crossfaded color-only, no
+            // relayout), otherwise the role surface color. Height never changes.
             if (safeAreaPlan.showStatusBackdrop && appliedTopPx > 0 && !isStartPage) {
+                val backdropTarget = statusBackdropArgb?.let { androidx.compose.ui.graphics.Color(it) }
+                    ?: MaterialTheme.colorScheme.surface
+                val backdropColor by animateColorAsState(
+                    targetValue = backdropTarget,
+                    animationSpec = androidx.compose.animation.core.tween(
+                        if (animationsEnabled) 200 else 0,
+                    ),
+                    label = "statusBarBackdrop",
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(with(density) { appliedTopPx.toDp() })
-                        .background(MaterialTheme.colorScheme.surface),
+                        .background(backdropColor),
                 )
             }
 

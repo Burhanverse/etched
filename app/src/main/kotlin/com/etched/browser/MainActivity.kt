@@ -105,6 +105,11 @@ class MainActivity : ComponentActivity() {
     /** Tab accent seeds for "Match active tab colors"; prefs load lazily on collect. */
     private val tabThemeSeeds by lazy { com.etched.browser.browser.TabThemeSeedStore(applicationContext) }
 
+    /** Exact per-tab page colors for the status-bar backdrop (lazy, same pattern). */
+    private val tabPageColors by lazy { com.etched.browser.browser.TabPageColorStore(applicationContext) }
+
+    private val lastSnapshotSamples = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** Created on first omnibox focus only; null until then (cold start untouched). */
     private var suggestionProvider: RemoteSuggestionProvider? = null
 
@@ -448,7 +453,17 @@ class MainActivity : ComponentActivity() {
                 }
                 tabThemeSeeds.record(tabId, argb, source, isPrivate)
             },
-            onTabThemeClosed = { tabThemeSeeds.clear(it) },
+            onTabThemeClosed = { tabId ->
+                tabThemeSeeds.clear(tabId)
+                tabPageColors.clear(tabId)
+                lastSnapshotSamples.remove(tabId)
+            },
+            onTabPageColorSeed = { tabId, argb, source ->
+                val isPrivate = runCatching {
+                    tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
+                }.getOrDefault(false)
+                tabPageColors.record(tabId, argb, source, isPrivate)
+            },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
             },
@@ -615,6 +630,60 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Status-bar page color: sample the existing snapshot/thumbnail top
+            // rows when idle (debounced 300ms after scroll settles, never during
+            // load/fling); a snapshot color must be stable across two probes
+            // 150ms apart before it is accepted (transient flash guard).
+            val pageColors by tabPageColors.colors.collectAsState()
+            LaunchedEffect(
+                selectedId, currentState.isLoading, activeScrollY,
+                settings.statusBarFollowsPage,
+            ) {
+                if (!settings.statusBarFollowsPage || currentState.isLoading) return@LaunchedEffect
+                kotlinx.coroutines.delay(300)
+                val tabId = selectedId ?: return@LaunchedEffect
+                val bmp = thumbnailsMap[tabId] ?: overlaySnapshot ?: return@LaunchedEffect
+                if (bmp.isRecycled) return@LaunchedEffect
+                BgExecutors.io.execute {
+                    val sampled = com.etched.browser.browser.StatusBarSampler.sampleTop(bmp)
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "etched.theme",
+                            "pagecolor sample tab=$tabId bmp=${bmp.width}x${bmp.height} sampled=" +
+                                sampled?.let { Integer.toHexString(it) },
+                        )
+                    }
+                    sampled ?: return@execute
+                    val prev = lastSnapshotSamples[tabId]
+                    if (prev == sampled) {
+                        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId } ?: return@execute
+                        tabPageColors.record(
+                            tabId, sampled,
+                            com.etched.browser.engineapi.PageColorSource.SNAPSHOT, tab.isPrivate,
+                        )
+                    } else {
+                        lastSnapshotSamples[tabId] = sampled
+                        if (prev == null) {
+                            mainHandler.postDelayed({
+                                BgExecutors.io.execute {
+                                    if (bmp.isRecycled) return@execute
+                                    val again = com.etched.browser.browser.StatusBarSampler.sampleTop(bmp)
+                                    if (again != null && again == sampled) {
+                                        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId }
+                                            ?: return@execute
+                                        tabPageColors.record(
+                                            tabId, again,
+                                            com.etched.browser.engineapi.PageColorSource.SNAPSHOT,
+                                            tab.isPrivate,
+                                        )
+                                    }
+                                }
+                            }, 150)
+                        }
+                    }
+                }
+            }
+
             // "Match active tab colors": generate from the active tab's seed and
             // crossfade (200ms) between palettes; null = system/preset behavior.
             val tabSeeds by tabThemeSeeds.seeds.collectAsState()
@@ -662,6 +731,7 @@ class MainActivity : ComponentActivity() {
             EtchedBrowserShell(
                 settings = settings,
                 paletteOverride = displayedPalette,
+                pageStatusBarColor = pageColors[selectedId],
                 themeRefreshKey = themeRefreshTick,
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
@@ -1009,6 +1079,8 @@ class MainActivity : ComponentActivity() {
                 onClearData = { opts, range ->
                     if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
                         tabThemeSeeds.clearPersisted()
+                        tabPageColors.clearPersisted()
+                        lastSnapshotSamples.clear()
                     }
                     suggestionProvider?.clearCache()
                     engine.storage.clear(opts) {

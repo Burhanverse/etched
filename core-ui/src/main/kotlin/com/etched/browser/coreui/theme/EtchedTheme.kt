@@ -43,6 +43,9 @@ internal val BaselineErrorDark = intArrayOf(0xFFFFB4AB.toInt(), 0xFF690005.toInt
 /** YouTube-red sample seed for the Appearance live preview. */
 internal val TabThemeSampleSeedArgb = 0xFFFF0000.toInt()
 
+/** Google-dark sample page color for the status-bar live preview. */
+internal val StatusBarPreviewPageArgb = 0xFF202124.toInt()
+
 enum class SampleAccentSeed(val label: String) {
     ROSE("Rose"),
     TEAL("Teal"),
@@ -590,6 +593,8 @@ fun EtchedTheme(
     syncSystemBars: Boolean = true,
     paletteOverride: EtchedRolePalette? = null,
     refreshKey: Int = 0,
+    /** Icon appearance for the status-bar backdrop; null = follow palette darkness. */
+    statusBarUseDarkIcons: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -627,7 +632,7 @@ fun EtchedTheme(
 
     val view = LocalView.current
     if (syncSystemBars && !view.isInEditMode) {
-        DisposableEffect(dark, view) {
+        DisposableEffect(dark, statusBarUseDarkIcons, view) {
             val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>()
                 .firstOrNull()
@@ -636,7 +641,8 @@ fun EtchedTheme(
             val prevLightStatus = controller?.isAppearanceLightStatusBars ?: !dark
             val prevLightNav = controller?.isAppearanceLightNavigationBars ?: !dark
             controller?.apply {
-                isAppearanceLightStatusBars = !dark
+                // isAppearanceLightStatusBars=true asks the system for dark glyphs.
+                isAppearanceLightStatusBars = statusBarUseDarkIcons ?: !dark
                 isAppearanceLightNavigationBars = !dark
             }
             onDispose {

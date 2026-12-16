@@ -121,6 +121,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("accent", "Material You & Accent", "color palette dynamic seed", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.useMaterialYou) "Dynamic" else EtchedPalette.preset(s.accentIndex).name }),
     SearchableSetting("glass", "Frosted Glass & Intensity", "haze blur transparency alpha", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.glassEnabled) "Glass ${(s.glassIntensity * 100).roundToInt()}%" else "Classic" }),
     SearchableSetting("match_tab_colors", "Match Active Tab Colors", "tab theme color accent page follow site", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.matchActiveTabColors) "On" else "Off" }),
+    SearchableSetting("statusbar_follows_page", "Status Bar Follows Page Color", "status bar backdrop page color seamless strip", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.statusBarFollowsPage) "On" else "Off" }),
     SearchableSetting("tab_layout", "Tab Switcher Style", "cover flow grid list stack layout", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.tabLayout.label }),
     SearchableSetting("toolbar_pos", "Toolbar Position", "bottom top pill bar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.toolbarPosition.name.lowercase().replaceFirstChar { c -> c.uppercase() } }),
     SearchableSetting("immersive_scroll", "Immersive Scrolling", "auto hide pill scroll fullscreen bars", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.immersiveScrolling.label }),
@@ -867,6 +868,61 @@ private fun AppearancePage(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+
+        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "statusbar_follows_page") {
+            EtchedSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "Status bar follows page color",
+                summary = if (settings.statusBarFollowsPage) {
+                    "Backdrop blends into the page"
+                } else {
+                    "Backdrop uses the app surface"
+                },
+                checked = settings.statusBarFollowsPage,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(statusBarFollowsPage = it) } },
+            )
+            if (settings.statusBarFollowsPage) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .background(Color(com.etched.browser.coreui.theme.StatusBarPreviewPageArgb)),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Text(
+                            "9:41",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .background(
+                                if (settings.statusBarFollowsPage) {
+                                    Color(com.etched.browser.coreui.theme.StatusBarPreviewPageArgb)
+                                } else {
+                                    scheme.surface
+                                },
+                            ),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Sample: a dark page like Google",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
 

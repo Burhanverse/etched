@@ -39,6 +39,8 @@ class TabManager(
     private val onTabClosedForDownloads: (String) -> Unit = {},
     private val onTabThemeSeed: (String, Int, com.etched.browser.engineapi.TabThemeSource) -> Unit =
         { _, _, _ -> },
+    private val onTabPageColorSeed: (String, Int, com.etched.browser.engineapi.PageColorSource) -> Unit =
+        { _, _, _ -> },
     private val onTabThemeClosed: (String) -> Unit = {},
 ) : EngineSessionListener {
 
@@ -310,6 +312,10 @@ class TabManager(
 
     override fun onTabThemeColor(tabId: String, argb: Int, source: com.etched.browser.engineapi.TabThemeSource) {
         onTabThemeSeed(tabId, argb, source)
+    }
+
+    override fun onTabPageColor(tabId: String, argb: Int, source: com.etched.browser.engineapi.PageColorSource) {
+        onTabPageColorSeed(tabId, argb, source)
     }
 
     private fun finalizeClose(tabId: String) {

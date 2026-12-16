@@ -1956,6 +1956,9 @@ private class GeckoSessionWrapper(
                     ?.takeIf { it.isNotBlank() } ?: return
                 val argb = com.etched.browser.engineapi.CssColor.parse(color) ?: return
                 reportThemeColor(argb, com.etched.browser.engineapi.TabThemeSource.MANIFEST)
+                listener.onTabPageColor(
+                    tabId, argb, com.etched.browser.engineapi.PageColorSource.MANIFEST,
+                )
             }
 
             override fun onFullScreen(session: GeckoSession, enabled: Boolean) {

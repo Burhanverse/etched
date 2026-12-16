@@ -79,6 +79,7 @@ class BrowserSettingsStoreTest {
             accentIndex = 4,
             useMaterialYou = false,
             matchActiveTabColors = true,
+            statusBarFollowsPage = false,
             glassEnabled = false,
             glassIntensity = 0.68f,
             themeMode = ThemeMode.DARK,
