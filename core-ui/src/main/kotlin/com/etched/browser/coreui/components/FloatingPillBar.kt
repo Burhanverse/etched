@@ -17,16 +17,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +64,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.browser.DockedBarGeometry
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
@@ -97,41 +101,90 @@ fun FloatingPillBar(
     onNewTab: () -> Unit,
     onSwipeTab: (Int) -> Unit,
     isTopToolbar: Boolean = false,
+    /** 0 = floating pill, 1 = docked edge-to-edge bar; contents stay composed. */
+    dockedFraction: Float = 0f,
+    onDragActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(
-                start = 12.dp,
-                top = if (isTopToolbar) 10.dp else 0.dp,
-                end = 12.dp,
-                bottom = 10.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val morphFraction = if (isTopToolbar) 0f else dockedFraction.coerceIn(0f, 1f)
+    val circleGlassAlpha = DockedBarGeometry.circleGlassAlpha(morphFraction)
+    val barDensity = LocalDensity.current
+    val navBottomDp = with(barDensity) { WindowInsets.navigationBars.getBottom(barDensity).toDp() }
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Docked glass: one full-width surface behind the same controls,
+        // crossfading in as the per-control circle glass dissolves.
+        if (morphFraction > 0.001f && !isTopToolbar) {
+            val topCorner = DockedBarGeometry.TOP_CORNER_DP.dp
+            val bottomCorner = DockedBarGeometry.bottomCornerDp(morphFraction).dp
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                glassIntensity = glassIntensity,
+                shape = RoundedCornerShape(
+                    topStart = topCorner,
+                    topEnd = topCorner,
+                    bottomStart = bottomCorner,
+                    bottomEnd = bottomCorner,
+                ),
+                hasHazeSource = hasHazeSource,
+                backdropSnapshot = backdropSnapshot,
+                backdropState = backdropState,
+                isCroppedBackdrop = isCroppedBackdrop,
+                blurRadius = 40.dp,
+                elevated = true,
+                shadowYOffset = DockedBarGeometry.shadowYOffsetDp(morphFraction).dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(DockedBarGeometry.glassHeightDp(morphFraction, navBottomDp.value).dp)
+                    .graphicsLayer { alpha = DockedBarGeometry.barGlassAlpha(morphFraction) },
+            ) {}
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (!isTopToolbar) {
+                Spacer(Modifier.height(DockedBarGeometry.topPaddingDp(morphFraction).dp))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = DockedBarGeometry.sideMarginDp(morphFraction).dp,
+                        top = if (isTopToolbar) 10.dp else 0.dp,
+                        end = DockedBarGeometry.sideMarginDp(morphFraction).dp,
+                        bottom = if (isTopToolbar) 10.dp else 0.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
         // 1. Far Left: New Tab (+)
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            glassIntensity = glassIntensity,
-            shape = CircleShape,
-            hasHazeSource = hasHazeSource,
-            backdropSnapshot = backdropSnapshot,
-            backdropState = backdropState,
-            isCroppedBackdrop = isCroppedBackdrop,
-            blurRadius = 38.dp,
-            elevated = true,
-            innerModifier = Modifier.etchedCombinedClickable(
-                shape = CircleShape,
-                onClick = onNewTab,
-                onClickLabel = "New Tab",
-            ),
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(48.dp)) {
+            if (circleGlassAlpha > 0.001f) {
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    glassIntensity = glassIntensity,
+                    shape = CircleShape,
+                    hasHazeSource = hasHazeSource,
+                    backdropSnapshot = backdropSnapshot,
+                    backdropState = backdropState,
+                    isCroppedBackdrop = isCroppedBackdrop,
+                    blurRadius = 38.dp,
+                    elevated = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = circleGlassAlpha },
+                ) {}
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .etchedCombinedClickable(
+                        shape = CircleShape,
+                        onClick = onNewTab,
+                        onClickLabel = "New Tab",
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 SolarIcon(
                     icon = SolarIcons.OUTLINE_ADD,
                     contentDescription = "New Tab",
@@ -151,6 +204,7 @@ fun FloatingPillBar(
         val pillOffsetX = remember { Animatable(0f) }
         val pillOffsetY = remember { Animatable(0f) }
         val currentOnSwipeTab by rememberUpdatedState(onSwipeTab)
+        val currentOnDragActiveChanged by rememberUpdatedState(onDragActiveChanged)
         val currentOnOpenTabSwitcher by rememberUpdatedState(onOpenTabSwitcher)
         val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
         var dragX by remember { mutableFloatStateOf(0f) }
@@ -253,6 +307,7 @@ fun FloatingPillBar(
                         onDragStart = {
                             dragX = 0f
                             dragY = 0f
+                            currentOnDragActiveChanged(true)
                         },
                         onDrag = { _, amount ->
                             dragX += amount.x
@@ -272,6 +327,7 @@ fun FloatingPillBar(
                             val dy = dragY
                             dragX = 0f
                             dragY = 0f
+                            currentOnDragActiveChanged(false)
                             scope.launch {
                                 pillOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
                             }
@@ -289,6 +345,7 @@ fun FloatingPillBar(
                         onDragCancel = {
                             dragX = 0f
                             dragY = 0f
+                            currentOnDragActiveChanged(false)
                             scope.launch {
                                 pillOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
                             }
@@ -299,35 +356,41 @@ fun FloatingPillBar(
                     )
                 },
         ) {
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            glassIntensity = glassIntensity,
-            shape = CircleShape,
-            hasHazeSource = hasHazeSource,
-            backdropSnapshot = backdropSnapshot,
-            backdropState = backdropState,
-            isCroppedBackdrop = isCroppedBackdrop,
-            blurRadius = 40.dp,
-            elevated = true,
-            innerModifier = Modifier
-                .etchedCombinedClickable(
-                    shape = CircleShape,
-                    onClick = onOpenOmnibox,
-                    onClickLabel = "Search or enter URL",
-                )
-                .then(cometModifier),
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = pillOffsetX.value
-                    translationY = pillOffsetY.value
-                },
-        ) {
+        if (circleGlassAlpha > 0.001f) {
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                glassIntensity = glassIntensity,
+                shape = CircleShape,
+                hasHazeSource = hasHazeSource,
+                backdropSnapshot = backdropSnapshot,
+                backdropState = backdropState,
+                isCroppedBackdrop = isCroppedBackdrop,
+                blurRadius = 40.dp,
+                elevated = true,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = circleGlassAlpha
+                        translationX = pillOffsetX.value
+                        translationY = pillOffsetY.value
+                    },
+            ) {}
+        }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 6.dp, end = 14.dp),
+                    .etchedCombinedClickable(
+                        shape = CircleShape,
+                        onClick = onOpenOmnibox,
+                        onClickLabel = "Search or enter URL",
+                    )
+                    .then(cometModifier)
+                    .padding(start = 6.dp, end = 14.dp)
+                    .graphicsLayer {
+                        translationX = pillOffsetX.value
+                        translationY = pillOffsetY.value
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -374,7 +437,6 @@ fun FloatingPillBar(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
         // Thin download progress hugging the pill bottom (transform only; no relayout,
         // no haze/tint disturbance). Null when no transfer is active.
         if (downloadProgress != null) {
@@ -395,27 +457,36 @@ fun FloatingPillBar(
         }
 
         // 3. Right-of-center: Tab Count Pill ([1])
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            glassIntensity = glassIntensity,
-            shape = CircleShape,
-            hasHazeSource = hasHazeSource,
-            backdropSnapshot = backdropSnapshot,
-            backdropState = backdropState,
-            isCroppedBackdrop = isCroppedBackdrop,
-            blurRadius = 38.dp,
-            elevated = true,
-            innerModifier = Modifier.etchedCombinedClickable(
-                shape = CircleShape,
-                onClick = onOpenTabSwitcher,
-                onLongClick = onLongPressTabs,
-                onClickLabel = "Open Tabs",
-                onLongClickLabel = "Reopen closed tab",
-            ),
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(48.dp)) {
+            if (circleGlassAlpha > 0.001f) {
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    glassIntensity = glassIntensity,
+                    shape = CircleShape,
+                    hasHazeSource = hasHazeSource,
+                    backdropSnapshot = backdropSnapshot,
+                    backdropState = backdropState,
+                    isCroppedBackdrop = isCroppedBackdrop,
+                    blurRadius = 38.dp,
+                    elevated = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = circleGlassAlpha },
+                ) {}
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .etchedCombinedClickable(
+                        shape = CircleShape,
+                        onClick = onOpenTabSwitcher,
+                        onLongClick = onLongPressTabs,
+                        onClickLabel = "Open Tabs",
+                        onLongClickLabel = "Reopen closed tab",
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 SolarIcon(
                     icon = SolarIcons.OUTLINE_TABS,
                     contentDescription = null,
@@ -434,25 +505,34 @@ fun FloatingPillBar(
         }
 
         // 4. Far Right: Vertical Menu Pill (⋮)
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            glassIntensity = glassIntensity,
-            shape = CircleShape,
-            hasHazeSource = hasHazeSource,
-            backdropSnapshot = backdropSnapshot,
-            backdropState = backdropState,
-            isCroppedBackdrop = isCroppedBackdrop,
-            blurRadius = 38.dp,
-            elevated = true,
-            innerModifier = Modifier.etchedClickable(
-                shape = CircleShape,
-                onClickLabel = "Command sheet",
-                onClick = onOpenMenu,
-            ),
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(48.dp)) {
+            if (circleGlassAlpha > 0.001f) {
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    glassIntensity = glassIntensity,
+                    shape = CircleShape,
+                    hasHazeSource = hasHazeSource,
+                    backdropSnapshot = backdropSnapshot,
+                    backdropState = backdropState,
+                    isCroppedBackdrop = isCroppedBackdrop,
+                    blurRadius = 38.dp,
+                    elevated = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = circleGlassAlpha },
+                ) {}
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .etchedClickable(
+                        shape = CircleShape,
+                        onClickLabel = "Command sheet",
+                        onClick = onOpenMenu,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 SolarIcon(
                     icon = SolarIcons.OUTLINE_MENU_VERTICAL,
                     contentDescription = "Command sheet",
@@ -461,7 +541,21 @@ fun FloatingPillBar(
                 )
             }
         }
-    }
+            } // Row
+            if (isTopToolbar) {
+                Spacer(Modifier.height(navBottomDp))
+            } else {
+                // Inside the docked glass (extends behind the system bar),
+                // then the floating external spacer below it.
+                Spacer(Modifier.height(navBottomDp * morphFraction))
+                Spacer(
+                    Modifier.height(
+                        DockedBarGeometry.externalBottomSpacerDp(morphFraction, navBottomDp.value).dp,
+                    ),
+                )
+            }
+        } // Column
+    } // Box
 }
 
 sealed interface PillTabSwipeAction {

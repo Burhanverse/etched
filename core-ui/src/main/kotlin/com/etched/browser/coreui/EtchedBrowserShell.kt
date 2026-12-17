@@ -510,6 +510,41 @@ fun EtchedBrowserShell(
         ).docked
     }
 
+    // Docked morph: resolve the target from style + Auto decision, then
+    // apply it only while idle (never mid-edit, mid-menu, or mid-drag).
+    // The reserved region is identical in both presentations, so the
+    // dynamic-toolbar plan below is untouched by the morph itself.
+    val bottomSuppressed = isStartPage ||
+        isTopToolbar ||
+        imeVisible ||
+        com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
+    val bottomDockTarget = com.etched.browser.browser.DockedBarRules.resolveTarget(
+        style = settings.bottomBarStyle,
+        autoDocked = bottomAutoDocked,
+        suppressed = bottomSuppressed,
+        chromeHidden = hideChrome,
+    )
+    var bottomAppliedTarget by remember(bottomGenerationKey) { mutableStateOf(false) }
+    var pillDragging by remember { mutableStateOf(false) }
+    val bottomMorphBusy = pillHideBlocked || pillDragging
+    LaunchedEffect(bottomDockTarget, bottomMorphBusy) {
+        if (com.etched.browser.browser.DockedBarRules.shouldApplyTarget(bottomMorphBusy)) {
+            bottomAppliedTarget = bottomDockTarget
+        }
+    }
+    val bottomDockFraction by animateFloatAsState(
+        targetValue = if (bottomAppliedTarget && !isTopToolbar) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            tween(
+                durationMillis = com.etched.browser.browser.DockedBarGeometry.MORPH_DURATION_MS,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            )
+        } else {
+            snap()
+        },
+        label = "bottomDockMorph",
+    )
+
     val pullThresholdPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.TRIGGER_DP.dp.toPx() }
     val pullStateMachine = remember(pullThresholdPx) {
         PullToRefreshStateMachine(thresholdPx = pullThresholdPx)
@@ -1536,6 +1571,8 @@ fun EtchedBrowserShell(
                         },
                         onNewTab = { onNewTab(currentState.isPrivate) },
                         isTopToolbar = isTopToolbar,
+                        dockedFraction = if (isTopToolbar) 0f else bottomDockFraction,
+                        onDragActiveChanged = { pillDragging = it },
                         onSwipeTab = { delta ->
                             when (
                                 val action = com.etched.browser.coreui.components.resolvePillTabSwipe(

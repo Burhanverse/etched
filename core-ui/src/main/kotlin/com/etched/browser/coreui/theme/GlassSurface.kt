@@ -194,6 +194,8 @@ fun GlassSurface(
     hasHazeSource: Boolean = true,
     blurRadius: Dp = 36.dp,
     elevated: Boolean = false,
+    /** Soft shadow offset; negative draws the shadow upward (docked bottom bar). */
+    shadowYOffset: Dp = 3.dp,
     @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
     tintOverride: Color? = null,
     backdropSnapshot: Bitmap? = null,
@@ -233,9 +235,9 @@ fun GlassSurface(
     }
 
     val shadowMod = if (elevated && (!animationsEnabled || glassEnabled)) {
-        Modifier.etchedSoftShadow(shape = shape, elevation = 8.dp, yOffset = 3.dp)
+        Modifier.etchedSoftShadow(shape = shape, elevation = 8.dp, yOffset = shadowYOffset)
     } else if (elevated) {
-        Modifier.etchedSoftShadow(shape = shape, elevation = 6.dp, yOffset = 2.dp)
+        Modifier.etchedSoftShadow(shape = shape, elevation = 6.dp, yOffset = shadowYOffset)
     } else {
         Modifier
     }

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
@@ -175,6 +176,59 @@ fun GlassAuditScreen(
                             showChevron = true,
                             onClick = { activeDemo = AuditOverlayDemo.WEB_AUTH },
                         )
+                    }
+
+                    EtchedSection(title = "Bottom Bars", glassEnabled = settings.glassEnabled) {
+                        Text(
+                            text = "Floating pill",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FloatingPillBar(
+                            url = "https://m.youtube.com/",
+                            tabCount = 4,
+                            isSecure = true,
+                            isLoading = false,
+                            progress = 100,
+                            isPrivate = false,
+                            hazeState = null,
+                            hasHazeSource = false,
+                            glassEnabled = settings.glassEnabled,
+                            glassIntensity = settings.glassIntensity,
+                            dockedFraction = 0f,
+                            onOpenTabSwitcher = {},
+                            onLongPressTabs = {},
+                            onOpenOmnibox = {},
+                            onOpenMenu = {},
+                            onNewTab = {},
+                            onSwipeTab = {},
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = "Docked bar (same controls, edge-to-edge glass)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FloatingPillBar(
+                            url = "https://m.youtube.com/",
+                            tabCount = 4,
+                            isSecure = true,
+                            isLoading = false,
+                            progress = 100,
+                            isPrivate = false,
+                            hazeState = null,
+                            hasHazeSource = false,
+                            glassEnabled = settings.glassEnabled,
+                            glassIntensity = settings.glassIntensity,
+                            dockedFraction = 1f,
+                            onOpenTabSwitcher = {},
+                            onLongPressTabs = {},
+                            onOpenOmnibox = {},
+                            onOpenMenu = {},
+                            onNewTab = {},
+                            onSwipeTab = {},
+                        )
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             },
