@@ -92,7 +92,7 @@ class TabThemeSeedStore(context: Context) {
 /** Dominant saturated color of a favicon bitmap, for seed extraction. */
 object FaviconDominantColor {
 
-    fun dominantArgb(source: Bitmap): Int? {
+    fun extractSeedCandidates(source: Bitmap): List<com.etched.browser.engineapi.SeedCandidate> {
         val size = 16
         val scaled = if (source.width == size && source.height == size) {
             source
@@ -101,11 +101,13 @@ object FaviconDominantColor {
         }
         try {
             val buckets = HashMap<Int, IntArray>()
+            var totalOpaque = 0
             for (y in 0 until size) {
                 for (x in 0 until size) {
                     val px = scaled.getPixel(x, y)
                     val a = (px ushr 24) and 0xFF
                     if (a < 128) continue
+                    totalOpaque++
                     val r = (px shr 16) and 0xFF
                     val g = (px shr 8) and 0xFF
                     val b = px and 0xFF
@@ -118,21 +120,27 @@ object FaviconDominantColor {
                     acc[3] += b
                 }
             }
-            var best: Pair<Int, Double>? = null
+            if (totalOpaque == 0) return emptyList()
+            val result = ArrayList<com.etched.browser.engineapi.SeedCandidate>(buckets.size)
             for ((_, acc) in buckets) {
                 val count = acc[0]
                 val r = acc[1] / count
                 val g = acc[2] / count
                 val b = acc[3] / count
-                val spread = (max(r, max(g, b)) - min(r, min(g, b))).toDouble() / 255.0
-                val score = count * (0.25 + spread)
-                if (best == null || score > best.second) {
-                    best = ((0xFF shl 24) or (r shl 16) or (g shl 8) or b) to score
-                }
+                val argb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                val share = (count.toDouble() / totalOpaque.toDouble()).coerceIn(0.05, 1.0)
+                result += com.etched.browser.engineapi.SeedCandidate(
+                    argb = argb,
+                    source = com.etched.browser.engineapi.TabThemeSource.FAVICON,
+                    weight = 0.7 + share * 1.4,
+                )
             }
-            return best?.first
+            return result
         } finally {
             if (scaled !== source) scaled.recycle()
         }
     }
+
+    fun dominantArgb(source: Bitmap): Int? =
+        com.etched.browser.engineapi.ThemeSeedScorer.pickBestSeed(extractSeedCandidates(source))?.argb
 }

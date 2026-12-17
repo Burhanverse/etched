@@ -102,13 +102,20 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabManager: TabManager
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
-    /** Tab accent seeds for "Match active tab colors"; prefs load lazily on collect. */
-    private val tabThemeSeeds by lazy { com.etched.browser.browser.TabThemeSeedStore(applicationContext) }
-
-    /** Exact per-tab page colors for the status-bar backdrop (lazy, same pattern). */
-    private val tabPageColors by lazy { com.etched.browser.browser.TabPageColorStore(applicationContext) }
-
-    private val lastSnapshotSamples = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** Bounded host LRU color cache + unified per-tab theme color resolver. */
+    private val hostThemeCache by lazy { com.etched.browser.browser.HostThemeColorCache(applicationContext) }
+    private val themeColorResolver by lazy {
+        com.etched.browser.browser.ThemeColorResolver(
+            hostCache = hostThemeCache,
+            debugLogger = if (BuildConfig.DEBUG) {
+                { msg -> android.util.Log.d("etched.theme", msg) }
+            } else {
+                null
+            },
+        )
+    }
+    private val pendingThemeSampleRunnables = ArrayList<Runnable>()
+    private var themeSettleGeneration = 0L
 
     /**
      * Shared live backdrop pipeline for every glass surface (pill + overlays).
@@ -575,9 +582,26 @@ class MainActivity : ComponentActivity() {
             store = tabStore,
             thumbnails = thumbnailStore,
             settings = settingsStore,
+            themeResolver = themeColorResolver,
+            onNavigationSettledTrigger = { settledTabId, settledUrl ->
+                scheduleThemeSettleSampling(
+                    tabId = settledTabId,
+                    url = settledUrl,
+                    includeSeries = !com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(settledUrl),
+                )
+            },
             onFirstContentPaint = {
                 window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
                 schedulePillBackdropCapture(80L)
+                val activeId = tabManager.selectedTabId.value
+                val activeUrl = tabManager.currentState()?.url ?: "about:blank"
+                if (activeId != null) {
+                    scheduleThemeSettleSampling(
+                        tabId = activeId,
+                        url = activeUrl,
+                        includeSeries = !com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(activeUrl),
+                    )
+                }
             },
             onVisitRecorded = { url, title ->
                 placesDb.recordVisit(url, title)
@@ -600,29 +624,6 @@ class MainActivity : ComponentActivity() {
             },
             onExternalDownloadCallback = { request ->
                 handleExternalDownloadRequest(request)
-            },
-            onTabThemeSeed = { tabId, argb, source ->
-                val isPrivate = runCatching {
-                    tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
-                }.getOrDefault(false)
-                if (BuildConfig.DEBUG) {
-                    android.util.Log.d(
-                        "etched.theme",
-                        "seed src=$source argb=${Integer.toHexString(argb)} private=$isPrivate",
-                    )
-                }
-                tabThemeSeeds.record(tabId, argb, source, isPrivate)
-            },
-            onTabThemeClosed = { tabId ->
-                tabThemeSeeds.clear(tabId)
-                tabPageColors.clear(tabId)
-                lastSnapshotSamples.remove(tabId)
-            },
-            onTabPageColorSeed = { tabId, argb, source ->
-                val isPrivate = runCatching {
-                    tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
-                }.getOrDefault(false)
-                tabPageColors.record(tabId, argb, source, isPrivate)
             },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
@@ -820,101 +821,90 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Favicon-derived accent seeds (lowest priority source), off-main.
-            LaunchedEffect(faviconsMap, tabs, settings.matchActiveTabColors) {
-                if (!settings.matchActiveTabColors) return@LaunchedEffect
+            // Keep unified per-tab ThemeColorResolver synced with feature toggles immediately.
+            val resolvedThemes by themeColorResolver.resolved.collectAsState()
+            LaunchedEffect(settings.statusBarFollowsPage, settings.matchActiveTabColors) {
+                themeColorResolver.setFeatureToggles(
+                    statusBarFollowsPage = settings.statusBarFollowsPage,
+                    matchActiveTabColors = settings.matchActiveTabColors,
+                )
+                val tabId = selectedId
+                val curUrl = currentState.url
+                if (tabId != null && (settings.statusBarFollowsPage || settings.matchActiveTabColors)) {
+                    val rec = tabs.firstOrNull { it.id == tabId }
+                    themeColorResolver.ensureTabTracked(tabId, curUrl, rec?.isPrivate == true)
+                    engine.requestThemeProbe()
+                    scheduleThemeSettleSampling(tabId, curUrl, includeSeries = false)
+                }
+            }
+
+            // Tab switch / scheme / fullscreen exit re-evaluation (no polling).
+            LaunchedEffect(
+                selectedId,
+                currentState.isFullscreen,
+                themeRefreshTick,
+                backdropLifecycleEpoch,
+            ) {
+                val tabId = selectedId ?: return@LaunchedEffect
+                val rec = tabs.firstOrNull { it.id == tabId }
+                themeColorResolver.ensureTabTracked(tabId, currentState.url, rec?.isPrivate == true)
+                if ((settings.statusBarFollowsPage || settings.matchActiveTabColors) &&
+                    !currentState.isFullscreen
+                ) {
+                    engine.requestThemeProbe()
+                    scheduleThemeSettleSampling(tabId, currentState.url, includeSeries = false)
+                }
+            }
+
+            // Favicon-derived brand accent candidates (off-main).
+            LaunchedEffect(faviconsMap, tabs) {
                 tabs.forEach { tab ->
-                    if (tabThemeSeeds.seedFor(tab.id) != null) return@forEach
                     val host = com.etched.browser.engineapi.UrlParser.displayHost(tab.url)
                         .substringBefore(':').lowercase()
-                    // Kick the favicon fetch; the icons flow update re-runs this effect.
                     faviconStore.iconFor(tab.url)
                     val bmp = faviconsMap[host] ?: return@forEach
                     BgExecutors.io.execute {
-                        val argb = com.etched.browser.browser.FaviconDominantColor.dominantArgb(bmp)
-                            ?: return@execute
-                        if (BuildConfig.DEBUG) {
-                            android.util.Log.d(
-                                "etched.theme",
-                                "seed src=FAVICON argb=${Integer.toHexString(argb)} host=$host",
-                            )
+                        val candidates = com.etched.browser.browser.FaviconDominantColor.extractSeedCandidates(bmp)
+                        if (candidates.isNotEmpty()) {
+                            themeColorResolver.onFaviconCandidates(tab.id, tab.isPrivate, candidates)
                         }
-                        tabThemeSeeds.record(
-                            tab.id, argb,
-                            com.etched.browser.engineapi.TabThemeSource.FAVICON, tab.isPrivate,
-                        )
                     }
                 }
             }
 
-            // Status-bar page color: sample the existing snapshot/thumbnail top
-            // rows when idle (debounced 300ms after scroll settles, never during
-            // load/fling); a snapshot color must be stable across two probes
-            // 150ms apart before it is accepted (transient flash guard).
-            val pageColors by tabPageColors.colors.collectAsState()
+            // Scroll-settle re-sampling for sticky/collapsing headers (220ms debounce, zero polling).
             LaunchedEffect(
-                selectedId, currentState.isLoading, activeScrollY,
+                selectedId,
+                activeScrollY,
+                currentState.isLoading,
                 settings.statusBarFollowsPage,
+                settings.matchActiveTabColors,
             ) {
-                if (!settings.statusBarFollowsPage || currentState.isLoading) return@LaunchedEffect
-                kotlinx.coroutines.delay(300)
+                if (!settings.statusBarFollowsPage && !settings.matchActiveTabColors) return@LaunchedEffect
+                if (currentState.isLoading) return@LaunchedEffect
                 val tabId = selectedId ?: return@LaunchedEffect
-                val bmp = thumbnailsMap[tabId] ?: overlaySnapshot ?: return@LaunchedEffect
-                if (bmp.isRecycled) return@LaunchedEffect
-                BgExecutors.io.execute {
-                    val sampled = com.etched.browser.browser.StatusBarSampler.sampleTop(bmp)
-                    if (BuildConfig.DEBUG) {
-                        android.util.Log.d(
-                            "etched.theme",
-                            "pagecolor sample tab=$tabId bmp=${bmp.width}x${bmp.height} sampled=" +
-                                sampled?.let { Integer.toHexString(it) },
-                        )
-                    }
-                    sampled ?: return@execute
-                    val prev = lastSnapshotSamples[tabId]
-                    if (prev == sampled) {
-                        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId } ?: return@execute
-                        tabPageColors.record(
-                            tabId, sampled,
-                            com.etched.browser.engineapi.PageColorSource.SNAPSHOT, tab.isPrivate,
-                        )
-                    } else {
-                        lastSnapshotSamples[tabId] = sampled
-                        if (prev == null) {
-                            mainHandler.postDelayed({
-                                BgExecutors.io.execute {
-                                    if (bmp.isRecycled) return@execute
-                                    val again = com.etched.browser.browser.StatusBarSampler.sampleTop(bmp)
-                                    if (again != null && again == sampled) {
-                                        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId }
-                                            ?: return@execute
-                                        tabPageColors.record(
-                                            tabId, again,
-                                            com.etched.browser.engineapi.PageColorSource.SNAPSHOT,
-                                            tab.isPrivate,
-                                        )
-                                    }
-                                }
-                            }, 150)
-                        }
-                    }
+                if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)) {
+                    return@LaunchedEffect
                 }
+                kotlinx.coroutines.delay(220)
+                engine.requestThemeProbe()
+                sampleActiveTabTopStrip(tabId, currentState.url)
             }
 
-            // "Match active tab colors": generate from the active tab's seed and
-            // crossfade (200ms) between palettes; null = system/preset behavior.
-            val tabSeeds by tabThemeSeeds.seeds.collectAsState()
+            // "Match active tab colors": generate from the active tab's resolved seed and
+            // crossfade (220ms, fade-only when reduce-motion) between palettes; null = system/preset.
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val effectiveDark = when (settings.themeMode) {
                 com.etched.browser.browser.ThemeMode.LIGHT -> false
                 com.etched.browser.browser.ThemeMode.DARK -> true
                 com.etched.browser.browser.ThemeMode.SYSTEM -> systemDark
             }
+            val activeResolved = resolvedThemes[selectedId]
             val targetPalette = remember(
-                settings.matchActiveTabColors, tabSeeds[selectedId], effectiveDark,
+                settings.matchActiveTabColors, activeResolved?.accentSeed, effectiveDark,
             ) {
-                val seed = if (settings.matchActiveTabColors) tabSeeds[selectedId] else null
-                if (seed != null && com.etched.browser.engineapi.TabThemeSeedRules.isUsableSeed(seed)) {
+                val seed = if (settings.matchActiveTabColors) activeResolved?.accentSeed else null
+                if (seed != null && com.etched.browser.engineapi.ThemeSeedScorer.isBrandLikeSeed(seed)) {
                     com.etched.browser.coreui.theme.TabThemePalette.generate(seed, effectiveDark)
                 } else {
                     null
@@ -948,7 +938,7 @@ class MainActivity : ComponentActivity() {
             EtchedBrowserShell(
                 settings = settings,
                 paletteOverride = displayedPalette,
-                pageStatusBarColor = pageColors[selectedId],
+                pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
                 themeRefreshKey = themeRefreshTick,
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
@@ -1309,9 +1299,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onClearData = { opts, range ->
                     if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
-                        tabThemeSeeds.clearPersisted()
-                        tabPageColors.clearPersisted()
-                        lastSnapshotSamples.clear()
+                        themeColorResolver.clearPersistedHostCache()
                     }
                     suggestionProvider?.clearCache()
                     engine.storage.clear(opts) {
@@ -1716,7 +1704,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun scheduleThemeSettleSampling(tabId: String, url: String, includeSeries: Boolean) {
+        pendingThemeSampleRunnables.forEach(mainHandler::removeCallbacks)
+        pendingThemeSampleRunnables.clear()
+        val settingsNow = settingsStore.state.value
+        if (!settingsNow.statusBarFollowsPage && !settingsNow.matchActiveTabColors) return
+        if (!backdropLifecycle.isForeground) return
+        if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(url)) return
+        val gen = ++themeSettleGeneration
+        val delays = if (includeSeries) longArrayOf(150L, 400L, 1_000L, 2_500L) else longArrayOf(120L)
+        delays.forEach { delayMs ->
+            val r = Runnable {
+                if (gen != themeSettleGeneration || !backdropLifecycle.isForeground) return@Runnable
+                if (tabManager.selectedTabId.value != tabId) return@Runnable
+                engine.requestThemeProbe()
+                sampleActiveTabTopStrip(tabId, url)
+            }
+            pendingThemeSampleRunnables += r
+            mainHandler.postDelayed(r, delayMs)
+        }
+    }
+
+    private fun sampleActiveTabTopStrip(tabId: String, url: String) {
+        if (!backdropLifecycle.isForeground || !engine.isStarted) return
+        if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(url)) return
+        val isPrivate = tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
+        mediaScope.launch {
+            val sampled = engine.sampleTopStripColor(topOffsetPx = 0)
+            themeColorResolver.onRenderedTopStripSampled(tabId, url, isPrivate, sampled)
+        }
+    }
+
     private fun maybeDispatchResumeBackdropCapture() {
+        val activeId = tabManager.selectedTabId.value
+        val activeUrlNow = tabManager.currentState()?.url ?: "about:blank"
+        if (activeId != null) {
+            scheduleThemeSettleSampling(activeId, activeUrlNow, includeSeries = false)
+        }
         if (!backdropLifecycle.shouldCaptureNow()) return
         val activeUrl = tabManager.currentState()?.url
         if (activeUrl == null || activeUrl == "about:blank") {

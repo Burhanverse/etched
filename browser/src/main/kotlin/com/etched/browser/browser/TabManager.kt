@@ -42,6 +42,8 @@ class TabManager(
     private val onTabPageColorSeed: (String, Int, com.etched.browser.engineapi.PageColorSource) -> Unit =
         { _, _, _ -> },
     private val onTabThemeClosed: (String) -> Unit = {},
+    private val themeResolver: ThemeColorResolver? = null,
+    private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -212,6 +214,8 @@ class TabManager(
         }
 
         if (rec.isPrivate) {
+            onTabThemeClosed(tabId)
+            themeResolver?.onTabClosed(tabId)
             live?.close()
             _runtimeStates.value = _runtimeStates.value - tabId
             return
@@ -312,14 +316,45 @@ class TabManager(
 
     override fun onTabThemeColor(tabId: String, argb: Int, source: com.etched.browser.engineapi.TabThemeSource) {
         onTabThemeSeed(tabId, argb, source)
+        val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        if (source == com.etched.browser.engineapi.TabThemeSource.MANIFEST) {
+            themeResolver?.onManifestThemeColor(tabId, isPrivate, argb)
+        }
     }
 
     override fun onTabPageColor(tabId: String, argb: Int, source: com.etched.browser.engineapi.PageColorSource) {
         onTabPageColorSeed(tabId, argb, source)
     }
 
+    override fun onDomThemeExtracted(tabId: String, report: com.etched.browser.engineapi.DomThemeReport) {
+        val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        themeResolver?.onDomThemeExtracted(tabId, isPrivate, report)
+    }
+
+    override fun onPageNavigationStarted(tabId: String, url: String) {
+        val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        themeResolver?.onNavigationStarted(tabId, url, isPrivate)
+    }
+
+    override fun onPageNavigationCommitted(tabId: String, url: String) {
+        val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        themeResolver?.onNavigationCommitted(tabId, url, isPrivate)
+        if (tabId == _selectedTabId.value) {
+            onNavigationSettledTrigger(tabId, url)
+        }
+    }
+
+    override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
+        val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        themeResolver?.onLoadFinished(tabId, url, success, isPrivate)
+        if (tabId == _selectedTabId.value) {
+            onNavigationSettledTrigger(tabId, url)
+        }
+    }
+
     private fun finalizeClose(tabId: String) {
         onTabThemeClosed(tabId)
+        themeResolver?.onTabClosed(tabId)
         val pending = pendingCloses.remove(tabId) ?: return
         mainHandler.removeCallbacks(pending.timerRunnable)
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null
@@ -429,6 +464,10 @@ class TabManager(
     }
 
     override fun onFirstContentfulPaint(tabId: String) {
+        val rec = _tabs.value.firstOrNull { it.id == tabId }
+        if (rec != null) {
+            themeResolver?.onFirstContentfulPaint(tabId, rec.url, rec.isPrivate)
+        }
         if (tabId == _selectedTabId.value) {
             onFirstContentPaint()
         }

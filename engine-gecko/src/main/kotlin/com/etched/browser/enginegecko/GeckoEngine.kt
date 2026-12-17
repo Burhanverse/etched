@@ -127,6 +127,7 @@ class GeckoEngine(
             when (ext.id) {
                 BuiltInExtensions.ETCHED_SHIELD.id -> attachShieldMessageDelegate(ext)
                 BuiltInExtensions.ETCHED_MEDIA.id -> attachMediaMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_THEME.id -> attachThemeMessageDelegate(ext)
             }
         },
     )
@@ -144,10 +145,16 @@ class GeckoEngine(
         GeckoSuggestionTransport { runtime }
     }
 
-    /** Live backdrop region capture for glass surfaces; created lazily on first capture. */
-    override val backdropCapture: com.etched.browser.engineapi.BackdropCapture by lazy {
+    private val geckoBackdropCapture by lazy {
         GeckoBackdropCapture { geckoView }
     }
+
+    /** Live backdrop region capture for glass surfaces; created lazily on first capture. */
+    override val backdropCapture: com.etched.browser.engineapi.BackdropCapture
+        get() = geckoBackdropCapture
+
+    override suspend fun sampleTopStripColor(topOffsetPx: Int): Int? =
+        geckoBackdropCapture.sampleTopStripArgb(topOffsetPx)
 
     private val activeInlineDrains: MutableSet<String> =
         ConcurrentHashMap.newKeySet<String>()
@@ -362,10 +369,16 @@ class GeckoEngine(
     private var mediaPort: WebExtension.Port? = null
 
     @Volatile
+    private var themePort: WebExtension.Port? = null
+
+    @Volatile
     private var wiredShieldExtension: WebExtension? = null
 
     @Volatile
     private var wiredMediaExtension: WebExtension? = null
+
+    @Volatile
+    private var wiredThemeExtension: WebExtension? = null
 
     @Volatile
     private var pendingFilterPayloads: List<JSONObject> = emptyList()
@@ -1071,6 +1084,9 @@ class GeckoEngine(
             onAmoXpiRequested = { xpiUri ->
                 extensionsManager.installFromUrl(xpiUri) { }
             },
+            requestThemeProbeCallback = {
+                requestThemeProbe()
+            },
             downloadCacheDir = File(appContext.cacheDir, "etched-downloads"),
             downloadDrainExecutor = downloadDrainExecutor,
             onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
@@ -1604,6 +1620,61 @@ class GeckoEngine(
         }
     }
 
+    override fun requestThemeProbe() {
+        runCatching {
+            themePort?.postMessage(JSONObject().put("type", "probe_now"))
+        }
+    }
+
+    private fun attachThemeMessageDelegate(ext: WebExtension) {
+        if (wiredThemeExtension === ext) return
+        wiredThemeExtension = ext
+        ext.setMessageDelegate(
+            object : WebExtension.MessageDelegate {
+                override fun onConnect(port: WebExtension.Port) {
+                    themePort = port
+                    port.setDelegate(object : WebExtension.PortDelegate {
+                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                            val obj = message as? JSONObject ?: return
+                            if (obj.optString("type") != "theme_probe") return
+                            val probeUrl = obj.optString("url")
+                            val incognito = obj.optBoolean("incognito", false)
+                            val tabActive = obj.optBoolean("tabActive", false)
+                            val target = liveSessions.firstOrNull { wrapper ->
+                                wrapper.isPrivateTab == incognito &&
+                                    (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
+                            } ?: activeSession ?: return
+                            val report = com.etched.browser.engineapi.DomThemeReport(
+                                url = probeUrl.ifBlank { target.currentThemeUrl() },
+                                metaThemeColor = com.etched.browser.engineapi.CssColorNames.parse(
+                                    obj.optString("metaColor").takeIf { it.isNotBlank() && it != "null" },
+                                ),
+                                hasMetaThemeTag = obj.optBoolean("hasMeta", false),
+                                headerBgColor = com.etched.browser.engineapi.CssColorNames.parse(
+                                    obj.optString("headerBgColor").takeIf { it.isNotBlank() && it != "null" },
+                                ),
+                                rootBgColor = com.etched.browser.engineapi.CssColorNames.parse(
+                                    obj.optString("rootBgColor").takeIf { it.isNotBlank() && it != "null" },
+                                ),
+                                chromaticHeaderColor = com.etched.browser.engineapi.CssColorNames.parse(
+                                    obj.optString("chromaticHeaderColor").takeIf { it.isNotBlank() && it != "null" },
+                                ),
+                                prefersDark = obj.optBoolean("prefersDark", false),
+                                reason = obj.optString("reason", "probe"),
+                            )
+                            activeListener?.onDomThemeExtracted(target.tabId, report)
+                        }
+
+                        override fun onDisconnect(p: WebExtension.Port) {
+                            if (themePort === p) themePort = null
+                        }
+                    })
+                }
+            },
+            "etched_theme",
+        )
+    }
+
     private fun attachShieldMessageDelegate(ext: WebExtension) {
         if (wiredShieldExtension === ext) return
         wiredShieldExtension = ext
@@ -1821,6 +1892,7 @@ private class GeckoSessionWrapper(
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onAmoXpiRequested: (String) -> Unit = {},
+    private val requestThemeProbeCallback: () -> Unit = {},
     private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
     private val onTabClosed: (GeckoSessionWrapper) -> Unit = {},
@@ -1836,6 +1908,13 @@ private class GeckoSessionWrapper(
     private var lastUrl: String = "about:blank"
 
     fun themeHost(): String = UrlParser.displayHost(lastUrl)
+
+    fun currentThemeUrl(): String = lastUrl
+
+    fun matchesThemeUrl(probeUrl: String): Boolean {
+        if (probeUrl.isBlank()) return false
+        return lastUrl == probeUrl || UrlParser.displayHost(lastUrl) == UrlParser.displayHost(probeUrl)
+    }
 
     fun reportThemeColor(argb: Int, source: com.etched.browser.engineapi.TabThemeSource) {
         listener.onTabThemeColor(tabId, argb, source)
@@ -1960,12 +2039,15 @@ private class GeckoSessionWrapper(
                 listener.onStateChanged(tabId) {
                     it.copy(url = url, isLoading = true, progress = 5, errorMessage = null, isFullscreen = false)
                 }
+                listener.onPageNavigationStarted(tabId, url)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 listener.onStateChanged(tabId) {
                     it.copy(isLoading = false, progress = if (success) 100 else 0)
                 }
+                listener.onPageLoadFinished(tabId, lastUrl, success)
+                requestThemeProbeCallback()
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
@@ -2378,12 +2460,17 @@ private class GeckoSessionWrapper(
                 hasUserGesture: Boolean,
             ) {
                 val cleanUrl = url ?: return
-                if (cleanUrl != lastUrl) {
+                val changed = cleanUrl != lastUrl
+                if (changed) {
                     promptQueue.cancelForTab(tabId)
                     invalidateMediaForNavigationOrReset()
                 }
                 lastUrl = cleanUrl
                 listener.onStateChanged(tabId) { it.copy(url = cleanUrl) }
+                listener.onPageNavigationCommitted(tabId, cleanUrl)
+                if (changed) {
+                    requestThemeProbeCallback()
+                }
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {

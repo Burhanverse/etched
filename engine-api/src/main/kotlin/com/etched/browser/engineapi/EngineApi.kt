@@ -64,6 +64,18 @@ interface EngineSessionListener {
      * usability filtering — the status-bar backdrop blends with the page.
      */
     fun onTabPageColor(tabId: String, argb: Int, source: PageColorSource) {}
+
+    /**
+     * Rich DOM theme & CSS background extraction from the built-in etched-theme
+     * observer (meta theme-color changes, SPA routes, top-header & root backgrounds).
+     */
+    fun onDomThemeExtracted(tabId: String, report: DomThemeReport) {}
+
+    fun onPageNavigationStarted(tabId: String, url: String) {}
+
+    fun onPageNavigationCommitted(tabId: String, url: String) {}
+
+    fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {}
 }
 
 interface ExtensionsController {
@@ -231,6 +243,12 @@ interface BrowserEngine {
 
     /** Toggle reader view on the active tab (built-in extension). Reload restores the page. */
     fun toggleReaderMode() {}
+
+    /** Ask the built-in theme observer to re-evaluate DOM theme-color & header colors now. */
+    fun requestThemeProbe() {}
+
+    /** Sample a small top strip directly from the rendered web surface (exact ARGB or null if non-uniform/unavailable). */
+    suspend fun sampleTopStripColor(topOffsetPx: Int = 0): Int? = null
 
     /** True while an inline (blob:/data:) response body is being drained for [tabId]; such sessions must not be evicted. */
     fun hasActiveInlineDrain(tabId: String): Boolean = false

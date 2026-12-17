@@ -46,7 +46,19 @@ object BuiltInExtensions {
         settingsRoute = null,
     )
 
-    val ALL: List<BuiltInExtensionSpec> = listOf(ETCHED_SHIELD, ETCHED_MEDIA)
+    val ETCHED_THEME = BuiltInExtensionSpec(
+        id = "etched-theme@etched.browser",
+        displayName = "Etched Theme Observer",
+        description = "Extracts page theme-color meta tags and header backgrounds for adaptive bars",
+        iconKey = "palette",
+        assetUri = "resource://android/assets/extensions/etched_theme/",
+        version = "1.0.0",
+        defaultEnabled = true,
+        allowedInPrivateDefault = true,
+        settingsRoute = null,
+    )
+
+    val ALL: List<BuiltInExtensionSpec> = listOf(ETCHED_SHIELD, ETCHED_MEDIA, ETCHED_THEME)
 
     val ALL_IDS: Set<String> = ALL.mapTo(LinkedHashSet()) { it.id }
 

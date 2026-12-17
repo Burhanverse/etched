@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "name": "Etched Theme Observer",
+  "version": "1.0.0",
+  "description": "Extracts theme-color meta tags and top header backgrounds for adaptive bars",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "etched-theme@etched.browser"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "<all_urls>",
+    "geckoViewAddons",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["theme_observer.js"],
+      "run_at": "document_end",
+      "all_frames": false
+    }
+  ]
+}

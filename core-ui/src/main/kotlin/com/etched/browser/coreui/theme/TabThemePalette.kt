@@ -21,7 +21,8 @@ import kotlin.math.pow
 object TabThemePalette {
 
     fun generate(seedArgb: Int, dark: Boolean): EtchedRolePalette {
-        val (h, s, _) = rgbToHsl(seedArgb)
+        val clampedSeed = com.etched.browser.engineapi.ThemeSeedScorer.normalizeSeedArgb(seedArgb)
+        val (h, s, _) = rgbToHsl(clampedSeed)
         val satPrimary = s.coerceIn(0.30f, 0.85f)
         val satSecondary = (satPrimary * 0.35f).coerceIn(0.10f, 0.40f)
         val satTertiary = (satPrimary * 0.65f).coerceIn(0.18f, 0.65f)

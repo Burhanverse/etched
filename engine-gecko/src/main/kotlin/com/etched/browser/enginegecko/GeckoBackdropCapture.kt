@@ -61,6 +61,66 @@ class GeckoBackdropCapture(
         return capturePixelsFallback(view, clipped, maxDimensionPx)
     }
 
+    suspend fun sampleTopStripArgb(topOffsetPx: Int = 0): Int? {
+        val view = withContext(Dispatchers.Main.immediate) { viewProvider() } ?: return null
+        if (!view.isAttachedToWindow || view.width < 32 || view.height < 32) return null
+        val yStart = topOffsetPx.coerceIn(0, (view.height - 16).coerceAtLeast(0))
+        val stripHeight = (view.height * 0.035f).toInt().coerceIn(8, 28)
+        val yEnd = (yStart + stripHeight).coerceAtMost(view.height)
+        if (yEnd <= yStart) return null
+        val rect = Rect(0, yStart, view.width, yEnd)
+        val bmp = runCatching { pixelCopy(view, rect, 48, 12) }.getOrNull()
+            ?: runCatching { captureStripFallback(view, rect) }.getOrNull()
+            ?: return null
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 8 || h < 4) return null
+            val fx = floatArrayOf(0.08f, 0.25f, 0.42f, 0.50f, 0.58f, 0.75f, 0.92f)
+            val fy = floatArrayOf(0.20f, 0.50f, 0.80f)
+            val samples = ArrayList<Int>(fx.size * fy.size)
+            for (rfy in fy) {
+                val py = (h * rfy).toInt().coerceIn(0, h - 1)
+                for (rfx in fx) {
+                    val px = (w * rfx).toInt().coerceIn(0, w - 1)
+                    samples += bmp.getPixel(px, py)
+                }
+            }
+            com.etched.browser.engineapi.StatusBarColorRules.medianSample(samples)
+        } finally {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    private suspend fun captureStripFallback(view: GeckoView, rect: Rect): Bitmap? {
+        val full = suspendCancellableCoroutine<Bitmap?> { cont ->
+            runCatching {
+                view.capturePixels().accept(
+                    { bmp -> if (cont.isActive) cont.resume(bmp) },
+                    { if (cont.isActive) cont.resume(null) },
+                )
+            }.onFailure { if (cont.isActive) cont.resume(null) }
+        } ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val crop = Bitmap.createBitmap(
+                    full,
+                    rect.left.coerceIn(0, full.width - 1),
+                    rect.top.coerceIn(0, full.height - 1),
+                    rect.width().coerceIn(1, full.width),
+                    rect.height().coerceIn(1, full.height),
+                )
+                Bitmap.createScaledBitmap(crop, 48, 12, true).also {
+                    if (it !== crop) crop.recycle()
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                if (!full.isRecycled) full.recycle()
+            }
+        }
+    }
+
     private fun findSurfaceView(root: android.view.View): SurfaceView? {
         if (root is SurfaceView) return root
         if (root is ViewGroup) {
