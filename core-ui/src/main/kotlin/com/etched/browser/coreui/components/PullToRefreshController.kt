@@ -64,7 +64,7 @@ class PullToRefreshStateMachine(
     var uiState: PullRefreshUiState = PullRefreshUiState()
         private set
 
-    private var refreshStartedAtMs: Long = 0L
+    private var refreshStartedAtMs: Long = -1L
     private var refreshUrl: String? = null
     private var finishRequested: Boolean = false
 
@@ -82,7 +82,18 @@ class PullToRefreshStateMachine(
 
     fun onDown(gateAllowed: Boolean): PullRefreshUiState {
         if (uiState.phase == PullRefreshPhase.REFRESHING || uiState.phase == PullRefreshPhase.FINISHING) {
-            return uiState.copy(justArmed = false)
+            // Stale-state recovery: a refresh that never finished (load
+            // state missed, tab switch raced the finish) must not reject
+            // every future pull forever. Past the max duration, reset.
+            val stale = refreshStartedAtMs >= 0L &&
+                clockMs() - refreshStartedAtMs > PullRefreshLayout.MAX_REFRESH_MS
+            if (!stale) {
+                return uiState.copy(justArmed = false)
+            }
+            uiState = PullRefreshUiState()
+            refreshUrl = null
+            finishRequested = false
+            refreshStartedAtMs = -1L
         }
         uiState = if (!gateAllowed) {
             PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)

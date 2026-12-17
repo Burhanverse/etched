@@ -34,6 +34,27 @@ class PullToRefreshStateTest {
     }
 
     @Test
+    fun staleRefreshingStateRecoversInsteadOfRejectingForever() {
+        var now = 0L
+        val sm = machine(clock = { now })
+        sm.onDown(true)
+        sm.onConfirmed(50f)
+        sm.onProgress(260f)
+        assertTrue(sm.onRelease(260f, "https://example.org"))
+        assertEquals(PullRefreshPhase.REFRESHING, sm.uiState.phase)
+
+        // Fresh refresh: DOWN is rejected (no overlapping pulls).
+        now = 1_000L
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onDown(true).phase)
+
+        // Past max duration with the finish never observed: DOWN recovers
+        // and a new pull can track instead of being rejected forever.
+        now = PullRefreshLayout.MAX_REFRESH_MS + 1L
+        assertEquals(PullRefreshPhase.TRACKING, sm.onDown(true).phase)
+        assertEquals(PullRefreshPhase.PULLING, sm.onConfirmed(50f).phase)
+    }
+
+    @Test
     fun downGateAndConfirmTransitions() {
         val sm = machine()
         assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)

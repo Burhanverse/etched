@@ -600,7 +600,14 @@ fun EtchedBrowserShell(
             override fun onPullDown(): Boolean {
                 val next = pullStateMachine.onDown(pullGateLatest)
                 pullUiState = next
-                return next.phase == PullRefreshPhase.TRACKING
+                val allowed = next.phase == PullRefreshPhase.TRACKING
+                if (com.etched.browser.coreui.BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "etched.ptr.ui",
+                        "down gate=$pullGateLatest url=${currentState.url.take(40)} allowed=$allowed phase=${next.phase}",
+                    )
+                }
+                return allowed
             }
 
             override fun onPullConfirmed() {
@@ -637,6 +644,16 @@ fun EtchedBrowserShell(
     DisposableEffect(pullHandler) {
         onRegisterPullTouchHandler(pullHandler)
         onDispose { onRegisterPullTouchHandler(null) }
+    }
+
+    // Bar-mode switch (floating <-> docked morph) resets any in-flight
+    // gesture tracking; an active refresh indicator is left to finish.
+    LaunchedEffect(bottomAppliedTarget) {
+        if (pullUiState.phase != PullRefreshPhase.REFRESHING &&
+            pullUiState.phase != PullRefreshPhase.FINISHING
+        ) {
+            pullUiState = pullStateMachine.onCancel()
+        }
     }
 
     LaunchedEffect(currentState.url) {

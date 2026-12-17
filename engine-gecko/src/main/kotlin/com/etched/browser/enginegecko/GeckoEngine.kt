@@ -905,14 +905,32 @@ class GeckoEngine(
         private var pullMode = PullTouchPolicy.MODE_PASSED
         private var pullReported = false
 
+        // Last PanZoom detail captured asynchronously (accept() callbacks
+        // dispatch via the main Handler, never synchronously — reading the
+        // result inline returns null, which previously deadlocked confirm).
+        private var lastPullDetail: PanZoomController.InputResultDetail? = null
+
+        private fun ptrLog(message: String) {
+            val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (debuggable) {
+                android.util.Log.d("etched.ptr", message)
+            }
+        }
+
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
             if (miniPlayerActive) true else super.onInterceptTouchEvent(ev)
 
-        /** Forwards one event to PanZoom and returns its detail result (null when unavailable). */
+        /**
+         * Forwards one event to PanZoom and returns the most recently
+         * captured detail (from this event if it completed synchronously,
+         * otherwise the previous event's async callback). Never blocks.
+         */
         private fun forwardWithDetail(event: MotionEvent): PanZoomController.InputResultDetail? {
-            var detail: PanZoomController.InputResultDetail? = null
-            onTouchEventForDetailResult(event).accept({ detail = it }, {})
-            return detail
+            try {
+                onTouchEventForDetailResult(event).accept({ lastPullDetail = it }, {})
+            } catch (_: Throwable) {
+            }
+            return lastPullDetail
         }
 
         private fun sendSynthetic(action: Int, event: MotionEvent) {
@@ -949,10 +967,16 @@ class GeckoEngine(
                     downX = event.x
                     downY = event.y
                     downTimeMs = event.downTime
-                    val gateAllowed = !inSystemGestureEdge(event.x) &&
+                    lastPullDetail = null
+                    val inEdge = inSystemGestureEdge(event.x)
+                    val gateAllowed = !inEdge &&
                         (pullGestureHandler?.onPullDown() ?: false)
                     pullReported = gateAllowed
                     pullMode = if (gateAllowed) PullTouchPolicy.MODE_UNDECIDED else PullTouchPolicy.MODE_PASSED
+                    ptrLog(
+                        "down x=${event.x.toInt()} y=${event.y.toInt()} edge=$inEdge gate=$gateAllowed " +
+                            "handler=${pullGestureHandler != null} scrollY=${currentActiveScrollY()}",
+                    )
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
                     if (pullMode == PullTouchPolicy.MODE_CONSUMED) {
@@ -981,6 +1005,7 @@ class GeckoEngine(
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
+                        ptrLog("release dy=${(event.y - downY).toInt()}")
                         pullGestureHandler?.onPullReleased(event.y - downY)
                         pullReported = false
                         pullMode = PullTouchPolicy.MODE_PASSED
@@ -1012,13 +1037,20 @@ class GeckoEngine(
                         }
                     }
                     PullTouchPolicy.shouldConfirmPull(dy, dx, tapSlop) &&
-                        detail != null &&
-                        PullTouchPolicy.pageCannotScrollUp(
-                            detail.handledResult(),
-                            detail.scrollableDirections(),
-                            detail.overscrollDirections(),
+                        PullTouchPolicy.canConfirmPull(
+                            dyFromDown = dy,
+                            dxFromDown = dx,
+                            touchSlopPx = tapSlop,
+                            handledResult = detail?.handledResult(),
+                            overscrollDirections = detail?.overscrollDirections(),
+                            scrollY = currentActiveScrollY(),
                         ) -> {
                         // Confirmed pull: cancel the engine's pan cleanly and own the stream.
+                        ptrLog(
+                            "confirm dy=${dy.toInt()} dx=${dx.toInt()} scrollY=${currentActiveScrollY()} " +
+                                "detail=${detail?.handledResult()} " +
+                                "scrollable=${detail?.scrollableDirections()} overscroll=${detail?.overscrollDirections()}",
+                        )
                         sendSynthetic(MotionEvent.ACTION_CANCEL, event)
                         pullMode = PullTouchPolicy.MODE_CONSUMED
                         pullGestureHandler?.onPullConfirmed()

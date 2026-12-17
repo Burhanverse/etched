@@ -35,6 +35,37 @@ object PullTouchPolicy {
             (scrollableDirections and PanZoomController.SCROLLABLE_FLAG_TOP) != 0 &&
             (overscrollDirections and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
 
+    /**
+     * Full confirmation decision. The PanZoom detail result arrives
+     * asynchronously (GeckoResult callbacks dispatch via the main-looper
+     * Handler, and `poll()` throws on Looper threads), so [handledResult]
+     * may be null inside the decision window. Rules:
+     * - downward-dominant beyond slop and page scroll offset exactly 0
+     *   (the scroll delegate is authoritative for "at top");
+     * - detail known: only INPUT_RESULT_HANDLED may confirm (content-
+     *   handled and unhandled both mean the page owns the touch), and a
+     *   known overscroll mask without the vertical flag (site opted out
+     *   via overscroll-behavior) vetoes;
+     * - detail unknown (timeout path): confirm from scroll position
+     *   alone — a defined decision, never a gate that can only be
+     *   satisfied by a callback that may not arrive in time.
+     */
+    fun canConfirmPull(
+        dyFromDown: Float,
+        dxFromDown: Float,
+        touchSlopPx: Float,
+        handledResult: Int?,
+        overscrollDirections: Int?,
+        scrollY: Int,
+    ): Boolean {
+        if (!shouldConfirmPull(dyFromDown, dxFromDown, touchSlopPx)) return false
+        if (scrollY != 0) return false
+        if (handledResult == null) return true
+        if (handledResult != PanZoomController.INPUT_RESULT_HANDLED) return false
+        return overscrollDirections == null ||
+            (overscrollDirections and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
+    }
+
     /** Downward-dominant beyond touch slop: the pull may take over the stream. */
     fun shouldConfirmPull(dyFromDown: Float, dxFromDown: Float, touchSlopPx: Float): Boolean =
         dyFromDown > touchSlopPx && dyFromDown > abs(dxFromDown) * 1.5f

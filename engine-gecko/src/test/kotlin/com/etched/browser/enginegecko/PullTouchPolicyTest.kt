@@ -25,6 +25,31 @@ class PullTouchPolicyTest {
     }
 
     @Test
+    fun canConfirmPullTableIncludingTimeoutFallback() {
+        val slop = 10f
+        // Detail not yet arrived (async timeout path): scrollY==0 + downward confirms.
+        assertTrue(PullTouchPolicy.canConfirmPull(60f, 0f, slop, null, null, scrollY = 0))
+        // Not at top: never confirms, whatever the detail says.
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, null, null, scrollY = 1))
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 1, 2, scrollY = 40))
+        // Content handled the touch: page owns it.
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 2, 2, scrollY = 0))
+        // Unhandled: page owns it.
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 0, 2, scrollY = 0))
+        // Handled at top with vertical overscroll: confirms.
+        assertTrue(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 1, 2, scrollY = 0))
+        // Handled but site opted out of browser PTR (no vertical overscroll flag).
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 1, 0, scrollY = 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 1, 1, scrollY = 0))
+        // Handled with unknown overscroll mask at scroll top: confirms.
+        assertTrue(PullTouchPolicy.canConfirmPull(60f, 0f, slop, 1, null, scrollY = 0))
+        // Slop/dominance still required on every path.
+        assertFalse(PullTouchPolicy.canConfirmPull(5f, 0f, slop, null, null, scrollY = 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(60f, 60f, slop, null, null, scrollY = 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(-60f, 0f, slop, null, null, scrollY = 0))
+    }
+
+    @Test
     fun confirmRequiresDownwardDominantBeyondSlop() {
         assertTrue(PullTouchPolicy.shouldConfirmPull(dyFromDown = 40f, dxFromDown = 0f, touchSlopPx = 10f))
         assertFalse(PullTouchPolicy.shouldConfirmPull(dyFromDown = 5f, dxFromDown = 0f, touchSlopPx = 10f))
