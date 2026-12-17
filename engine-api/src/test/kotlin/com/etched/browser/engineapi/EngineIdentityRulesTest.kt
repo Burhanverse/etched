@@ -18,10 +18,14 @@ class EngineIdentityRulesTest {
         val chrome = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
 
         assertTrue(EngineIdentityRules.isStockFirefoxMobileUserAgent(mobile))
+        assertTrue(EngineIdentityRules.isStockFirefoxMobileUserAgent(mobile, "162"))
+        assertFalse(EngineIdentityRules.isStockFirefoxMobileUserAgent(mobile, "131"))
         assertFalse(EngineIdentityRules.isStockFirefoxMobileUserAgent(branded))
         assertFalse(EngineIdentityRules.isStockFirefoxMobileUserAgent(chrome))
 
         assertTrue(EngineIdentityRules.isStockFirefoxDesktopUserAgent(desktop))
+        assertTrue(EngineIdentityRules.isStockFirefoxDesktopUserAgent(desktop, "162"))
+        assertFalse(EngineIdentityRules.isStockFirefoxDesktopUserAgent(desktop, "131"))
         assertFalse(EngineIdentityRules.isStockFirefoxDesktopUserAgent(mobile))
         assertFalse(EngineIdentityRules.isStockFirefoxDesktopUserAgent(branded))
     }
@@ -31,6 +35,9 @@ class EngineIdentityRulesTest {
         assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["network.prefetch-next"])
         assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["network.predictor.enabled"])
         assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["privacy.resistFingerprinting"])
+        assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["general.useragent.compatMode.firefox"])
+        assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["extensions.webcompat.enable_interventions"])
+        assertEquals(false, EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS["extensions.webcompat.enable_shims"])
     }
 
     @Test

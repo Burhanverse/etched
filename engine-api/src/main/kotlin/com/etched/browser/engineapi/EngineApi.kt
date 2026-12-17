@@ -253,6 +253,15 @@ interface BrowserEngine {
     /** Fetches raw favicon bytes through the engine's network stack (cookies/HTTP2/TLS/DoH parity). */
     fun fetchFaviconBytes(url: String): ByteArray? = null
 
+    /**
+     * The live User-Agent non-session clients must present so downloads,
+     * favicons and other background requests carry the same stock Firefox
+     * identity as page loads (see UserAgentPolicy). Null when the engine has
+     * no genuine UA to offer; callers must then send no request rather than
+     * substitute another identity.
+     */
+    fun currentUserAgent(desktopMode: Boolean = false): String? = null
+
     /** Refresh OS locale list forwarded to the engine for Accept-Language / navigator.languages. */
     fun refreshSystemLocales() {}
 

@@ -7,6 +7,8 @@ package com.etched.browser.enginegecko
 import com.etched.browser.engineapi.DownloadRequest
 import com.etched.browser.engineapi.DownloadResponse
 import com.etched.browser.engineapi.DownloadTransport
+import com.etched.browser.engineapi.UserAgentPolicy
+import org.mozilla.geckoview.GeckoSession
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoWebExecutor
@@ -39,7 +41,13 @@ class GeckoDownloadTransport(
             .header("Accept-Encoding", "identity")
         request.rangeHeaderValue()?.let { builder.header("Range", it) }
         request.headers["If-Range"]?.let { builder.header("If-Range", it) }
-        request.userAgent?.let { builder.header("User-Agent", it) }
+        // One identity for every transfer: a persisted UA from an older
+        // build is kept only when it is a genuine Firefox UA, otherwise the
+        // live stock UA replaces it. No header when none can be produced.
+        UserAgentPolicy.sanitizeStoredUserAgent(
+            storedUserAgent = request.userAgent,
+            liveMobileUserAgent = GeckoSession.getDefaultUserAgent(),
+        )?.let { builder.header("User-Agent", it) }
         request.referer?.let { builder.referrer(it) }
         for ((key, value) in request.headers) {
             if (key.equals("Cookie", true) || key.equals("Authorization", true) ||

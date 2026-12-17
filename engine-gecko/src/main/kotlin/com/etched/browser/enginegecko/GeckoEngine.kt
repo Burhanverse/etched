@@ -47,6 +47,7 @@ import com.etched.browser.engineapi.StorageClearController
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.TrackingProtectionLevel
 import com.etched.browser.engineapi.UrlParser
+import com.etched.browser.engineapi.UserAgentPolicy
 import com.etched.browser.engineapi.VideoLayoutAck
 import com.etched.browser.engineapi.VideoLayoutProtocolTracker
 import com.etched.browser.engineapi.WebChoiceItem
@@ -194,7 +195,15 @@ class GeckoEngine(
                 )
             }
         }
+        // Clear any persisted UA override prefs from the profile so an
+        // update can never keep a stale or foreign identity (UserAgentPolicy).
+        UserAgentPolicy.USER_PREFS_TO_CLEAR.forEach { pref ->
+            runCatching { GeckoPreferenceController.clearGeckoUserPref(pref) }
+        }
     }
+
+    override fun currentUserAgent(desktopMode: Boolean): String? =
+        UserAgentPolicy.wireUserAgent(desktopMode, GeckoSession.getDefaultUserAgent())
 
     private fun systemLocaleTags(): Array<String> {
         val locales = appContext.resources.configuration.locales
@@ -223,12 +232,13 @@ class GeckoEngine(
         val future = java.util.concurrent.CompletableFuture<ByteArray?>()
         mainHandler.post {
             runCatching {
-                val req = org.mozilla.geckoview.WebRequest.Builder(url)
+                val reqBuilder = org.mozilla.geckoview.WebRequest.Builder(url)
                     .method("GET")
                     .header("Accept", "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5")
-                    .header("User-Agent", GeckoSession.getDefaultUserAgent())
                     .cacheMode(org.mozilla.geckoview.WebRequest.CACHE_MODE_DEFAULT)
-                    .build()
+                UserAgentPolicy.wireUserAgent(false, GeckoSession.getDefaultUserAgent())
+                    ?.let { reqBuilder.header("User-Agent", it) }
+                val req = reqBuilder.build()
                 exec.fetch(req, org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE)
                     .withHandler(mainHandler)
                     .accept(
@@ -2119,6 +2129,7 @@ private class GeckoSessionWrapper(
             .useTrackingProtection(useTrackingProtection)
             .build()
         session = GeckoSession(settings)
+        session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
         wireDelegates()
         session.open(runtime)
     }
@@ -3027,6 +3038,10 @@ private class GeckoSessionWrapper(
     }
 
     override fun setDesktopMode(enabled: Boolean) {
+        // Identity goes through UserAgentPolicy: no manual UA string is ever
+        // set; desktop mode is GeckoView's own mode. The override is pinned
+        // to the policy value (null = no override) so nothing else can stick.
+        session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
         session.settings.userAgentMode =
             if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
             else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
@@ -3078,7 +3093,11 @@ private class GeckoSessionWrapper(
             totalBytes = total,
             statusCode = response.statusCode,
             isPrivate = session.settings.usePrivateMode,
-            userAgent = session.settings.userAgentOverride ?: GeckoSession.getDefaultUserAgent(),
+            userAgent = UserAgentPolicy.wireUserAgent(
+                desktopMode = session.settings.userAgentMode == GeckoSessionSettings.USER_AGENT_MODE_DESKTOP,
+                liveMobileUserAgent = GeckoSession.getDefaultUserAgent(),
+                customUserAgent = session.settings.userAgentOverride,
+            ),
             referer = lastUrl.takeIf { it.isNotBlank() && it != response.uri && it != "about:blank" },
             etag = header("ETag"),
             lastModified = header("Last-Modified"),

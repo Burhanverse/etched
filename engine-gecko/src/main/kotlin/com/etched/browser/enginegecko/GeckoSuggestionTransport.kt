@@ -4,6 +4,8 @@
 package com.etched.browser.enginegecko
 
 import com.etched.browser.engineapi.SuggestionTransport
+import com.etched.browser.engineapi.UserAgentPolicy
+import org.mozilla.geckoview.GeckoSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -44,6 +46,8 @@ class GeckoSuggestionTransport(
             .method("GET")
             .header("Accept", "application/json, text/plain, */*")
             .cacheMode(WebRequest.CACHE_MODE_NO_STORE)
+        UserAgentPolicy.wireUserAgent(false, GeckoSession.getDefaultUserAgent())
+            ?.let { builder.header("User-Agent", it) }
         acceptLanguage?.takeIf { it.isNotBlank() }?.let { builder.header("Accept-Language", it) }
         var flags = GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS
         if (isPrivateContext) flags = flags or GeckoWebExecutor.FETCH_FLAGS_PRIVATE

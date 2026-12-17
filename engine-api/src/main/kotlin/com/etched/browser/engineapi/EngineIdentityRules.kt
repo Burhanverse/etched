@@ -19,6 +19,11 @@ object EngineIdentityRules {
         "network.prefetch-next" to false,
         "network.predictor.enabled" to false,
         "privacy.resistFingerprinting" to false,
+        // Identity: never let a persisted profile or a WebCompat-style
+        // intervention layer replace the stock Firefox UA per site.
+        "general.useragent.compatMode.firefox" to false,
+        "extensions.webcompat.enable_interventions" to false,
+        "extensions.webcompat.enable_shims" to false,
     )
 
     const val DUPLICATE_LOAD_WINDOW_MS = 350L
@@ -35,20 +40,23 @@ object EngineIdentityRules {
         return out.toList()
     }
 
-    fun isStockFirefoxMobileUserAgent(ua: String, geckoMajor: String = "162"): Boolean {
-        if (ua.contains("Etched", ignoreCase = true) || ua.contains("Chrome/")) return false
-        return ua.contains("Android ") &&
-            ua.contains("Mobile; rv:$geckoMajor.") &&
+    /**
+     * Delegates to [UserAgentPolicy] (the single source of truth). When
+     * [geckoMajor] is given, the UA version tokens must match it exactly;
+     * version numbers are otherwise taken from the UA itself, never pinned.
+     */
+    fun isStockFirefoxMobileUserAgent(ua: String, geckoMajor: String? = null): Boolean {
+        if (!UserAgentPolicy.isStockMobileUserAgent(ua)) return false
+        if (geckoMajor.isNullOrBlank()) return true
+        return ua.contains("rv:$geckoMajor.") &&
             ua.contains("Gecko/$geckoMajor.") &&
             ua.contains("Firefox/$geckoMajor.")
     }
 
-    fun isStockFirefoxDesktopUserAgent(ua: String, geckoMajor: String = "162"): Boolean {
-        if (ua.contains("Etched", ignoreCase = true) || ua.contains("Chrome/")) return false
-        return (ua.contains("Linux x86_64") || ua.contains("Windows NT")) &&
-            ua.contains("rv:$geckoMajor.") &&
-            ua.contains("Gecko/") &&
-            ua.contains("Firefox/$geckoMajor.")
+    fun isStockFirefoxDesktopUserAgent(ua: String, geckoMajor: String? = null): Boolean {
+        if (!UserAgentPolicy.isStockDesktopUserAgent(ua)) return false
+        if (geckoMajor.isNullOrBlank()) return true
+        return ua.contains("rv:$geckoMajor.") && ua.contains("Firefox/$geckoMajor.")
     }
 
     fun shouldSkipDuplicateLoad(
