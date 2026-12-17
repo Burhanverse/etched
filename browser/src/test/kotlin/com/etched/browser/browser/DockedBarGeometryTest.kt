@@ -84,8 +84,7 @@ class DockedBarGeometryTest {
         assertEquals(8f, DockedBarGeometry.topPaddingDp(1f), 0.001f)
         assertEquals(10f, DockedBarGeometry.bottomPaddingDp(1f), 0.001f)
         assertEquals(0f, DockedBarGeometry.bottomCornerDp(1f), 0.001f)
-        assertEquals(14f, DockedBarGeometry.TOP_CORNER_DP, 0.001f)
-        assertEquals(14f, DockedBarGeometry.topCornerDp(1f), 0.001f)
+        assertEquals(0f, DockedBarGeometry.topCornerDp(1f), 0.001f)
         assertEquals(-3f, DockedBarGeometry.shadowYOffsetDp(1f), 0.001f)
         assertEquals(1f, DockedBarGeometry.barGlassAlpha(1f), 0.001f)
     }
@@ -96,9 +95,22 @@ class DockedBarGeometryTest {
         assertEquals(17f, DockedBarGeometry.externalBottomSpacerDp(0.5f, navDp), 0.001f)
         assertEquals(4f, DockedBarGeometry.topPaddingDp(0.5f), 0.001f)
         assertEquals(5f, DockedBarGeometry.bottomPaddingDp(0.5f), 0.001f)
-        assertEquals(19f, DockedBarGeometry.topCornerDp(0.5f), 0.001f)
+        assertEquals(12f, DockedBarGeometry.topCornerDp(0.5f), 0.001f)
         assertEquals(12f, DockedBarGeometry.bottomCornerDp(0.5f), 0.001f)
         assertEquals(0f, DockedBarGeometry.shadowYOffsetDp(0.5f), 0.001f)
+    }
+
+    @Test
+    fun `docked surface is a perfect rectangle with all radii zero`() {
+        assertEquals(0f, DockedBarGeometry.topCornerDp(1f), 0.001f)
+        assertEquals(0f, DockedBarGeometry.bottomCornerDp(1f), 0.001f)
+        // Radius morphs monotonically pill -> 0 with no residual rounding.
+        var prev = Float.MAX_VALUE
+        for (f in fractions) {
+            val top = DockedBarGeometry.topCornerDp(f)
+            assertTrue("top corner must not grow at f=$f", top <= prev)
+            prev = top
+        }
     }
 
     @Test

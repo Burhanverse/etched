@@ -32,6 +32,6 @@ object OverlayRegistry {
         RegisteredOverlay("download_options_sheet", "DownloadOptionsSheet", "Sheet", "Downloads", "EtchedBrowserShell.kt"),
         RegisteredOverlay("tab_switcher", "TabSwitcherScreen", "FullscreenOverlay", "Tabs", "screens/TabSwitcherScreen.kt"),
         RegisteredOverlay("omnibox_overlay", "OmniboxOverlay", "FullscreenOverlay", "Omnibox", "screens/OmniboxOverlay.kt"),
-        RegisteredOverlay("etched_docked_bar", "FloatingPillBar(dockedFraction=1)", "BottomBar", "Shell", "components/FloatingPillBar.kt"),
+        RegisteredOverlay("etched_docked_bar", "FloatingPillBar(dockedFraction=1, rectangle)", "BottomBar", "Shell", "components/FloatingPillBar.kt"),
     )
 }

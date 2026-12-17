@@ -39,9 +39,6 @@ object DockedBarGeometry {
     /** Pill corner radius (half the control height) in the floating mode. */
     const val PILL_CORNER_DP = 24f
 
-    /** Dock top corner radius: small, because the dock is full-width. */
-    const val TOP_CORNER_DP = 14f
-
     /** Dock tint alpha: stronger than the pill clamp (0.78) for separation. */
     const val DOCK_TINT_ALPHA = 0.88f
 
@@ -94,10 +91,14 @@ object DockedBarGeometry {
     /** Side margin: the pill's inner margin in both modes. */
     fun sideMarginDp(fraction: Float): Float = SIDE_MARGIN_DP
 
-    /** Dock top corner radius at [fraction]: pill radius morphing to dock radius. */
+    /**
+     * Dock top corner radius at [fraction]: the pill radius morphing to
+     * exactly 0. The docked surface is a perfect rectangle edge-to-edge;
+     * any residual rounding leaves wedge gaps at the screen corners.
+     */
     fun topCornerDp(fraction: Float): Float {
         val f = fraction.coerceIn(0f, 1f)
-        return PILL_CORNER_DP + (TOP_CORNER_DP - PILL_CORNER_DP) * f
+        return PILL_CORNER_DP * (1f - f)
     }
 
     /** Bottom corner radius: pill-like (half content height) to square. */

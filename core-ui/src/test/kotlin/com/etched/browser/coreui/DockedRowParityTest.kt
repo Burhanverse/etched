@@ -55,6 +55,16 @@ class DockedRowParityTest {
     }
 
     @Test
+    fun `dock surface has no corner radius dimen`() {
+        val geometry = read(
+            "browser/src/main/kotlin/com/etched/browser/browser/DockedBarGeometry.kt",
+        )
+        // The dock is a perfect rectangle: no top-radius dimen may return.
+        assertFalse(geometry.contains("TOP_CORNER_DP"))
+        assertTrue(geometry.contains("PILL_CORNER_DP * (1f - f)"))
+    }
+
+    @Test
     fun `no docked-only bottom padding dimen exists`() {
         val geometry = read(
             "browser/src/main/kotlin/com/etched/browser/browser/DockedBarGeometry.kt",
