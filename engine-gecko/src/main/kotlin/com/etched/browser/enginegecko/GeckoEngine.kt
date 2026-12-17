@@ -471,6 +471,12 @@ class GeckoEngine(
     @Volatile
     private var themePort: WebExtension.Port? = null
 
+    @Volatile private var bottomBarProbeEnabled: Boolean = true
+
+    override fun setBottomBarProbeEnabled(enabled: Boolean) {
+        bottomBarProbeEnabled = enabled
+    }
+
     @Volatile
     private var wiredShieldExtension: WebExtension? = null
 
@@ -1845,6 +1851,7 @@ class GeckoEngine(
                         override fun onPortMessage(message: Any, p: WebExtension.Port) {
                             val obj = message as? JSONObject ?: return
                             if (obj.optString("type") == "bottom_bar_probe") {
+                                if (!bottomBarProbeEnabled) return
                                 val probeUrl = obj.optString("url")
                                 val incognito = obj.optBoolean("incognito", false)
                                 val tabActive = obj.optBoolean("tabActive", false)
@@ -1866,6 +1873,15 @@ class GeckoEngine(
                                     positionKind = obj.optString("positionKind", ""),
                                     isFullscreen = obj.optBoolean("isFullscreen", false),
                                     reason = obj.optString("reason", "probe"),
+                                    interactiveChildren = obj.optInt("interactiveChildren", 0),
+                                    opacity = obj.optDouble("opacity", 1.0).toFloat(),
+                                    role = obj.optString("role", ""),
+                                    tagName = obj.optString("tagName", ""),
+                                    candidateId = obj.optString("candidateId", ""),
+                                    candidateKind = obj.optString("candidateKind", ""),
+                                    isAnimating = obj.optBoolean("isAnimating", false),
+                                    inIframe = obj.optBoolean("inIframe", false),
+                                    debugLog = obj.optString("debugLog", ""),
                                 )
                                 activeListener?.onBottomBarProbe(target.tabId, report)
                                 return

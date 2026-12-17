@@ -232,6 +232,12 @@ interface BrowserEngine {
      */
     fun setBrowserChromeOwnsIme(ownsIme: Boolean) {}
 
+    /**
+     * When false (forced Floating style), bottom-bar probe reports are
+     * dropped natively and no detection runs. Default true (Auto/Docked).
+     */
+    fun setBottomBarProbeEnabled(enabled: Boolean) {}
+
     fun cancelPromptsForTab(tabId: String) {}
 
     fun start(onReady: () -> Unit)

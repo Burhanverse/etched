@@ -465,9 +465,13 @@ fun EtchedBrowserShell(
         }
     }
 
-    // Adaptive bottom bar decision (Auto): DOM geometry report feeds a pure
-    // hysteresis decider keyed by (tab, navigation generation). The pixel
-    // fallback only runs while no DOM report exists for this generation.
+    // Adaptive bottom bar decision (Auto): DOM geometry reports feed a pure
+    // precision-first decider keyed by (tab, navigation generation), but
+    // ONLY at idle (scroll settled ≥300ms, no hide/show or morph in flight,
+    // no editor/menu/keyboard/drag). Reports arriving while busy are
+    // coalesced by the debounce below and never counted mid-transition, so
+    // measurement stays invariant to our own bar state. The pixel fallback
+    // runs only while no DOM report exists for this generation.
     val bottomGenerationKey = remember(selectedTabId, currentState.url) {
         selectedTabId.orEmpty() + "|" + currentState.url.substringBefore('#')
     }
@@ -476,27 +480,46 @@ fun EtchedBrowserShell(
     }
     var bottomAutoDocked by remember(bottomGenerationKey) { mutableStateOf(false) }
     var bottomPixelLastEvalMs by remember(bottomGenerationKey) { mutableLongStateOf(0L) }
-    LaunchedEffect(bottomBarReport, bottomGenerationKey) {
+    var pillDragging by remember { mutableStateOf(false) }
+    var bottomLastScrollChangeMs by remember { mutableLongStateOf(0L) }
+    var bottomLastMorphChangeMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(activeScrollY) {
+        bottomLastScrollChangeMs = System.currentTimeMillis()
+    }
+    LaunchedEffect(pillHidden) {
+        bottomLastMorphChangeMs = System.currentTimeMillis()
+    }
+    fun bottomIdleNow(): Boolean {
+        val now = System.currentTimeMillis()
+        return !pillHideBlocked && !pillDragging &&
+            now - bottomLastScrollChangeMs >= 300L &&
+            now - bottomLastMorphChangeMs >= 400L
+    }
+    LaunchedEffect(bottomBarReport, activeScrollY, bottomGenerationKey, settings.bottomBarStyle) {
         val report = bottomBarReport ?: return@LaunchedEffect
-        bottomAutoDocked = bottomConflictDecider.onReport(
+        if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
+        kotlinx.coroutines.delay(300L)
+        val decision = bottomConflictDecider.onReport(
             report,
             System.currentTimeMillis(),
             bottomGenerationKey,
-        ).docked
-    }
-    LaunchedEffect(bottomConflictDecider.pendingEnter, bottomGenerationKey) {
-        if (bottomConflictDecider.pendingEnter) {
-            kotlinx.coroutines.delay(com.etched.browser.browser.BottomConflictDecider.ENTER_SUSTAIN_MS + 40L)
+            idle = bottomIdleNow(),
+        )
+        bottomAutoDocked = decision.docked
+        if (decision.pendingEnter) {
+            kotlinx.coroutines.delay(450L)
             bottomAutoDocked = bottomConflictDecider.onTick(
                 System.currentTimeMillis(),
                 bottomGenerationKey,
+                idle = bottomIdleNow(),
             ).docked
         }
     }
-    LaunchedEffect(pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle) {
+    LaunchedEffect(pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, activeScrollY) {
         val snapshot = pillBackdropSnapshot ?: return@LaunchedEffect
         if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
         if (bottomConflictDecider.hasDomSignal || isStartPage || hideChrome) return@LaunchedEffect
+        if (!bottomIdleNow()) return@LaunchedEffect
         val now = System.currentTimeMillis()
         if (now - bottomPixelLastEvalMs < 1_000L) return@LaunchedEffect
         bottomPixelLastEvalMs = now
@@ -507,6 +530,7 @@ fun EtchedBrowserShell(
             conflict,
             System.currentTimeMillis(),
             bottomGenerationKey,
+            idle = bottomIdleNow(),
         ).docked
     }
 
@@ -525,11 +549,15 @@ fun EtchedBrowserShell(
         chromeHidden = hideChrome,
     )
     var bottomAppliedTarget by remember(bottomGenerationKey) { mutableStateOf(false) }
-    var pillDragging by remember { mutableStateOf(false) }
     val bottomMorphBusy = pillHideBlocked || pillDragging
     LaunchedEffect(bottomDockTarget, bottomMorphBusy) {
+        // Apply only when idle; a queued switch naturally drops if the
+        // decision reverts before the UI goes idle.
         if (com.etched.browser.browser.DockedBarRules.shouldApplyTarget(bottomMorphBusy)) {
-            bottomAppliedTarget = bottomDockTarget
+            if (bottomAppliedTarget != bottomDockTarget) {
+                bottomAppliedTarget = bottomDockTarget
+                bottomLastMorphChangeMs = System.currentTimeMillis()
+            }
         }
     }
     val bottomDockFraction by animateFloatAsState(

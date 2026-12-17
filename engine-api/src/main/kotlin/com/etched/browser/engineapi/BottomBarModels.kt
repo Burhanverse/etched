@@ -27,4 +27,22 @@ data class BottomBarReport(
     /** True in DOM/media fullscreen, where detection must stay silent. */
     val isFullscreen: Boolean = false,
     val reason: String = "probe",
+    /** Visible interactive descendants (links/buttons/tabs), structural count only. */
+    val interactiveChildren: Int = 0,
+    /** Computed opacity of the candidate (0..1). */
+    val opacity: Float = 1f,
+    /** ARIA role or implicit role of the candidate tag, "" when none. */
+    val role: String = "",
+    /** Candidate tag name (structural only, e.g. "NAV"). */
+    val tagName: String = "",
+    /** Stable structural identity (tag path + role + geometry bucket). */
+    val candidateId: String = "",
+    /** "nav" for navigation-like bars, "cta" for other action bars. */
+    val candidateKind: String = "",
+    /** True while the candidate has running animations/transitions. */
+    val isAnimating: Boolean = false,
+    /** True when the candidate element is an iframe element itself. */
+    val inIframe: Boolean = false,
+    /** Flag-gated debug dump (only set when the observer debug flag is on). */
+    val debugLog: String = "",
 )

@@ -115,7 +115,15 @@ class MainActivity : ComponentActivity() {
         )
     }
     /** Geometry-only bottom-bar reports per tab (in-memory; never persisted). */
-    private val bottomBarProbeStore by lazy { com.etched.browser.browser.BottomBarProbeStore() }
+    private val bottomBarProbeStore by lazy {
+        com.etched.browser.browser.BottomBarProbeStore(
+            debugLogger = if (BuildConfig.DEBUG) {
+                { msg -> android.util.Log.d("etched.bottombar", msg) }
+            } else {
+                null
+            },
+        )
+    }
     private val pendingThemeSampleRunnables = ArrayList<Runnable>()
     private var themeSettleGeneration = 0L
 
@@ -836,6 +844,11 @@ class MainActivity : ComponentActivity() {
 
             // Keep unified per-tab ThemeColorResolver synced with feature toggles immediately.
             val resolvedThemes by themeColorResolver.resolved.collectAsState()
+            LaunchedEffect(settings.bottomBarStyle) {
+                engine.setBottomBarProbeEnabled(
+                    settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.FLOATING,
+                )
+            }
             LaunchedEffect(settings.statusBarFollowsPage, settings.matchActiveTabColors) {
                 themeColorResolver.setFeatureToggles(
                     statusBarFollowsPage = settings.statusBarFollowsPage,

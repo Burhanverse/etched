@@ -19,14 +19,26 @@ enum class BottomBarStyle(val label: String) {
 /**
  * Latest geometry-only bottom-bar report per tab. In-memory only: nothing
  * is persisted (private tabs included) and closed tabs are dropped.
+ * [debugLogger] (debug builds only) receives every evaluation dump.
  */
-class BottomBarProbeStore {
+class BottomBarProbeStore(
+    private val debugLogger: ((String) -> Unit)? = null,
+) {
     private val _reports = MutableStateFlow<Map<String, BottomBarReport>>(emptyMap())
     val reports: StateFlow<Map<String, BottomBarReport>> = _reports.asStateFlow()
 
     @Synchronized
     fun onReport(tabId: String, report: BottomBarReport) {
         _reports.value = _reports.value + (tabId to report)
+        debugLogger?.invoke(
+            "probe tab=${tabId.take(8)} reason=${report.reason} conflict=${report.conflict} " +
+                "kind=${report.candidateKind} id=${report.candidateId} role=${report.role} " +
+                "tag=${report.tagName} pos=${report.positionKind} w=${report.widthRatio} " +
+                "h=${report.heightCssPx} gap=${report.bottomGapCssPx} opacity=${report.opacity} " +
+                "interactive=${report.interactiveChildren} animating=${report.isAnimating} " +
+                "iframe=${report.inIframe} qualified=${BottomConflictDecider.qualifies(report)}" +
+                (report.debugLog.takeIf { it.isNotBlank() }?.let { " debug=[$it]" } ?: ""),
+        )
     }
 
     @Synchronized
@@ -48,100 +60,238 @@ data class BottomConflictDecision(
     val reason: String,
 )
 
+/** Single named configuration for bottom-bar classification thresholds. */
+object BottomBarConfig {
+    /** Bottom edge within this many dp of the layout-viewport bottom. */
+    const val MAX_BOTTOM_GAP_DP = 8f
+
+    /** True bars span edge to edge. */
+    const val MIN_WIDTH_RATIO = 0.90f
+
+    /** Candidate height window in dp (CSS px ~ dp). */
+    const val MIN_HEIGHT_DP = 40f
+    const val MAX_HEIGHT_DP = 96f
+
+    /** Candidate height must also fit within this share of viewport height. */
+    const val MAX_HEIGHT_FRACTION = 0.15f
+
+    const val MIN_OPACITY = 0.5f
+    const val MIN_INTERACTIVE_CHILDREN = 2
+
+    /** Weighted score required in addition to every mandatory rule. */
+    const val SCORE_THRESHOLD = 80
+
+    /** Consecutive idle confirmations of the same candidate to enter. */
+    const val ENTER_CONFIRMATIONS = 2
+    const val ENTER_MIN_SPAN_MS = 400L
+
+    /** Non-navigation kinds (cookie/CTA) must persist this long first. */
+    const val NONNAV_SUSTAIN_MS = 1_500L
+
+    /** Pixel fallback (DOM unavailable only): stricter, slower. */
+    const val PIXEL_CONFIRMATIONS = 3
+    const val PIXEL_MIN_SPAN_MS = 900L
+
+    /** Release: absent this long across at least this many idle evaluations. */
+    const val RELEASE_ABSENT_MS = 3_000L
+    const val RELEASE_CONFIRMATIONS = 2
+
+    /** Minimum dwell in each mode (navigation/setting changes exempt). */
+    const val MIN_DWELL_MS = 5_000L
+
+    /** Identity match tolerance for recreated nodes (height dp). */
+    const val IDENTITY_HEIGHT_TOLERANCE_DP = 12f
+}
+
 /**
- * Pure hysteresis state machine combining the DOM geometry signal with the
- * pixel fallback. No single report flips the bar:
+ * Pure precision-first state machine. Default is FLOATING when unsure.
  *
- * - Enter DOCKED only after a qualified conflict has been sustained for
- *   [ENTER_SUSTAIN_MS] (~300 ms).
- * - Leave only after the conflict has been continuously absent for
- *   [LEAVE_SUSTAIN_MS] (~1.2 s), or on a navigation-generation change.
- * - Once docked, brief absences (scroll, animation) never flap the bar.
- * - The pixel signal only counts while the DOM signal is unavailable for
- *   the current generation.
+ * - Enter DOCKED only after the same candidate passes in
+ *   [BottomBarConfig.ENTER_CONFIRMATIONS] consecutive idle evaluations
+ *   spanning ≥400ms (non-nav/pixel kinds need longer spans). Evaluations
+ *   fed while the UI is busy (scroll/morph/edit) are deferred, never
+ *   counted — measurement must be invariant to our own bar state.
+ * - DOCKED is sticky per (tab, navigation generation): scroll, our bar
+ *   hide/show, resizes, transient page hiding and node recreation do not
+ *   release it. Candidate identity is tracked across recreation.
+ * - Release only after ≥3s absent across ≥2 idle evaluations with no
+ *   other candidate, or on generation/setting change. Minimum dwell 5s.
+ * - The pixel fallback counts only while DOM is unavailable for the
+ *   generation, with its own stricter confirmation.
  *
- * Identity is the caller-supplied generation key (tab + navigation
- * generation); switching key resets all timers and stickiness. The clock
- * is injected so unit tests are deterministic.
+ * The clock and idle flag are injected for deterministic tests. No
+ * threads or timers live here; the Shell drives evaluations from events.
  */
 class BottomConflictDecider {
 
     private var generationKey: String? = null
     private var docked: Boolean = false
     private var domAvailable: Boolean = false
-    private var firstQualifiedAtMs: Long = -1L
-    private var firstAbsentAtMs: Long = -1L
-    private var signalQualified: Boolean = false
-    private var pixelConflict: Boolean = false
+    private var confirmCount: Int = 0
+    private var confirmFirstAtMs: Long = -1L
+    private var confirmCandidateId: String = ""
+    private var confirmKind: String = ""
+    private var confirmHeightCssPx: Float = 0f
+    private var absentCount: Int = 0
+    private var absentFirstAtMs: Long = -1L
+    private var lastSwitchAtMs: Long = -1L
+    private var modeEnteredAtMs: Long = -1L
+    private var lastQualified: Boolean = false
+    private var lastCandidateId: String = ""
+    private var lastKind: String = ""
+    private var lastHeightCssPx: Float = 0f
 
     val isDocked: Boolean get() = docked
     val hasDomSignal: Boolean get() = domAvailable
-    val pendingEnter: Boolean get() = firstQualifiedAtMs >= 0L && !docked
+    val pendingEnter: Boolean get() = !docked && confirmCount > 0
 
-    fun onReport(report: BottomBarReport, nowMs: Long, generationKey: String): BottomConflictDecision {
+    fun onReport(
+        report: BottomBarReport,
+        nowMs: Long,
+        generationKey: String,
+        idle: Boolean = true,
+    ): BottomConflictDecision {
         resetIfGenerationChanged(generationKey)
         domAvailable = true
-        signalQualified = qualifies(report) && !report.isFullscreen
-        return advance(signalQualified, nowMs, "dom_${report.reason}")
+        val qualified = qualifies(report) && !report.isFullscreen
+        lastQualified = qualified
+        lastCandidateId = report.candidateId
+        lastKind = report.candidateKind
+        lastHeightCssPx = report.heightCssPx
+        return advance(qualified, report.candidateId, report.candidateKind, report.heightCssPx, nowMs, idle)
     }
 
     /** Feed the pixel fallback; ignored once a DOM report exists. */
-    fun onPixelConflict(conflict: Boolean, nowMs: Long, generationKey: String): BottomConflictDecision {
+    fun onPixelConflict(
+        conflict: Boolean,
+        nowMs: Long,
+        generationKey: String,
+        idle: Boolean = true,
+    ): BottomConflictDecision {
         resetIfGenerationChanged(generationKey)
         if (domAvailable) {
             return decision("pixel_ignored_dom_available")
         }
-        pixelConflict = conflict
-        signalQualified = conflict
-        return advance(conflict, nowMs, "pixel_fallback")
+        lastQualified = conflict
+        lastCandidateId = "pixel"
+        lastKind = "pixel"
+        lastHeightCssPx = 0f
+        return advance(conflict, "pixel", "pixel", 0f, nowMs, idle)
     }
 
-    /** Re-evaluate timers without a new signal (confirmation/leave deadlines). */
-    fun onTick(nowMs: Long, generationKey: String): BottomConflictDecision {
+    /** Re-evaluate the last signal (release/confirmation deadlines). */
+    fun onTick(
+        nowMs: Long,
+        generationKey: String,
+        idle: Boolean = true,
+    ): BottomConflictDecision {
         resetIfGenerationChanged(generationKey)
-        return advance(signalQualified, nowMs, "tick")
+        return advance(lastQualified, lastCandidateId, lastKind, lastHeightCssPx, nowMs, idle)
     }
 
     fun reset(generationKey: String? = null) {
         this.generationKey = generationKey
         docked = false
         domAvailable = false
-        firstQualifiedAtMs = -1L
-        firstAbsentAtMs = -1L
-        signalQualified = false
-        pixelConflict = false
+        confirmCount = 0
+        confirmFirstAtMs = -1L
+        confirmCandidateId = ""
+        confirmKind = ""
+        confirmHeightCssPx = 0f
+        absentCount = 0
+        absentFirstAtMs = -1L
+        lastSwitchAtMs = -1L
+        modeEnteredAtMs = -1L
+        lastQualified = false
+        lastCandidateId = ""
+        lastKind = ""
+        lastHeightCssPx = 0f
     }
 
     private fun resetIfGenerationChanged(key: String) {
         if (generationKey != key) {
-            val keepKey = key
-            reset(keepKey)
+            reset(key)
         }
     }
 
-    private fun advance(qualified: Boolean, nowMs: Long, @Suppress("UNUSED_PARAMETER") reason: String): BottomConflictDecision {
-        if (qualified) {
-            if (firstQualifiedAtMs < 0L) firstQualifiedAtMs = nowMs
-            firstAbsentAtMs = -1L
-            if (!docked && nowMs - firstQualifiedAtMs >= ENTER_SUSTAIN_MS) {
+    private fun canSwitch(nowMs: Long): Boolean =
+        lastSwitchAtMs < 0L || nowMs - lastSwitchAtMs >= BottomBarConfig.MIN_DWELL_MS
+
+    private fun sameCandidate(id: String, kind: String, heightCssPx: Float): Boolean =
+        when {
+            id.isNotEmpty() && confirmCandidateId.isNotEmpty() -> id == confirmCandidateId
+            confirmKind.isNotEmpty() && kind == confirmKind &&
+                abs(heightCssPx - confirmHeightCssPx) <= BottomBarConfig.IDENTITY_HEIGHT_TOLERANCE_DP -> true
+            else -> confirmCount == 0
+        }
+
+    private fun advance(
+        qualified: Boolean,
+        candidateId: String,
+        kind: String,
+        heightCssPx: Float,
+        nowMs: Long,
+        idle: Boolean,
+    ): BottomConflictDecision {
+        if (!idle) return decision("deferred_not_idle")
+        if (!docked) {
+            if (!qualified) {
+                confirmCount = 0
+                confirmFirstAtMs = -1L
+                confirmCandidateId = ""
+                return decision("no_conflict")
+            }
+            if (!sameCandidate(candidateId, kind, heightCssPx) || confirmCount == 0) {
+                confirmCount = 1
+                confirmFirstAtMs = nowMs
+                confirmCandidateId = candidateId
+                confirmKind = kind
+                confirmHeightCssPx = heightCssPx
+            } else {
+                confirmCount++
+            }
+            absentCount = 0
+            absentFirstAtMs = -1L
+            val required = if (kind == "pixel") BottomBarConfig.PIXEL_CONFIRMATIONS else BottomBarConfig.ENTER_CONFIRMATIONS
+            val minSpan = when (kind) {
+                "pixel" -> BottomBarConfig.PIXEL_MIN_SPAN_MS
+                "nav" -> BottomBarConfig.ENTER_MIN_SPAN_MS
+                else -> BottomBarConfig.NONNAV_SUSTAIN_MS
+            }
+            return if (confirmCount >= required &&
+                nowMs - confirmFirstAtMs >= minSpan &&
+                canSwitch(nowMs)
+            ) {
                 docked = true
-                return decision("enter_docked_sustained")
+                lastSwitchAtMs = nowMs
+                modeEnteredAtMs = nowMs
+                confirmCount = 0
+                decision("enter_docked_confirmed")
+            } else {
+                decision("enter_pending")
             }
-            return decision(if (docked) "docked_confirmed" else "enter_pending")
         }
-        // Absent.
-        firstQualifiedAtMs = -1L
-        if (docked) {
-            if (firstAbsentAtMs < 0L) firstAbsentAtMs = nowMs
-            if (nowMs - firstAbsentAtMs >= LEAVE_SUSTAIN_MS) {
-                docked = false
-                firstAbsentAtMs = -1L
-                return decision("leave_docked_absent")
-            }
-            return decision("docked_hysteresis_hold")
+        // Docked and sticky: any qualified candidate holds the dock.
+        if (qualified) {
+            absentCount = 0
+            absentFirstAtMs = -1L
+            return decision("docked_sticky")
         }
-        firstAbsentAtMs = -1L
-        return decision("no_conflict")
+        absentCount++
+        if (absentFirstAtMs < 0L) absentFirstAtMs = nowMs
+        return if (absentCount >= BottomBarConfig.RELEASE_CONFIRMATIONS &&
+            nowMs - absentFirstAtMs >= BottomBarConfig.RELEASE_ABSENT_MS &&
+            canSwitch(nowMs)
+        ) {
+            docked = false
+            lastSwitchAtMs = nowMs
+            absentCount = 0
+            absentFirstAtMs = -1L
+            confirmCount = 0
+            decision("leave_docked_released")
+        } else {
+            decision("docked_hysteresis_hold")
+        }
     }
 
     private fun decision(reason: String): BottomConflictDecision =
@@ -153,30 +303,60 @@ class BottomConflictDecider {
         )
 
     companion object {
-        const val ENTER_SUSTAIN_MS = 300L
-        const val LEAVE_SUSTAIN_MS = 1_200L
+        // Legacy names kept for callers; values now live in BottomBarConfig.
+        const val ENTER_SUSTAIN_MS = BottomBarConfig.ENTER_MIN_SPAN_MS
+        const val LEAVE_SUSTAIN_MS = BottomBarConfig.RELEASE_ABSENT_MS
+        const val MAX_BOTTOM_GAP_CSS_PX = BottomBarConfig.MAX_BOTTOM_GAP_DP
+        const val MIN_WIDTH_RATIO = BottomBarConfig.MIN_WIDTH_RATIO
+        const val MIN_HEIGHT_CSS_PX = BottomBarConfig.MIN_HEIGHT_DP
+        const val MAX_HEIGHT_CSS_PX = BottomBarConfig.MAX_HEIGHT_DP
 
-        /** Bottom edge within ~24dp of the viewport bottom. */
-        const val MAX_BOTTOM_GAP_CSS_PX = 24f
+        private val NAV_ROLES = setOf("navigation", "tablist", "toolbar")
 
-        /** Candidate width at least ~60% of the viewport. */
-        const val MIN_WIDTH_RATIO = 0.60f
-
-        /** Candidate height between ~40dp and ~120dp (CSS px ~ dp). */
-        const val MIN_HEIGHT_CSS_PX = 40f
-        const val MAX_HEIGHT_CSS_PX = 120f
+        fun isNavLike(report: BottomBarReport): Boolean =
+            report.role.lowercase() in NAV_ROLES ||
+                report.tagName.equals("NAV", ignoreCase = true) ||
+                report.tagName.equals("FOOTER", ignoreCase = true)
 
         /**
-         * Re-validates reported geometry on the Kotlin side so thresholds
-         * live in one tested place even if a page-observer build differs.
+         * Weighted score. Mandatory rules gate in [qualifies]; the score
+         * additionally requires a high total so marginal candidates
+         * (barely-wide, barely-anchored, no nav identity) stay floating.
          */
-        fun qualifies(report: BottomBarReport): Boolean =
-            report.conflict &&
-                report.viewportWidthCssPx > 0f &&
-                report.widthRatio >= MIN_WIDTH_RATIO &&
-                report.heightCssPx in MIN_HEIGHT_CSS_PX..MAX_HEIGHT_CSS_PX &&
-                report.bottomGapCssPx in 0f..MAX_BOTTOM_GAP_CSS_PX &&
-                (report.positionKind == "fixed" || report.positionKind == "sticky")
+        fun score(report: BottomBarReport): Int {
+            var score = 0
+            if (report.widthRatio >= BottomBarConfig.MIN_WIDTH_RATIO) score += 30
+            if (report.bottomGapCssPx in 0f..BottomBarConfig.MAX_BOTTOM_GAP_DP) score += 25
+            if (report.heightCssPx in BottomBarConfig.MIN_HEIGHT_DP..BottomBarConfig.MAX_HEIGHT_DP) score += 10
+            if (report.viewportHeightCssPx > 0f &&
+                report.heightCssPx <= BottomBarConfig.MAX_HEIGHT_FRACTION * report.viewportHeightCssPx
+            ) score += 5
+            if (report.interactiveChildren >= BottomBarConfig.MIN_INTERACTIVE_CHILDREN) score += 25
+            if (isNavLike(report)) score += 15
+            if (report.opacity >= BottomBarConfig.MIN_OPACITY) score += 5
+            if (report.positionKind == "fixed") score += 5
+            return score
+        }
+
+        /**
+         * Precision-first classification: every mandatory rule must hold,
+         * then the weighted score must clear the threshold. Re-validated
+         * here so thresholds live in one tested config even if a
+         * page-observer build differs. Default on any doubt: false.
+         */
+        fun qualifies(report: BottomBarReport): Boolean {
+            if (!report.conflict || report.isFullscreen || report.isAnimating || report.inIframe) return false
+            if (report.viewportWidthCssPx <= 0f || report.viewportHeightCssPx <= 0f) return false
+            if (report.positionKind != "fixed" && report.positionKind != "sticky") return false
+            if (report.widthRatio < BottomBarConfig.MIN_WIDTH_RATIO) return false
+            if (report.heightCssPx !in BottomBarConfig.MIN_HEIGHT_DP..BottomBarConfig.MAX_HEIGHT_DP) return false
+            if (report.heightCssPx > BottomBarConfig.MAX_HEIGHT_FRACTION * report.viewportHeightCssPx) return false
+            if (report.bottomGapCssPx !in -2f..BottomBarConfig.MAX_BOTTOM_GAP_DP) return false
+            if (report.opacity < BottomBarConfig.MIN_OPACITY) return false
+            val navIdentity = report.interactiveChildren >= BottomBarConfig.MIN_INTERACTIVE_CHILDREN || isNavLike(report)
+            if (!navIdentity) return false
+            return score(report) >= BottomBarConfig.SCORE_THRESHOLD
+        }
     }
 }
 
@@ -218,10 +398,10 @@ object DockedBarRules {
 object BottomBarPixelSignal {
 
     /** Mean per-column luminance+chroma jump that counts as a boundary. */
-    const val EDGE_THRESHOLD = 30f
+    const val EDGE_THRESHOLD = 45f
 
-    /** Fraction of columns that must agree on the boundary row. */
-    const val MIN_EDGE_FRACTION = 0.60f
+    /** Fraction of columns that must agree on the boundary row (full width). */
+    const val MIN_EDGE_FRACTION = 0.90f
 
     fun evaluate(width: Int, height: Int, pixels: IntArray): Boolean {
         if (width < 8 || height < 12 || pixels.size < width * height) return false

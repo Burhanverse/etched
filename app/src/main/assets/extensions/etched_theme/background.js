@@ -85,6 +85,15 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       positionKind: msg.positionKind || "",
       isFullscreen: !!msg.isFullscreen,
       reason: msg.reason || "probe",
+      interactiveChildren: Number(msg.interactiveChildren) || 0,
+      opacity: Number(msg.opacity),
+      role: msg.role || "",
+      tagName: msg.tagName || "",
+      candidateId: msg.candidateId || "",
+      candidateKind: msg.candidateKind || "",
+      isAnimating: !!msg.isAnimating,
+      inIframe: !!msg.inIframe,
+      debugLog: msg.debugLog || "",
     });
     return;
   }

@@ -139,13 +139,20 @@
   }
 
   // ── Bottom-bar geometry probe (geometry only, never page content) ──
-  // Samples points in the bottom band, walks ancestors for a fixed/sticky
-  // element, and validates its rect. A floating chat bubble fails the
-  // width/height checks; a full-width page tab bar passes.
-  const BOTTOM_BAND_CSS_PX = 120;
-  const MIN_BAR_HEIGHT_CSS_PX = 40;
-  const MIN_BAR_WIDTH_RATIO = 0.6;
-  const MAX_BOTTOM_GAP_CSS_PX = 24;
+  // Precision-first: a candidate counts only when EVERY rule holds —
+  // fixed (or stuck sticky), anchored within 8dp of the layout-viewport
+  // bottom, >=90% width, 40-96dp tall and <=15% of viewport height,
+  // opacity >= 0.5, interactive children in a row or a navigation-like
+  // role/tag, innermost qualifying element only, no hidden/aria-hidden
+  // ancestors, not an iframe element, not mid-animation. Reports carry
+  // numbers/flags only (no text, ids, classes or selectors of content).
+  const BB_MAX_GAP_CSS_PX = 8;
+  const BB_MIN_WIDTH_RATIO = 0.9;
+  const BB_MIN_HEIGHT_CSS_PX = 40;
+  const BB_MAX_HEIGHT_CSS_PX = 96;
+  const BB_MAX_HEIGHT_FRACTION = 0.15;
+  const BB_MIN_OPACITY = 0.5;
+  const BB_MIN_INTERACTIVE = 2;
   let lastBottomKey = "";
   let bottomProbeTimer = null;
   let bottomProbeQueued = false;
@@ -154,6 +161,130 @@
     if (cssAlpha === undefined || cssAlpha === null) return 1;
     const a = parseFloat(cssAlpha);
     return Number.isNaN(a) ? 1 : a;
+  }
+
+  function bbIsEffectivelyHidden(el) {
+    let cur = el;
+    let hops = 0;
+    while (cur && cur.nodeType === 1 && hops < 16) {
+      try {
+        if (cur.getAttribute && cur.getAttribute("aria-hidden") === "true") return true;
+        const cs = getComputedStyle(cur);
+        if (cs.display === "none" || cs.visibility === "hidden") return true;
+      } catch (_) {}
+      cur = cur.parentElement;
+      hops++;
+    }
+    return false;
+  }
+
+  function bbInteractiveChildren(el) {
+    let nodes = [];
+    try {
+      nodes = Array.from(el.querySelectorAll("a[href], button, [role='tab'], [role='button'], input, select"));
+    } catch (_) { return 0; }
+    const lefts = new Set();
+    let count = 0;
+    for (const n of nodes) {
+      let r = null;
+      try { r = n.getBoundingClientRect(); } catch (_) {}
+      if (!r || r.width <= 0 || r.height <= 0) continue;
+      count++;
+      lefts.add(Math.round(r.left));
+    }
+    // "In a row": at least two interactive children side by side,
+    // or a single stacked group still counts as one row of actions.
+    return count >= 2 && lefts.size >= 2 ? count : (count >= 2 ? 2 : count);
+  }
+
+  function bbIsAnimating(el) {
+    try {
+      if (typeof el.getAnimations === "function") {
+        const anims = el.getAnimations();
+        for (const a of anims) {
+          if (a && a.playState === "running") return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function bbCandidateId(el, role) {
+    const parts = [];
+    let cur = el;
+    let hops = 0;
+    while (cur && cur.nodeType === 1 && hops < 6) {
+      let part = (cur.tagName || "DIV").toLowerCase();
+      try {
+        const parent = cur.parentElement;
+        if (parent) {
+          const sibs = Array.from(parent.children).filter((c) => c.tagName === cur.tagName);
+          if (sibs.length > 1) part += ":nth-of-type(" + (sibs.indexOf(cur) + 1) + ")";
+        }
+      } catch (_) {}
+      parts.unshift(part);
+      if (cur.tagName === "BODY") break;
+      cur = cur.parentElement;
+      hops++;
+    }
+    return parts.join(">") + "|" + (role || "");
+  }
+
+  function bbValidateCandidate(el, vw, vh) {
+    let cs = null;
+    try { cs = getComputedStyle(el); } catch (_) { return null; }
+    if (!cs) return null;
+    const position = cs.position || "";
+    if (position !== "fixed" && position !== "sticky") return null;
+    if ((el.tagName || "") === "IFRAME") return null;
+    const rect = el.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    const gap = vh - rect.bottom;
+    if (w < vw * BB_MIN_WIDTH_RATIO) return null;
+    if (h < BB_MIN_HEIGHT_CSS_PX || h > BB_MAX_HEIGHT_CSS_PX) return null;
+    if (h > BB_MAX_HEIGHT_FRACTION * vh) return null;
+    if (gap < -2 || gap > BB_MAX_GAP_CSS_PX) return null;
+    if (rect.top < 0) return null;
+    if (cs.display === "none" || cs.visibility === "hidden") return null;
+    if (cs.pointerEvents === "none") return null;
+    const opacity = parseAlpha(cs.opacity);
+    if (opacity < BB_MIN_OPACITY) return null;
+    if (bbIsAnimating(el)) return null;
+    if (bbIsEffectivelyHidden(el)) return null;
+    if (position === "sticky") {
+      // Stuck at the bottom: its bottom edge sits at the viewport bottom
+      // while its natural flow position would be lower in the document.
+      // Require the page to be scrolled OR the element to touch the edge.
+      const stuck = gap <= BB_MAX_GAP_CSS_PX && (window.scrollY > 0 || gap <= 2);
+      if (!stuck) return null;
+    }
+    let role = "";
+    try { role = (el.getAttribute && el.getAttribute("role")) || ""; } catch (_) {}
+    const tag = el.tagName || "";
+    if (!role) {
+      if (tag === "NAV") role = "navigation";
+      else if (tag === "FOOTER") role = "contentinfo";
+    }
+    const interactive = bbInteractiveChildren(el);
+    const navLike = role === "navigation" || role === "tablist" || role === "toolbar" ||
+      tag === "NAV" || tag === "FOOTER";
+    if (interactive < BB_MIN_INTERACTIVE && !navLike) return null;
+    const kind = navLike || interactive >= 3 ? "nav" : "cta";
+    return {
+      widthRatio: w / vw,
+      heightCssPx: h,
+      bottomGapCssPx: Math.max(0, gap),
+      positionKind: position,
+      interactiveChildren: interactive,
+      opacity: opacity,
+      role: role,
+      tagName: tag,
+      candidateId: bbCandidateId(el, role),
+      candidateKind: kind,
+      isAnimating: false,
+      inIframe: false,
+    };
   }
 
   function probeBottomBarGeometry() {
@@ -171,6 +302,15 @@
       positionKind: "",
       isFullscreen: false,
       reason: "probe",
+      interactiveChildren: 0,
+      opacity: 1,
+      role: "",
+      tagName: "",
+      candidateId: "",
+      candidateKind: "",
+      isAnimating: false,
+      inIframe: false,
+      debugLog: "",
     };
     if (vw < 32 || vh < 32) return base;
     try {
@@ -178,8 +318,10 @@
     } catch (_) {}
     if (base.isFullscreen) return base;
 
+    const debugOn = window.__etchedDebugBottomBar === true;
+    const debugLines = [];
     const fractions = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95];
-    const offsets = [6, 20, 45, 80, 115];
+    const offsets = [6, 20, 45, 80];
     let best = null;
     for (const off of offsets) {
       const y = vh - off;
@@ -192,49 +334,26 @@
         let cur = el;
         let hops = 0;
         while (cur && cur.nodeType === 1 && hops < 12) {
-          let position = "";
-          try {
-            position = getComputedStyle(cur).position || "";
-          } catch (_) {}
-          if (position === "fixed" || position === "sticky") {
-            const rect = cur.getBoundingClientRect();
-            const w = rect.width;
-            const h = rect.height;
-            const gap = vh - rect.bottom;
-            if (
-              w >= vw * MIN_BAR_WIDTH_RATIO &&
-              h >= MIN_BAR_HEIGHT_CSS_PX &&
-              h <= BOTTOM_BAND_CSS_PX &&
-              gap >= -2 &&
-              gap <= MAX_BOTTOM_GAP_CSS_PX &&
-              rect.top >= 0
-            ) {
-              let style = null;
-              try {
-                style = getComputedStyle(cur);
-              } catch (_) {}
-              if (
-                style &&
-                style.display !== "none" &&
-                style.visibility !== "hidden" &&
-                style.pointerEvents !== "none" &&
-                parseAlpha(style.opacity) > 0.02
-              ) {
-                const candidate = {
-                  widthRatio: w / vw,
-                  heightCssPx: h,
-                  bottomGapCssPx: Math.max(0, gap),
-                  positionKind: position,
-                };
-                if (!best || candidate.widthRatio > best.widthRatio) best = candidate;
-              }
+          const cand = bbValidateCandidate(cur, vw, vh);
+          if (cand) {
+            if (debugOn) {
+              debugLines.push(
+                cand.tagName + " role=" + cand.role + " pos=" + cand.positionKind +
+                " h=" + Math.round(cand.heightCssPx) + " gap=" + Math.round(cand.bottomGapCssPx) +
+                " w=" + cand.widthRatio.toFixed(2) + " op=" + cand.opacity.toFixed(2) +
+                " interactive=" + cand.interactiveChildren + " kind=" + cand.candidateKind +
+                " id=" + cand.candidateId,
+              );
             }
-            break;
+            if (!best || cand.interactiveChildren > best.interactiveChildren ||
+                (cand.interactiveChildren === best.interactiveChildren && cand.widthRatio > best.widthRatio)) {
+              best = cand;
+            }
+            break; // innermost qualifying element only
           }
           cur = cur.parentElement;
           hops++;
         }
-        if (best && off <= 20) break;
       }
       if (best && off <= 20) break;
     }
@@ -244,6 +363,17 @@
       base.heightCssPx = best.heightCssPx;
       base.bottomGapCssPx = best.bottomGapCssPx;
       base.positionKind = best.positionKind;
+      base.interactiveChildren = best.interactiveChildren;
+      base.opacity = best.opacity;
+      base.role = best.role;
+      base.tagName = best.tagName;
+      base.candidateId = best.candidateId;
+      base.candidateKind = best.candidateKind;
+      base.isAnimating = best.isAnimating;
+      base.inIframe = best.inIframe;
+    }
+    if (debugOn) {
+      base.debugLog = (best ? "decision=conflict " : "decision=none ") + debugLines.join("; ");
     }
     return base;
   }
@@ -257,6 +387,9 @@
       Math.round(payload.heightCssPx),
       Math.round(payload.bottomGapCssPx),
       payload.positionKind,
+      payload.candidateId || "",
+      payload.candidateKind || "",
+      payload.interactiveChildren || 0,
       payload.isFullscreen ? "F" : "-",
     ].join("|");
     if (!force && key === lastBottomKey) return;
