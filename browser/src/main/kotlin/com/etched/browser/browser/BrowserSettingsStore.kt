@@ -112,6 +112,8 @@ data class BrowserSettings(
     val edgeToEdgeSiteOverrides: Map<String, Boolean> = emptyMap(),
     /** False (default): pill region is always reserved. True: page may extend under it only while pill hidden. */
     val pageExtendsUnderPill: Boolean = false,
+    /** Bottom bar presentation: Auto docks only when the page owns a bottom bar. */
+    val bottomBarStyle: BottomBarStyle = BottomBarStyle.AUTO,
     val immersiveScrolling: ImmersiveScrollingMode = ImmersiveScrollingMode.PILL_ONLY,
     val pullToRefreshEnabled: Boolean = true,
     val restoreTabsOnLaunch: Boolean = true,
@@ -267,6 +269,11 @@ class BrowserSettingsStore internal constructor(
                 if (sep <= 0) null else line.substring(0, sep) to (line.substring(sep + 1) == "true")
             }.toMap(),
         pageExtendsUnderPill = prefs.getBoolean("page_under_pill", false),
+        bottomBarStyle = runCatching {
+            BottomBarStyle.valueOf(
+                prefs.getString("bottom_bar_style", BottomBarStyle.AUTO.name) ?: BottomBarStyle.AUTO.name,
+            )
+        }.getOrDefault(BottomBarStyle.AUTO),
         immersiveScrolling = runCatching {
             ImmersiveScrollingMode.valueOf(
                 prefs.getString("immersive_scrolling", ImmersiveScrollingMode.PILL_ONLY.name)
@@ -355,6 +362,7 @@ class BrowserSettingsStore internal constructor(
                 next.edgeToEdgeSiteOverrides.entries.joinToString("\n") { "${it.key}=${it.value}" },
             )
             .putBoolean("page_under_pill", next.pageExtendsUnderPill)
+            .putString("bottom_bar_style", next.bottomBarStyle.name)
             .putString("immersive_scrolling", next.immersiveScrolling.name)
             .putBoolean("pull_to_refresh", next.pullToRefreshEnabled)
             .putBoolean("restore_launch", next.restoreTabsOnLaunch)

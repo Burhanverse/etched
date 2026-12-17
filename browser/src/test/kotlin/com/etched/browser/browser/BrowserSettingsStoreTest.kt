@@ -122,6 +122,7 @@ class BrowserSettingsStoreTest {
             edgeToEdgeWebsites = true,
             edgeToEdgeSiteOverrides = mapOf("youtube.com" to true, "example.org" to false),
             pageExtendsUnderPill = true,
+            bottomBarStyle = BottomBarStyle.DOCKED,
             immersiveScrolling = ImmersiveScrollingMode.PILL_AND_BARS,
             pullToRefreshEnabled = false,
             restoreTabsOnLaunch = false,

@@ -1844,6 +1844,32 @@ class GeckoEngine(
                     port.setDelegate(object : WebExtension.PortDelegate {
                         override fun onPortMessage(message: Any, p: WebExtension.Port) {
                             val obj = message as? JSONObject ?: return
+                            if (obj.optString("type") == "bottom_bar_probe") {
+                                val probeUrl = obj.optString("url")
+                                val incognito = obj.optBoolean("incognito", false)
+                                val tabActive = obj.optBoolean("tabActive", false)
+                                val target = liveSessions.firstOrNull { wrapper ->
+                                    wrapper.isPrivateTab == incognito &&
+                                        (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
+                                } ?: activeSession ?: return
+                                val report = com.etched.browser.engineapi.BottomBarReport(
+                                    url = probeUrl.ifBlank { target.currentThemeUrl() },
+                                    conflict = obj.optBoolean("conflict", false),
+                                    widthRatio = obj.optDouble("widthRatio", 0.0).toFloat(),
+                                    heightCssPx = obj.optDouble("heightCssPx", 0.0).toFloat(),
+                                    bottomGapCssPx = obj.optDouble(
+                                        "bottomGapCssPx",
+                                        Double.MAX_VALUE,
+                                    ).toFloat(),
+                                    viewportWidthCssPx = obj.optDouble("viewportWidthCssPx", 0.0).toFloat(),
+                                    viewportHeightCssPx = obj.optDouble("viewportHeightCssPx", 0.0).toFloat(),
+                                    positionKind = obj.optString("positionKind", ""),
+                                    isFullscreen = obj.optBoolean("isFullscreen", false),
+                                    reason = obj.optString("reason", "probe"),
+                                )
+                                activeListener?.onBottomBarProbe(target.tabId, report)
+                                return
+                            }
                             if (obj.optString("type") != "theme_probe") return
                             val probeUrl = obj.optString("url")
                             val incognito = obj.optBoolean("incognito", false)

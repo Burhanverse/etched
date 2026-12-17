@@ -71,6 +71,13 @@ interface EngineSessionListener {
      */
     fun onDomThemeExtracted(tabId: String, report: DomThemeReport) {}
 
+    /**
+     * Geometry-only bottom-bar probe from the built-in page observer.
+     * Used to decide whether the browser's own bottom bar should dock
+     * below a page-owned fixed/sticky bottom bar.
+     */
+    fun onBottomBarProbe(tabId: String, report: BottomBarReport) {}
+
     fun onPageNavigationStarted(tabId: String, url: String) {}
 
     fun onPageNavigationCommitted(tabId: String, url: String) {}

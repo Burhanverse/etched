@@ -128,6 +128,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("pull_to_refresh", "Pull to Refresh", "swipe down reload gesture", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.pullToRefreshEnabled) "On" else "Off" }),
     SearchableSetting("edge_to_edge_sites", "Edge-to-Edge Websites", "safe area status bar cutout viewport-fit cover", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.edgeToEdgeWebsites) "On" else "Safe area" }),
     SearchableSetting("page_under_pill", "Page Extends Under Pill", "floating pill reservation bottom bar dynamic toolbar", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> if (s.pageExtendsUnderPill) "On" else "Off" }),
+    SearchableSetting("bottom_bar_style", "Bottom Bar Style", "floating docked auto pill page bottom bar youtube tabs", SettingsDestination.APPEARANCE, "Appearance", { s, _ -> s.bottomBarStyle.label }),
     SearchableSetting("etp", "Tracking Protection", "privacy blocker standard strict", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.trackingProtection.label() }),
     SearchableSetting("cookies", "Third-Party Cookies", "cookie blocking isolate tracker", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> s.cookieBlockingPolicy.label }),
     SearchableSetting("etched_shield", "Etched Shield", "etched shield easylist easyprivacy adblock tracker privacy x-ray filter studio custom rules hosts github remote subscription list", SettingsDestination.ETCHED_SHIELD, "Etched Shield", { _, _ -> "EasyList, EasyPrivacy & remote hosts" }),
@@ -923,6 +924,20 @@ private fun AppearancePage(
                 summary = "Off (default): bottom viewport follows the pill (reserves pill space when visible, expands to screen bottom when hidden). On: pages always use full height behind the pill.",
                 checked = settings.pageExtendsUnderPill,
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageExtendsUnderPill = enabled) } },
+            )
+        }
+
+        EtchedSection(title = "Bottom Bar Style", glassEnabled = glass, highlighted = highlightedItemId == "bottom_bar_style") {
+            EtchedSegmented(
+                options = com.etched.browser.browser.BottomBarStyle.entries.map { it to it.label },
+                selected = settings.bottomBarStyle,
+                onSelect = { style -> onUpdateSettings { it.copy(bottomBarStyle = style) } },
+            )
+            Text(
+                text = "Auto docks the bar edge-to-edge only on pages with their own bottom bar (like YouTube).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
     }

@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
             },
         )
     }
+    /** Geometry-only bottom-bar reports per tab (in-memory; never persisted). */
+    private val bottomBarProbeStore by lazy { com.etched.browser.browser.BottomBarProbeStore() }
     private val pendingThemeSampleRunnables = ArrayList<Runnable>()
     private var themeSettleGeneration = 0L
 
@@ -592,6 +594,7 @@ class MainActivity : ComponentActivity() {
             thumbnails = thumbnailStore,
             settings = settingsStore,
             themeResolver = themeColorResolver,
+            bottomBarStore = bottomBarProbeStore,
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 scheduleThemeSettleSampling(
                     tabId = settledTabId,
@@ -772,6 +775,7 @@ class MainActivity : ComponentActivity() {
 
             // Live backdrop frames from the shared source feed the existing
             // snapshot slots consumed by GlassSurface (pill + overlays).
+            val bottomBarReports by bottomBarProbeStore.reports.collectAsState()
             val livePillBmp by backdropSource.pillBitmap.collectAsState()
             val liveFullBmp by backdropSource.fullBitmap.collectAsState()
             val backdropKeyNow = backdropContentKey
@@ -1049,6 +1053,7 @@ class MainActivity : ComponentActivity() {
                 overlaySnapshot = overlaySnapshot,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
                 pillBackdropSnapshot = pillBackdropSnapshot,
+                bottomBarReport = selectedId?.let { bottomBarReports[it] },
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
                 glassDebugLines = if (BuildConfig.DEBUG || settings.showDebugOverlay) {

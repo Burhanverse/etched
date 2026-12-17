@@ -43,6 +43,7 @@ class TabManager(
         { _, _, _ -> },
     private val onTabThemeClosed: (String) -> Unit = {},
     private val themeResolver: ThemeColorResolver? = null,
+    private val bottomBarStore: BottomBarProbeStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
 
@@ -338,6 +339,10 @@ class TabManager(
         themeResolver?.onDomThemeExtracted(tabId, isPrivate, report)
     }
 
+    override fun onBottomBarProbe(tabId: String, report: com.etched.browser.engineapi.BottomBarReport) {
+        bottomBarStore?.onReport(tabId, report)
+    }
+
     override fun onPageNavigationStarted(tabId: String, url: String) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
         themeResolver?.onNavigationStarted(tabId, url, isPrivate)
@@ -362,6 +367,7 @@ class TabManager(
     private fun finalizeClose(tabId: String) {
         onTabThemeClosed(tabId)
         themeResolver?.onTabClosed(tabId)
+        bottomBarStore?.onTabClosed(tabId)
         val pending = pendingCloses.remove(tabId) ?: return
         mainHandler.removeCallbacks(pending.timerRunnable)
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null

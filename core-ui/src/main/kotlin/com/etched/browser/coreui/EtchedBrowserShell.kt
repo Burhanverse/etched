@@ -224,6 +224,7 @@ fun EtchedBrowserShell(
     overlaySnapshot: Bitmap?,
     inAppPipPageSnapshot: Bitmap? = null,
     pillBackdropSnapshot: Bitmap? = null,
+    bottomBarReport: com.etched.browser.engineapi.BottomBarReport? = null,
     pillBackdropState: GlassBlurState = GlassBlurState.READY,
     overlayBackdropArgb: Int? = null,
     glassDebugLines: List<String> = emptyList(),
@@ -462,6 +463,51 @@ fun EtchedBrowserShell(
             if (!nextHidden && !mediaChromeHidden) onRevealPillRequest()
             pillHidden = nextHidden
         }
+    }
+
+    // Adaptive bottom bar decision (Auto): DOM geometry report feeds a pure
+    // hysteresis decider keyed by (tab, navigation generation). The pixel
+    // fallback only runs while no DOM report exists for this generation.
+    val bottomGenerationKey = remember(selectedTabId, currentState.url) {
+        selectedTabId.orEmpty() + "|" + currentState.url.substringBefore('#')
+    }
+    val bottomConflictDecider = remember(bottomGenerationKey) {
+        com.etched.browser.browser.BottomConflictDecider()
+    }
+    var bottomAutoDocked by remember(bottomGenerationKey) { mutableStateOf(false) }
+    var bottomPixelLastEvalMs by remember(bottomGenerationKey) { mutableLongStateOf(0L) }
+    LaunchedEffect(bottomBarReport, bottomGenerationKey) {
+        val report = bottomBarReport ?: return@LaunchedEffect
+        bottomAutoDocked = bottomConflictDecider.onReport(
+            report,
+            System.currentTimeMillis(),
+            bottomGenerationKey,
+        ).docked
+    }
+    LaunchedEffect(bottomConflictDecider.pendingEnter, bottomGenerationKey) {
+        if (bottomConflictDecider.pendingEnter) {
+            kotlinx.coroutines.delay(com.etched.browser.browser.BottomConflictDecider.ENTER_SUSTAIN_MS + 40L)
+            bottomAutoDocked = bottomConflictDecider.onTick(
+                System.currentTimeMillis(),
+                bottomGenerationKey,
+            ).docked
+        }
+    }
+    LaunchedEffect(pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle) {
+        val snapshot = pillBackdropSnapshot ?: return@LaunchedEffect
+        if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
+        if (bottomConflictDecider.hasDomSignal || isStartPage || hideChrome) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (now - bottomPixelLastEvalMs < 1_000L) return@LaunchedEffect
+        bottomPixelLastEvalMs = now
+        val conflict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            samplePillStripBoundary(snapshot)
+        }
+        bottomAutoDocked = bottomConflictDecider.onPixelConflict(
+            conflict,
+            System.currentTimeMillis(),
+            bottomGenerationKey,
+        ).docked
     }
 
     val pullThresholdPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.TRIGGER_DP.dp.toPx() }
@@ -2099,4 +2145,30 @@ fun EtchedBrowserShell(
     )
     } // LocalBackStack provider
     }
+}
+
+/**
+ * Downsamples the cropped pill backdrop strip (columns only) and checks
+ * for a bar-boundary discontinuity. Runs off the main thread; the strip
+ * is already a small captured bitmap, so this stays a fallback-only,
+ * throttled read (see the Shell pixel-fallback effect).
+ */
+private fun samplePillStripBoundary(bitmap: Bitmap): Boolean {
+    if (bitmap.isRecycled) return false
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width < 8 || height < 12) return false
+    val targetCols = 120
+    val strideX = maxOf(1, width / targetCols)
+    val cols = (width + strideX - 1) / strideX
+    val pixels = IntArray(cols * height)
+    var out = 0
+    for (y in 0 until height) {
+        var x = 0
+        while (x < width) {
+            pixels[out++] = bitmap.getPixel(x, y)
+            x += strideX
+        }
+    }
+    return com.etched.browser.browser.BottomBarPixelSignal.evaluate(cols, height, pixels)
 }

@@ -69,6 +69,25 @@ function connectNative() {
 connectNative();
 
 browser.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === "bottom_bar_probe") {
+    const tab = sender && sender.tab ? sender.tab : null;
+    sendProbePayload({
+      type: "bottom_bar_probe",
+      url: (tab && tab.url) || msg.url || "",
+      incognito: !!(tab && tab.incognito),
+      tabActive: !!(tab && tab.active),
+      conflict: !!msg.conflict,
+      widthRatio: Number(msg.widthRatio) || 0,
+      heightCssPx: Number(msg.heightCssPx) || 0,
+      bottomGapCssPx: Number(msg.bottomGapCssPx),
+      viewportWidthCssPx: Number(msg.viewportWidthCssPx) || 0,
+      viewportHeightCssPx: Number(msg.viewportHeightCssPx) || 0,
+      positionKind: msg.positionKind || "",
+      isFullscreen: !!msg.isFullscreen,
+      reason: msg.reason || "probe",
+    });
+    return;
+  }
   if (!msg || msg.type !== "theme_probe") return;
   const tab = sender && sender.tab ? sender.tab : null;
   sendProbePayload({
