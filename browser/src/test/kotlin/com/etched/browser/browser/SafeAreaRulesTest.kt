@@ -224,6 +224,52 @@ class SafeAreaRulesTest {
     }
 
     @Test
+    fun dockedRegionMatchesFloatingReservationSoMorphNeedsNoViewportChange() {
+        // DockedBarGeometry keeps glass + external spacer constant, so the
+        // reservation fed to SafeAreaRules is identical in both modes.
+        val regionPx = 264
+        val visible = SafeAreaRules.compute(
+            portrait, globalEdgeToEdge = false, pillRegionPx = regionPx, pillHiddenFraction = 0f,
+        )
+        assertEquals(regionPx, visible.pillReservationPx)
+        assertEquals(regionPx, visible.pillClippingPx)
+        assertEquals(0, visible.forwardedBottomPx)
+    }
+
+    @Test
+    fun dockedBarHiddenFooterSettlesAtNavFloorWithNoReservedGap() {
+        val regionPx = 264
+        val hidden = SafeAreaRules.compute(
+            portrait, globalEdgeToEdge = false, pillRegionPx = regionPx, pillHiddenFraction = 1f,
+        )
+        assertEquals(regionPx, hidden.pillReservationPx)
+        assertEquals(0, hidden.pillClippingPx)
+        assertEquals(48, hidden.forwardedBottomPx)
+    }
+
+    @Test
+    fun dockedBarMidHideInterpolatesClipping() {
+        val plan = SafeAreaRules.compute(
+            portrait, globalEdgeToEdge = false, pillRegionPx = 200, pillHiddenFraction = 0.5f,
+        )
+        assertEquals(100, plan.pillClippingPx)
+        assertEquals(0, plan.forwardedBottomPx)
+    }
+
+    @Test
+    fun pageExtendsUnderPillDisablesDockedReservationLikeFloating() {
+        val plan = SafeAreaRules.compute(
+            portrait,
+            globalEdgeToEdge = false,
+            pillRegionPx = 264,
+            pillHiddenFraction = 0f,
+            pageExtendsUnderPill = true,
+        )
+        assertEquals(0, plan.pillReservationPx)
+        assertEquals(0, plan.pillClippingPx)
+    }
+
+    @Test
     fun chromeOwnedImePreservesPillReservation() {
         val plan = SafeAreaRules.compute(
             portrait.copy(imeBottomPx = 720),
