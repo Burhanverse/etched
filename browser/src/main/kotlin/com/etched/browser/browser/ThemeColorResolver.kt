@@ -24,6 +24,8 @@ data class ResolvedTabTheme(
     val accentSource: String,
     val confidence: Float,
     val reason: String,
+    /** Accent-seed confidence (identity/chrome high, favicon low). */
+    val accentConfidence: Float = 0f,
 )
 
 /**
@@ -55,6 +57,8 @@ class ThemeColorResolver(
         var hostCachedAccent: Int? = null,
         var activeAccentSeed: Int? = null,
         var activeAccentSource: TabThemeSource? = null,
+        /** Last prefers-color-scheme reported by the page observer. */
+        var lastPrefersDark: Boolean? = null,
         /** Bumped on host-changing navigation; accent stickiness is scoped to it. */
         var navigationGeneration: Long = 0L,
     )
@@ -168,6 +172,17 @@ class ThemeColorResolver(
         state.domHeaderBg = report.headerBgColor
         state.domRootBg = report.rootBgColor
         state.domChromaticHeader = report.chromaticHeaderColor
+        // Color-scheme flip (OS dark-mode change or site theme toggle seen
+        // by the observer): drop the sticky seed and stale strip once so
+        // the accent re-resolves under the new scheme, then sticks again.
+        if (state.lastPrefersDark != null && state.lastPrefersDark != report.prefersDark) {
+            state.activeAccentSeed = null
+            state.activeAccentSource = null
+            state.renderedTopStrip = null
+            state.renderedTopStripStableCount = 0
+            state.lastRawStripSample = null
+        }
+        state.lastPrefersDark = report.prefersDark
         val out = publishTabLocked(state, "dom_${report.reason}")
         if (!state.isLoading) {
             persistStableHostColorsLocked(state, out)
@@ -275,6 +290,7 @@ class ThemeColorResolver(
             state.faviconCandidates = emptyList()
             state.activeAccentSeed = null
             state.activeAccentSource = null
+            state.lastPrefersDark = null
             state.hostCachedStatusBar = null
             state.hostCachedAccent = null
         }
@@ -309,7 +325,7 @@ class ThemeColorResolver(
             )
         }
 
-        val (resolvedAccent, accentSource) = resolveAccentSeedLocked(state, special)
+        val (resolvedAccent, accentSource, accentConfidence) = resolveAccentSeedLocked(state, special)
         val statusArgb = statusOut.colorArgb
         val darkIcons = statusArgb?.let { StatusBarColorRules.useDarkIcons(it) }
 
@@ -322,6 +338,7 @@ class ThemeColorResolver(
             accentSource = accentSource,
             confidence = statusOut.confidence,
             reason = "$trigger: ${statusOut.reason}",
+            accentConfidence = accentConfidence,
         )
 
         val prev = _resolved.value[state.tabId]
@@ -337,88 +354,173 @@ class ThemeColorResolver(
         return resolved
     }
 
+    /**
+     * Accept [argb] as the sticky seed when its trust level wins or ties
+     * with hysteresis; a lower-trust source never replaces the current
+     * seed. Returns the effective (possibly unchanged) seed/source.
+     */
+    private fun acceptSeedLocked(
+        state: TabSignalState,
+        argb: Int,
+        source: TabThemeSource,
+    ): Pair<Int, TabThemeSource> {
+        val normalized = ThemeSeedScorer.normalizeSeedArgb(argb)
+        val current = state.activeAccentSeed
+        val currentSrc = state.activeAccentSource
+        // Higher trust always corrects (including neutral tints, which
+        // may not pass the brand-like gate in shouldSwitchSeed); equal
+        // trust switches only past the hysteresis distance; lower never.
+        val shouldAccept = when {
+            current == null || currentSrc == null -> true
+            ThemeSeedScorer.trustLevel(source) > ThemeSeedScorer.trustLevel(currentSrc) -> true
+            ThemeSeedScorer.trustLevel(source) == ThemeSeedScorer.trustLevel(currentSrc) -> {
+                val dist = com.etched.browser.engineapi.ColorPerception.hctDistance(current, normalized)
+                dist >= if (state.isLoading) ThemeSeedScorer.HYSTERESIS_DISTANCE else 4.0
+            }
+            else -> false
+        }
+        if (shouldAccept) {
+            state.activeAccentSeed = normalized
+            state.activeAccentSource = source
+        }
+        return (state.activeAccentSeed ?: normalized) to (state.activeAccentSource ?: source)
+    }
+
+    private fun debugCandidateDump(
+        state: TabSignalState,
+        considered: List<SeedCandidate>,
+        decision: String,
+    ) {
+        val logger = debugLogger ?: return
+        val lines = considered.joinToString(" | ") { c ->
+            val hct = com.etched.browser.engineapi.ColorPerception.toHct(c.argb)
+            val score = ThemeSeedScorer.scoreCandidate(c)
+            "${c.source} #${Integer.toHexString(c.argb).takeLast(6)} " +
+                "chroma=${hct.chroma.toInt()} tone=${hct.tone.toInt()} " +
+                "weight=${"%.2f".format(c.weight)} score=${if (score.isInfinite()) "inf" else "%.1f".format(score)}"
+        }
+        logger(
+            "accent tab=${state.tabId.take(8)} host=${state.host.ifEmpty { "-" }} " +
+                "decision=$decision candidates=[$lines] " +
+                "chromaticHeader=${state.domChromaticHeader?.let { Integer.toHexString(it) } ?: "-"}",
+        )
+    }
+
+    /**
+     * Trust-ordered seed selection: identity (meta/manifest) > chrome
+     * (majority header, stable top strip, root bg) > favicon. A valid
+     * higher level always wins, and a neutral higher level tints from
+     * its own hue instead of promoting saturated content colors. The
+     * viewport-top chromatic probe is deliberately not a candidate:
+     * when scrolled it samples content (badges, graphs), not chrome.
+     */
     private fun resolveAccentSeedLocked(
         state: TabSignalState,
         special: Boolean,
-    ): Pair<Int?, String> {
-        if (!matchTabColorsEnabled) return null to "DISABLED"
-        if (special) return null to "DEFAULT_INTERNAL"
+    ): Triple<Int?, String, Float> {
+        if (!matchTabColorsEnabled) return Triple(null, "DISABLED", 0f)
+        if (special) return Triple(null, "DEFAULT_INTERNAL", 0f)
 
-        val candidates = ArrayList<SeedCandidate>(6)
-        state.metaThemeColor?.let {
-            if (ThemeSeedScorer.isBrandLikeSeed(it)) {
-                candidates += SeedCandidate(it, TabThemeSource.META, weight = 1.4)
-            }
-        }
-        state.manifestThemeColor?.let {
-            if (ThemeSeedScorer.isBrandLikeSeed(it)) {
-                candidates += SeedCandidate(it, TabThemeSource.MANIFEST, weight = 1.2)
-            }
-        }
-        candidates += state.faviconCandidates.filter { ThemeSeedScorer.isBrandLikeSeed(it.argb) }
-
-        state.domChromaticHeader?.let {
-            if (ThemeSeedScorer.isBrandLikeSeed(it)) {
-                candidates += SeedCandidate(it, TabThemeSource.FAVICON, weight = 0.8)
-            }
-        }
+        val identity = ArrayList<SeedCandidate>(2)
+        state.metaThemeColor?.let { identity += SeedCandidate(it, TabThemeSource.META, weight = 1.0) }
+        state.manifestThemeColor?.let { identity += SeedCandidate(it, TabThemeSource.MANIFEST, weight = 0.9) }
+        val chrome = ArrayList<SeedCandidate>(3)
+        state.domHeaderBg?.let { chrome += SeedCandidate(it, TabThemeSource.CHROME, weight = 0.9) }
         state.renderedTopStrip?.let {
-            if (ThemeSeedScorer.isBrandLikeSeed(it)) {
-                candidates += SeedCandidate(it, TabThemeSource.FAVICON, weight = 0.75)
+            chrome += SeedCandidate(
+                it,
+                TabThemeSource.CHROME,
+                weight = 0.5 + 0.1 * state.renderedTopStripStableCount,
+            )
+        }
+        state.domRootBg?.let { chrome += SeedCandidate(it, TabThemeSource.CHROME, weight = 0.7) }
+
+        // Level A: explicit page identity.
+        if (identity.isNotEmpty()) {
+            val best = ThemeSeedScorer.pickBestSeed(identity)
+            if (best != null) {
+                debugCandidateDump(state, identity + chrome, "identity_brand:${best.source}")
+                val (seed, src) = acceptSeedLocked(state, best.argb, best.source)
+                return Triple(seed, src.name, ThemeSeedScorer.confidenceFor(src))
             }
+            // Neutral identity: tint from the identity hue at capped
+            // chroma; never look below for a saturated accent.
+            val neutral = identity.first().argb
+            val tinted = ThemeSeedScorer.neutralTintSeedFromChrome(neutral)
+            if (tinted != null) {
+                debugCandidateDump(state, identity + chrome, "identity_neutral_tint:${identity.first().source}")
+                val (seed, src) = acceptSeedLocked(state, tinted, identity.first().source)
+                return Triple(seed, src.name, ThemeSeedScorer.confidenceFor(src))
+            }
+            state.activeAccentSeed?.let { sticky ->
+                val src = state.activeAccentSource ?: TabThemeSource.META
+                return Triple(sticky, src.name, ThemeSeedScorer.confidenceFor(src))
+            }
+            return Triple(null, "NEUTRAL_FALLBACK", 0.3f)
         }
 
-        val best = ThemeSeedScorer.pickBestSeed(candidates)
-        if (best != null) {
-            val normalized = ThemeSeedScorer.normalizeSeedArgb(best.argb)
-            val current = state.activeAccentSeed
-            val currentSrc = state.activeAccentSource
-            if (ThemeSeedScorer.shouldSwitchSeed(current, currentSrc, normalized, best.source, state.isLoading)) {
-                state.activeAccentSeed = normalized
-                state.activeAccentSource = best.source
+        // Level B: page chrome.
+        if (chrome.isNotEmpty()) {
+            val best = ThemeSeedScorer.pickBestSeed(chrome)
+            if (best != null) {
+                debugCandidateDump(state, chrome + state.faviconCandidates, "chrome_brand")
+                val (seed, src) = acceptSeedLocked(state, best.argb, TabThemeSource.CHROME)
+                return Triple(seed, src.name, ThemeSeedScorer.confidenceFor(src))
             }
-            val finalSeed = state.activeAccentSeed ?: normalized
-            val finalSrc = state.activeAccentSource ?: best.source
-            return finalSeed to finalSrc.name
+            val neutral = chrome.first().argb
+            val tinted = ThemeSeedScorer.neutralTintSeedFromChrome(neutral)
+            if (tinted != null) {
+                debugCandidateDump(state, chrome + state.faviconCandidates, "chrome_neutral_tint")
+                val (seed, src) = acceptSeedLocked(state, tinted, TabThemeSource.CHROME)
+                return Triple(seed, src.name, ThemeSeedScorer.confidenceFor(src))
+            }
+            state.activeAccentSeed?.let { sticky ->
+                val src = state.activeAccentSource ?: TabThemeSource.CHROME
+                return Triple(sticky, src.name, ThemeSeedScorer.confidenceFor(src))
+            }
+            return Triple(null, "NEUTRAL_FALLBACK", 0.3f)
         }
 
-        // Sticky per (tab, navigation generation): a null/neutral/loading
-        // event must never downgrade a valid seed already chosen for this
-        // generation (this was the "accent snaps back after load" bug).
+        // Level C: favicon (low trust). Below the confidence floor, use a
+        // capped-chroma tint of the favicon hue rather than the raw color.
+        val faviconBest = ThemeSeedScorer.pickBestSeed(state.faviconCandidates)
+        if (faviconBest != null) {
+            debugCandidateDump(state, state.faviconCandidates, "favicon")
+            val confidence = ThemeSeedScorer.confidenceFor(TabThemeSource.FAVICON)
+            val chosen = if (confidence < ThemeSeedScorer.MIN_ACCEPT_CONFIDENCE) {
+                ThemeSeedScorer.neutralTintSeedFromChrome(faviconBest.argb) ?: faviconBest.argb
+            } else {
+                faviconBest.argb
+            }
+            val (seed, src) = acceptSeedLocked(state, chosen, TabThemeSource.FAVICON)
+            return Triple(seed, src.name, confidence)
+        }
+
+        // No signals yet this generation: sticky seed (if any) holds, then
+        // a brand-like host-cache seed may start one (low trust, replaced
+        // as soon as any identity/chrome signal arrives).
         state.activeAccentSeed?.let { sticky ->
-            return sticky to (state.activeAccentSource?.name ?: "STICKY")
+            val src = state.activeAccentSource ?: TabThemeSource.FAVICON
+            return Triple(sticky, src.name, ThemeSeedScorer.confidenceFor(src))
         }
-
-        // No seed yet this generation: a brand-like host-cache seed may
-        // start one (and then sticks, loading or not).
         val cached = state.hostCachedAccent
         if (cached != null && ThemeSeedScorer.isBrandLikeSeed(cached)) {
             val normalized = ThemeSeedScorer.normalizeSeedArgb(cached)
             state.activeAccentSeed = normalized
-            return normalized to "HOST_CACHE"
+            state.activeAccentSource = TabThemeSource.FAVICON
+            debugCandidateDump(state, state.faviconCandidates, "host_cache")
+            return Triple(normalized, "HOST_CACHE", ThemeSeedScorer.confidenceFor(TabThemeSource.FAVICON))
         }
-
-        // Neutral site: tint a palette from the page's own hue at low chroma
-        // instead of falling back to the system accent. System accent is
-        // reserved for pages with truly no color information.
-        val tintSources: List<Pair<Int?, TabThemeSource>> = listOf(
-            state.metaThemeColor to TabThemeSource.META,
-            state.manifestThemeColor to TabThemeSource.MANIFEST,
-            state.domHeaderBg to TabThemeSource.FAVICON,
-            state.renderedTopStrip to TabThemeSource.FAVICON,
-            state.domRootBg to TabThemeSource.FAVICON,
-            cached to TabThemeSource.FAVICON,
-        )
-        for ((color, source) in tintSources) {
-            if (color == null) continue
-            val tinted = ThemeSeedScorer.tintedSeedFromPageColor(color) ?: continue
-            val normalized = ThemeSeedScorer.normalizeSeedArgb(tinted)
-            state.activeAccentSeed = normalized
-            state.activeAccentSource = source
-            return normalized to source.name
+        // Last resort: neutral-tinted palette from any page color we have.
+        val anyColor = state.domRootBg ?: cached
+        if (anyColor != null) {
+            val tinted = ThemeSeedScorer.neutralTintSeedFromChrome(anyColor)
+            if (tinted != null) {
+                val (seed, src) = acceptSeedLocked(state, tinted, TabThemeSource.CHROME)
+                return Triple(seed, src.name, ThemeSeedScorer.confidenceFor(src))
+            }
         }
-
-        return null to "NEUTRAL_FALLBACK"
+        return Triple(null, "NEUTRAL_FALLBACK", 0f)
     }
 
     private fun persistStableHostColorsLocked(state: TabSignalState, resolved: ResolvedTabTheme) {
@@ -444,7 +546,7 @@ class ThemeColorResolver(
             "DOM_HEADER_BG",
             "DOM_ROOT_BG",
         )
-        private val persistentAccentSources = setOf("META", "MANIFEST", "FAVICON")
+        private val persistentAccentSources = setOf("META", "MANIFEST", "CHROME", "FAVICON")
 
         fun normalizeHost(url: String): String =
             UrlParser.displayHost(url).lowercase().removePrefix("www.")

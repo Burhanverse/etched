@@ -128,11 +128,14 @@ object FaviconDominantColor {
                 val g = acc[2] / count
                 val b = acc[3] / count
                 val argb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                val share = (count.toDouble() / totalOpaque.toDouble()).coerceIn(0.05, 1.0)
+                // Weight is the true area share: a saturated minority bucket
+                // (tiny badge/logo detail) must not compete with the
+                // favicon's dominant color.
+                val share = (count.toDouble() / totalOpaque.toDouble()).coerceIn(0.0, 1.0)
                 result += com.etched.browser.engineapi.SeedCandidate(
                     argb = argb,
                     source = com.etched.browser.engineapi.TabThemeSource.FAVICON,
-                    weight = 0.7 + share * 1.4,
+                    weight = share,
                 )
             }
             return result

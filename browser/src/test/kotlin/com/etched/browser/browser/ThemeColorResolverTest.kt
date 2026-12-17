@@ -7,6 +7,7 @@ import com.etched.browser.engineapi.DomThemeReport
 import com.etched.browser.engineapi.SeedCandidate
 import com.etched.browser.engineapi.TabThemeSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -127,7 +128,12 @@ class ThemeColorResolverTest {
 
         val resolved = resolver.snapshotForTab(tabId)!!
         assertEquals(argb(0x212121), resolved.statusBarColor)
-        assertEquals(argb(0x1DB954), resolved.accentSeed)
+        // Neutral chrome (header #212121) is a higher trust level than the
+        // favicon: the accent tints from the chrome hue instead of
+        // promoting the saturated favicon green.
+        assertNotEquals(argb(0x1DB954), resolved.accentSeed)
+        assertEquals("CHROME", resolved.accentSource)
+        assertNotNull(resolved.accentSeed)
     }
 
     @Test
@@ -199,13 +205,19 @@ class ThemeColorResolverTest {
             isPrivate = false,
             candidates = listOf(SeedCandidate(argb(0x1DB954), TabThemeSource.FAVICON)),
         )
-        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+        // Favicon-only: confidence is below the accept floor, so the seed
+        // is a capped-chroma tint of the favicon hue, never the raw color.
+        val faviconTint = resolver.snapshotForTab(tabId)!!.accentSeed
+        assertNotNull(faviconTint)
+        assertNotEquals(argb(0x1DB954), faviconTint)
 
         // Load finishes with no further signals: seed must stick.
         resolver.onLoadFinished(tabId, "https://example.org/", success = true, isPrivate = false)
-        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+        assertEquals(faviconTint, resolver.snapshotForTab(tabId)!!.accentSeed)
 
-        // A later neutral DOM probe in the same generation must not clear it.
+        // A later neutral DOM probe is a higher trust level (chrome) than
+        // the favicon, so it corrects the seed to a chrome tint; after
+        // that, same-level neutral/loading events never downgrade it.
         resolver.onDomThemeExtracted(
             tabId,
             isPrivate = false,
@@ -218,7 +230,11 @@ class ThemeColorResolverTest {
                 reason = "eta",
             ),
         )
-        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+        val chromeTinted = resolver.snapshotForTab(tabId)!!
+        assertEquals("CHROME", chromeTinted.accentSource)
+        assertNotEquals(faviconTint, chromeTinted.accentSeed)
+        resolver.onLoadFinished(tabId, "https://example.org/", success = true, isPrivate = false)
+        assertEquals(chromeTinted.accentSeed, resolver.snapshotForTab(tabId)!!.accentSeed)
     }
 
     @Test

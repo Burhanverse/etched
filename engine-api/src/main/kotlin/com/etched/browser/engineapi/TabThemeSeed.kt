@@ -5,8 +5,9 @@ package com.etched.browser.engineapi
 
 /** Where a tab's accent seed came from, highest priority first. */
 enum class TabThemeSource(val priority: Int) {
-    META(3),
-    MANIFEST(2),
+    META(4),
+    MANIFEST(3),
+    CHROME(2),
     FAVICON(1),
 }
 

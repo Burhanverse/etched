@@ -133,6 +133,34 @@ object ThemeSeedScorer {
             hct.tone in MIN_USABLE_TONE..MAX_USABLE_TONE
     }
 
+    /**
+     * Trust level of a seed source. Identity colors (explicit meta/manifest
+     * theme-color) outrank page chrome (header/top-strip/root background),
+     * which outranks the favicon (low trust). A candidate from a lower
+     * level never beats a valid higher-level one, saturated or not.
+     */
+    fun trustLevel(source: TabThemeSource): Int = when (source) {
+        TabThemeSource.META, TabThemeSource.MANIFEST -> 2
+        TabThemeSource.CHROME -> 1
+        TabThemeSource.FAVICON -> 0
+    }
+
+    /** Minimum confidence to accept a raw brand color as the accent seed. */
+    const val MIN_ACCEPT_CONFIDENCE = 0.55f
+
+    fun confidenceFor(source: TabThemeSource): Float = when (source) {
+        TabThemeSource.META -> 0.95f
+        TabThemeSource.MANIFEST -> 0.90f
+        TabThemeSource.CHROME -> 0.80f
+        TabThemeSource.FAVICON -> 0.50f
+    }
+
+    /**
+     * Score within a trust level: area share (candidate weight) and source
+     * position dominate; chroma is only a tiebreaker. This keeps a small
+     * saturated badge/graph/button color from out-scoring the page's own
+     * large, stable chrome color.
+     */
     fun scoreCandidate(candidate: SeedCandidate): Double {
         if (!isBrandLikeSeed(candidate.argb)) return Double.NEGATIVE_INFINITY
         val hct = ColorPerception.toHct(candidate.argb)
@@ -143,19 +171,24 @@ object ThemeSeedScorer {
         } else {
             55.0 - min(20.0, (hct.chroma - targetChroma) * 0.25)
         }
-        val sourceBoost = when (candidate.source) {
+        val positionBoost = when (candidate.source) {
             TabThemeSource.META -> 38.0
-            TabThemeSource.MANIFEST -> 28.0
-            TabThemeSource.FAVICON -> 16.0
+            TabThemeSource.MANIFEST -> 30.0
+            TabThemeSource.CHROME -> 24.0
+            TabThemeSource.FAVICON -> 8.0
         }
         val tonePenalty = if (hct.tone < 16f || hct.tone > 86f) 10.0 else 0.0
-        return (chromaScore + sourceBoost) * candidate.weight.coerceIn(0.4, 2.5) - tonePenalty
+        val areaShare = candidate.weight.coerceIn(0.0, 1.0)
+        return positionBoost + areaShare * 20.0 + chromaScore * 0.15 - tonePenalty
     }
 
     fun pickBestSeed(candidates: List<SeedCandidate>): SeedCandidate? =
         candidates
             .filter { isBrandLikeSeed(it.argb) }
-            .maxByOrNull { scoreCandidate(it) }
+            .maxWithOrNull(
+                compareBy<SeedCandidate> { trustLevel(it.source) }
+                    .thenBy { scoreCandidate(it) },
+            )
 
     /**
      * Hysteresis gate: avoids palette flicker while a page loads or when a
@@ -191,6 +224,22 @@ object ThemeSeedScorer {
         } else {
             hslToRgb(hue, saturation.coerceIn(0.28f, 0.45f), 0.55f)
         }
+    }
+
+    /**
+     * Neutral-tinted seed for pages whose identity/chrome colors are
+     * present but not brand-like (near-black GitHub dark, white pages):
+     * keeps the chrome hue at capped chroma instead of promoting any
+     * saturated content color. Falls back to a muted blue-gray hue when
+     * the chrome color itself is achromatic. Null only for non-opaque
+     * input (no usable color information at all).
+     */
+    fun neutralTintSeedFromChrome(argb: Int): Int? {
+        if (((argb ushr 24) and 0xFF) < 128) return null
+        tintedSeedFromPageColor(argb)?.let { return it }
+        val (hue, saturation) = rgbToHsl(argb)
+        val useHue = if (saturation < 0.02f) 222f else hue
+        return hslToRgb(useHue, saturation.coerceIn(0.06f, 0.18f), 0.55f)
     }
 
     internal fun rgbToHsl(argb: Int): Pair<Float, Float> {
