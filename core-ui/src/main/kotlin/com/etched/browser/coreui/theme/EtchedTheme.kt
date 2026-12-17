@@ -626,7 +626,7 @@ fun EtchedTheme(
 
     val view = LocalView.current
     if (syncSystemBars && !view.isInEditMode) {
-        DisposableEffect(dark, statusBarUseDarkIcons, view) {
+        DisposableEffect(dark, statusBarUseDarkIcons, roles.surface, view) {
             val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>()
                 .firstOrNull()
@@ -636,7 +636,12 @@ fun EtchedTheme(
             val prevLightNav = controller?.isAppearanceLightNavigationBars ?: !dark
             controller?.apply {
                 // isAppearanceLightStatusBars=true asks the system for dark glyphs.
-                isAppearanceLightStatusBars = statusBarUseDarkIcons ?: !dark
+                // When no page color owns the status bar (app screens, sheets,
+                // tab overview), derive glyph appearance from the surface
+                // actually behind the icons — the theme's own surface role —
+                // not from a stale page color or the system dark flag.
+                isAppearanceLightStatusBars = statusBarUseDarkIcons
+                    ?: com.etched.browser.engineapi.StatusBarColorRules.useDarkIcons(roles.surface)
                 isAppearanceLightNavigationBars = !dark
             }
             onDispose {

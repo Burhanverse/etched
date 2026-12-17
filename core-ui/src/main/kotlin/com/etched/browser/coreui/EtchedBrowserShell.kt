@@ -1212,11 +1212,18 @@ fun EtchedBrowserShell(
                     ),
                     label = "statusBarBackdrop",
                 )
+                // One owner, exactly the status-bar height: never shorter than
+                // the real status/cutout insets (that left a mismatched strip).
+                val backdropHeightPx = maxOf(
+                    appliedTopPx.coerceAtLeast(0),
+                    systemInsetsPx.statusTopPx,
+                    systemInsetsPx.cutoutTopPx,
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(with(density) { appliedTopPx.toDp() })
+                        .height(with(density) { backdropHeightPx.toDp() })
                         .background(backdropColor),
                 )
             }

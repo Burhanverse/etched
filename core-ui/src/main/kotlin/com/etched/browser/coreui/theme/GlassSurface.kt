@@ -451,9 +451,11 @@ fun SnapshotBlurBackdrop(
                 update = { view ->
                     view.update(snapshot, if (blurFullScreen) blurPx else 0f)
                 },
+                // The backdrop image fills its container exactly, including the
+                // status-bar region: padding here left a mismatched strip where
+                // a second surface owned the status bar area.
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .graphicsLayer { alpha = backdropAlphaState.value },
             )
         }

@@ -159,6 +159,69 @@ class ThemeColorResolverTest {
     }
 
     @Test
+    fun neutralGitHubLikePageKeepsTintedAccentAfterLoadFinishes() {
+        val cache = HostThemeColorCache(InMemoryHostThemeStorage())
+        val resolver = ThemeColorResolver(cache)
+        val tabId = "tab-github"
+        resolver.onNavigationStarted(tabId, "https://github.com/", isPrivate = false)
+        resolver.onDomThemeExtracted(
+            tabId,
+            isPrivate = false,
+            report = DomThemeReport(
+                url = "https://github.com/",
+                metaThemeColor = argb(0x1F2328),
+                hasMetaThemeTag = true,
+                headerBgColor = argb(0x010409),
+                rootBgColor = argb(0x0D1117),
+                reason = "initial",
+            ),
+        )
+        resolver.onRenderedTopStripSampled(tabId, "https://github.com/", isPrivate = false, argb(0x010409))
+        resolver.onRenderedTopStripSampled(tabId, "https://github.com/", isPrivate = false, argb(0x010409))
+        resolver.onLoadFinished(tabId, "https://github.com/", success = true, isPrivate = false)
+
+        val resolved = resolver.snapshotForTab(tabId)!!
+        // Seam rule: rendered near-black header owns the status bar.
+        assertEquals(argb(0x010409), resolved.statusBarColor)
+        assertEquals("TOP_STRIP_SEAM_OVERRIDE", resolved.statusBarSource)
+        // Accent: neutral site still yields a tinted (non-null) seed after load.
+        assertNotNull(resolved.accentSeed)
+    }
+
+    @Test
+    fun validAccentIsNeverDowngradedByLaterNeutralOrLoadingEvents() {
+        val cache = HostThemeColorCache(InMemoryHostThemeStorage())
+        val resolver = ThemeColorResolver(cache)
+        val tabId = "tab-sticky"
+        resolver.onNavigationStarted(tabId, "https://example.org/", isPrivate = false)
+        resolver.onFaviconCandidates(
+            tabId,
+            isPrivate = false,
+            candidates = listOf(SeedCandidate(argb(0x1DB954), TabThemeSource.FAVICON)),
+        )
+        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+
+        // Load finishes with no further signals: seed must stick.
+        resolver.onLoadFinished(tabId, "https://example.org/", success = true, isPrivate = false)
+        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+
+        // A later neutral DOM probe in the same generation must not clear it.
+        resolver.onDomThemeExtracted(
+            tabId,
+            isPrivate = false,
+            report = DomThemeReport(
+                url = "https://example.org/",
+                metaThemeColor = null,
+                hasMetaThemeTag = false,
+                headerBgColor = argb(0x212121),
+                rootBgColor = argb(0xFFFFFF),
+                reason = "eta",
+            ),
+        )
+        assertEquals(argb(0x1DB954), resolver.snapshotForTab(tabId)!!.accentSeed)
+    }
+
+    @Test
     fun pdfAndAboutPagesClearPreviousColors() {
         val cache = HostThemeColorCache(InMemoryHostThemeStorage())
         val resolver = ThemeColorResolver(cache)

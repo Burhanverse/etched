@@ -913,7 +913,9 @@ class MainActivity : ComponentActivity() {
                 settings.matchActiveTabColors, activeResolved?.accentSeed, effectiveDark,
             ) {
                 val seed = if (settings.matchActiveTabColors) activeResolved?.accentSeed else null
-                if (seed != null && com.etched.browser.engineapi.ThemeSeedScorer.isBrandLikeSeed(seed)) {
+                // The resolver owns seed validity (brand-like or neutral-tinted);
+                // do not re-gate here, that is what snapped accents back to system.
+                if (seed != null) {
                     com.etched.browser.coreui.theme.TabThemePalette.generate(seed, effectiveDark)
                 } else {
                     null

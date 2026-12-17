@@ -176,6 +176,58 @@ object ThemeSeedScorer {
         return if (isLoading) dist >= HYSTERESIS_DISTANCE else dist >= 4.0
     }
 
+    /**
+     * Derives a low-chroma tinted seed from any usable page color so neutral
+     * sites (dark grays, near-blacks) still get a palette tinted by their own
+     * hue instead of falling back to the system accent. Achromatic sources
+     * have no hue to keep and yield a muted blue-gray seed. Returns null only
+     * when the source is not an opaque usable page color at all.
+     */
+    fun tintedSeedFromPageColor(argb: Int): Int? {
+        if (!StatusBarColorRules.isUsablePageColor(argb)) return null
+        val (hue, saturation) = rgbToHsl(argb)
+        return if (saturation < 0.04f) {
+            hslToRgb(222f, 0.10f, 0.55f)
+        } else {
+            hslToRgb(hue, saturation.coerceIn(0.28f, 0.45f), 0.55f)
+        }
+    }
+
+    internal fun rgbToHsl(argb: Int): Pair<Float, Float> {
+        val r = ((argb shr 16) and 0xFF) / 255f
+        val g = ((argb shr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        val lightness = (maxC + minC) / 2f
+        if (maxC == minC) return 0f to 0f
+        val d = maxC - minC
+        val saturation = if (lightness > 0.5f) d / (2f - maxC - minC) else d / (maxC + minC)
+        val hue = when (maxC) {
+            r -> ((g - b) / d + if (g < b) 6f else 0f)
+            g -> (b - r) / d + 2f
+            else -> (r - g) / d + 4f
+        } * 60f
+        return hue to saturation
+    }
+
+    internal fun hslToRgb(hue: Float, saturation: Float, lightness: Float): Int {
+        val h = ((hue % 360f) + 360f) % 360f
+        val c = (1f - abs(2f * lightness - 1f)) * saturation
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = lightness - c / 2f
+        val (rp, gp, bp) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        fun ch(v: Float): Int = ((v + m) * 255f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(rp) shl 16) or (ch(gp) shl 8) or ch(bp)
+    }
+
     /** Clamps any accepted seed into a safe saturation/tone envelope for role palettes. */
     fun normalizeSeedArgb(argb: Int): Int {
         val hct = ColorPerception.toHct(argb)
@@ -196,8 +248,13 @@ object ThemeSeedScorer {
 /** Smart status bar color choice with seam-avoidance and loading flash filtering. */
 object StatusBarColorDecision {
 
-    /** Minimum CIE76 ΔE for a consistent rendered header strip to override explicit theme-color. */
-    const val SEAM_OVERRIDE_DELTA_E = 18.0
+    /**
+     * Minimum CIE76 ΔE for a consistent rendered header strip to override
+     * explicit theme-color. Kept low: dark pairs like GitHub's
+     * meta #1f2328 vs rendered header #010409 differ by ΔE ~12.6 yet show a
+     * plainly visible seam, while sub-threshold differences are invisible.
+     */
+    const val SEAM_OVERRIDE_DELTA_E = 8.0
 
     data class Inputs(
         val metaThemeColor: Int? = null,

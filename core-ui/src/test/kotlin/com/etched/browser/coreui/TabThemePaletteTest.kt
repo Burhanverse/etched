@@ -80,6 +80,35 @@ class TabThemePaletteTest {
     }
 
     @Test
+    fun neutralTintedSeedsGenerateContrastSafePalettes() {
+        val seeds = listOf(
+            "github dark tinted" to com.etched.browser.engineapi.ThemeSeedScorer
+                .tintedSeedFromPageColor(argb(0x1F2328))!!,
+            "achromatic white tinted" to com.etched.browser.engineapi.ThemeSeedScorer
+                .tintedSeedFromPageColor(argb(0xFFFFFF))!!,
+        )
+        for ((name, seed) in seeds) {
+            for (dark in listOf(false, true)) {
+                val p = TabThemePalette.generate(seed, dark)
+                val tag = "$name (${if (dark) "dark" else "light"})"
+                val pairs = listOf(
+                    "onPrimary/primary" to (p.onPrimary to p.primary),
+                    "onPrimaryContainer/primaryContainer" to (p.onPrimaryContainer to p.primaryContainer),
+                    "onSurface/surface" to (p.onSurface to p.surface),
+                    "onSurface/surfaceContainerHigh" to (p.onSurface to p.surfaceContainerHigh),
+                    "onSurfaceVariant/surface" to (p.onSurfaceVariant to p.surface),
+                )
+                for ((pairName, pair) in pairs) {
+                    val ratio = EtchedContrast.contrastRatio(pair.first, pair.second)
+                    assertTrue("$tag $pairName contrast $ratio < 4.5", ratio >= 4.5)
+                }
+                val iconRatio = EtchedContrast.contrastRatio(p.primary, p.surface)
+                assertTrue("$tag primary/surface icon contrast $iconRatio < 3.0", iconRatio >= 3.0)
+            }
+        }
+    }
+
+    @Test
     fun lerpEndpointsAreExact() {
         val a = TabThemePalette.generate(argb(0xFF0000), dark = false)
         val b = TabThemePalette.generate(argb(0x1DB954), dark = false)

@@ -55,6 +55,8 @@ class ThemeColorResolver(
         var hostCachedAccent: Int? = null,
         var activeAccentSeed: Int? = null,
         var activeAccentSource: TabThemeSource? = null,
+        /** Bumped on host-changing navigation; accent stickiness is scoped to it. */
+        var navigationGeneration: Long = 0L,
     )
 
     private val tabs = ConcurrentHashMap<String, TabSignalState>()
@@ -152,6 +154,14 @@ class ThemeColorResolver(
             applyUrlAndHostCacheLocked(state, report.url, resetPageSignals = true)
         } else if (report.url.isNotBlank()) {
             state.url = report.url
+        }
+        // Explicit meta removal invalidates a meta-sourced sticky seed (the
+        // source is gone, not merely silent this cycle).
+        if (!report.hasMetaThemeTag && state.metaHasTag &&
+            state.activeAccentSource == TabThemeSource.META
+        ) {
+            state.activeAccentSeed = null
+            state.activeAccentSource = null
         }
         state.metaHasTag = report.hasMetaThemeTag
         state.metaThemeColor = if (report.hasMetaThemeTag) report.metaThemeColor else null
@@ -252,6 +262,7 @@ class ThemeColorResolver(
         state.host = host
         val special = isSpecialOrInternalPage(newUrl)
         if (resetPageSignals) {
+            state.navigationGeneration++
             state.metaThemeColor = null
             state.metaHasTag = false
             state.manifestThemeColor = null
@@ -371,16 +382,43 @@ class ThemeColorResolver(
             return finalSeed to finalSrc.name
         }
 
-        // If meta was explicitly removed or all active signals are neutral white/gray/black,
-        // clear stale page seed unless host cache applies during active initial load.
-        val cached = if (state.isLoading) state.hostCachedAccent else null
-        return if (cached != null && ThemeSeedScorer.isBrandLikeSeed(cached)) {
-            ThemeSeedScorer.normalizeSeedArgb(cached) to "HOST_CACHE"
-        } else {
-            state.activeAccentSeed = null
-            state.activeAccentSource = null
-            null to "NEUTRAL_FALLBACK"
+        // Sticky per (tab, navigation generation): a null/neutral/loading
+        // event must never downgrade a valid seed already chosen for this
+        // generation (this was the "accent snaps back after load" bug).
+        state.activeAccentSeed?.let { sticky ->
+            return sticky to (state.activeAccentSource?.name ?: "STICKY")
         }
+
+        // No seed yet this generation: a brand-like host-cache seed may
+        // start one (and then sticks, loading or not).
+        val cached = state.hostCachedAccent
+        if (cached != null && ThemeSeedScorer.isBrandLikeSeed(cached)) {
+            val normalized = ThemeSeedScorer.normalizeSeedArgb(cached)
+            state.activeAccentSeed = normalized
+            return normalized to "HOST_CACHE"
+        }
+
+        // Neutral site: tint a palette from the page's own hue at low chroma
+        // instead of falling back to the system accent. System accent is
+        // reserved for pages with truly no color information.
+        val tintSources: List<Pair<Int?, TabThemeSource>> = listOf(
+            state.metaThemeColor to TabThemeSource.META,
+            state.manifestThemeColor to TabThemeSource.MANIFEST,
+            state.domHeaderBg to TabThemeSource.FAVICON,
+            state.renderedTopStrip to TabThemeSource.FAVICON,
+            state.domRootBg to TabThemeSource.FAVICON,
+            cached to TabThemeSource.FAVICON,
+        )
+        for ((color, source) in tintSources) {
+            if (color == null) continue
+            val tinted = ThemeSeedScorer.tintedSeedFromPageColor(color) ?: continue
+            val normalized = ThemeSeedScorer.normalizeSeedArgb(tinted)
+            state.activeAccentSeed = normalized
+            state.activeAccentSource = source
+            return normalized to source.name
+        }
+
+        return null to "NEUTRAL_FALLBACK"
     }
 
     private fun persistStableHostColorsLocked(state: TabSignalState, resolved: ResolvedTabTheme) {

@@ -121,6 +121,37 @@ class ThemeColorModelTest {
     }
 
     @Test
+    fun seamOverrideFiresForNearBlackGitHubDarkPair() {
+        // GitHub dark: meta #1f2328 vs rendered header #010409 (ΔE ~12.6).
+        val out = StatusBarColorDecision.resolve(
+            StatusBarColorDecision.Inputs(
+                metaThemeColor = argb(0x1F2328),
+                renderedTopStrip = argb(0x010409),
+                renderedTopStripStableCount = 2,
+                isLoading = false,
+            ),
+        )
+        assertEquals(argb(0x010409), out.colorArgb)
+        assertEquals("TOP_STRIP_SEAM_OVERRIDE", out.sourceLabel)
+    }
+
+    @Test
+    fun tintedSeedKeepsPageHueAtLowChroma() {
+        val githubMeta = argb(0x1F2328)
+        val tinted = ThemeSeedScorer.tintedSeedFromPageColor(githubMeta)
+        assertNotNull(tinted)
+        val (hue, saturation) = ThemeSeedScorer.rgbToHsl(tinted!!)
+        assertTrue("hue $hue should stay blue-gray", hue in 190f..240f)
+        assertTrue("saturation $saturation should be boosted but low", saturation in 0.25f..0.50f)
+        assertTrue(ThemeSeedScorer.isBrandLikeSeed(tinted))
+
+        // Achromatic sources yield a muted seed, never null when usable.
+        val gray = ThemeSeedScorer.tintedSeedFromPageColor(argb(0xFFFFFF))
+        assertNotNull(gray)
+        assertNull(ThemeSeedScorer.tintedSeedFromPageColor(0x80202124.toInt()))
+    }
+
+    @Test
     fun specialInternalAndPdfPagesAlwaysResetStatusBarColor() {
         val out = StatusBarColorDecision.resolve(
             StatusBarColorDecision.Inputs(

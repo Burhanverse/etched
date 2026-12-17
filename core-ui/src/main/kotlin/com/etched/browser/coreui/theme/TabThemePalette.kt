@@ -23,7 +23,9 @@ object TabThemePalette {
     fun generate(seedArgb: Int, dark: Boolean): EtchedRolePalette {
         val clampedSeed = com.etched.browser.engineapi.ThemeSeedScorer.normalizeSeedArgb(seedArgb)
         val (h, s, _) = rgbToHsl(clampedSeed)
-        val satPrimary = s.coerceIn(0.30f, 0.85f)
+        // Near-gray seeds (neutral sites) stay near-gray: the 0.30 floor would
+        // invent a saturated accent the page never had.
+        val satPrimary = if (s < 0.12f) max(s * 1.5f, 0.10f) else s.coerceIn(0.30f, 0.85f)
         val satSecondary = (satPrimary * 0.35f).coerceIn(0.10f, 0.40f)
         val satTertiary = (satPrimary * 0.65f).coerceIn(0.18f, 0.65f)
         val satNeutral = min(satPrimary * 0.10f, 0.10f)
