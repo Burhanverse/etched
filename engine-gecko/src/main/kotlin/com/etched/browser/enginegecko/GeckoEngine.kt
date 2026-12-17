@@ -177,7 +177,7 @@ class GeckoEngine(
     override val permissionRadarLog: StateFlow<List<PermissionRadarEvent>> = _permissionRadarLog.asStateFlow()
 
     @Volatile
-    private var backgroundAudioEnabled: Boolean = true
+    private var backgroundAudioEnabled: Boolean = false
     private val liveSessions = CopyOnWriteArrayList<GeckoSessionWrapper>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pipPlayRetryDelaysMs = longArrayOf(80L, 220L, 500L, 1_000L, 1_800L)

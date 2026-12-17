@@ -836,52 +836,6 @@ private fun AppearancePage(
                 checked = settings.matchActiveTabColors,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(matchActiveTabColors = it) } },
             )
-            if (settings.matchActiveTabColors) {
-                Spacer(Modifier.height(10.dp))
-                val previewDark = when (settings.themeMode) {
-                    ThemeMode.DARK -> true
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-                }
-                val sample = remember(previewDark) {
-                    com.etched.browser.coreui.theme.TabThemePalette.generate(
-                        com.etched.browser.coreui.theme.TabThemeSampleSeedArgb, previewDark,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(
-                        "Primary" to sample.primary,
-                        "Container" to sample.primaryContainer,
-                        "Tertiary" to sample.tertiary,
-                    ).forEach { (label, argb) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb)),
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        "Sample: a red site like YouTube",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
         }
 
         EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "statusbar_follows_page") {
@@ -896,47 +850,6 @@ private fun AppearancePage(
                 checked = settings.statusBarFollowsPage,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(statusBarFollowsPage = it) } },
             )
-            if (settings.statusBarFollowsPage) {
-                Spacer(Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(22.dp)
-                            .background(Color(com.etched.browser.coreui.theme.StatusBarPreviewPageArgb)),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Text(
-                            "9:41",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 10.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .background(
-                                if (settings.statusBarFollowsPage) {
-                                    Color(com.etched.browser.coreui.theme.StatusBarPreviewPageArgb)
-                                } else {
-                                    scheme.surface
-                                },
-                            ),
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Sample: a dark page like Google",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
         }
 
         EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "glass") {

@@ -78,7 +78,7 @@ class BrowserSettingsStoreTest {
         val nonDefaults = BrowserSettings(
             accentIndex = 4,
             useMaterialYou = false,
-            matchActiveTabColors = true,
+            matchActiveTabColors = false,
             statusBarFollowsPage = false,
             glassEnabled = false,
             glassIntensity = 0.68f,
@@ -131,7 +131,7 @@ class BrowserSettingsStoreTest {
             desktopByDefault = true,
             forceDarkWeb = true,
             textZoomPercent = 130,
-            backgroundAudioEnabled = false,
+            backgroundAudioEnabled = true,
             showDebugOverlay = true,
             onboardingCompleted = true,
             pinnedShortcuts = listOf("https://mozilla.org", "https://example.org"),
@@ -156,5 +156,39 @@ class BrowserSettingsStoreTest {
 
         val reloaded = BrowserSettingsStore(prefs)
         assertEquals(nonDefaults, reloaded.state.value)
+    }
+
+    @Test
+    fun v04DefaultsAndOneTimeUpgradeMigration() {
+        val freshStore = BrowserSettingsStore(FakeSharedPreferences())
+        assertEquals(false, freshStore.state.value.backgroundAudioEnabled)
+        assertEquals(true, freshStore.state.value.matchActiveTabColors)
+        assertEquals(true, freshStore.state.value.statusBarFollowsPage)
+
+        // Legacy install with persisted v0.3 defaults (no defaults_migrated_v4 flag)
+        val legacyPrefs = FakeSharedPreferences().apply {
+            edit()
+                .putBoolean("bg_audio", true)
+                .putBoolean("match_tab_colors", false)
+                .putBoolean("statusbar_follows_page", false)
+                .apply()
+        }
+        val upgraded = BrowserSettingsStore(legacyPrefs)
+        assertEquals(false, upgraded.state.value.backgroundAudioEnabled)
+        assertEquals(true, upgraded.state.value.matchActiveTabColors)
+        assertEquals(true, upgraded.state.value.statusBarFollowsPage)
+
+        // User explicitly toggles them back; subsequent launches preserve user choices.
+        upgraded.update {
+            it.copy(
+                backgroundAudioEnabled = true,
+                matchActiveTabColors = false,
+                statusBarFollowsPage = false,
+            )
+        }
+        val nextLaunch = BrowserSettingsStore(legacyPrefs)
+        assertEquals(true, nextLaunch.state.value.backgroundAudioEnabled)
+        assertEquals(false, nextLaunch.state.value.matchActiveTabColors)
+        assertEquals(false, nextLaunch.state.value.statusBarFollowsPage)
     }
 }

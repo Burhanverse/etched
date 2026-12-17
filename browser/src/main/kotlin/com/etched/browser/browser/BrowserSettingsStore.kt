@@ -52,8 +52,8 @@ enum class ClearTimeRange(val label: String, val windowMs: Long?) {
 data class BrowserSettings(
     val accentIndex: Int = 0,
     val useMaterialYou: Boolean = true,
-    /** Theme the app from the active tab's accent color (off = system accent). */
-    val matchActiveTabColors: Boolean = false,
+    /** Theme the app from the active tab's accent color (on by default). */
+    val matchActiveTabColors: Boolean = true,
     /** Status-bar backdrop follows the active page's top color (on = seamless). */
     val statusBarFollowsPage: Boolean = true,
     val glassEnabled: Boolean = true,
@@ -121,7 +121,7 @@ data class BrowserSettings(
     val desktopByDefault: Boolean = false,
     val forceDarkWeb: Boolean = false,
     val textZoomPercent: Int = 100,
-    val backgroundAudioEnabled: Boolean = true,
+    val backgroundAudioEnabled: Boolean = false,
     val showDebugOverlay: Boolean = false,
     val onboardingCompleted: Boolean = false,
     /** Start page: URLs pinned to the front of Shortcuts (in pin order). */
@@ -148,10 +148,38 @@ class BrowserSettingsStore internal constructor(
     private val _state = MutableStateFlow(readInitial())
     val state: StateFlow<BrowserSettings> = _state.asStateFlow()
 
+    init {
+        migrateDefaultsV04Once()
+    }
+
+    /**
+     * One-time migration for installs upgrading to 0.4.0: older versions persisted
+     * explicit defaults on every update(), so auto-written defaults cannot be
+     * distinguished from user toggles. Migrate once via defaults_migrated_v4.
+     */
+    private fun migrateDefaultsV04Once() {
+        if (prefs.getBoolean(KEY_DEFAULTS_MIGRATED_V4, false)) return
+        val hasLegacyPrefs = prefs.contains("bg_audio") || prefs.contains("match_tab_colors") || prefs.contains("statusbar_follows_page")
+        if (hasLegacyPrefs) {
+            update {
+                it.copy(
+                    backgroundAudioEnabled = false,
+                    matchActiveTabColors = true,
+                    statusBarFollowsPage = true,
+                )
+            }
+        }
+        prefs.edit().putBoolean(KEY_DEFAULTS_MIGRATED_V4, true).apply()
+    }
+
+    private companion object {
+        const val KEY_DEFAULTS_MIGRATED_V4 = "defaults_migrated_v4"
+    }
+
     private fun readInitial(): BrowserSettings = BrowserSettings(
         accentIndex = prefs.getInt("accent_index", 0),
         useMaterialYou = prefs.getBoolean("material_you", true),
-        matchActiveTabColors = prefs.getBoolean("match_tab_colors", false),
+        matchActiveTabColors = prefs.getBoolean("match_tab_colors", true),
         statusBarFollowsPage = prefs.getBoolean("statusbar_follows_page", true),
         glassEnabled = prefs.getBoolean("glass_enabled", true),
         glassIntensity = prefs.getFloat("glass_intensity", 0.78f),
@@ -235,7 +263,7 @@ class BrowserSettingsStore internal constructor(
         desktopByDefault = prefs.getBoolean("desktop_default", false),
         forceDarkWeb = prefs.getBoolean("force_dark_web", false),
         textZoomPercent = prefs.getInt("text_zoom", 100),
-        backgroundAudioEnabled = prefs.getBoolean("bg_audio", true),
+        backgroundAudioEnabled = prefs.getBoolean("bg_audio", false),
         showDebugOverlay = prefs.getBoolean("debug_overlay", false),
         onboardingCompleted = prefs.getBoolean("onboarding_done", false),
         // Newline-joined string keeps pin order (string sets are unordered).
@@ -317,6 +345,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("force_dark_web", next.forceDarkWeb)
             .putInt("text_zoom", next.textZoomPercent)
             .putBoolean("bg_audio", next.backgroundAudioEnabled)
+            .putBoolean(KEY_DEFAULTS_MIGRATED_V4, true)
             .putBoolean("debug_overlay", next.showDebugOverlay)
             .putBoolean("onboarding_done", next.onboardingCompleted)
             .putString("pinned_shortcuts", next.pinnedShortcuts.joinToString("\n"))

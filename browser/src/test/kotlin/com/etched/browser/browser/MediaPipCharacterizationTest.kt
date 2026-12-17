@@ -219,7 +219,7 @@ class MediaPipCharacterizationTest {
         assertTrue(PipPolicy.shouldResumePlaybackOnPipReturn(playbackExpected = true, isActivityStarted = true))
 
         val store = BrowserSettingsStore(memoryPrefs())
-        assertTrue(store.state.value.backgroundAudioEnabled)
+        assertEquals(false, store.state.value.backgroundAudioEnabled)
         assertNull(managerOrNull())
     }
 
