@@ -175,6 +175,96 @@ class GeckoEngine(
         }
     }
 
+    /**
+     * Stock Firefox identity & network hygiene prefs (javap-verified against GV 162):
+     * keeps resistFingerprinting OFF by default and disables speculative link prefetch storms.
+     */
+    private fun applyIdentityPrefs(rt: GeckoRuntime) {
+        runCatching {
+            rt.settings.setFingerprintingProtection(false)
+            rt.settings.setFingerprintingProtectionPrivateBrowsing(false)
+            rt.settings.locales = systemLocaleTags()
+        }
+        com.etched.browser.engineapi.EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS.forEach { (pref, value) ->
+            runCatching {
+                GeckoPreferenceController.setGeckoPref(
+                    pref,
+                    value,
+                    GeckoPreferenceController.PREF_BRANCH_USER,
+                )
+            }
+        }
+    }
+
+    private fun systemLocaleTags(): Array<String> {
+        val locales = appContext.resources.configuration.locales
+        val raw = ArrayList<String>(locales.size().coerceAtLeast(1))
+        for (i in 0 until locales.size()) {
+            locales[i]?.toLanguageTag()?.let { raw += it }
+        }
+        return com.etched.browser.engineapi.EngineIdentityRules
+            .normalizeLocaleTags(raw)
+            .toTypedArray()
+    }
+
+    override fun refreshSystemLocales() {
+        val rt = runtime ?: return
+        runCatching { rt.settings.locales = systemLocaleTags() }
+    }
+
+    @Volatile
+    private var faviconExecutor: org.mozilla.geckoview.GeckoWebExecutor? = null
+
+    override fun fetchFaviconBytes(url: String): ByteArray? {
+        val rt = runtime ?: return null
+        val exec = faviconExecutor ?: org.mozilla.geckoview.GeckoWebExecutor(rt).also {
+            faviconExecutor = it
+        }
+        val future = java.util.concurrent.CompletableFuture<ByteArray?>()
+        mainHandler.post {
+            runCatching {
+                val req = org.mozilla.geckoview.WebRequest.Builder(url)
+                    .method("GET")
+                    .header("Accept", "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5")
+                    .header("User-Agent", GeckoSession.getDefaultUserAgent())
+                    .cacheMode(org.mozilla.geckoview.WebRequest.CACHE_MODE_DEFAULT)
+                    .build()
+                exec.fetch(req, org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE)
+                    .withHandler(mainHandler)
+                    .accept(
+                        { resp ->
+                            if (resp == null || resp.statusCode !in 200..299 || resp.body == null) {
+                                runCatching { resp?.body?.close() }
+                                future.complete(null)
+                                return@accept
+                            }
+                            downloadDrainExecutor.execute {
+                                val bytes = runCatching {
+                                    resp.setReadTimeoutMillis(5_000L)
+                                    resp.body?.use { stream ->
+                                        val buf = ByteArray(8 * 1024)
+                                        val out = java.io.ByteArrayOutputStream()
+                                        var total = 0
+                                        while (true) {
+                                            val n = stream.read(buf)
+                                            if (n < 0) break
+                                            total += n
+                                            if (total > 512 * 1024) return@runCatching null
+                                            out.write(buf, 0, n)
+                                        }
+                                        out.toByteArray()
+                                    }
+                                }.getOrNull()
+                                future.complete(bytes)
+                            }
+                        },
+                        { future.complete(null) },
+                    )
+            }.onFailure { future.complete(null) }
+        }
+        return runCatching { future.get(6L, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+    }
+
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
@@ -498,6 +588,9 @@ class GeckoEngine(
                 TrackingProtectionLevel.STRICT -> ContentBlocking.EtpLevel.STRICT
             }
             rt.settings.contentBlocking.setEnhancedTrackingProtectionLevel(etp)
+            rt.settings.contentBlocking.setQueryParameterStrippingEnabled(
+                level == TrackingProtectionLevel.STRICT,
+            )
             reconcileSessionTrackingProtection()
         }
 
@@ -982,7 +1075,7 @@ class GeckoEngine(
         try {
             val cbSettings = ContentBlocking.Settings.Builder()
                 .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.DEFAULT)
-                .queryParameterStrippingEnabled(true)
+                .queryParameterStrippingEnabled(false)
                 .queryParameterStrippingPrivateBrowsingEnabled(true)
                 .cookiePurging(true)
                 .build()
@@ -991,7 +1084,8 @@ class GeckoEngine(
                 .consoleOutput(isDebug)
                 .remoteDebuggingEnabled(isDebug)
                 .aboutConfigEnabled(false)
-                .globalPrivacyControlEnabled(true)
+                .globalPrivacyControlEnabled(false)
+                .locales(systemLocaleTags())
                 .lowMemoryDetection(true)
                 .extensionsProcessEnabled(true)
                 .extensionsWebAPIEnabled(true)
@@ -1010,6 +1104,7 @@ class GeckoEngine(
             }
             runtime = created
             applyDownloadPrefs()
+            applyIdentityPrefs(created)
             extensionsManager.attachRuntime(created)
             onReady()
             val installedBuiltIns = AtomicBoolean(false)
@@ -1922,6 +2017,9 @@ private class GeckoSessionWrapper(
     private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
     private var isClosed = false
+    private var isPageLoading = false
+    private var lastDispatchedLoadUrl: String? = null
+    private var lastDispatchedLoadAtMs = 0L
 
     @Volatile
     var navigationGeneration: Long = 1L
@@ -2029,6 +2127,7 @@ private class GeckoSessionWrapper(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
+                isPageLoading = true
                 currentScrollY = 0
                 onScrollChangedCallback(tabId, 0, 0)
                 val newHost = UrlParser.displayHost(url).lowercase().removePrefix("www.")
@@ -2043,6 +2142,8 @@ private class GeckoSessionWrapper(
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                isPageLoading = false
+                lastDispatchedLoadUrl = null
                 listener.onStateChanged(tabId) {
                     it.copy(isLoading = false, progress = if (success) 100 else 0)
                 }
@@ -2880,6 +2981,20 @@ private class GeckoSessionWrapper(
     }
 
     override fun load(url: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (com.etched.browser.engineapi.EngineIdentityRules.shouldSkipDuplicateLoad(
+                lastLoadedUrl = lastDispatchedLoadUrl,
+                lastLoadedAtMs = lastDispatchedLoadAtMs,
+                nextUrl = url,
+                nowMs = now,
+                isCurrentlyLoading = isPageLoading,
+            )
+        ) {
+            return
+        }
+        lastDispatchedLoadUrl = url
+        lastDispatchedLoadAtMs = now
+        isPageLoading = true
         lastUrl = url
         session.loadUri(url)
     }
@@ -2890,7 +3005,7 @@ private class GeckoSessionWrapper(
         if (state != null) {
             session.restoreState(state)
         } else {
-            session.loadUri(lastUrl)
+            load(lastUrl)
         }
     }
 
@@ -2898,7 +3013,10 @@ private class GeckoSessionWrapper(
 
     override fun goForward() = session.goForward()
 
-    override fun reload() = session.reload()
+    override fun reload() {
+        lastDispatchedLoadUrl = null
+        session.reload()
+    }
 
     override fun stop() = session.stop()
 

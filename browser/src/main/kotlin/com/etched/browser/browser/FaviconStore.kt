@@ -23,7 +23,11 @@ import java.util.concurrent.ConcurrentHashMap
  * Icons are cached as 64px PNG in cacheDir; a failed host is remembered (empty marker file)
  * for [RETRY_AFTER_MS] so we don't refetch on every frame.
  */
-class FaviconStore(cacheDir: File) {
+class FaviconStore(
+    cacheDir: File,
+    private val canFetch: () -> Boolean = { true },
+    private val fetcher: ((String) -> ByteArray?)? = null,
+) {
     private val dir = File(cacheDir, "favicons").apply { mkdirs() }
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val _icons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
@@ -33,6 +37,7 @@ class FaviconStore(cacheDir: File) {
     fun iconFor(url: String): Bitmap? {
         val host = hostKey(url) ?: return null
         _icons.value[host]?.let { return it }
+        if (!canFetch()) return null
         request(host)
         return null
     }
@@ -59,21 +64,26 @@ class FaviconStore(cacheDir: File) {
     }
 
     private fun download(host: String): Bitmap? {
-        val conn = URL("https://$host/favicon.ico").openConnection() as HttpURLConnection
-        conn.connectTimeout = 5_000
-        conn.readTimeout = 5_000
-        conn.instanceFollowRedirects = true
-        conn.setRequestProperty("Accept", "image/*")
-        return try {
-            if (conn.responseCode !in 200..299) return null
-            val bytes = conn.inputStream.use { it.readBytes() }
-            if (bytes.isEmpty() || bytes.size > 512 * 1024) return null
-            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            if (raw.width < 8 || raw.height < 8) return null
-            if (raw.width == SIZE && raw.height == SIZE) raw else Bitmap.createScaledBitmap(raw, SIZE, SIZE, true)
-        } finally {
-            conn.disconnect()
+        val url = "https://$host/favicon.ico"
+        val bytes = if (fetcher != null) {
+            fetcher.invoke(url) ?: return null
+        } else {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 5_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("Accept", "image/*")
+            try {
+                if (conn.responseCode !in 200..299) return null
+                conn.inputStream.use { it.readBytes() }
+            } finally {
+                conn.disconnect()
+            }
         }
+        if (bytes.isEmpty() || bytes.size > 512 * 1024) return null
+        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        if (raw.width < 8 || raw.height < 8) return null
+        return if (raw.width == SIZE && raw.height == SIZE) raw else Bitmap.createScaledBitmap(raw, SIZE, SIZE, true)
     }
 
     private fun writeCache(file: File, bmp: Bitmap?) {

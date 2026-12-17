@@ -250,6 +250,12 @@ interface BrowserEngine {
     /** Sample a small top strip directly from the rendered web surface (exact ARGB or null if non-uniform/unavailable). */
     suspend fun sampleTopStripColor(topOffsetPx: Int = 0): Int? = null
 
+    /** Fetches raw favicon bytes through the engine's network stack (cookies/HTTP2/TLS/DoH parity). */
+    fun fetchFaviconBytes(url: String): ByteArray? = null
+
+    /** Refresh OS locale list forwarded to the engine for Accept-Language / navigator.languages. */
+    fun refreshSystemLocales() {}
+
     /** True while an inline (blob:/data:) response body is being drained for [tabId]; such sessions must not be evicted. */
     fun hasActiveInlineDrain(tabId: String): Boolean = false
 }

@@ -1,9 +1,43 @@
 let themePort = null;
+let retryAttempt = 0;
+let retryTimer = null;
+let pendingProbe = null;
+const RETRY_DELAYS_MS = [100, 250, 600, 1200, 2500];
+
+function scheduleReconnect() {
+  if (themePort || retryTimer !== null) return;
+  const delay = RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)];
+  retryAttempt += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    connectNative();
+  }, delay);
+}
+
+function sendProbePayload(payload) {
+  pendingProbe = payload;
+  if (!themePort) connectNative();
+  if (!themePort) return;
+  try {
+    themePort.postMessage(payload);
+    pendingProbe = null;
+  } catch (_) {
+    themePort = null;
+    scheduleReconnect();
+  }
+}
 
 function connectNative() {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  if (themePort) return;
   try {
-    themePort = browser.runtime.connectNative("etched_theme");
-    themePort.onMessage.addListener((msg) => {
+    const port = browser.runtime.connectNative("etched_theme");
+    themePort = port;
+    port.onMessage.addListener((msg) => {
+      retryAttempt = 0;
       if (!msg || msg.type !== "probe_now") return;
       browser.tabs.query({ active: true }).then((tabs) => {
         const list = (tabs || []).filter((t) => t.url && /^https?:/.test(t.url));
@@ -17,11 +51,18 @@ function connectNative() {
         }
       }).catch(() => {});
     });
-    themePort.onDisconnect.addListener(() => {
-      themePort = null;
+    port.onDisconnect.addListener(() => {
+      if (themePort === port) {
+        themePort = null;
+        scheduleReconnect();
+      }
     });
+    if (pendingProbe) {
+      sendProbePayload(pendingProbe);
+    }
   } catch (_) {
     themePort = null;
+    scheduleReconnect();
   }
 }
 
@@ -29,22 +70,18 @@ connectNative();
 
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "theme_probe") return;
-  if (!themePort) connectNative();
-  if (!themePort) return;
   const tab = sender && sender.tab ? sender.tab : null;
-  try {
-    themePort.postMessage({
-      type: "theme_probe",
-      url: (tab && tab.url) || msg.url || "",
-      incognito: !!(tab && tab.incognito),
-      tabActive: !!(tab && tab.active),
-      metaColor: msg.metaColor || null,
-      hasMeta: !!msg.hasMeta,
-      headerBgColor: msg.headerBgColor || null,
-      chromaticHeaderColor: msg.chromaticHeaderColor || null,
-      rootBgColor: msg.rootBgColor || null,
-      prefersDark: !!msg.prefersDark,
-      reason: msg.reason || "probe",
-    });
-  } catch (_) {}
+  sendProbePayload({
+    type: "theme_probe",
+    url: (tab && tab.url) || msg.url || "",
+    incognito: !!(tab && tab.incognito),
+    tabActive: !!(tab && tab.active),
+    metaColor: msg.metaColor || null,
+    hasMeta: !!msg.hasMeta,
+    headerBgColor: msg.headerBgColor || null,
+    chromaticHeaderColor: msg.chromaticHeaderColor || null,
+    rootBgColor: msg.rootBgColor || null,
+    prefersDark: !!msg.prefersDark,
+    reason: msg.reason || "probe",
+  });
 });

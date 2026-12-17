@@ -57,6 +57,8 @@ class TabManager(
     private val liveSessions = HashMap<String, EngineTabSession>()
     private val latestStates = HashMap<String, String>()
     private val pendingCloses = LinkedHashMap<String, PendingClose>()
+    private val loadGenerations = HashMap<String, Long>()
+    private val freshTabIds = HashSet<String>()
 
     private val _tabs = MutableStateFlow<List<TabRecord>>(emptyList())
     val tabs: StateFlow<List<TabRecord>> = _tabs.asStateFlow()
@@ -153,6 +155,7 @@ class TabManager(
     fun openNewTab(url: String = defaultNewTabUrl(), isPrivate: Boolean = false): String {
         val parsed = if (url == "about:blank" || url == "about:empty") url else UrlParser.parseOrSearch(url, currentSearchEngine())
         val rec = newRecord(parsed, if (parsed.startsWith("about:")) "New Tab" else UrlParser.displayHost(parsed), isPrivate)
+        freshTabIds.add(rec.id)
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
             rec.id to TabRuntimeState(
@@ -177,11 +180,15 @@ class TabManager(
         onStateChanged(id) { it.copy(url = url) }
         val session = liveSessions[id]
         if (session != null) {
+            loadGenerations[id] = (loadGenerations[id] ?: 0L) + 1L
+            freshTabIds.remove(id)
             engine.attachSession(session)
             session.setActive(true)
             engine.setTabActiveForExtensions(session, true)
             session.load(url)
         } else if (engine.isStarted) {
+            loadGenerations[id] = (loadGenerations[id] ?: 0L) + 1L
+            freshTabIds.add(id)
             selectTab(id)
         }
         schedulePersistTabs()
@@ -420,13 +427,21 @@ class TabManager(
         if (settings.state.value.desktopByDefault) {
             session.setDesktopMode(true)
         }
-        val cached = latestStates[rec.id]
+        val expectedGen = (loadGenerations[rec.id] ?: 0L) + 1L
+        loadGenerations[rec.id] = expectedGen
+        val isFresh = freshTabIds.remove(rec.id)
+        val cached = if (isFresh) null else latestStates[rec.id]
         if (cached != null) {
             session.restoreState(cached)
+        } else if (isFresh || rec.isPrivate) {
+            if (!rec.url.startsWith("about:")) {
+                session.load(rec.url)
+            }
         } else {
             BgExecutors.io.execute {
-                val diskState = if (rec.isPrivate) null else store.readState(rec.id)
+                val diskState = store.readState(rec.id)
                 mainHandler.post {
+                    if (loadGenerations[rec.id] != expectedGen) return@post
                     if (diskState != null) {
                         latestStates[rec.id] = diskState
                         session.restoreState(diskState)

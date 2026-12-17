@@ -567,7 +567,11 @@ class MainActivity : ComponentActivity() {
         }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
-        faviconStore = FaviconStore(cacheDir)
+        faviconStore = FaviconStore(
+            cacheDir = cacheDir,
+            canFetch = { engine.isStarted },
+            fetcher = { url -> engine.fetchFaviconBytes(url) },
+        )
         downloadStore = DownloadStore(filesDir)
         filterRuleStore = FilterRuleStore(applicationContext, filesDir)
         filterRuleStore.loadAsync { compiled ->
@@ -1684,6 +1688,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         themeRefreshTick++
+        engine.refreshSystemLocales()
         backdropLifecycle.onConfigurationOrThemeChanged()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         pillGlassController.invalidate()
