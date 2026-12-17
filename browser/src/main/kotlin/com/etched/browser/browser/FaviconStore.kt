@@ -27,6 +27,7 @@ class FaviconStore(
     cacheDir: File,
     private val canFetch: () -> Boolean = { true },
     private val fetcher: ((String) -> ByteArray?)? = null,
+    private val userAgentProvider: () -> String? = { null },
 ) {
     private val dir = File(cacheDir, "favicons").apply { mkdirs() }
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
@@ -68,11 +69,17 @@ class FaviconStore(
         val bytes = if (fetcher != null) {
             fetcher.invoke(url) ?: return null
         } else {
+            // Fallback transport presents the live stock Firefox UA (see
+            // UserAgentPolicy) and fails closed without one.
+            val userAgent = userAgentProvider()
+                ?.takeIf { com.etched.browser.engineapi.UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
+                ?: return null
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 5_000
             conn.readTimeout = 5_000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("Accept", "image/*")
+            conn.setRequestProperty("User-Agent", userAgent)
             try {
                 if (conn.responseCode !in 200..299) return null
                 conn.inputStream.use { it.readBytes() }

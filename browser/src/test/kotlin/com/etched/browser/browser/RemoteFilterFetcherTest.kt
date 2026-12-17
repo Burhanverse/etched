@@ -37,6 +37,19 @@ class RemoteFilterFetcherTest {
     }
 
     @Test
+    fun fetchFailsClosedWithoutAGenuineUserAgent() {
+        // No provider, and a spoofed provider value, must both fail before
+        // any request is sent (no platform/branded identity ever leaves).
+        val noProvider = RemoteFilterFetcher.fetch("https://example.com/hosts.txt")
+        assertTrue(noProvider.isFailure)
+        assertEquals("User agent unavailable", noProvider.exceptionOrNull()?.message)
+
+        val spoofed = RemoteFilterFetcher.fetch("https://example.com/hosts.txt") { "EtchedBrowser-Shield/1.0" }
+        assertTrue(spoofed.isFailure)
+        assertEquals("User agent unavailable", spoofed.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun infersReadableListName() {
         assertEquals(
             "StevenBlack/hosts",

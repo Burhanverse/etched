@@ -11,6 +11,7 @@ import com.etched.browser.engineapi.SuggestionPrivacy
 import com.etched.browser.engineapi.SuggestionRequestGate
 import com.etched.browser.engineapi.SuggestionSettings
 import com.etched.browser.engineapi.SuggestionTransport
+import com.etched.browser.engineapi.UserAgentPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -105,8 +106,13 @@ object SuggestionParsers {
 /**
  * Minimal HTTP fallback transport used only when no Gecko-backed transport is
  * available: HTTPS only, no redirects, no cookies, no referer, no auth headers.
+ * Presents the live stock Firefox UA from [userAgentProvider] (see
+ * UserAgentPolicy) and fails closed when none is available, instead of
+ * sending a platform identity.
  */
-object HttpSuggestionTransport : SuggestionTransport {
+class HttpSuggestionTransport(
+    private val userAgentProvider: () -> String? = { null },
+) : SuggestionTransport {
     override suspend fun fetchAnonymous(
         url: String,
         acceptLanguage: String?,
@@ -116,7 +122,11 @@ object HttpSuggestionTransport : SuggestionTransport {
         runCatching {
             val uri = URI(url)
             if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@runCatching null
+            val userAgent = userAgentProvider()
+                ?.takeIf { UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
+                ?: return@runCatching null
             val conn = uri.toURL().openConnection() as HttpURLConnection
+            conn.setRequestProperty("User-Agent", userAgent)
             try {
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = timeoutMs.toInt().coerceIn(100, 5_000)

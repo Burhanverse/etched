@@ -21,6 +21,7 @@ import java.util.UUID
 class FilterRuleStore(
     private val context: Context,
     filesDir: File,
+    private val userAgentProvider: () -> String? = { null },
 ) {
     private val file = File(filesDir, "filters.json")
     private val remoteDir = File(filesDir, "remote_filters")
@@ -82,7 +83,7 @@ class FilterRuleStore(
 
         BgExecutors.io.execute {
             try {
-                val downloaded = RemoteFilterFetcher.fetch(normalized).getOrElse { err ->
+                val downloaded = RemoteFilterFetcher.fetch(normalized, userAgentProvider).getOrElse { err ->
                     onDone(Result.failure(err), null)
                     return@execute
                 }
@@ -193,7 +194,7 @@ class FilterRuleStore(
     }
 
     private fun refreshSingleOnIo(existing: RemoteFilterList): Result<RemoteFilterList> {
-        val fetchResult = RemoteFilterFetcher.fetch(existing.url)
+        val fetchResult = RemoteFilterFetcher.fetch(existing.url, userAgentProvider)
         return fetchResult.fold(
             onSuccess = { body ->
                 val count = FilterEngine.countRules(body)

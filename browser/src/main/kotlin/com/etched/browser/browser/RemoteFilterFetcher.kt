@@ -3,6 +3,7 @@
 
 package com.etched.browser.browser
 
+import com.etched.browser.engineapi.UserAgentPolicy
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -89,11 +90,19 @@ object RemoteFilterFetcher {
         return if (!last.isNullOrBlank()) last else host.ifBlank { "Remote List" }
     }
 
-    fun fetch(rawUrl: String): Result<String> {
+    /**
+     * [userAgentProvider] supplies the live stock Firefox UA (see
+     * UserAgentPolicy) so filter-list requests present the same identity as
+     * page loads. The fetch fails closed when no genuine UA is available
+     * instead of sending a platform or branded identity.
+     */
+    fun fetch(rawUrl: String, userAgentProvider: () -> String? = { null }): Result<String> {
         var currentUrl = normalizeRemoteUrl(rawUrl)
         if (!isValidHttpsUrl(currentUrl)) {
             return Result.failure(IllegalArgumentException("Only valid public HTTPS URLs are supported"))
         }
+        val userAgent = userAgentProvider()?.takeIf { UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
+            ?: return Result.failure(IllegalStateException("User agent unavailable"))
 
         var redirects = 0
         while (true) {
@@ -107,7 +116,7 @@ object RemoteFilterFetcher {
                 conn.connectTimeout = CONNECT_TIMEOUT_MS
                 conn.readTimeout = READ_TIMEOUT_MS
                 conn.setRequestProperty("Accept", "text/plain, */*")
-                conn.setRequestProperty("User-Agent", "EtchedBrowser-Shield/1.0")
+                conn.setRequestProperty("User-Agent", userAgent)
 
                 val code = conn.responseCode
                 if (code in 300..399) {

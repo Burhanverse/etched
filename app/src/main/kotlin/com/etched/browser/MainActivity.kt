@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureSuggestionProvider(): RemoteSuggestionProvider =
         suggestionProvider ?: RemoteSuggestionProvider(
-            engine.suggestionTransport ?: HttpSuggestionTransport,
+            engine.suggestionTransport ?: HttpSuggestionTransport { engine.currentUserAgent() },
         ).also { suggestionProvider = it }
 
     private fun refreshShortcuts() {
@@ -571,9 +571,14 @@ class MainActivity : ComponentActivity() {
             cacheDir = cacheDir,
             canFetch = { engine.isStarted },
             fetcher = { url -> engine.fetchFaviconBytes(url) },
+            userAgentProvider = { engine.currentUserAgent() },
         )
         downloadStore = DownloadStore(filesDir)
-        filterRuleStore = FilterRuleStore(applicationContext, filesDir)
+        filterRuleStore = FilterRuleStore(
+            applicationContext,
+            filesDir,
+            userAgentProvider = { engine.currentUserAgent() },
+        )
         filterRuleStore.loadAsync { compiled ->
             engine.settings.updateFilterRules(
                 compiled.blockedDomains,
