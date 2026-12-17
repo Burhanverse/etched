@@ -19,7 +19,7 @@ object OverlayRegistry {
         RegisteredOverlay("etched_dialog", "EtchedDialog", "Dialog", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_sheet", "EtchedSheet", "Sheet", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_anchored_menu", "EtchedAnchoredMenu", "Menu", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
-        RegisteredOverlay("etched_snackbar", "EtchedSnackbar", "Snackbar", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
+        RegisteredOverlay("etched_glass_toast", "GlassToast", "Toast", "EtchedOverlayKit", "overlays/GlassToast.kt"),
         RegisteredOverlay("etched_tooltip", "EtchedTooltip", "Tooltip", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_choice_sheet", "EtchedChoiceSheet", "ChoiceSheet", "EtchedOverlayKit", "overlays/EtchedOverlayKit.kt"),
         RegisteredOverlay("etched_picker_sheet", "EtchedPickerSheet", "ChoiceSheet", "EtchedPageKit", "components/EtchedPageKit.kt"),

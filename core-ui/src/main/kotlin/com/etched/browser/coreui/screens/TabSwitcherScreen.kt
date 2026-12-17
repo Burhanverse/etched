@@ -247,35 +247,6 @@ fun TabSwitcherScreen(
                     }
                 }
 
-            if (undoTab != null) {
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    glassIntensity = glassIntensity,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Closed ${undoTab.title}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = onUndoClose) {
-                            Text("Undo", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     showRecentlyClosed -> {

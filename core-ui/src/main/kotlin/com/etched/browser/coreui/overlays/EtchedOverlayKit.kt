@@ -112,6 +112,7 @@ fun EtchedOverlayHost(
     hasActiveOverlay: Boolean,
     backdrop: OverlayBackdropContext,
     modifier: Modifier = Modifier,
+    toast: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
     overlays: @Composable BoxScope.() -> Unit,
 ) {
@@ -127,6 +128,7 @@ fun EtchedOverlayHost(
                 content = content,
             )
             overlays()
+            toast()
         }
     }
 }
@@ -608,61 +610,6 @@ fun EtchedAnchoredMenu(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun EtchedSnackbar(
-    message: String,
-    actionLabel: String? = null,
-    isError: Boolean = false,
-    onAction: (() -> Unit)? = null,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val backdrop = LocalOverlayBackdrop.current
-
-    LaunchedEffect(message) {
-        kotlinx.coroutines.delay(5000L)
-        onDismiss()
-    }
-
-    GlassSurface(
-        hazeState = backdrop.hazeState,
-        hasHazeSource = backdrop.hasHazeSource,
-        backdropSnapshot = backdrop.snapshot,
-        backdropState = backdrop.backdropState,
-        isCroppedBackdrop = true,
-        glassEnabled = backdrop.glassEnabled,
-        glassIntensity = backdrop.glassIntensity,
-        shape = RoundedCornerShape(20.dp),
-        elevated = true,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isError) scheme.error else scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (!actionLabel.isNullOrBlank() && onAction != null) {
-                TextButton(
-                    onClick = onAction,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(actionLabel, fontWeight = FontWeight.Bold)
                 }
             }
         }

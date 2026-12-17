@@ -96,7 +96,9 @@ class DownloadManager(
     private val serviceController: DownloadServiceController,
     private val networkProvider: () -> NetworkState = { NetworkState() },
     private val onExtensionInstall: (String) -> Unit = {},
+    private val onDownloadStarted: (DownloadItem) -> Unit = {},
     private val onDownloadCompleted: (DownloadItem) -> Unit = {},
+    private val onDownloadFailed: (DownloadItem) -> Unit = {},
     private val onAlreadyDownloading: (String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -598,6 +600,7 @@ class DownloadManager(
         // Stash the drained temp against the new id for runTransfer.
         request.drainedTempPath?.let { drainedPaths[item.id] = it }
         launchTransfer(item.id)
+        onDownloadStarted(item)
     }
 
     private val drainedPaths = ConcurrentHashMap<String, String>()
@@ -1131,6 +1134,7 @@ class DownloadManager(
         update(failed)
         checkpoint(failed)
         updateService()
+        onDownloadFailed(failed)
     }
 
     private fun cleanupPartial(item: DownloadItem, deletePart: Boolean = false) {

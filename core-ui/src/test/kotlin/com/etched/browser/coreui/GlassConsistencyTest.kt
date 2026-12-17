@@ -78,7 +78,7 @@ class GlassConsistencyTest {
     @Test
     fun `no platform dialog popup toast or dropdown outside the glass kit`() {
         val pattern = Regex(
-            """\b(AlertDialog|MaterialAlertDialogBuilder|DialogFragment|BottomSheetDialog|BottomSheetDialogFragment|PopupMenu|PopupWindow|ListPopupWindow|DropdownMenu|DropdownMenuItem|Spinner|Toast|DatePickerDialog|TimePickerDialog|ProgressDialog|ModalBottomSheet|registerForContextMenu)\b|Snackbar\.make|\btooltipText\b|\bTooltipCompat\b""",
+            """\b(AlertDialog|MaterialAlertDialogBuilder|DialogFragment|BottomSheetDialog|BottomSheetDialogFragment|PopupMenu|PopupWindow|ListPopupWindow|DropdownMenu|DropdownMenuItem|Spinner|Toast|EtchedSnackbar|DatePickerDialog|TimePickerDialog|ProgressDialog|ModalBottomSheet|registerForContextMenu)\b|Snackbar\.make|\btooltipText\b|\bTooltipCompat\b""",
         )
         scan(pattern, "[GLASS-BANNED-API]") { rel -> !rel.contains("/overlays/") }
     }
@@ -159,7 +159,7 @@ class GlassConsistencyTest {
         val ids = OverlayRegistry.ALL.map { it.id }
         org.junit.Assert.assertEquals("registry ids must be unique", ids.size, ids.distinct().size)
         val requiredKitIds = setOf(
-            "etched_dialog", "etched_sheet", "etched_anchored_menu", "etched_snackbar",
+            "etched_dialog", "etched_sheet", "etched_anchored_menu", "etched_glass_toast",
             "etched_tooltip", "etched_choice_sheet", "web_prompt_overlay",
         )
         org.junit.Assert.assertTrue(

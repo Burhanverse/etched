@@ -216,12 +216,20 @@ class MainActivity : ComponentActivity() {
     /** Adds a shortcut unless private/invalid/duplicate. Runs on the IO executor. */
     private fun addShortcut(title: String, rawUrl: String, isPrivate: Boolean) {
         if (isPrivate) {
-            runOnUiThread { snackbarMessage = "Shortcuts aren't available in private tabs" }
+            runOnUiThread {
+                toastController.show("Shortcuts aren't available in private tabs")
+            }
             return
         }
         val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(rawUrl)
         if (normalized == null) {
-            runOnUiThread { snackbarMessage = "Invalid shortcut URL" }
+            runOnUiThread {
+                toastController.show(
+                    message = "Invalid shortcut URL",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            }
             return
         }
         val record = com.etched.browser.engineapi.ShortcutRecord.create(
@@ -231,9 +239,21 @@ class MainActivity : ComponentActivity() {
         )
         BgExecutors.io.execute {
             val added = placesDb.addShortcut(record)
-            if (added) refreshShortcuts()
-            runOnUiThread {
-                snackbarMessage = if (added) "Added to shortcuts" else "Already in shortcuts"
+            if (added) {
+                refreshShortcuts()
+                runOnUiThread {
+                    toastController.show(
+                        message = "Shortcut added",
+                        actionLabel = "Undo",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                        onAction = {
+                            BgExecutors.io.execute {
+                                placesDb.removeShortcut(record.id)
+                                refreshShortcuts()
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -242,7 +262,19 @@ class MainActivity : ComponentActivity() {
         BgExecutors.io.execute {
             placesDb.removeShortcut(record.id)
             refreshShortcuts()
-            runOnUiThread { removedShortcutState = record }
+            runOnUiThread {
+                toastController.show(
+                    message = "Shortcut removed",
+                    actionLabel = "Undo",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                    onAction = {
+                        BgExecutors.io.execute {
+                            placesDb.restoreShortcut(record)
+                            refreshShortcuts()
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -268,21 +300,21 @@ class MainActivity : ComponentActivity() {
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
     private var shortcutsState by mutableStateOf<List<com.etched.browser.engineapi.ShortcutRecord>>(emptyList())
-    private var removedShortcutState by mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null)
     private var downloadsState by mutableStateOf<List<DownloadItem>>(emptyList())
     private var legacyDownloadItems: List<DownloadItem> = emptyList()
     private var downloadManagerInstance: DownloadManager? = null
     private var downloadNetworkMonitor: DownloadNetworkMonitor? = null
     private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
     private var duplicateDownloadPrompt by mutableStateOf<DuplicatePrompt?>(null)
-    private var downloadCompleteItem by mutableStateOf<DownloadItem?>(null)
+    private var openDownloadsNonce by mutableIntStateOf(0)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
     private var inAppPipActive by mutableStateOf(false)
     private val inAppPipState = MutableStateFlow(false)
     private var videoOnlyPresentation by mutableStateOf(false)
     private var pipRestorationCoverActive by mutableStateOf(false)
-    private var snackbarMessage by mutableStateOf<String?>(null)
+    private val toastController = com.etched.browser.coreui.overlays.GlassToastController()
+    private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
     private var notifPermissionRequested = false
     private val mediaScope = MainScope()
     private val mediaCommandGateway = MediaCommandGateway()
@@ -328,7 +360,13 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(html.toByteArray()) }
             }.isSuccess
             runOnUiThread {
-                snackbarMessage = if (ok) "Bookmarks exported" else "Export failed"
+                if (!ok) {
+                    toastController.show(
+                        message = "Export failed",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                        isError = true,
+                    )
+                }
             }
         }
     }
@@ -342,8 +380,13 @@ class MainActivity : ComponentActivity() {
             val updated = placesDb.listBookmarks()
             runOnUiThread {
                 bookmarksState = updated
-                val msg = if (added == null) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
-                snackbarMessage = msg
+                val failed = added == null
+                val msg = if (failed) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
+                toastController.show(
+                    message = msg,
+                    kind = if (failed) com.etched.browser.coreui.overlays.GlassToastKind.ERROR else com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                    isError = failed,
+                )
             }
         }
     }
@@ -1042,20 +1085,8 @@ class MainActivity : ComponentActivity() {
                 onSetDefaultSearchEngine = { engine ->
                     settingsStore.update { it.copy(searchEngineId = engine.id) }
                     applyEngineSettings()
-                    snackbarMessage = "Default search engine: ${engine.name}"
                 },
                 shortcuts = shortcutsState,
-                removedShortcut = removedShortcutState,
-                onUndoRemoveShortcut = {
-                    removedShortcutState?.let { record ->
-                        BgExecutors.io.execute {
-                            placesDb.restoreShortcut(record)
-                            refreshShortcuts()
-                        }
-                    }
-                    removedShortcutState = null
-                },
-                onDismissRemovedShortcut = { removedShortcutState = null },
                 onToggleShortcutForCurrent = { title, url ->
                     BgExecutors.io.execute {
                         val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
@@ -1075,7 +1106,11 @@ class MainActivity : ComponentActivity() {
                 onEditShortcut = { id, title, url, color ->
                     val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
                     if (normalized == null) {
-                        snackbarMessage = "Invalid shortcut URL"
+                        toastController.show(
+                            message = "Invalid shortcut URL",
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                            isError = true,
+                        )
                     } else {
                         BgExecutors.io.execute {
                             placesDb.updateShortcut(id, title, normalized, color)
@@ -1101,7 +1136,7 @@ class MainActivity : ComponentActivity() {
                     recordDiag("back:$decision finishing=$isFinishing")
                     android.util.Log.i("EtchedBack", "decision=$decision")
                 },
-                onShowSnackbar = { snackbarMessage = it },
+                toastController = toastController,
                 onClearSearchHistory = {
                     BgExecutors.io.execute {
                         placesDb.clearSearchHistory()
@@ -1131,7 +1166,6 @@ class MainActivity : ComponentActivity() {
                 onCopyLink = {
                     val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
-                    snackbarMessage = "Link copied"
                 },
                 onShare = {
                     val send = Intent(Intent.ACTION_SEND).apply {
@@ -1165,9 +1199,26 @@ class MainActivity : ComponentActivity() {
                 },
                 onDeleteHistory = { url ->
                     BgExecutors.io.execute {
+                        val deleted = placesDb.getHistoryEntry(url)
                         placesDb.deleteHistory(url)
                         val updated = placesDb.listHistory(50)
-                        runOnUiThread { historyState = updated }
+                        runOnUiThread {
+                            historyState = updated
+                            if (deleted != null) {
+                                toastController.show(
+                                    message = "History item removed",
+                                    actionLabel = "Undo",
+                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                                    onAction = {
+                                        BgExecutors.io.execute {
+                                            placesDb.restoreHistory(deleted)
+                                            val restored = placesDb.listHistory(50)
+                                            runOnUiThread { historyState = restored }
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
                 onOpenSystemDownloads = {
@@ -1175,7 +1226,7 @@ class MainActivity : ComponentActivity() {
                 },
                 pendingDownloadConfirm = pendingDownloadConfirm,
                 duplicateDownloadPrompt = duplicateDownloadPrompt,
-                downloadCompleteItem = downloadCompleteItem,
+                openDownloadsNonce = openDownloadsNonce,
                 onConfirmPendingDownload = { name ->
                     downloadManagerInstance?.confirmPending(name)
                 },
@@ -1200,7 +1251,6 @@ class MainActivity : ComponentActivity() {
                     downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL)
                 },
                 onOpenCompletedDownload = { item -> openDownloadItem(item) },
-                onDismissDownloadComplete = { downloadCompleteItem = null },
                 onDownloadLink = { url ->
                     val current = tabManager.currentState()
                     activeLinkPeek = null
@@ -1338,8 +1388,6 @@ class MainActivity : ComponentActivity() {
                     engine.clearPopupView()
                     engine.extensions.dismissPopup()
                 },
-                snackbarMessage = snackbarMessage,
-                onDismissSnackbar = { snackbarMessage = null },
                 activeWebPrompt = activeWebPrompt,
                 onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
                 popupContentSlot = {
@@ -1398,11 +1446,59 @@ class MainActivity : ComponentActivity() {
             onExtensionInstall = { url ->
                 runOnUiThread { engine.extensions.installFromUrl(url) { } }
             },
+            onDownloadStarted = { item ->
+                runOnUiThread {
+                    val p = downloadToastCoalescer.onStarted(item)
+                    toastController.show(
+                        message = p.message,
+                        actionLabel = p.actionLabel,
+                        kind = p.kind,
+                        leadingDownloadIcon = true,
+                        onAction = { openDownloadsNonce++ },
+                    )
+                }
+            },
             onDownloadCompleted = { item ->
-                runOnUiThread { downloadCompleteItem = item }
+                runOnUiThread {
+                    val activeComplete = toastController.current?.kind ==
+                        com.etched.browser.coreui.overlays.GlassToastKind.DOWNLOAD_COMPLETE
+                    val p = downloadToastCoalescer.onCompleted(item, activeComplete)
+                    toastController.show(
+                        message = p.message,
+                        actionLabel = p.actionLabel,
+                        kind = p.kind,
+                        leadingDownloadIcon = true,
+                        onAction = {
+                            val openItem = p.openSingleItem
+                            if (openItem != null) openDownloadItem(openItem)
+                            else openDownloadsNonce++
+                        },
+                    )
+                }
+            },
+            onDownloadFailed = { item ->
+                runOnUiThread {
+                    val p = downloadToastCoalescer.onFailed(item)
+                    toastController.show(
+                        message = p.message,
+                        actionLabel = p.actionLabel,
+                        kind = p.kind,
+                        isError = true,
+                        leadingDownloadIcon = true,
+                        onAction = { p.retryItemId?.let { downloadManagerInstance?.requeue(it) } },
+                    )
+                }
             },
             onAlreadyDownloading = { name ->
-                runOnUiThread { snackbarMessage = "Already downloading $name" }
+                runOnUiThread {
+                    val isPriv = tabManager.currentState()?.isPrivate == true
+                    val msg = if (isPriv) {
+                        "Already downloading"
+                    } else {
+                        "Already downloading ${com.etched.browser.coreui.overlays.DownloadToastCoalescer.ellipsizeMiddle(name, 24)}"
+                    }
+                    toastController.show(msg)
+                }
             },
         )
         downloadManagerInstance = manager
@@ -1724,6 +1820,11 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_PIP_NEXT = "com.etched.browser.pip.NEXT"
     }
 
+    override fun onStart() {
+        super.onStart()
+        toastController.setForeground(true)
+    }
+
     override fun onResume() {
         super.onResume()
         ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
@@ -1753,6 +1854,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        toastController.setForeground(false)
+        downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         if (backdropSourceCreated) backdropSource.clear()
         captureCurrentThumbnail()

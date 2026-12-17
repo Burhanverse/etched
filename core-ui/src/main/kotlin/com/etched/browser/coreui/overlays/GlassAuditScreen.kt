@@ -44,7 +44,7 @@ private enum class AuditOverlayDemo {
     SHEET,
     STACKED_DIALOG_ON_SHEET,
     ANCHORED_MENU,
-    SNACKBAR,
+    TOAST,
     TOOLTIP,
     CHOICE_SHEET,
     WEB_ALERT,
@@ -132,10 +132,10 @@ fun GlassAuditScreen(
                         )
                         EtchedRow(
                             icon = SolarIcons.UNDO,
-                            title = "EtchedSnackbar",
-                            summary = "Frosted snackbar with action",
+                            title = "GlassToast",
+                            summary = "Single-slot pill toast with action",
                             showChevron = true,
-                            onClick = { activeDemo = AuditOverlayDemo.SNACKBAR },
+                            onClick = { activeDemo = AuditOverlayDemo.TOAST },
                         )
                         EtchedRow(
                             icon = SolarIcons.INFO,
@@ -235,17 +235,20 @@ fun GlassAuditScreen(
                         ),
                         onDismiss = { activeDemo = AuditOverlayDemo.NONE },
                     )
-                    AuditOverlayDemo.SNACKBAR -> Box(
+                    AuditOverlayDemo.TOAST -> Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding()
                             .padding(16.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
-                        EtchedSnackbar(
-                            message = "Frosted snackbar preview",
-                            actionLabel = "Undo",
-                            onAction = { activeDemo = AuditOverlayDemo.NONE },
+                        GlassToast(
+                            spec = GlassToastMessage(
+                                id = 1L,
+                                message = "Glass toast preview",
+                                actionLabel = "Undo",
+                                onAction = { activeDemo = AuditOverlayDemo.NONE },
+                            ),
                             onDismiss = { activeDemo = AuditOverlayDemo.NONE },
                         )
                     }

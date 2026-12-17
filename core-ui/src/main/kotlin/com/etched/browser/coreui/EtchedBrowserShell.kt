@@ -123,7 +123,9 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.EtchedOverlayHost
 import com.etched.browser.coreui.overlays.EtchedSheet
-import com.etched.browser.coreui.overlays.EtchedSnackbar
+import com.etched.browser.coreui.overlays.GlassToastController
+import com.etched.browser.coreui.overlays.GlassToastHost
+import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.overlays.OverlayBackdropContext
 import com.etched.browser.coreui.overlays.WebPromptOverlay
 import com.etched.browser.coreui.theme.EtchedMotion
@@ -256,14 +258,13 @@ fun EtchedBrowserShell(
     onOpenSystemDownloads: () -> Unit = {},
     pendingDownloadConfirm: ExternalDownloadRequest? = null,
     duplicateDownloadPrompt: DuplicatePrompt? = null,
-    downloadCompleteItem: DownloadItem? = null,
     onConfirmPendingDownload: (String) -> Unit = {},
     onDismissPendingDownload: () -> Unit = {},
     onDuplicateOpenExisting: () -> Unit = {},
     onDuplicateDownloadAgain: () -> Unit = {},
     onDuplicateCancel: () -> Unit = {},
     onOpenCompletedDownload: (DownloadItem) -> Unit = {},
-    onDismissDownloadComplete: () -> Unit = {},
+    openDownloadsNonce: Int = 0,
     onDownloadLink: (String) -> Unit = {},
     onPauseDownload: (String) -> Unit = {},
     onResumeDownload: (String) -> Unit = {},
@@ -286,9 +287,6 @@ fun EtchedBrowserShell(
     /** Persists an engine as default from the omnibox chip switcher. */
     onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
     shortcuts: List<com.etched.browser.engineapi.ShortcutRecord> = emptyList(),
-    removedShortcut: com.etched.browser.engineapi.ShortcutRecord? = null,
-    onUndoRemoveShortcut: () -> Unit = {},
-    onDismissRemovedShortcut: () -> Unit = {},
     onToggleShortcutForCurrent: (String, String) -> Unit = { _, _ -> },
     onAddShortcut: (String, String) -> Unit = { _, _ -> },
     onEditShortcut: (String, String, String, Int?) -> Unit = { _, _, _, _ -> },
@@ -300,7 +298,7 @@ fun EtchedBrowserShell(
     onMoveTaskToBack: () -> Unit = {},
     onFinishActivity: () -> Unit = {},
     onBackDecision: (String) -> Unit = {},
-    onShowSnackbar: (String) -> Unit = {},
+    toastController: GlassToastController = remember { GlassToastController() },
     /** Exact active-page top color for the status-bar backdrop; null = app surface. */
     pageStatusBarColor: Int? = null,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
@@ -339,8 +337,6 @@ fun EtchedBrowserShell(
     onOpenSystemCast: () -> Unit = {},
     onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
-    snackbarMessage: String? = null,
-    onDismissSnackbar: () -> Unit = {},
     activeWebPrompt: WebPromptRequest? = null,
     onCompleteWebPrompt: (String, WebPromptOutcome) -> Unit = { _, _ -> },
     engineContentSlot: @Composable () -> Unit,
@@ -351,6 +347,7 @@ fun EtchedBrowserShell(
         )
     }
     var switcherInitialArchive by remember { mutableStateOf(false) }
+    var menuInitialDownloads by remember { mutableStateOf(false) }
     var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
     var initialExtensionDetailId by remember { mutableStateOf<String?>(null) }
     var showCastSheet by remember { mutableStateOf(false) }
@@ -714,7 +711,7 @@ fun EtchedBrowserShell(
                         onBackDecision("move-task-to-back")
                         if (settings.exitOnBackAtHomepage && !busy) {
                             lastExitBackMs = now
-                            onShowSnackbar("Press back again to exit")
+                            toastController.show("Press back again to exit")
                         }
                         onMoveTaskToBack()
                     }
@@ -735,6 +732,70 @@ fun EtchedBrowserShell(
             onBrowserChromeOwnsImeChanged(chromeOwnsIme)
         }
 
+        LaunchedEffect(openDownloadsNonce) {
+            if (openDownloadsNonce > 0) {
+                menuInitialDownloads = true
+                onCaptureOverlaySnapshot()
+                overlay = EtchedOverlay.MENU
+            }
+        }
+        LaunchedEffect(extensionInstallEvent) {
+            when (extensionInstallEvent) {
+                is ExtensionInstallEvent.Failed -> {
+                    toastController.show(
+                        message = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
+                        kind = GlassToastKind.ERROR,
+                        isError = true,
+                        onDismiss = onDismissExtensionEvent,
+                    )
+                }
+                is ExtensionInstallEvent.Installed -> onDismissExtensionEvent()
+                null -> Unit
+            }
+        }
+        LaunchedEffect(currentState.isFullscreen) {
+            toastController.setFullscreenVideo(currentState.isFullscreen)
+        }
+        LaunchedEffect(undoTab?.id) {
+            val closed = undoTab ?: return@LaunchedEffect
+            val msg = if (closed.isPrivate) "Private tab closed" else "Closed ${closed.title}"
+            toastController.show(
+                message = msg,
+                actionLabel = "Undo",
+                kind = GlassToastKind.ACTION,
+                onAction = onUndoClose,
+            )
+        }
+
+        val navBottomPx = with(density) { WindowInsets.navigationBars.getBottom(density) }
+        val pillVisibleDp = if (
+            !hideChrome &&
+            overlay == EtchedOverlay.NONE &&
+            !isTopToolbar &&
+            !imeVisible
+        ) {
+            val measuredPillAboveNavPx = ((pillHeightPx - navBottomPx).takeIf { it > 0 }
+                ?: with(density) { 68.dp.roundToPx() })
+            with(density) { measuredPillAboveNavPx.toDp() } * (1f - pillHiddenFraction)
+        } else {
+            0.dp
+        }
+        val miniClearanceDp = if (
+            !hideChrome &&
+            overlay == EtchedOverlay.NONE &&
+            !isTopToolbar &&
+            !imeVisible &&
+            mediaState?.isActive == true &&
+            !mediaState.isPrivate &&
+            mediaChromeHiddenFraction < 0.99f
+        ) {
+            72.dp * (1f - mediaChromeHiddenFraction)
+        } else {
+            0.dp
+        }
+        // GlassToast carries 10dp bottom shadow margin, so +2dp yields an exact 12dp visual gap.
+        val toastBottomGap = pillVisibleDp + miniClearanceDp + 2.dp
+
         EtchedOverlayHost(
             hasActiveOverlay = hasBlockingOverlay,
             backdrop = OverlayBackdropContext(
@@ -745,6 +806,13 @@ fun EtchedBrowserShell(
                 glassEnabled = settings.glassEnabled,
                 glassIntensity = settings.glassIntensity,
             ),
+            toast = {
+                GlassToastHost(
+                    toast = toastController.current,
+                    bottomGap = toastBottomGap,
+                    onDismiss = { id -> toastController.dismiss(id) },
+                )
+            },
             content = {
             // Blur the Compose start page behind the tab switcher. Web pages render in a
             // SurfaceView (RenderEffect can't reach it) and use the capturePixels snapshot blur.
@@ -1224,110 +1292,6 @@ fun EtchedBrowserShell(
                 )
             }
 
-            // Extension install / error snackbar above the pill (frosted via EtchedSnackbar)
-            if (!hideChrome && extensionInstallEvent != null && overlay == EtchedOverlay.NONE) {
-                val extBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = extBottomPad),
-                ) {
-                    when (extensionInstallEvent) {
-                        is ExtensionInstallEvent.Installed -> EtchedSnackbar(
-                            message = "${extensionInstallEvent.name} added",
-                            actionLabel = "Manage",
-                            onAction = {
-                                initialExtensionDetailId = extensionInstallEvent.extensionId
-                                onDismissExtensionEvent()
-                                overlay = EtchedOverlay.EXTENSIONS
-                            },
-                            onDismiss = onDismissExtensionEvent,
-                        )
-                        is ExtensionInstallEvent.Failed -> EtchedSnackbar(
-                            message = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
-                            actionLabel = "Dismiss",
-                            isError = true,
-                            onAction = onDismissExtensionEvent,
-                            onDismiss = onDismissExtensionEvent,
-                        )
-                    }
-                }
-            }
-
-            // Download-complete snackbar with Open action
-            if (!hideChrome && downloadCompleteItem != null) {
-                val tip = downloadCompleteItem
-                val dlBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = dlBottomPad),
-                ) {
-                    EtchedSnackbar(
-                        message = "Download complete",
-                        actionLabel = "Open",
-                        onAction = {
-                            onOpenCompletedDownload(tip)
-                            onDismissDownloadComplete()
-                        },
-                        onDismiss = onDismissDownloadComplete,
-                    )
-                }
-            }
-
-            // General frosted snackbar (copy link, bookmarks import/export, etc.)
-            if (!hideChrome && snackbarMessage != null) {
-                val msgBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = msgBottomPad),
-                ) {
-                    EtchedSnackbar(
-                        message = snackbarMessage,
-                        onDismiss = onDismissSnackbar,
-                    )
-                }
-            }
-
-            if (!hideChrome && removedShortcut != null && overlay == EtchedOverlay.NONE) {
-                val undoShortcutPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = undoShortcutPad),
-                ) {
-                    EtchedSnackbar(
-                        message = "Shortcut removed",
-                        actionLabel = "Undo",
-                        onAction = onUndoRemoveShortcut,
-                        onDismiss = onDismissRemovedShortcut,
-                    )
-                }
-            }
-
-            // Tier 1 Undo Snackbar above the pill (frosted via EtchedSnackbar)
-            if (!hideChrome && undoTab != null && overlay == EtchedOverlay.NONE) {
-                val undoBottomPad = if (mediaState?.isActive == true && !isTopToolbar) 140.dp else 78.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = undoBottomPad),
-                ) {
-                    EtchedSnackbar(
-                        message = "Closed ${undoTab.title}",
-                        actionLabel = "Undo",
-                        onAction = onUndoClose,
-                        onDismiss = {},
-                    )
-                }
-            }
-
             // Pull-to-refresh frosted-glass indicator (transform/alpha only, zero outline)
             if (!hideChrome && overlay == EtchedOverlay.NONE && (pullVisible || pullIndicatorOffsetPx > 1f)) {
                 val spinTransition = rememberInfiniteTransition(label = "ptrSpin")
@@ -1436,6 +1400,7 @@ fun EtchedBrowserShell(
                             overlay = EtchedOverlay.OMNIBOX
                         },
                         onOpenMenu = {
+                            menuInitialDownloads = false
                             onCaptureOverlaySnapshot()
                             overlay = EtchedOverlay.MENU
                         },
@@ -1576,7 +1541,10 @@ fun EtchedBrowserShell(
                         overlay = EtchedOverlay.NONE
                         onNavigate(it)
                     },
-                    onDismiss = { overlay = EtchedOverlay.NONE },
+                    onDismiss = {
+                        menuInitialDownloads = false
+                        overlay = EtchedOverlay.NONE
+                    },
                     bookmarks = bookmarks,
                     openTabs = tabs,
                     currentTabId = selectedTabId,
@@ -1669,6 +1637,7 @@ fun EtchedBrowserShell(
                 -> {}
                 EtchedOverlay.MENU -> CommandSheet(
                     state = currentState,
+                    initialShowDownloads = menuInitialDownloads,
                     isBookmarked = isBookmarked,
                     bookmarks = bookmarks,
                     history = history,
@@ -1682,7 +1651,10 @@ fun EtchedBrowserShell(
                     backdropArgb = overlayBackdropArgb,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = settings.glassIntensity,
-                    onDismiss = { overlay = EtchedOverlay.NONE },
+                    onDismiss = {
+                        menuInitialDownloads = false
+                        overlay = EtchedOverlay.NONE
+                    },
                     onBack = onBack,
                     onForward = onForward,
                     onReloadOrStop = onReloadOrStop,

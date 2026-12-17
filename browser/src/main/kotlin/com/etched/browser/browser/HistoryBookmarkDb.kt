@@ -141,6 +141,28 @@ class HistoryBookmarkDb(context: Context) :
         return out
     }
 
+    fun getHistoryEntry(url: String): HistoryRecord? {
+        readableDatabase.query(
+            "history", arrayOf("url", "title", "visited_at", "visit_count"),
+            "url = ?", arrayOf(url), null, null, null, "1",
+        ).use { c ->
+            return if (c.moveToFirst()) {
+                HistoryRecord(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))
+            } else null
+        }
+    }
+
+    fun restoreHistory(record: HistoryRecord) {
+        if (record.url.isBlank() || record.url == "about:blank") return
+        val cv = ContentValues().apply {
+            put("url", record.url)
+            put("title", record.title.ifBlank { record.url })
+            put("visited_at", record.visitedAtEpochMs)
+            put("visit_count", record.visitCount.coerceAtLeast(1))
+        }
+        writableDatabase.insertWithOnConflict("history", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun deleteHistory(url: String) {
         writableDatabase.delete("history", "url = ?", arrayOf(url))
     }

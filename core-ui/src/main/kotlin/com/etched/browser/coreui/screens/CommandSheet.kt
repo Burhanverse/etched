@@ -186,11 +186,14 @@ fun CommandSheet(
     onReopenClosed: () -> Unit,
     onOpenSitePanel: () -> Unit,
     onOpenSettings: () -> Unit,
+    initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
     val animationsEnabled = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
-    var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
+    var drawer by remember(initialShowDownloads) {
+        mutableStateOf(if (initialShowDownloads) SheetSubDrawer.DOWNLOADS else SheetSubDrawer.MAIN)
+    }
     var extMenuTarget by remember { mutableStateOf<String?>(null) }
     var drawerFilter by remember { mutableStateOf("") }
     val downloadEta = remember { DownloadEta() }
