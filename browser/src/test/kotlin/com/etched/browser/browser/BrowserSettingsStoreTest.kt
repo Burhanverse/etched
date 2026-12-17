@@ -191,4 +191,24 @@ class BrowserSettingsStoreTest {
         assertEquals(false, nextLaunch.state.value.matchActiveTabColors)
         assertEquals(false, nextLaunch.state.value.statusBarFollowsPage)
     }
+
+    @Test
+    fun legacyCustomUserAgentKeysAreClearedOnceOnUpgrade() {
+        val legacyPrefs = FakeSharedPreferences().apply {
+            edit()
+                .putString("custom_user_agent", "some-stale-value")
+                .putString("ua_override", "some-stale-value")
+                .apply()
+        }
+        BrowserSettingsStore(legacyPrefs)
+        assertEquals(null, legacyPrefs.getString("custom_user_agent", null))
+        assertEquals(null, legacyPrefs.getString("ua_override", null))
+        assertEquals(true, legacyPrefs.getBoolean("ua_policy_migrated_v1", false))
+
+        // Fresh installs are clean: no legacy keys, marker still set.
+        val freshPrefs = FakeSharedPreferences()
+        BrowserSettingsStore(freshPrefs)
+        assertEquals(null, freshPrefs.getString("custom_user_agent", null))
+        assertEquals(true, freshPrefs.getBoolean("ua_policy_migrated_v1", false))
+    }
 }

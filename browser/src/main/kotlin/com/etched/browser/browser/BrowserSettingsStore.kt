@@ -150,6 +150,25 @@ class BrowserSettingsStore internal constructor(
 
     init {
         migrateDefaultsV04Once()
+        migrateUserAgentPolicyOnce()
+    }
+
+    /**
+     * One-time migration for the stock-identity policy: drops any legacy
+     * custom-UA keys an older build may have persisted so an update can
+     * never resurrect a stored override. The Gecko profile's own UA prefs
+     * are cleared at engine start (see UserAgentPolicy.USER_PREFS_TO_CLEAR);
+     * this covers Etched's settings only. Runs once, keyed by marker.
+     */
+    private fun migrateUserAgentPolicyOnce() {
+        if (prefs.getBoolean(KEY_UA_POLICY_MIGRATED_V1, false)) return
+        prefs.edit()
+            .remove("custom_user_agent")
+            .remove("user_agent_override")
+            .remove("ua_override")
+            .remove("custom_ua")
+            .putBoolean(KEY_UA_POLICY_MIGRATED_V1, true)
+            .apply()
     }
 
     /**
@@ -174,6 +193,7 @@ class BrowserSettingsStore internal constructor(
 
     private companion object {
         const val KEY_DEFAULTS_MIGRATED_V4 = "defaults_migrated_v4"
+        const val KEY_UA_POLICY_MIGRATED_V1 = "ua_policy_migrated_v1"
     }
 
     private fun readInitial(): BrowserSettings = BrowserSettings(
