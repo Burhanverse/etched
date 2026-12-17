@@ -1,5 +1,24 @@
 # Etched Changelog
 
+## 0.4.1 (2026-12-18)
+
+### New
+- Reload pages by pulling down anywhere.
+- Bottom bar docks on pages with their own bar.
+- Pick floating, docked, or automatic bottom bars.
+
+### Improved
+- Page colors now adapt the status bar smoothly.
+- App accents stay matched to each page.
+- Messages and download alerts share frosted styling.
+- Background audio now starts turned off.
+
+### Fixed
+- Pull to refresh now works every time.
+- Blur returns correctly after leaving the app.
+- Status bar seams and stray colors are gone.
+- Docked bar edges now meet the screen cleanly.
+
 ## 0.4.0 (2026-12-17)
 
 ### New
@@ -51,13 +70,5 @@
 - Adaptive dynamic colors for light and dark themes.
 - Smoother frosted glass menus and sheet animations.
 - Privacy-safe device info copy in settings.
-
-## 0.1.0 (2026-12-13)
-
-### New
-- Fast four-pill floating bottom navigation bar.
-- Undo recently closed tabs and archive idle ones.
-- One-tap content blocker setup and private tabs.
-- Tracking protection levels and HTTPS-only browsing mode.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

@@ -126,19 +126,12 @@ class MarkdownParserTest {
 
         assertTrue("CHANGELOG.txt must contain at least one release", releases.isNotEmpty())
         val topTitle = releases.first().title
-        if (topTitle == "Unreleased") {
-            assertTrue(
-                "Release after Unreleased must match versionName $versionName",
-                releases.size >= 2 && releases[1].title.startsWith("$versionName ("),
-            )
-        } else {
-            assertTrue(
-                "Newest changelog entry '$topTitle' must match versionName $versionName",
-                topTitle.startsWith("$versionName ("),
-            )
-        }
+        assertTrue(
+            "Newest changelog entry '$topTitle' must match versionName $versionName",
+            topTitle.startsWith("$versionName ("),
+        )
 
-        val dated = releases.filter { it.title != "Unreleased" }
+        val dated = releases
         assertTrue("Keep only the latest 3-4 releases (found ${dated.size})", dated.size <= 4)
 
         val dateRegex = Regex("""^\d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)$""")
@@ -147,11 +140,9 @@ class MarkdownParserTest {
         val forbiddenWordRegex = Regex("""#\d+|\bPR\b|\bTODO\b|\bFIXME\b|\b(thread|cache|bitmap|refactor|refactored|refactoring|crash-log|stacktrace|logcat|adb|qa|docs|script|scripts|agent|agents|harness|roadmap|audit|matrix|test|tests|testing)\b""", RegexOption.IGNORE_CASE)
 
         for (rel in releases) {
-            if (rel.title != "Unreleased") {
-                assertTrue("Release '${rel.title}' must have YYYY-MM-DD date", dateRegex.matches(rel.title))
-            }
+            assertTrue("Release '${rel.title}' must have YYYY-MM-DD date", dateRegex.matches(rel.title))
             assertTrue("Release '${rel.title}' must have groups", rel.groups.isNotEmpty())
-            val minBullets = if (rel.title == "Unreleased") 1 else 3
+            val minBullets = 3
             val seen = mutableSetOf<String>()
             for (grp in rel.groups) {
                 assertTrue(

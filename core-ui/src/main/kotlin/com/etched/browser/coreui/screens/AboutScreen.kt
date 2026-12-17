@@ -51,8 +51,8 @@ import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.icons.SolarIcons
 
 data class EtchedAboutInfo(
-    val versionName: String = "0.4.0",
-    val versionCode: Int = 4,
+    val versionName: String = "0.4.1",
+    val versionCode: Int = 5,
     val buildType: String = "release",
     val commitHash: String = "unknown",
     val geckoViewVersion: String = "162.0.20261204170453",

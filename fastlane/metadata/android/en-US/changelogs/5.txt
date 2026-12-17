@@ -1,0 +1,6 @@
+- Reload pages by pulling down anywhere.
+- Bottom bar docks on pages with their own bar.
+- Pick floating, docked, or automatic bottom bars.
+- Page colors adapt the status bar and app accents.
+- Unified frosted messages and download alerts.
+- Fixed pull-to-refresh, blur, and docked bar edges.
