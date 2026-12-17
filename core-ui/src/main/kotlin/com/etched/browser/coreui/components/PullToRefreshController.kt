@@ -90,10 +90,7 @@ class PullToRefreshStateMachine(
             if (!stale) {
                 return uiState.copy(justArmed = false)
             }
-            uiState = PullRefreshUiState()
-            refreshUrl = null
-            finishRequested = false
-            refreshStartedAtMs = -1L
+            reset()
         }
         uiState = if (!gateAllowed) {
             PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)
@@ -168,13 +165,22 @@ class PullToRefreshStateMachine(
         }
     }
 
-    /** External cancellation (tab switch, engine handback, page-owned start). */
-    fun onCancel(): PullRefreshUiState {
+    /**
+     * Single idempotent reset to IDLE. Every exit path (completion,
+     * timeout, error/stop, navigation, tab switch, cancel) funnels here
+     * so no path can leave Refreshing/Finishing/Armed set. Safe to call
+     * any number of times from any state.
+     */
+    fun reset(): PullRefreshUiState {
         uiState = PullRefreshUiState()
         refreshUrl = null
         finishRequested = false
+        refreshStartedAtMs = -1L
         return uiState
     }
+
+    /** External cancellation (tab switch, engine handback, page-owned start). */
+    fun onCancel(): PullRefreshUiState = reset()
 
     /** Navigation observed: a different page than the refreshing one cancels immediately. */
     fun onNavigation(url: String): PullRefreshUiState {
@@ -216,12 +222,22 @@ class PullToRefreshStateMachine(
         return uiState
     }
 
-    /** FINISHING fade elapsed: back to IDLE. */
+    /**
+     * Min-time deadline reached. If the page is not loading *now*, the
+     * load is treated as finished even if the loaded transition was
+     * never observed (fast/cached reloads complete before any
+     * recomposition sees isLoading=true). This is the missed-event path.
+     */
+    fun onMinTimeReached(isLoadingNow: Boolean): PullRefreshUiState {
+        if (uiState.phase != PullRefreshPhase.REFRESHING) return uiState
+        if (!isLoadingNow) finishRequested = true
+        return maybeFinish(clockMs())
+    }
+
+    /** FINISHING fade elapsed: back to IDLE via the single reset path. */
     fun onFinished(): PullRefreshUiState {
         if (uiState.phase == PullRefreshPhase.FINISHING) {
-            uiState = PullRefreshUiState()
-            refreshUrl = null
-            finishRequested = false
+            return reset()
         }
         return uiState
     }

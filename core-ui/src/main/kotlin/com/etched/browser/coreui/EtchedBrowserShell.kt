@@ -664,14 +664,10 @@ fun EtchedBrowserShell(
         refreshObservedLoading = false
     }
 
-    suspend fun finishRefreshIfFinishing() {
-        if (pullStateMachine.uiState.phase == PullRefreshPhase.FINISHING) {
-            shellView.announceForAccessibility("Refreshed")
-            kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS)
-            pullUiState = pullStateMachine.onFinished()
-        }
-    }
-
+    // Completion observer: records the loading->loaded transition only.
+    // It owns no timers and never drives the fade, so effect restarts
+    // cannot strand the machine in FINISHING (the repeat-pull bug).
+    val currentIsLoadingLatest by rememberUpdatedState(currentState.isLoading)
     LaunchedEffect(pullUiState.phase, currentState.isLoading) {
         if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
             if (currentState.isLoading) {
@@ -679,26 +675,38 @@ fun EtchedBrowserShell(
             } else if (refreshObservedLoading) {
                 pullStateMachine.onLoadFinished()
                 pullUiState = pullStateMachine.uiState
-                val pendingAt = pullStateMachine.pendingFinishAtMs()
-                if (pendingAt != null) {
-                    kotlinx.coroutines.delay((pendingAt - System.currentTimeMillis()).coerceIn(0L, 10_000L))
-                    pullStateMachine.onTick()
-                    pullUiState = pullStateMachine.uiState
-                }
                 refreshObservedLoading = false
-                finishRefreshIfFinishing()
             }
         } else if (pullUiState.phase != PullRefreshPhase.FINISHING) {
             refreshObservedLoading = false
         }
     }
 
+    // Single phase-keyed finish driver: every REFRESHING exit (load
+    // finished, missed transition, error/stop, max timeout) lands in
+    // FINISHING here, and every FINISHING fade lands in Idle via reset.
+    // A second pull right after completion therefore always works.
     LaunchedEffect(pullUiState.phase) {
-        if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
-            kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.MAX_REFRESH_MS)
-            pullStateMachine.onTick()
-            pullUiState = pullStateMachine.uiState
-            finishRefreshIfFinishing()
+        when (pullUiState.phase) {
+            PullRefreshPhase.REFRESHING -> {
+                kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.MIN_REFRESH_MS)
+                pullStateMachine.onMinTimeReached(currentIsLoadingLatest)
+                pullUiState = pullStateMachine.uiState
+                if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+                    kotlinx.coroutines.delay(
+                        com.etched.browser.coreui.components.PullRefreshLayout.MAX_REFRESH_MS -
+                            com.etched.browser.coreui.components.PullRefreshLayout.MIN_REFRESH_MS,
+                    )
+                    pullStateMachine.onTick()
+                    pullUiState = pullStateMachine.uiState
+                }
+            }
+            PullRefreshPhase.FINISHING -> {
+                shellView.announceForAccessibility("Refreshed")
+                kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS)
+                pullUiState = pullStateMachine.onFinished()
+            }
+            else -> Unit
         }
     }
 

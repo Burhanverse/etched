@@ -144,4 +144,89 @@ class PullToRefreshStateTest {
         assertEquals(PullRefreshPhase.IDLE, sm.onCancel().phase)
         assertEquals(0f, sm.uiState.progress, 0.001f)
     }
+
+    /** One full pull cycle ending in Idle, via the missed-transition path. */
+    private fun fullCycle(sm: PullToRefreshStateMachine, now: () -> Long, advance: (Long) -> Unit) {
+        assertEquals(PullRefreshPhase.TRACKING, sm.onDown(true).phase)
+        sm.onConfirmed(60f)
+        sm.onProgress(300f)
+        assertTrue("release must trigger", sm.onRelease(300f, "https://example.org"))
+        assertEquals(PullRefreshPhase.REFRESHING, sm.uiState.phase)
+        advance(PullRefreshLayout.MIN_REFRESH_MS + 100L)
+        // No onLoadFinished: not-loading at the min deadline completes it.
+        assertEquals(PullRefreshPhase.FINISHING, sm.onMinTimeReached(isLoadingNow = false).phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onFinished().phase)
+        assertEquals(0f, sm.uiState.pullDistancePx, 0.001f)
+        assertEquals(0f, sm.uiState.progress, 0.001f)
+        @Suppress("UNUSED_EXPRESSION") now
+    }
+
+    @Test
+    fun repeatedPullsWorkIndefinitelyOnSamePage() {
+        var now = 0L
+        val sm = machine(clock = { now })
+        repeat(10) { cycle ->
+            fullCycle(sm, { now }) { delta -> now += delta }
+            assertEquals("cycle $cycle must end Idle", PullRefreshPhase.IDLE, sm.uiState.phase)
+        }
+    }
+
+    @Test
+    fun missedLoadEventsStillCompleteAtMinTime() {
+        var now = 5_000L
+        val sm = machine(clock = { now })
+        sm.onDown(true); sm.onConfirmed(60f); sm.onProgress(300f)
+        assertTrue(sm.onRelease(300f, "https://example.org"))
+        // Still loading at the min deadline: stays refreshing.
+        now += PullRefreshLayout.MIN_REFRESH_MS
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onMinTimeReached(isLoadingNow = true).phase)
+        // Load/error/stop reported as not-loading later: finishes via tick.
+        now += 400L
+        assertEquals(PullRefreshPhase.FINISHING, sm.onMinTimeReached(isLoadingNow = false).phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onFinished().phase)
+    }
+
+    @Test
+    fun doubleCompletionAndResetAreIdempotent() {
+        var now = 0L
+        val sm = machine(clock = { now })
+        sm.onDown(true); sm.onConfirmed(60f); sm.onProgress(300f)
+        assertTrue(sm.onRelease(300f, "https://example.org"))
+        now += 600L
+        sm.onLoadFinished()
+        sm.onLoadFinished()
+        assertEquals(PullRefreshPhase.FINISHING, sm.uiState.phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onFinished().phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onFinished().phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.reset().phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.reset().phase)
+    }
+
+    @Test
+    fun navigationAndCancelMidGestureReturnToIdle() {
+        var now = 0L
+        val sm = machine(clock = { now })
+        // Mid-gesture cancel, then a fresh pull tracks again.
+        sm.onDown(true); sm.onConfirmed(60f); sm.onProgress(200f)
+        sm.onCancel()
+        assertEquals(PullRefreshPhase.TRACKING, sm.onDown(true).phase)
+        // Navigation to a different page during refresh cancels via reset path.
+        sm.onConfirmed(60f); sm.onProgress(300f)
+        assertTrue(sm.onRelease(300f, "https://example.org/a"))
+        assertEquals(PullRefreshPhase.IDLE, sm.onNavigation("https://example.org/b").phase)
+        // Same-url navigation (the reload itself) does not cancel.
+        val sm2 = machine(clock = { now })
+        sm2.onDown(true); sm2.onConfirmed(60f); sm2.onProgress(300f)
+        assertTrue(sm2.onRelease(300f, "https://example.org/a"))
+        assertEquals(PullRefreshPhase.REFRESHING, sm2.onNavigation("https://example.org/a").phase)
+    }
+
+    @Test
+    fun releaseBelowThresholdThenPullAgainWorks() {
+        val sm = machine()
+        sm.onDown(true); sm.onConfirmed(30f)
+        assertFalse(sm.onRelease(30f, "https://example.org"))
+        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+        assertEquals(PullRefreshPhase.TRACKING, sm.onDown(true).phase)
+    }
 }
