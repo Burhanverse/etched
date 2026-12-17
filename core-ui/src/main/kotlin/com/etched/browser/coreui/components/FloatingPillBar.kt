@@ -114,7 +114,7 @@ fun FloatingPillBar(
         // Docked glass: one full-width surface behind the same controls,
         // crossfading in as the per-control circle glass dissolves.
         if (morphFraction > 0.001f && !isTopToolbar) {
-            val topCorner = DockedBarGeometry.TOP_CORNER_DP.dp
+            val topCorner = DockedBarGeometry.topCornerDp(morphFraction).dp
             val bottomCorner = DockedBarGeometry.bottomCornerDp(morphFraction).dp
             GlassSurface(
                 hazeState = hazeState,
@@ -133,6 +133,11 @@ fun FloatingPillBar(
                 blurRadius = 40.dp,
                 elevated = true,
                 shadowYOffset = DockedBarGeometry.shadowYOffsetDp(morphFraction).dp,
+                // Stronger tint floor from the neutral role surface so the
+                // dock separates from translucent page footers; elements
+                // above keep their own glass one elevation step up.
+                tintOverride = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tintAlphaOverride = DockedBarGeometry.DOCK_TINT_ALPHA,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
@@ -547,6 +552,7 @@ fun FloatingPillBar(
             } else {
                 // Inside the docked glass (extends behind the system bar),
                 // then the floating external spacer below it.
+                Spacer(Modifier.height(DockedBarGeometry.bottomPaddingDp(morphFraction).dp))
                 Spacer(Modifier.height(navBottomDp * morphFraction))
                 Spacer(
                     Modifier.height(

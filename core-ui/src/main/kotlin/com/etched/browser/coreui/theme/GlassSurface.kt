@@ -196,6 +196,8 @@ fun GlassSurface(
     elevated: Boolean = false,
     /** Soft shadow offset; negative draws the shadow upward (docked bottom bar). */
     shadowYOffset: Dp = 3.dp,
+    /** Base tint alpha override (dock uses a stronger floor than the pill clamp). */
+    tintAlphaOverride: Float? = null,
     @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
     tintOverride: Color? = null,
     backdropSnapshot: Bitmap? = null,
@@ -219,7 +221,8 @@ fun GlassSurface(
 
     val tokens = EtchedThemeTokens.colors
     val scheme = MaterialTheme.colorScheme
-    val clampedBaseAlpha = glassIntensity.coerceIn(0.66f, 0.78f)
+    val clampedBaseAlpha = tintAlphaOverride?.coerceIn(0.66f, 0.92f)
+        ?: glassIntensity.coerceIn(0.66f, 0.78f)
     val effectiveTint = (tintOverride ?: tokens.glassTint).let {
         it.copy(alpha = it.alpha.coerceIn(0.66f, 0.92f))
     }

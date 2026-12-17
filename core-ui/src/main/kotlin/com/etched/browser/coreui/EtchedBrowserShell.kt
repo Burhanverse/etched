@@ -1059,7 +1059,10 @@ fun EtchedBrowserShell(
                 } else {
                     SafeAreaRules.pillRegionPx(
                         pillHeightPx = with(density) { 48.dp.roundToPx() },
-                        pillBottomMarginPx = with(density) { 10.dp.roundToPx() },
+                        pillBottomMarginPx = with(density) {
+                            (com.etched.browser.browser.DockedBarGeometry.TOP_PADDING_DP +
+                                com.etched.browser.browser.DockedBarGeometry.BOTTOM_PADDING_DP).dp.roundToPx()
+                        },
                         navigationBottomPx = systemInsetsPx.navigationBottomPx,
                     )
                 }
