@@ -6,25 +6,32 @@ package com.etched.browser.browser
 /**
  * Pure geometry for the floating-to-docked bottom bar morph.
  *
- * Vertical rhythm (docked): top padding + control row + bottom padding +
- * the system navigation/gesture inset counted exactly once (the dock owns
- * inset handling; its glass extends behind the system bar area).
+ * PARITY INVARIANT: there is one shared row (same component tree, sizes,
+ * margins and gaps in both modes). The mode changes ONLY the container
+ * surface behind the row. The row's bottom offset from the screen bottom
+ * is [BOTTOM_MARGIN_DP] + system inset in both modes and never moves
+ * during the morph; the dock surface is built around the stationary row:
+ * dock top = row top − [TOP_PADDING_DP], dock bottom = screen bottom
+ * (glass extends behind the system bar area, inset owned once by here).
  *
- * The total reserved region stays identical in both presentations
- * (62dp + inset), so the existing dynamic-toolbar reservation/clipping
- * contract never changes during the morph: the page footer does not move.
- * In floating mode the same total is transparent space below the pill.
+ * Total measured height grows 58dp+inset → 66dp+inset upward as the
+ * surface expands; the Shell's measured-height reservation follows, so
+ * floating keeps its original viewport inset and the docked inset equals
+ * the dock height exactly.
  */
 object DockedBarGeometry {
 
     /** Control height shared by both presentations (48dp touch targets). */
     const val CONTENT_HEIGHT_DP = 48f
 
-    /** Dock top padding above the control row. */
-    const val TOP_PADDING_DP = 8f
+    /**
+     * The floating pill's bottom margin: single source for the row's
+     * bottom offset in BOTH modes (row bottom = this + system inset).
+     */
+    const val BOTTOM_MARGIN_DP = 10f
 
-    /** Dock bottom padding between the control row and the system inset. */
-    const val BOTTOM_PADDING_DP = 6f
+    /** Dock top padding: dock top edge sits this far above the row top. */
+    const val TOP_PADDING_DP = 8f
 
     /** Side margin in both modes (the pill's inner margin, kept when docked). */
     const val SIDE_MARGIN_DP = 12f
@@ -44,31 +51,45 @@ object DockedBarGeometry {
     /** Morph duration in ms (spec: ~250-300 ms). */
     const val MORPH_DURATION_MS = 280
 
-    /** Total reserved region height; identical floating and docked. */
-    fun totalRegionDp(navigationInsetDp: Float): Float =
-        CONTENT_HEIGHT_DP + TOP_PADDING_DP + BOTTOM_PADDING_DP + navigationInsetDp.coerceAtLeast(0f)
+    /**
+     * Row bottom offset from the physical screen bottom. Identical in
+     * both modes at every morph fraction — the row never moves.
+     */
+    fun rowBottomOffsetDp(navigationInsetDp: Float): Float =
+        BOTTOM_MARGIN_DP + navigationInsetDp.coerceAtLeast(0f)
 
-    /** Glass bar height at morph fraction [fraction] (0 floating, 1 docked). */
+    /** Total measured bar height at [fraction] (floating 58+inset → docked 66+inset). */
+    fun totalRegionDp(fraction: Float, navigationInsetDp: Float): Float {
+        val f = fraction.coerceIn(0f, 1f)
+        val inset = navigationInsetDp.coerceAtLeast(0f)
+        return CONTENT_HEIGHT_DP + BOTTOM_MARGIN_DP + inset + TOP_PADDING_DP * f
+    }
+
+    /** Glass dock height at [fraction]: 0-height contribution grows from the row. */
     fun glassHeightDp(fraction: Float, navigationInsetDp: Float): Float {
         val f = fraction.coerceIn(0f, 1f)
         val inset = navigationInsetDp.coerceAtLeast(0f)
-        return CONTENT_HEIGHT_DP + (TOP_PADDING_DP + BOTTOM_PADDING_DP + inset) * f
+        return CONTENT_HEIGHT_DP + (TOP_PADDING_DP + BOTTOM_MARGIN_DP + inset) * f
     }
 
-    /** Transparent spacer below the glass (floating margin + inset area). */
+    /** Transparent spacer below the dock glass at [fraction]. */
     fun externalBottomSpacerDp(fraction: Float, navigationInsetDp: Float): Float {
         val f = fraction.coerceIn(0f, 1f)
         val inset = navigationInsetDp.coerceAtLeast(0f)
-        return (TOP_PADDING_DP + BOTTOM_PADDING_DP + inset) * (1f - f)
+        return (BOTTOM_MARGIN_DP + inset) * (1f - f)
     }
 
-    /** Top padding inside the glass bar at [fraction]. */
+    /** Top padding inside the glass (above the stationary row) at [fraction]. */
     fun topPaddingDp(fraction: Float): Float =
         TOP_PADDING_DP * fraction.coerceIn(0f, 1f)
 
-    /** Bottom padding inside the glass bar (above the inset) at [fraction]. */
+    /**
+     * Inside-glass portion of the floating bottom margin at [fraction].
+     * The remainder stays in the external spacer, so the row's bottom
+     * offset (this + inset·f + external) is constant.
+     */
     fun bottomPaddingDp(fraction: Float): Float =
-        BOTTOM_PADDING_DP * fraction.coerceIn(0f, 1f)
+        BOTTOM_MARGIN_DP * fraction.coerceIn(0f, 1f)
 
     /** Side margin: the pill's inner margin in both modes. */
     fun sideMarginDp(fraction: Float): Float = SIDE_MARGIN_DP
