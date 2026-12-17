@@ -3,6 +3,7 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.components.PullRefreshLayout
 import com.etched.browser.coreui.components.PullRefreshPhase
 import com.etched.browser.coreui.components.PullToRefreshStateMachine
 import org.junit.Assert.assertEquals
@@ -12,67 +13,114 @@ import org.junit.Test
 
 class PullToRefreshStateTest {
 
+    private fun machine(thresholdPx: Float = 100f, clock: () -> Long = { 0L }) =
+        PullToRefreshStateMachine(thresholdPx = thresholdPx, clockMs = clock)
+
     @Test
-    fun pullsArmsTriggersRefreshAndCompletes() {
-        val sm = PullToRefreshStateMachine(thresholdPx = 100f, touchSlopPx = 10f, resistance = 0.5f)
+    fun resistanceCurveIsMonotonicDeceleratingAndBounded() {
+        val sm = machine()
+        val distances = listOf(0f, 25f, 50f, 100f, 200f, 400f, 1000f).map { sm.resistedDistance(it) }
+        assertEquals(0f, distances.first(), 0.001f)
+        for (i in 1 until distances.size) {
+            assertTrue("monotonic at $i", distances[i] > distances[i - 1])
+        }
+        // Bounded by 1.5x threshold and crossing threshold near raw=threshold.
+        assertTrue(distances.last() <= 100f * PullRefreshLayout.MAX_TRAVEL_FACTOR)
+        assertTrue("trigger near raw threshold", sm.resistedDistance(100f) >= 95f)
+        // Decelerating: equal raw steps yield shrinking resisted steps.
+        val step1 = sm.resistedDistance(100f) - sm.resistedDistance(50f)
+        val step2 = sm.resistedDistance(200f) - sm.resistedDistance(150f)
+        assertTrue(step1 > step2)
+    }
+
+    @Test
+    fun downGateAndConfirmTransitions() {
+        val sm = machine()
         assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
-
-        sm.onDown(canPullAtTop = true, enabled = true)
-        val pulling = sm.onMove(dxFromDown = 0f, dyFromDown = 110f, canPullAtTop = true) // (110-10)*0.5 = 50px < 100
+        assertEquals(PullRefreshPhase.CANCELLED, sm.onDown(gateAllowed = false).phase)
+        assertEquals(PullRefreshPhase.TRACKING, sm.onDown(gateAllowed = true).phase)
+        val pulling = sm.onConfirmed(50f)
         assertEquals(PullRefreshPhase.PULLING, pulling.phase)
-        assertFalse(pulling.justArmed)
+        assertTrue(pulling.pullDistancePx > 0f && pulling.progress < 1f)
+    }
 
-        val armed = sm.onMove(dxFromDown = 0f, dyFromDown = 220f, canPullAtTop = true) // (220-10)*0.5 = 105px >= 100
+    @Test
+    fun armingThresholdAndRelease() {
+        val sm = machine()
+        sm.onDown(true)
+        sm.onConfirmed(50f)
+        val armed = sm.onProgress(260f) // resisted >= threshold
         assertEquals(PullRefreshPhase.ARMED, armed.phase)
         assertTrue(armed.justArmed)
-
-        // Subsequent move while armed does not re-fire justArmed
-        val stillArmed = sm.onMove(dxFromDown = 0f, dyFromDown = 240f, canPullAtTop = true)
-        assertEquals(PullRefreshPhase.ARMED, stillArmed.phase)
-        assertFalse(stillArmed.justArmed)
-
-        assertTrue(sm.onRelease())
+        assertEquals(1f, armed.progress, 0.001f)
+        assertTrue(sm.onRelease(260f, "https://example.org"))
         assertEquals(PullRefreshPhase.REFRESHING, sm.uiState.phase)
 
-        sm.onRefreshComplete()
-        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+        // Release below threshold springs back without refreshing.
+        val sm2 = machine()
+        sm2.onDown(true)
+        sm2.onConfirmed(40f)
+        assertFalse(sm2.onRelease(40f, "https://example.org"))
+        assertEquals(PullRefreshPhase.IDLE, sm2.uiState.phase)
     }
 
     @Test
-    fun releaseBeforeThresholdCancelsWithoutRefreshing() {
-        val sm = PullToRefreshStateMachine(thresholdPx = 100f, touchSlopPx = 10f, resistance = 0.5f)
-        sm.onDown(canPullAtTop = true, enabled = true)
-        sm.onMove(dxFromDown = 0f, dyFromDown = 90f, canPullAtTop = true)
+    fun reversalPastStartResetsToIdle() {
+        val sm = machine()
+        sm.onDown(true)
+        sm.onConfirmed(80f)
         assertEquals(PullRefreshPhase.PULLING, sm.uiState.phase)
-
-        assertFalse(sm.onRelease())
-        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onProgress(-5f).phase)
+        assertEquals(0f, sm.uiState.pullDistancePx, 0.001f)
     }
 
     @Test
-    fun horizontalSwipeOrContentScrollCancelsGesture() {
-        val sm = PullToRefreshStateMachine(thresholdPx = 100f, touchSlopPx = 10f, resistance = 0.5f)
-        sm.onDown(canPullAtTop = true, enabled = true)
-        val horiz = sm.onMove(dxFromDown = 40f, dyFromDown = 20f, canPullAtTop = true)
-        assertEquals(PullRefreshPhase.CANCELLED, horiz.phase)
-        assertFalse(sm.onRelease())
+    fun refreshingIgnoresNewPullsAndCancelRules() {
+        var now = 1_000L
+        val sm = machine(clock = { now })
+        sm.onDown(true); sm.onConfirmed(300f)
+        assertTrue(sm.onRelease(300f, "https://example.org/a"))
 
-        // Non-top / content-consumed touch stays cancelled
-        sm.onDown(canPullAtTop = false, enabled = true)
-        val nonTop = sm.onMove(dxFromDown = 0f, dyFromDown = 250f, canPullAtTop = false)
-        assertEquals(PullRefreshPhase.CANCELLED, nonTop.phase)
-        assertFalse(sm.onRelease())
+        // New gestures are ignored while refreshing.
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onDown(true).phase)
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onProgress(500f).phase)
+        assertFalse(sm.onRelease(500f, "https://example.org/a"))
+
+        // Same-page navigation (the reload itself) does not cancel.
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onNavigation("https://example.org/a").phase)
+        // Navigation elsewhere cancels immediately.
+        assertEquals(PullRefreshPhase.IDLE, sm.onNavigation("https://example.org/b").phase)
     }
 
     @Test
-    fun timeoutEndsRefreshing() {
-        val sm = PullToRefreshStateMachine(thresholdPx = 100f, touchSlopPx = 10f, resistance = 0.5f)
-        sm.onDown(canPullAtTop = true, enabled = true)
-        sm.onMove(dxFromDown = 0f, dyFromDown = 250f, canPullAtTop = true)
-        assertTrue(sm.onRelease())
-        assertEquals(PullRefreshPhase.REFRESHING, sm.uiState.phase)
+    fun minimumVisibleTimeAndTimeoutAndFinishing() {
+        var now = 10_000L
+        val sm = machine(clock = { now })
+        sm.onDown(true); sm.onConfirmed(300f)
+        assertTrue(sm.onRelease(300f, "https://example.org"))
 
-        sm.onTimeout()
-        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+        // Load finishes at +200ms: still refreshing until the 500ms minimum.
+        now += 200
+        assertEquals(PullRefreshPhase.REFRESHING, sm.onLoadFinished().phase)
+        assertEquals(10_000L + PullRefreshLayout.MIN_REFRESH_MS, sm.pendingFinishAtMs())
+        now += 300
+        assertEquals(PullRefreshPhase.FINISHING, sm.onTick().phase)
+        assertEquals(PullRefreshPhase.IDLE, sm.onFinished().phase)
+
+        // Timeout: a hung load finishes at the 15s cap even without load-finished.
+        now = 50_000L
+        val sm2 = machine(clock = { now })
+        sm2.onDown(true); sm2.onConfirmed(300f)
+        assertTrue(sm2.onRelease(300f, "https://example.org"))
+        now += PullRefreshLayout.MAX_REFRESH_MS + 1
+        assertEquals(PullRefreshPhase.FINISHING, sm2.onTick().phase)
+    }
+
+    @Test
+    fun cancelResetsFromAnyPhase() {
+        val sm = machine()
+        sm.onDown(true); sm.onConfirmed(300f)
+        assertEquals(PullRefreshPhase.IDLE, sm.onCancel().phase)
+        assertEquals(0f, sm.uiState.progress, 0.001f)
     }
 }

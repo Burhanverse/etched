@@ -68,6 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -178,6 +181,7 @@ enum class EtchedOverlay {
     ONBOARDING,
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EtchedBrowserShell(
     settings: BrowserSettings,
@@ -228,7 +232,7 @@ fun EtchedBrowserShell(
     onDynamicToolbarChanged: (reservationPx: Int, clippingPx: Int) -> Unit = { _, _ -> },
     onSafeAreaInsetsChanged: (topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) -> Unit = { _, _, _, _ -> },
     onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
-    onRegisterPullTouchHandler: (((Int, Float, Float, Boolean) -> Unit)?) -> Unit = {},
+    onRegisterPullTouchHandler: ((com.etched.browser.engineapi.PullGestureHandler?) -> Unit) = {},
     onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
     thumbnailProvider: (String) -> Bitmap?,
     onCaptureOverlaySnapshot: () -> Unit,
@@ -460,54 +464,86 @@ fun EtchedBrowserShell(
         }
     }
 
-    val pullThresholdPx = with(density) { 72.dp.toPx() }
-    val pullTouchSlopPx = with(density) { 10.dp.toPx() }
-    val pullMaxNudgePx = with(density) { 24.dp.toPx() }
-    val pullStateMachine = remember(pullThresholdPx, pullTouchSlopPx) {
-        PullToRefreshStateMachine(thresholdPx = pullThresholdPx, touchSlopPx = pullTouchSlopPx)
+    val pullThresholdPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.TRIGGER_DP.dp.toPx() }
+    val pullStateMachine = remember(pullThresholdPx) {
+        PullToRefreshStateMachine(thresholdPx = pullThresholdPx)
     }
     var pullUiState by remember { mutableStateOf(PullRefreshUiState()) }
     var refreshObservedLoading by remember { mutableStateOf(false) }
+    val shellView = LocalView.current
 
-    DisposableEffect(pullStateMachine, settings.pullToRefreshEnabled, isStartPage, pillHideBlocked) {
-        val pullAllowed = settings.pullToRefreshEnabled && !isStartPage && !pillHideBlocked
-        onRegisterPullTouchHandler { action, dx, dy, canPullAtTop ->
-            if (!pullAllowed) {
-                pullUiState = pullStateMachine.onCancel()
-                return@onRegisterPullTouchHandler
+    // Pull eligibility gate: reloadable web page, no competing UI state.
+    // The engine view additionally requires GeckoView's own at-top +
+    // vertical-overscroll detail before it confirms a pull (see
+    // PullTouchPolicy), so pages with their own pull handling win.
+    val pullGate = settings.pullToRefreshEnabled &&
+        !isStartPage &&
+        overlay == EtchedOverlay.NONE &&
+        !hideChrome &&
+        !isInAppPip &&
+        !imeVisible &&
+        (currentState.url.startsWith("http://") || currentState.url.startsWith("https://")) &&
+        !currentState.url.substringBefore('?').lowercase().endsWith(".pdf")
+    val pullGateLatest by rememberUpdatedState(pullGate)
+    val currentUrlLatest by rememberUpdatedState(currentState.url)
+    val pullHandler = remember(pullStateMachine) {
+        object : com.etched.browser.engineapi.PullGestureHandler {
+            override fun onPullDown(): Boolean {
+                val next = pullStateMachine.onDown(pullGateLatest)
+                pullUiState = next
+                return next.phase == PullRefreshPhase.TRACKING
             }
-            when (action) {
-                MotionEvent.ACTION_DOWN -> {
-                    pullUiState = pullStateMachine.onDown(canPullAtTop = canPullAtTop, enabled = true)
+
+            override fun onPullConfirmed() {
+                pullUiState = pullStateMachine.onConfirmed(0f)
+            }
+
+            override fun onPullProgress(dyFromDownPx: Float) {
+                val next = pullStateMachine.onProgress(dyFromDownPx)
+                pullUiState = next
+                if (next.justArmed) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val next = pullStateMachine.onMove(dx, dy, canPullAtTop)
-                    pullUiState = next
-                    if (next.justArmed) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    if (next.phase == PullRefreshPhase.PULLING || next.phase == PullRefreshPhase.ARMED) {
-                        autoHideController.reveal()
-                        if (pillHidden) {
-                            onRevealPillRequest()
-                            pillHidden = false
-                        }
-                    }
+            }
+
+            override fun onPullReleased(dyFromDownPx: Float): Unit {
+                val triggered = pullStateMachine.onRelease(dyFromDownPx, currentUrlLatest)
+                pullUiState = pullStateMachine.uiState
+                if (triggered) {
+                    refreshObservedLoading = false
+                    onReloadOrStop()
+                    shellView.announceForAccessibility("Refreshing")
                 }
-                MotionEvent.ACTION_UP -> {
-                    val triggered = pullStateMachine.onRelease()
-                    pullUiState = pullStateMachine.uiState
-                    if (triggered) {
-                        refreshObservedLoading = currentState.isLoading
-                        onReloadOrStop()
-                    }
-                }
-                MotionEvent.ACTION_CANCEL -> {
+            }
+
+            override fun onPullCancelled() {
+                if (pullUiState.phase != PullRefreshPhase.REFRESHING &&
+                    pullUiState.phase != PullRefreshPhase.FINISHING
+                ) {
                     pullUiState = pullStateMachine.onCancel()
                 }
             }
         }
+    }
+    DisposableEffect(pullHandler) {
+        onRegisterPullTouchHandler(pullHandler)
         onDispose { onRegisterPullTouchHandler(null) }
+    }
+
+    LaunchedEffect(currentState.url) {
+        pullUiState = pullStateMachine.onNavigation(currentState.url)
+    }
+    LaunchedEffect(selectedTabId) {
+        pullUiState = pullStateMachine.onCancel()
+        refreshObservedLoading = false
+    }
+
+    suspend fun finishRefreshIfFinishing() {
+        if (pullStateMachine.uiState.phase == PullRefreshPhase.FINISHING) {
+            shellView.announceForAccessibility("Refreshed")
+            kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS)
+            pullUiState = pullStateMachine.onFinished()
+        }
     }
 
     LaunchedEffect(pullUiState.phase, currentState.isLoading) {
@@ -515,28 +551,44 @@ fun EtchedBrowserShell(
             if (currentState.isLoading) {
                 refreshObservedLoading = true
             } else if (refreshObservedLoading) {
-                pullStateMachine.onRefreshComplete()
+                pullStateMachine.onLoadFinished()
                 pullUiState = pullStateMachine.uiState
+                val pendingAt = pullStateMachine.pendingFinishAtMs()
+                if (pendingAt != null) {
+                    kotlinx.coroutines.delay((pendingAt - System.currentTimeMillis()).coerceIn(0L, 10_000L))
+                    pullStateMachine.onTick()
+                    pullUiState = pullStateMachine.uiState
+                }
                 refreshObservedLoading = false
+                finishRefreshIfFinishing()
             }
-        } else {
+        } else if (pullUiState.phase != PullRefreshPhase.FINISHING) {
             refreshObservedLoading = false
         }
     }
 
     LaunchedEffect(pullUiState.phase) {
         if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
-            kotlinx.coroutines.delay(8_000L)
-            pullStateMachine.onTimeout()
+            kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.MAX_REFRESH_MS)
+            pullStateMachine.onTick()
             pullUiState = pullStateMachine.uiState
+            finishRefreshIfFinishing()
         }
     }
 
+    val pullHoldPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.HOLD_DP.dp.toPx() }
     val pullVisible = pullUiState.phase == PullRefreshPhase.PULLING ||
         pullUiState.phase == PullRefreshPhase.ARMED ||
-        pullUiState.phase == PullRefreshPhase.REFRESHING
+        pullUiState.phase == PullRefreshPhase.REFRESHING ||
+        pullUiState.phase == PullRefreshPhase.FINISHING
+    val pullIndicatorTargetPx = when (pullUiState.phase) {
+        PullRefreshPhase.PULLING, PullRefreshPhase.ARMED ->
+            (pullUiState.pullDistancePx * 0.45f).coerceAtMost(pullHoldPx)
+        PullRefreshPhase.REFRESHING, PullRefreshPhase.FINISHING -> pullHoldPx
+        else -> 0f
+    }
     val pullIndicatorOffsetPx by animateFloatAsState(
-        targetValue = if (pullVisible) pullUiState.pullDistancePx else 0f,
+        targetValue = pullIndicatorTargetPx,
         animationSpec = if (pullUiState.phase == PullRefreshPhase.PULLING || pullUiState.phase == PullRefreshPhase.ARMED) {
             snap()
         } else if (animationsEnabled) {
@@ -546,7 +598,20 @@ fun EtchedBrowserShell(
         },
         label = "pullIndicatorY",
     )
-    val viewportNudgePx = if (pullVisible) (pullIndicatorOffsetPx * 0.28f).coerceIn(0f, pullMaxNudgePx) else 0f
+    val pullIndicatorAlpha by animateFloatAsState(
+        targetValue = when (pullUiState.phase) {
+            PullRefreshPhase.PULLING, PullRefreshPhase.ARMED -> pullUiState.progress
+            PullRefreshPhase.REFRESHING -> 1f
+            PullRefreshPhase.FINISHING -> 0f
+            else -> 0f
+        },
+        animationSpec = if (pullUiState.phase == PullRefreshPhase.FINISHING && animationsEnabled) {
+            tween(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS.toInt())
+        } else {
+            snap()
+        },
+        label = "pullIndicatorAlpha",
+    )
 
     val effectivePillHidden = pillHidden || (mediaChromeHidden && mediaOnActiveTab)
     val pillHiddenFraction by animateFloatAsState(
@@ -1093,10 +1158,20 @@ fun EtchedBrowserShell(
                                 Modifier
                             },
                         )
+                        .semantics {
+                            customActions = listOf(
+                                androidx.compose.ui.semantics.CustomAccessibilityAction("Refresh") {
+                                    onReloadOrStop()
+                                    true
+                                },
+                            )
+                        }
                         .graphicsLayer {
+                            // Pull-to-refresh never moves the web content; only the
+                            // safe-area margin ease may translate the viewport.
                             val easeY = marginEase.value
-                            if (viewportNudgePx > 0.5f || easeY != 0f) {
-                                translationY = viewportNudgePx + easeY
+                            if (easeY != 0f) {
+                                translationY = easeY
                             }
                         }
                 },
@@ -1292,25 +1367,11 @@ fun EtchedBrowserShell(
                 )
             }
 
-            // Pull-to-refresh frosted-glass indicator (transform/alpha only, zero outline)
+            // Pull-to-refresh indicator: Material 3 Expressive LoadingIndicator
+            // (determinate while pulling, indeterminate while refreshing) in a
+            // glass circle. Transform/alpha only; the web content never moves.
             if (!hideChrome && overlay == EtchedOverlay.NONE && (pullVisible || pullIndicatorOffsetPx > 1f)) {
-                val spinTransition = rememberInfiniteTransition(label = "ptrSpin")
-                val spinDeg by spinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 850, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                    label = "ptrSpinDeg",
-                )
-                val indicatorScale = (0.65f + 0.35f * pullUiState.progress.coerceIn(0f, 1f))
-                val indicatorAlpha = pullUiState.progress.coerceIn(0f, 1f)
-                val iconRotation = if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
-                    if (animationsEnabled) spinDeg else 0f
-                } else {
-                    pullUiState.progress * 260f
-                }
+                val indicatorScale = (0.6f + 0.4f * pullUiState.progress.coerceIn(0f, 1f))
                 val pullTopPadDp = with(density) {
                     maxOf(appliedTopPx.coerceAtLeast(0), systemInsetsPx.statusTopPx, systemInsetsPx.cutoutTopPx).toDp()
                 } + 8.dp
@@ -1319,10 +1380,10 @@ fun EtchedBrowserShell(
                         .align(Alignment.TopCenter)
                         .padding(top = pullTopPadDp)
                         .graphicsLayer {
-                            translationY = pullIndicatorOffsetPx * 0.65f
+                            translationY = pullIndicatorOffsetPx
                             scaleX = indicatorScale
                             scaleY = indicatorScale
-                            alpha = indicatorAlpha
+                            alpha = pullIndicatorAlpha.coerceIn(0f, 1f)
                         },
                 ) {
                     GlassSurface(
@@ -1335,17 +1396,33 @@ fun EtchedBrowserShell(
                         backdropState = pillBackdropState,
                         isCroppedBackdrop = true,
                         elevated = true,
-                        modifier = Modifier.size(46.dp),
+                        modifier = Modifier.size(com.etched.browser.coreui.components.PullRefreshLayout.CONTAINER_DP.dp),
                     ) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            SolarIcon(
-                                icon = SolarIcons.RELOAD,
-                                contentDescription = "Pull to refresh",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer { rotationZ = iconRotation },
-                            )
+                            if (animationsEnabled) {
+                                if (pullUiState.phase == PullRefreshPhase.REFRESHING ||
+                                    pullUiState.phase == PullRefreshPhase.FINISHING
+                                ) {
+                                    androidx.compose.material3.LoadingIndicator(
+                                        modifier = Modifier.size(28.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    androidx.compose.material3.LoadingIndicator(
+                                        progress = { pullUiState.progress },
+                                        modifier = Modifier.size(28.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            } else {
+                                // Reduce motion: static icon, no morphing or rotation.
+                                SolarIcon(
+                                    icon = SolarIcons.RELOAD,
+                                    contentDescription = "Pull to refresh",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                 }

@@ -796,7 +796,9 @@ class GeckoEngine(
     var onViewportTouchUp: (() -> Unit)? = null
     var onViewportTap: (() -> Unit)? = null
     var onActiveScrollChanged: ((scrollX: Int, scrollY: Int) -> Unit)? = null
-    var onPullTouchEvent: ((action: Int, dx: Float, dy: Float, canPullAtTop: Boolean) -> Unit)? = null
+
+    /** Pull-to-refresh bridge (see PullGestureHandler / PullTouchPolicy). */
+    var pullGestureHandler: com.etched.browser.engineapi.PullGestureHandler? = null
     var onBackdropSurfaceChanged: ((widthPx: Int, heightPx: Int, surfaceValid: Boolean) -> Unit)? = null
     private var watchedSurfaceView: android.view.SurfaceView? = null
     private val surfaceWatcher = object : android.view.SurfaceHolder.Callback {
@@ -890,47 +892,148 @@ class GeckoEngine(
 
         private var downX = 0f
         private var downY = 0f
-        private var gestureCanPullTop = false
+        private var downTimeMs = 0L
         private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+        // Pull-to-refresh takeover state for the current gesture.
+        private var pullMode = PullTouchPolicy.MODE_PASSED
+        private var pullReported = false
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
             if (miniPlayerActive) true else super.onInterceptTouchEvent(ev)
 
+        /** Forwards one event to PanZoom and returns its detail result (null when unavailable). */
+        private fun forwardWithDetail(event: MotionEvent): PanZoomController.InputResultDetail? {
+            var detail: PanZoomController.InputResultDetail? = null
+            onTouchEventForDetailResult(event).accept({ detail = it }, {})
+            return detail
+        }
+
+        private fun sendSynthetic(action: Int, event: MotionEvent) {
+            val synthetic = MotionEvent.obtain(downTimeMs, event.eventTime, action, event.x, event.y, event.metaState)
+            try {
+                forwardWithDetail(synthetic)
+            } finally {
+                synthetic.recycle()
+            }
+        }
+
+        private fun inSystemGestureEdge(x: Float): Boolean {
+            val insets = latestRootWindowInsets?.getInsets(WindowInsetsCompat.Type.systemGestures())
+            val edgePx = if (insets != null && (insets.left > 0 || insets.right > 0)) {
+                return x < insets.left.toFloat() + tapSlop || x > width - insets.right - tapSlop
+            } else {
+                24f * resources.displayMetrics.density
+            }
+            return x < edgePx || x > width - edgePx
+        }
+
+        private fun abortPullWithHandback(event: MotionEvent) {
+            pullGestureHandler?.onPullCancelled()
+            pullReported = false
+            pullMode = PullTouchPolicy.MODE_PASSED
+            sendSynthetic(MotionEvent.ACTION_DOWN, event)
+        }
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (miniPlayerActive) return false
-            when (event.actionMasked) {
+            val action = event.actionMasked
+            when (action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x
                     downY = event.y
-                    gestureCanPullTop = (activeSession?.currentScrollY ?: 0) == 0
+                    downTimeMs = event.downTime
+                    val gateAllowed = !inSystemGestureEdge(event.x) &&
+                        (pullGestureHandler?.onPullDown() ?: false)
+                    pullReported = gateAllowed
+                    pullMode = if (gateAllowed) PullTouchPolicy.MODE_UNDECIDED else PullTouchPolicy.MODE_PASSED
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                    if (pullMode == PullTouchPolicy.MODE_CONSUMED) {
+                        // Multi-touch/pinch wins: hand the stream back to the engine.
+                        abortPullWithHandback(event)
+                    } else if (pullMode == PullTouchPolicy.MODE_UNDECIDED) {
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        if (pullReported) {
+                            pullGestureHandler?.onPullCancelled()
+                            pullReported = false
+                        }
+                    }
                 }
             }
-            val detailResult = onTouchEventForDetailResult(event)
-            detailResult.accept(
-                { detail ->
-                    if (detail != null &&
-                        (detail.handledResult() == PanZoomController.INPUT_RESULT_HANDLED_CONTENT ||
-                            (detail.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP) != 0)
-                    ) {
-                        gestureCanPullTop = false
-                        onPullTouchEvent?.invoke(MotionEvent.ACTION_CANCEL, 0f, 0f, false)
+
+            if (pullMode == PullTouchPolicy.MODE_CONSUMED) {
+                when (action) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = event.y - downY
+                        if (PullTouchPolicy.shouldHandBack(dy)) {
+                            abortPullWithHandback(event)
+                            forwardWithDetail(event)
+                        } else {
+                            pullGestureHandler?.onPullProgress(dy)
+                        }
+                        return true
                     }
-                },
-                {},
-            )
-            onPullTouchEvent?.invoke(
-                event.actionMasked,
-                event.x - downX,
-                event.y - downY,
-                gestureCanPullTop,
-            )
-            if (event.actionMasked == MotionEvent.ACTION_UP &&
+                    MotionEvent.ACTION_UP -> {
+                        pullGestureHandler?.onPullReleased(event.y - downY)
+                        pullReported = false
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        onViewportTouchUp?.invoke()
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        pullGestureHandler?.onPullCancelled()
+                        pullReported = false
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        onViewportTouchUp?.invoke()
+                        return true
+                    }
+                    else -> return true
+                }
+            }
+
+            val detail = forwardWithDetail(event)
+
+            if (pullMode == PullTouchPolicy.MODE_UNDECIDED && action == MotionEvent.ACTION_MOVE) {
+                val dy = event.y - downY
+                val dx = event.x - downX
+                when {
+                    PullTouchPolicy.isPageOwnedStart(dy, dx, tapSlop) -> {
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        if (pullReported) {
+                            pullGestureHandler?.onPullCancelled()
+                            pullReported = false
+                        }
+                    }
+                    PullTouchPolicy.shouldConfirmPull(dy, dx, tapSlop) &&
+                        detail != null &&
+                        PullTouchPolicy.pageCannotScrollUp(
+                            detail.handledResult(),
+                            detail.scrollableDirections(),
+                            detail.overscrollDirections(),
+                        ) -> {
+                        // Confirmed pull: cancel the engine's pan cleanly and own the stream.
+                        sendSynthetic(MotionEvent.ACTION_CANCEL, event)
+                        pullMode = PullTouchPolicy.MODE_CONSUMED
+                        pullGestureHandler?.onPullConfirmed()
+                        pullGestureHandler?.onPullProgress(dy)
+                    }
+                }
+            } else if (pullMode == PullTouchPolicy.MODE_UNDECIDED &&
+                (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullReported
+            ) {
+                pullGestureHandler?.onPullCancelled()
+                pullReported = false
+                pullMode = PullTouchPolicy.MODE_PASSED
+            }
+
+            if (action == MotionEvent.ACTION_UP &&
                 kotlin.math.abs(event.x - downX) <= tapSlop &&
                 kotlin.math.abs(event.y - downY) <= tapSlop
             ) {
                 onViewportTap?.invoke()
             }
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 onViewportTouchUp?.invoke()
             }
             return true

@@ -3,85 +3,125 @@
 
 package com.etched.browser.coreui.components
 
-import kotlin.math.abs
+import kotlin.math.exp
+
+/** Named pull-to-refresh dimensions (dp), converted to px by the shell. */
+object PullRefreshLayout {
+    /** Finger travel (after resistance) that arms a refresh. */
+    const val TRIGGER_DP = 88f
+
+    /** Visual travel never exceeds TRIGGER_DP * MAX_TRAVEL_FACTOR. */
+    const val MAX_TRAVEL_FACTOR = 1.5f
+
+    /** Indicator offset from its top anchor while refreshing. */
+    const val HOLD_DP = 56f
+
+    /** Indicator container size. */
+    const val CONTAINER_DP = 48f
+
+    const val MIN_REFRESH_MS = 500L
+    const val MAX_REFRESH_MS = 15_000L
+
+    /** Fade/scale-out duration after a finished refresh. */
+    const val FINISH_FADE_MS = 220L
+}
 
 enum class PullRefreshPhase {
     IDLE,
+    /** Gesture started and passed the gate; pull not yet confirmed (invisible). */
+    TRACKING,
     PULLING,
     ARMED,
     REFRESHING,
+    FINISHING,
     CANCELLED,
 }
 
 data class PullRefreshUiState(
     val phase: PullRefreshPhase = PullRefreshPhase.IDLE,
+    /** Resisted (visual) pull distance in px. */
     val pullDistancePx: Float = 0f,
+    /** 0..1 against the trigger threshold, drives the determinate indicator. */
     val progress: Float = 0f,
     val justArmed: Boolean = false,
 )
 
 /**
- * Pure state machine for pull-to-refresh gesture tracking.
- * Applies a 0.5x resistance curve, requires vertical downward pull from top without
- * page-content consumption, arms at [thresholdPx] (~72dp), and cancels cleanly on
- * horizontal scrolls or non-top overscroll.
+ * Pure pull-to-refresh state machine. The engine view owns the touch
+ * stream and reports raw finger travel; this machine applies the
+ * rubber-band resistance curve and the lifecycle rules:
+ * IDLE -> TRACKING -> PULLING -> ARMED -> REFRESHING -> FINISHING -> IDLE.
+ * Release below threshold or reversal past the start resets to IDLE;
+ * navigation to a different page, tab switch (via onCancel) or timeout
+ * cancels a refresh immediately. Pulling is ignored while REFRESHING or
+ * FINISHING. A refresh stays visible at least [PullRefreshLayout.MIN_REFRESH_MS]
+ * and at most [PullRefreshLayout.MAX_REFRESH_MS].
  */
 class PullToRefreshStateMachine(
     private val thresholdPx: Float,
-    private val touchSlopPx: Float,
-    private val resistance: Float = 0.5f,
-    private val maxPullPx: Float = thresholdPx * 1.6f,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     var uiState: PullRefreshUiState = PullRefreshUiState()
         private set
 
-    fun onDown(canPullAtTop: Boolean, enabled: Boolean): PullRefreshUiState {
-        if (uiState.phase == PullRefreshPhase.REFRESHING) {
+    private var refreshStartedAtMs: Long = 0L
+    private var refreshUrl: String? = null
+    private var finishRequested: Boolean = false
+
+    /**
+     * Rubber-band resistance: exponential approach to the maximum visual
+     * travel (1.5x threshold). Slope decreases monotonically with travel,
+     * and resisted travel crosses the threshold at roughly one threshold
+     * of raw finger travel.
+     */
+    fun resistedDistance(rawDyPx: Float): Float {
+        if (rawDyPx <= 0f || thresholdPx <= 0f) return 0f
+        val maxTravel = thresholdPx * PullRefreshLayout.MAX_TRAVEL_FACTOR
+        return (maxTravel * (1.0 - exp(-rawDyPx / (thresholdPx * 0.9)))).toFloat()
+    }
+
+    fun onDown(gateAllowed: Boolean): PullRefreshUiState {
+        if (uiState.phase == PullRefreshPhase.REFRESHING || uiState.phase == PullRefreshPhase.FINISHING) {
             return uiState.copy(justArmed = false)
         }
-        uiState = if (!enabled || !canPullAtTop) {
+        uiState = if (!gateAllowed) {
             PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)
         } else {
-            PullRefreshUiState(phase = PullRefreshPhase.IDLE)
+            PullRefreshUiState(phase = PullRefreshPhase.TRACKING)
         }
         return uiState
     }
 
-    fun onMove(
-        dxFromDown: Float,
-        dyFromDown: Float,
-        canPullAtTop: Boolean,
-    ): PullRefreshUiState {
-        val currentPhase = uiState.phase
-        if (currentPhase == PullRefreshPhase.REFRESHING || currentPhase == PullRefreshPhase.CANCELLED) {
-            uiState = uiState.copy(justArmed = false)
+    fun onConfirmed(rawDyPx: Float): PullRefreshUiState {
+        if (uiState.phase != PullRefreshPhase.TRACKING) return uiState.copy(justArmed = false)
+        return applyPull(rawDyPx)
+    }
+
+    fun onProgress(rawDyPx: Float): PullRefreshUiState {
+        val phase = uiState.phase
+        if (phase == PullRefreshPhase.REFRESHING ||
+            phase == PullRefreshPhase.FINISHING ||
+            phase == PullRefreshPhase.CANCELLED ||
+            phase == PullRefreshPhase.IDLE
+        ) {
+            return uiState.copy(justArmed = false)
+        }
+        if (rawDyPx <= 0f) {
+            // Reversed past the start point: hand back, indicator springs away.
+            uiState = PullRefreshUiState()
             return uiState
         }
-        if (!canPullAtTop) {
-            uiState = PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)
-            return uiState
-        }
+        return applyPull(rawDyPx)
+    }
 
-        // Before pulling starts, cancel if the user is scrolling up or swiping horizontally.
-        if (currentPhase == PullRefreshPhase.IDLE) {
-            if (dyFromDown < -touchSlopPx || abs(dxFromDown) * 1.5f >= dyFromDown.coerceAtLeast(0f) && abs(dxFromDown) > touchSlopPx) {
-                uiState = PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)
-                return uiState
-            }
-            if (dyFromDown <= touchSlopPx) {
-                return uiState
-            }
-        }
-
-        val effectiveRaw = (dyFromDown - touchSlopPx).coerceAtLeast(0f)
-        val pullDist = (effectiveRaw * resistance).coerceIn(0f, maxPullPx)
-        val progress = (pullDist / thresholdPx).coerceIn(0f, 1.35f)
-        val nextPhase = if (pullDist >= thresholdPx) PullRefreshPhase.ARMED else PullRefreshPhase.PULLING
-        val justArmed = nextPhase == PullRefreshPhase.ARMED && currentPhase != PullRefreshPhase.ARMED
-
+    private fun applyPull(rawDyPx: Float): PullRefreshUiState {
+        val resisted = resistedDistance(rawDyPx)
+        val progress = (resisted / thresholdPx).coerceIn(0f, 1f)
+        val nextPhase = if (resisted >= thresholdPx) PullRefreshPhase.ARMED else PullRefreshPhase.PULLING
+        val justArmed = nextPhase == PullRefreshPhase.ARMED && uiState.phase != PullRefreshPhase.ARMED
         uiState = PullRefreshUiState(
             phase = nextPhase,
-            pullDistancePx = pullDist,
+            pullDistancePx = resisted,
             progress = progress,
             justArmed = justArmed,
         )
@@ -89,14 +129,24 @@ class PullToRefreshStateMachine(
     }
 
     /**
-     * @return `true` if the gesture was armed and transitioned to [PullRefreshPhase.REFRESHING].
+     * Finger lifted. Returns true when armed and the refresh started;
+     * [currentUrl] is remembered so a later navigation elsewhere cancels.
      */
-    fun onRelease(): Boolean {
-        if (uiState.phase == PullRefreshPhase.REFRESHING) return false
+    fun onRelease(rawDyPx: Float, currentUrl: String): Boolean {
+        if (uiState.phase == PullRefreshPhase.REFRESHING || uiState.phase == PullRefreshPhase.FINISHING) {
+            return false
+        }
+        // Recompute from the final travel so a stale ARMED cannot fire.
+        if (uiState.phase == PullRefreshPhase.PULLING || uiState.phase == PullRefreshPhase.ARMED) {
+            applyPull(rawDyPx.coerceAtLeast(0f))
+        }
         return if (uiState.phase == PullRefreshPhase.ARMED) {
-            uiState = PullRefreshUiState(
+            refreshStartedAtMs = clockMs()
+            refreshUrl = currentUrl
+            finishRequested = false
+            uiState = uiState.copy(
                 phase = PullRefreshPhase.REFRESHING,
-                pullDistancePx = thresholdPx * 0.72f,
+                pullDistancePx = thresholdPx,
                 progress = 1f,
                 justArmed = false,
             )
@@ -107,20 +157,72 @@ class PullToRefreshStateMachine(
         }
     }
 
+    /** External cancellation (tab switch, engine handback, page-owned start). */
     fun onCancel(): PullRefreshUiState {
-        if (uiState.phase != PullRefreshPhase.REFRESHING) {
-            uiState = PullRefreshUiState()
+        uiState = PullRefreshUiState()
+        refreshUrl = null
+        finishRequested = false
+        return uiState
+    }
+
+    /** Navigation observed: a different page than the refreshing one cancels immediately. */
+    fun onNavigation(url: String): PullRefreshUiState {
+        if ((uiState.phase == PullRefreshPhase.REFRESHING || uiState.phase == PullRefreshPhase.FINISHING) &&
+            refreshUrl != null && url != refreshUrl
+        ) {
+            return onCancel()
         }
         return uiState
     }
 
-    fun onRefreshComplete() {
-        uiState = PullRefreshUiState()
+    /**
+     * Load finished. Moves to FINISHING once the minimum visible time has
+     * elapsed; otherwise stays REFRESHING with the finish pending (the
+     * shell calls [onTick] when the minimum elapses — no polling).
+     */
+    fun onLoadFinished(): PullRefreshUiState {
+        if (uiState.phase != PullRefreshPhase.REFRESHING) return uiState
+        finishRequested = true
+        return maybeFinish(clockMs())
     }
 
-    fun onTimeout() {
-        if (uiState.phase == PullRefreshPhase.REFRESHING) {
-            uiState = PullRefreshUiState()
+    fun onTick(): PullRefreshUiState {
+        if (uiState.phase != PullRefreshPhase.REFRESHING) return uiState
+        if (clockMs() - refreshStartedAtMs >= PullRefreshLayout.MAX_REFRESH_MS) {
+            return finish()
         }
+        return maybeFinish(clockMs())
     }
+
+    private fun maybeFinish(nowMs: Long): PullRefreshUiState {
+        if (!finishRequested) return uiState
+        if (nowMs - refreshStartedAtMs < PullRefreshLayout.MIN_REFRESH_MS) return uiState
+        return finish()
+    }
+
+    private fun finish(): PullRefreshUiState {
+        uiState = uiState.copy(phase = PullRefreshPhase.FINISHING, justArmed = false)
+        return uiState
+    }
+
+    /** FINISHING fade elapsed: back to IDLE. */
+    fun onFinished(): PullRefreshUiState {
+        if (uiState.phase == PullRefreshPhase.FINISHING) {
+            uiState = PullRefreshUiState()
+            refreshUrl = null
+            finishRequested = false
+        }
+        return uiState
+    }
+
+    /** Minimum-visible deadline for a pending finish, or null when not pending. */
+    fun pendingFinishAtMs(): Long? =
+        if (uiState.phase == PullRefreshPhase.REFRESHING && finishRequested) {
+            refreshStartedAtMs + PullRefreshLayout.MIN_REFRESH_MS
+        } else {
+            null
+        }
+
+    fun refreshingSinceMs(): Long? =
+        if (uiState.phase == PullRefreshPhase.REFRESHING) refreshStartedAtMs else null
 }

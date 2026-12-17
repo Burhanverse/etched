@@ -1070,7 +1070,7 @@ class MainActivity : ComponentActivity() {
                 onBrowserChromeOwnsImeChanged = { ownsIme ->
                     engine.setBrowserChromeOwnsIme(ownsIme)
                 },
-                onRegisterPullTouchHandler = { handler -> engine.onPullTouchEvent = handler },
+                onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
                 onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
                 thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
                 // Reading faviconsMap subscribes the caller, so icons appear once loaded.
