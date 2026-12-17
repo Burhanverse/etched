@@ -94,6 +94,20 @@ private class GlassBackdropImageView(context: Context) : ImageView(context) {
         applyBlurEffect()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) {
+            applyBlurEffect()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) {
+            applyBlurEffect()
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration?) {
         super.onConfigurationChanged(newConfig)
         applyBlurEffect()
@@ -106,6 +120,7 @@ private class GlassBackdropImageView(context: Context) : ImageView(context) {
             if (r > 0.5f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)
             else null,
         )
+        invalidate()
     }
 }
 

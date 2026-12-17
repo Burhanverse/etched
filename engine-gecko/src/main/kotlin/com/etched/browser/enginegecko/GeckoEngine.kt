@@ -681,6 +681,44 @@ class GeckoEngine(
     var onViewportTap: (() -> Unit)? = null
     var onActiveScrollChanged: ((scrollX: Int, scrollY: Int) -> Unit)? = null
     var onPullTouchEvent: ((action: Int, dx: Float, dy: Float, canPullAtTop: Boolean) -> Unit)? = null
+    var onBackdropSurfaceChanged: ((widthPx: Int, heightPx: Int, surfaceValid: Boolean) -> Unit)? = null
+    private var watchedSurfaceView: android.view.SurfaceView? = null
+    private val surfaceWatcher = object : android.view.SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+            val v = mainGeckoView ?: return
+            onBackdropSurfaceChanged?.invoke(v.width, v.height, holder.surface?.isValid == true)
+        }
+
+        override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+            onBackdropSurfaceChanged?.invoke(width, height, holder.surface?.isValid == true)
+        }
+
+        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+            onBackdropSurfaceChanged?.invoke(0, 0, false)
+        }
+    }
+
+    private fun attachSurfaceWatcher(root: android.view.View) {
+        val sv = findSurfaceView(root) ?: return
+        if (watchedSurfaceView === sv) return
+        watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
+        watchedSurfaceView = sv
+        sv.holder.addCallback(surfaceWatcher)
+        val valid = sv.holder.surface?.isValid == true && root.width > 0 && root.height > 0
+        if (valid) {
+            onBackdropSurfaceChanged?.invoke(root.width, root.height, true)
+        }
+    }
+
+    private fun findSurfaceView(root: android.view.View): android.view.SurfaceView? {
+        if (root is android.view.SurfaceView) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findSurfaceView(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
 
     private inner class EtchedGeckoView(context: Context) : GeckoSafeAreaBridge(context) {
         fun replaySafeAreaInsets() {
@@ -699,8 +737,10 @@ class GeckoEngine(
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
+            attachSurfaceWatcher(this)
             replaySafeAreaOnView(this)
             post {
+                attachSurfaceWatcher(this)
                 replaySafeAreaOnView(this)
                 notifyMainViewReadyIfReady()
             }
@@ -720,11 +760,15 @@ class GeckoEngine(
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w > 0 && h > 0) {
+                attachSurfaceWatcher(this)
+                onBackdropSurfaceChanged?.invoke(w, h, watchedSurfaceView?.holder?.surface?.isValid == true)
                 replaySafeAreaOnView(this)
                 post {
                     replaySafeAreaOnView(this)
                     notifyMainViewReadyIfReady()
                 }
+            } else {
+                onBackdropSurfaceChanged?.invoke(0, 0, false)
             }
         }
 
@@ -1742,6 +1786,9 @@ class GeckoEngine(
             replaySafeAreaOnView(view)
             view.invalidate()
             view.requestLayout()
+            attachSurfaceWatcher(view)
+            val valid = watchedSurfaceView?.holder?.surface?.isValid == true && view.width > 0 && view.height > 0
+            onBackdropSurfaceChanged?.invoke(view.width, view.height, valid)
             if (resumeMedia && _mediaState.value?.isPlaying != true) {
                 mediaSessionForCommand(wrapper.tabId)?.play()
             }

@@ -131,20 +131,26 @@ class MainActivity : ComponentActivity() {
             source.onPillResult = { ok ->
                 if (ok) {
                     pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                } else if (pillGlassController.onCaptureFailed()) {
+                } else if (backdropLifecycle.isForeground && pillGlassController.onCaptureFailed()) {
+                    val delayMs = pillGlassController.nextRetryDelayMs()
                     mainHandler.postDelayed({
-                        backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
-                    }, 120L)
+                        if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
+                            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
+                        }
+                    }, delayMs)
                 }
                 pillBackdropState = pillGlassController.state
             }
             source.onFullResult = { ok ->
                 if (ok) {
                     overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                } else if (overlayGlassController.onCaptureFailed()) {
+                } else if (backdropLifecycle.isForeground && overlayGlassController.onCaptureFailed()) {
+                    val delayMs = overlayGlassController.nextRetryDelayMs()
                     mainHandler.postDelayed({
-                        backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
-                    }, 120L)
+                        if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
+                            backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+                        }
+                    }, delayMs)
                 }
                 overlayBackdropState = overlayGlassController.state
             }
@@ -181,7 +187,7 @@ class MainActivity : ComponentActivity() {
         val s = settingsStore.state.value
         val epoch = java.util.Objects.hash(
             s.accentIndex, s.useMaterialYou, s.themeMode,
-            s.matchActiveTabColors, themeRefreshTick,
+            s.matchActiveTabColors, themeRefreshTick, backdropLifecycleEpoch,
         )
         return com.etched.browser.coreui.theme.BackdropContentKey(
             tabId = tabManager.selectedTabId.value,
@@ -290,6 +296,9 @@ class MainActivity : ComponentActivity() {
     private var activeScrollY by mutableIntStateOf(0)
     private val pillGlassController = GlassSurfaceController("pill")
     private val overlayGlassController = GlassSurfaceController("overlay")
+    private val backdropLifecycle = com.etched.browser.coreui.theme.BackdropLifecycleController()
+    private var backdropLifecycleEpoch by mutableIntStateOf(0)
+    private var crossWindowBlurListener: java.util.function.Consumer<Boolean>? = null
     private var overlayCaptureSeq = 0L
     private var pillCaptureSeq = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -425,6 +434,17 @@ class MainActivity : ComponentActivity() {
         }
         engine.setOnMainViewReadyListener {
             tabManager.attachSelectedIfReady()
+        }
+        engine.onBackdropSurfaceChanged = { widthPx, heightPx, surfaceValid ->
+            runOnUiThread {
+                if (surfaceValid && widthPx > 0 && heightPx > 0) {
+                    backdropLifecycle.onSurfaceSizeChanged(widthPx, heightPx)
+                } else {
+                    backdropLifecycle.onSurfaceDestroyed()
+                }
+                backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+                maybeDispatchResumeBackdropCapture()
+            }
         }
         pipController = MainActivityPictureInPictureController(
             activity = this,
@@ -784,7 +804,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(
                 selectedId, currentState.url, settings.accentIndex,
                 settings.useMaterialYou, settings.themeMode,
-                settings.matchActiveTabColors, themeRefreshTick,
+                settings.matchActiveTabColors, themeRefreshTick, backdropLifecycleEpoch,
             ) {
                 backdropContentKey = currentContentKey()
                 // Lazy: never create the backdrop pipeline from composition
@@ -1676,11 +1696,48 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         themeRefreshTick++
+        backdropLifecycle.onConfigurationOrThemeChanged()
+        backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         pillGlassController.invalidate()
         overlayGlassController.invalidate()
         pillBackdropState = pillGlassController.state
         overlayBackdropState = overlayGlassController.state
         schedulePillBackdropCapture(60L)
+        if (backdropSourceCreated && backdropLifecycle.isForeground &&
+            tabManager.currentState()?.url != "about:blank"
+        ) {
+            mainHandler.postDelayed({
+                if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
+                    overlayGlassController.onCaptureRequested()
+                    overlayBackdropState = overlayGlassController.state
+                    backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+                }
+            }, 60L)
+        }
+    }
+
+    private fun maybeDispatchResumeBackdropCapture() {
+        if (!backdropLifecycle.shouldCaptureNow()) return
+        val activeUrl = tabManager.currentState()?.url
+        if (activeUrl == null || activeUrl == "about:blank") {
+            backdropLifecycle.markCaptureDispatched()
+            return
+        }
+        backdropLifecycle.markCaptureDispatched()
+        pillGlassController.invalidate()
+        pillBackdropState = pillGlassController.state
+        overlayGlassController.invalidate()
+        overlayBackdropState = overlayGlassController.state
+        schedulePillBackdropCapture(80L)
+        mainHandler.postDelayed({
+            if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface &&
+                tabManager.currentState()?.url != "about:blank"
+            ) {
+                overlayGlassController.onCaptureRequested()
+                overlayBackdropState = overlayGlassController.state
+                backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+            }
+        }, 80L)
     }
 
     private fun ownerKeyFrom(ms: com.etched.browser.engineapi.MediaPlaybackState): MediaOwnerKey =
@@ -1823,6 +1880,26 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         toastController.setForeground(true)
+        backdropLifecycle.onStart()
+        backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+        runCatching {
+            val wm = getSystemService(android.view.WindowManager::class.java)
+            if (wm != null && crossWindowBlurListener == null) {
+                val listener = java.util.function.Consumer<Boolean> { _ ->
+                    themeRefreshTick++
+                    backdropLifecycle.onConfigurationOrThemeChanged()
+                    backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+                    pillGlassController.invalidate()
+                    overlayGlassController.invalidate()
+                    pillBackdropState = pillGlassController.state
+                    overlayBackdropState = overlayGlassController.state
+                    maybeDispatchResumeBackdropCapture()
+                }
+                wm.addCrossWindowBlurEnabledListener(mainExecutor, listener)
+                crossWindowBlurListener = listener
+            }
+        }
+        maybeDispatchResumeBackdropCapture()
     }
 
     override fun onResume() {
@@ -1831,13 +1908,19 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
+        backdropLifecycle.onResume()
+        backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+        maybeDispatchResumeBackdropCapture()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        backdropLifecycle.onWindowFocusChanged(hasFocus)
+        backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (hasFocus) {
             ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
             ViewCompat.requestApplyInsets(window.decorView)
+            maybeDispatchResumeBackdropCapture()
         }
     }
 
@@ -1857,7 +1940,17 @@ class MainActivity : ComponentActivity() {
         toastController.setForeground(false)
         downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
+        crossWindowBlurListener?.let { listener ->
+            runCatching { getSystemService(android.view.WindowManager::class.java)?.removeCrossWindowBlurEnabledListener(listener) }
+            crossWindowBlurListener = null
+        }
+        backdropLifecycle.onStopOrTrimMemory(releaseBitmaps = true)
+        backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (backdropSourceCreated) backdropSource.clear()
+        pillGlassController.invalidate()
+        overlayGlassController.invalidate()
+        pillBackdropState = pillGlassController.state
+        overlayBackdropState = overlayGlassController.state
         captureCurrentThumbnail()
         engine.onActivityStop()
         tabManager.finalizeAllPendingCloses()
@@ -1866,10 +1959,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
-            backdropSourceCreated
-        ) {
-            backdropSource.clear()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            if (backdropSourceCreated) backdropSource.clear()
+            pillGlassController.invalidate()
+            overlayGlassController.invalidate()
+            pillBackdropState = pillGlassController.state
+            overlayBackdropState = overlayGlassController.state
+            if (backdropLifecycle.isForeground) {
+                backdropLifecycle.onTrimMemoryWhileVisible()
+                backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+                maybeDispatchResumeBackdropCapture()
+            } else {
+                backdropLifecycle.onStopOrTrimMemory(releaseBitmaps = true)
+                backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
+            }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             tabManager.finalizeAllPendingCloses()

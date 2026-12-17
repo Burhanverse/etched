@@ -34,6 +34,7 @@ data class GlassDrawSpec(
 class GlassSurfaceController(
     val surfaceName: String,
     private val staleAfterMs: Long = 30_000L,
+    private val maxRetries: Int = DEFAULT_MAX_RETRIES,
 ) {
     var state: GlassBlurState = GlassBlurState.NONE
         private set
@@ -43,7 +44,8 @@ class GlassSurfaceController(
         private set
     var recycledCount: Int = 0
         private set
-    private var consecutiveFailures: Int = 0
+    var consecutiveFailures: Int = 0
+        private set
 
     fun onCaptureRequested() {
         state = GlassBlurState.PENDING
@@ -57,17 +59,23 @@ class GlassSurfaceController(
 
     /**
      * Records a null/failed pixel capture.
-     * @return `true` when the caller should schedule a single retry on the next frame; `false` when settled in `FAILED`.
+     * @return `true` when the caller should schedule a retry; `false` when settled in `FAILED`.
      */
     fun onCaptureFailed(): Boolean {
         nullCount++
         consecutiveFailures++
-        if (consecutiveFailures == 1) {
+        if (consecutiveFailures <= maxRetries) {
             state = GlassBlurState.PENDING
             return true
         }
         state = GlassBlurState.FAILED
         return false
+    }
+
+    /** Bounded backoff delay in ms for the current retry attempt (`consecutiveFailures >= 1`). */
+    fun nextRetryDelayMs(): Long {
+        val idx = (consecutiveFailures - 1).coerceIn(0, RETRY_BACKOFF_MS.lastIndex)
+        return RETRY_BACKOFF_MS[idx]
     }
 
     fun onBitmapRecycled() {
@@ -78,6 +86,11 @@ class GlassSurfaceController(
     fun invalidate() {
         state = GlassBlurState.NONE
         consecutiveFailures = 0
+    }
+
+    companion object {
+        const val DEFAULT_MAX_RETRIES = 4
+        val RETRY_BACKOFF_MS = longArrayOf(80L, 160L, 320L, 600L)
     }
 
     fun snapshotInfo(): GlassBackdropInfo = GlassBackdropInfo(
@@ -123,5 +136,96 @@ class GlassSurfaceController(
             useSolidFallback = false,
             effectiveAlpha = base,
         )
+    }
+}
+
+/**
+ * Pure lifecycle coordinator for backdrop capture & bitmap release across
+ * background, lock/unlock, rotation, split-screen, and memory-trim transitions.
+ */
+class BackdropLifecycleController {
+    var isForeground: Boolean = false
+        private set
+    var hasWindowFocus: Boolean = false
+        private set
+    var hasValidSurface: Boolean = false
+        private set
+    var lifecycleEpoch: Int = 0
+        private set
+    var pendingCapture: Boolean = false
+        private set
+    var bitmapsReleased: Boolean = false
+        private set
+
+    fun onStart() {
+        isForeground = true
+        if (bitmapsReleased) {
+            lifecycleEpoch++
+            pendingCapture = true
+        }
+    }
+
+    fun onResume() {
+        isForeground = true
+        if (bitmapsReleased || pendingCapture) {
+            lifecycleEpoch++
+            pendingCapture = true
+        }
+    }
+
+    fun onWindowFocusChanged(focused: Boolean) {
+        hasWindowFocus = focused
+        if (focused && isForeground && (bitmapsReleased || pendingCapture)) {
+            lifecycleEpoch++
+            pendingCapture = true
+        }
+    }
+
+    fun onSurfaceSizeChanged(widthPx: Int, heightPx: Int) {
+        val valid = widthPx > 0 && heightPx > 0
+        val becameValid = valid && !hasValidSurface
+        hasValidSurface = valid
+        if (!valid) {
+            lifecycleEpoch++
+            pendingCapture = true
+        } else if (becameValid && isForeground) {
+            lifecycleEpoch++
+            pendingCapture = true
+        }
+    }
+
+    fun onSurfaceDestroyed() {
+        hasValidSurface = false
+        lifecycleEpoch++
+        pendingCapture = true
+    }
+
+    fun onConfigurationOrThemeChanged() {
+        lifecycleEpoch++
+        pendingCapture = true
+    }
+
+    fun onStopOrTrimMemory(releaseBitmaps: Boolean = true) {
+        if (releaseBitmaps) {
+            bitmapsReleased = true
+            pendingCapture = true
+            lifecycleEpoch++
+        }
+        isForeground = false
+        hasWindowFocus = false
+    }
+
+    fun onTrimMemoryWhileVisible() {
+        bitmapsReleased = true
+        pendingCapture = true
+        lifecycleEpoch++
+    }
+
+    fun shouldCaptureNow(): Boolean =
+        isForeground && hasValidSurface && (pendingCapture || bitmapsReleased)
+
+    fun markCaptureDispatched() {
+        pendingCapture = false
+        bitmapsReleased = false
     }
 }

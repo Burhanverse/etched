@@ -3,6 +3,7 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.theme.BackdropLifecycleController
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
 import org.junit.Assert.assertEquals
@@ -56,14 +57,17 @@ class GlassBackdropStateTest {
     }
 
     @Test
-    fun retriesOnceThenEntersFailedAndHandlesRecycledOrStaleBitmaps() {
+    fun retriesUpToMaxThenEntersFailedAndHandlesRecycledOrStaleBitmaps() {
         val ctrl = GlassSurfaceController("overlay", staleAfterMs = 5_000L)
         ctrl.onCaptureRequested()
-        assertTrue(ctrl.onCaptureFailed())
-        assertEquals(GlassBlurState.PENDING, ctrl.state)
+        repeat(GlassSurfaceController.DEFAULT_MAX_RETRIES) { attempt ->
+            assertTrue("Attempt $attempt should schedule retry", ctrl.onCaptureFailed())
+            assertEquals(GlassBlurState.PENDING, ctrl.state)
+            assertEquals(GlassSurfaceController.RETRY_BACKOFF_MS[attempt], ctrl.nextRetryDelayMs())
+        }
         assertFalse(ctrl.onCaptureFailed())
         assertEquals(GlassBlurState.FAILED, ctrl.state)
-        assertEquals(2, ctrl.nullCount)
+        assertEquals(GlassSurfaceController.DEFAULT_MAX_RETRIES + 1, ctrl.nullCount)
 
         val specFailed = ctrl.resolveDrawSpec(
             glassEnabled = true,
@@ -101,5 +105,44 @@ class GlassBackdropStateTest {
         assertTrue(specRecycled.useSolidFallback)
         assertEquals(1, ctrl.recycledCount)
         assertTrue(specRecycled.effectiveAlpha >= 0.66f)
+    }
+
+    @Test
+    fun backdropLifecycleReleasesOnBackgroundAndRebuildsOnResumeAndSurfaceReady() {
+        val lc = BackdropLifecycleController()
+        lc.onStart()
+        lc.onResume()
+        lc.onSurfaceSizeChanged(1080, 2400)
+        assertTrue(lc.shouldCaptureNow())
+        lc.markCaptureDispatched()
+        assertFalse(lc.shouldCaptureNow())
+
+        val epochBeforeBg = lc.lifecycleEpoch
+        lc.onStopOrTrimMemory(releaseBitmaps = true)
+        assertTrue(lc.bitmapsReleased)
+        assertFalse(lc.isForeground)
+        assertFalse(lc.shouldCaptureNow()) // never capture while backgrounded
+        assertTrue(lc.lifecycleEpoch > epochBeforeBg)
+
+        // Surface destroyed while backgrounded, then resumed before surface ready
+        lc.onSurfaceDestroyed()
+        lc.onStart()
+        lc.onResume()
+        assertFalse(lc.shouldCaptureNow()) // waits until surface is valid
+
+        // Surface becomes valid with non-zero size -> triggers capture with fresh epoch
+        val epochBeforeSurface = lc.lifecycleEpoch
+        lc.onSurfaceSizeChanged(1080, 2400)
+        assertTrue(lc.lifecycleEpoch > epochBeforeSurface)
+        assertTrue(lc.shouldCaptureNow())
+        lc.markCaptureDispatched()
+        assertFalse(lc.bitmapsReleased)
+        assertFalse(lc.shouldCaptureNow())
+
+        // Trim memory while visible triggers immediate epoch bump and capture
+        val epochBeforeTrim = lc.lifecycleEpoch
+        lc.onTrimMemoryWhileVisible()
+        assertTrue(lc.lifecycleEpoch > epochBeforeTrim)
+        assertTrue(lc.shouldCaptureNow())
     }
 }
