@@ -180,8 +180,8 @@ fun CommandSheet(
     onOpenExtensions: () -> Unit,
     onOpenEtchedXt: () -> Unit = {},
     onTriggerExtensionAction: (String) -> Unit = {},
-    onFindInPage: (String, Boolean) -> Unit,
-    onClearFind: () -> Unit,
+    onOpenFindBar: () -> Unit = {},
+    findEnabled: Boolean = true,
     onToggleDesktop: (Boolean) -> Unit,
     onReopenClosed: () -> Unit,
     onOpenSitePanel: () -> Unit,
@@ -211,8 +211,6 @@ fun CommandSheet(
     var editingBookmarkFolder by remember { mutableStateOf("") }
     // null = all folders, "" = unsorted
     var folderFilter by remember { mutableStateOf<String?>(null) }
-    var showFindBar by remember { mutableStateOf(false) }
-    var findQuery by remember { mutableStateOf("") }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     var isDismissing by remember { mutableStateOf(false) }
     val sheetOffsetY = remember { Animatable(if (animationsEnabled) 1200f else 0f) }
@@ -258,11 +256,7 @@ fun CommandSheet(
     }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
-        if (showFindBar) {
-            showFindBar = false
-            findQuery = ""
-            onClearFind()
-        } else if (drawer != SheetSubDrawer.MAIN) {
+        if (drawer != SheetSubDrawer.MAIN) {
             drawer = SheetSubDrawer.MAIN
         } else {
             dismissAnimated()
@@ -986,41 +980,6 @@ fun CommandSheet(
                     }
                 }
 
-                if (showFindBar) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = findQuery,
-                            onValueChange = {
-                                findQuery = it
-                                onFindInPage(it, true)
-                            },
-                            placeholder = { Text("Find on page") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (state.findTotal > 0 || findQuery.isNotBlank()) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "${state.findCurrent}/${state.findTotal}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(onClick = { onFindInPage(findQuery, false) }) { Text("Prev") }
-                        TextButton(onClick = { onFindInPage(findQuery, true) }) { Text("Next") }
-                        TextButton(onClick = {
-                            showFindBar = false
-                            findQuery = ""
-                            onClearFind()
-                        }) { Text("Close") }
-                    }
-                }
-
                 Spacer(Modifier.height(14.dp))
 
                 // 4x2 Tile Grid (10dp gaps, 16dp side margin, 80dp tall, 20dp radius)
@@ -1037,8 +996,9 @@ fun CommandSheet(
                         SheetTile(
                             icon = SolarIcons.SEARCH,
                             label = "Find",
+                            enabled = findEnabled,
                             modifier = Modifier.weight(1f),
-                            onClick = { showFindBar = !showFindBar },
+                            onClick = { onOpenFindBar() },
                         )
                         SheetTile(
                             icon = SolarIcons.UNDO,

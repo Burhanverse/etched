@@ -3254,15 +3254,24 @@ private class GeckoSessionWrapper(
             clearFind()
             return
         }
-        val flags = if (forward) 0 else GeckoSession.FINDER_FIND_BACKWARDS
+        // Highlight every match (current-match emphasis + scroll-into-view
+        // are the engine finder's own behaviour; javap-verified GV 162).
+        runCatching {
+            session.finder.setDisplayFlags(GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL)
+        }
+        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else GeckoSession.FINDER_FIND_BACKWARDS
         session.finder.find(query, flags).accept(
             { res ->
                 listener.onStateChanged(tabId) {
-                    it.copy(findCurrent = res?.current ?: 0, findTotal = res?.total ?: 0)
+                    it.copy(
+                        findCurrent = res?.current ?: 0,
+                        findTotal = res?.total ?: 0,
+                        findWrapped = res?.wrapped ?: false,
+                    )
                 }
             },
             {
-                listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
+                listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0, findWrapped = false) }
             },
         )
     }
@@ -3368,7 +3377,7 @@ private class GeckoSessionWrapper(
 
     override fun clearFind() {
         session.finder.clear()
-        listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0) }
+        listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0, findWrapped = false) }
     }
 
     fun setKeepMediaActive(keep: Boolean) {

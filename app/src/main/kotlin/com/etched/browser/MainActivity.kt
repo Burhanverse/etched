@@ -70,6 +70,15 @@ import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThumbnailStore
 import com.etched.browser.coreui.EtchedBrowserShell
+import com.etched.browser.coreui.ShellDownloadCallbacks
+import com.etched.browser.coreui.ShellMediaAndPromptsCallbacks
+import com.etched.browser.coreui.ShellMediaAndPromptsState
+import com.etched.browser.coreui.ShellNavigationCallbacks
+import com.etched.browser.coreui.ShellSecurityCallbacks
+import com.etched.browser.coreui.ShellSecurityState
+import com.etched.browser.coreui.ShellTabState
+import com.etched.browser.coreui.ShellViewportCallbacks
+import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
@@ -299,6 +308,20 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
+    private var openFindNonce by mutableIntStateOf(0)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.isCtrlPressed &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_F
+        ) {
+            openFindNonce++
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
@@ -963,11 +986,89 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val viewportCallbacks = remember { buildViewportCallbacks() }
+            val downloadCallbacks = remember { buildDownloadCallbacks() }
+            val securityCallbacks = remember { buildSecurityCallbacks() }
+            val navCallbacks = buildNavCallbacks(
+                currentState = currentState,
+                isBookmarked = isBookmarked,
+                thumbnailsMap = thumbnailsMap,
+                faviconsMap = faviconsMap,
+            )
+            val mediaAndPromptsCallbacks = buildMediaPromptsCallbacks(
+                currentState = currentState,
+                selectedId = selectedId,
+            )
+            val glassDebugLines = if (BuildConfig.DEBUG || settings.showDebugOverlay) {
+                val now = System.currentTimeMillis()
+                listOf(pillGlassController, overlayGlassController).map { ctrl ->
+                    val info = ctrl.snapshotInfo()
+                    val ageMs = if (info.capturedAtMs > 0L) now - info.capturedAtMs else -1L
+                    "${info.surfaceName}: ${info.state} age=${ageMs}ms null=${info.nullCount} rec=${info.recycledCount}"
+                }
+            } else {
+                emptyList()
+            }
+
             EtchedBrowserShell(
                 settings = settings,
-                paletteOverride = displayedPalette,
-                pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
-                themeRefreshKey = themeRefreshTick,
+                tabState = ShellTabState(
+                    tabs = tabs,
+                    selectedTabId = selectedId,
+                    currentState = currentState,
+                    closedTabs = closedTabs,
+                    archivedTabs = archivedTabs,
+                    undoTab = undoTab,
+                    bookmarks = bookmarksState,
+                    isBookmarked = isBookmarked,
+                    history = historyState,
+                    downloads = downloadsState,
+                    shortcuts = shortcutsState,
+                    activeScrollY = activeScrollY,
+                ),
+                securityState = ShellSecurityState(
+                    extensions = extensions,
+                    pendingExtensionPrompt = pendingPrompt,
+                    extensionInstallEvent = extensionInstallEvent,
+                    sitePermissions = sitePermissions,
+                    pendingSitePermissionPrompt = pendingPermPrompt,
+                    blockedRequests = blockedRequests,
+                    permissionRadarLog = permissionRadarLog,
+                    filterConfig = filterConfig,
+                    syncingRemoteIds = syncingRemoteIds,
+                    activePopupTitle = popupTitle,
+                ),
+                visualState = ShellVisualState(
+                    paletteOverride = displayedPalette,
+                    themeRefreshKey = themeRefreshTick,
+                    pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
+                    overlaySnapshot = overlaySnapshot,
+                    inAppPipPageSnapshot = inAppPipPageSnapshot,
+                    pillBackdropSnapshot = pillBackdropSnapshot,
+                    bottomBarReport = selectedId?.let { bottomBarReports[it] },
+                    pillBackdropState = pillBackdropState,
+                    overlayBackdropArgb = overlayBackdropArgb,
+                    glassDebugLines = glassDebugLines,
+                ),
+                mediaAndPromptsState = ShellMediaAndPromptsState(
+                    mediaState = mediaState,
+                    castRoutes = castRoutesState,
+                    isInPipMode = videoOnlyPresentation,
+                    isInAppPip = inAppPipActive,
+                    isRestorationCoverVisible = pipRestorationCoverActive,
+                    activeLinkPeek = activeLinkPeek,
+                    peekState = peekState,
+                    pendingDownloadConfirm = pendingDownloadConfirm,
+                    duplicateDownloadPrompt = duplicateDownloadPrompt,
+                    openDownloadsNonce = openDownloadsNonce,
+                    openFindNonce = openFindNonce,
+                    activeWebPrompt = activeWebPrompt,
+                ),
+                navCallbacks = navCallbacks,
+                viewportCallbacks = viewportCallbacks,
+                downloadCallbacks = downloadCallbacks,
+                securityCallbacks = securityCallbacks,
+                mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
                     versionCode = BuildConfig.VERSION_CODE,
@@ -977,458 +1078,13 @@ class MainActivity : ComponentActivity() {
                     firefoxCompatVersion = BuildConfig.GECKO_VERSION.substringBefore('.'),
                     extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
                 ),
-                tabs = tabs,
-                selectedTabId = selectedId,
-                currentState = currentState,
-                closedTabs = closedTabs,
-                archivedTabs = archivedTabs,
-                undoTab = undoTab,
-                bookmarks = bookmarksState,
-                isBookmarked = isBookmarked,
-                history = historyState,
-                downloads = downloadsState,
-                extensions = extensions,
-                pendingExtensionPrompt = pendingPrompt,
-                extensionInstallEvent = extensionInstallEvent,
-                onDismissExtensionEvent = { engine.extensions.clearInstallEvent() },
-                sitePermissions = sitePermissions,
-                pendingSitePermissionPrompt = pendingPermPrompt,
-                onSetSitePermission = { origin, type, allowed ->
-                    engine.sitePermissions.setPermission(origin, type, allowed)
-                },
-                blockedRequests = blockedRequests,
-                permissionRadarLog = permissionRadarLog,
-                filterConfig = filterConfig,
-                syncingRemoteIds = syncingRemoteIds,
-                onUpdateFilterConfig = { transform ->
-                    filterRuleStore.update(transform) { compiled ->
-                        engine.settings.updateFilterRules(
-                            compiled.blockedDomains,
-                            compiled.blockedPatterns,
-                            compiled.allowlistedHosts,
-                        )
-                    }
-                },
-                onAddRemoteList = { url, name, onError ->
-                    filterRuleStore.addRemoteList(url, name) { result, compiled ->
-                        if (compiled != null) {
-                            engine.settings.updateFilterRules(
-                                compiled.blockedDomains,
-                                compiled.blockedPatterns,
-                                compiled.allowlistedHosts,
-                            )
-                        }
-                        runOnUiThread {
-                            onError(result.exceptionOrNull()?.message)
-                        }
-                    }
-                },
-                onToggleRemoteList = { id, enabled ->
-                    filterRuleStore.toggleRemoteList(id, enabled) { compiled ->
-                        engine.settings.updateFilterRules(
-                            compiled.blockedDomains,
-                            compiled.blockedPatterns,
-                            compiled.allowlistedHosts,
-                        )
-                    }
-                },
-                onRefreshRemoteList = { id ->
-                    filterRuleStore.refreshRemoteList(id) { _, compiled ->
-                        if (compiled != null) {
-                            engine.settings.updateFilterRules(
-                                compiled.blockedDomains,
-                                compiled.blockedPatterns,
-                                compiled.allowlistedHosts,
-                            )
-                        }
-                    }
-                },
-                onRefreshAllRemoteLists = {
-                    filterRuleStore.refreshAllRemoteLists { compiled ->
-                        engine.settings.updateFilterRules(
-                            compiled.blockedDomains,
-                            compiled.blockedPatterns,
-                            compiled.allowlistedHosts,
-                        )
-                    }
-                },
-                onRemoveRemoteList = { id ->
-                    filterRuleStore.removeRemoteList(id) { compiled ->
-                        engine.settings.updateFilterRules(
-                            compiled.blockedDomains,
-                            compiled.blockedPatterns,
-                            compiled.allowlistedHosts,
-                        )
-                    }
-                },
-                onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
-                activePopupTitle = popupTitle,
-                overlaySnapshot = overlaySnapshot,
-                inAppPipPageSnapshot = inAppPipPageSnapshot,
-                pillBackdropSnapshot = pillBackdropSnapshot,
-                bottomBarReport = selectedId?.let { bottomBarReports[it] },
-                pillBackdropState = pillBackdropState,
-                overlayBackdropArgb = overlayBackdropArgb,
-                glassDebugLines = if (BuildConfig.DEBUG || settings.showDebugOverlay) {
-                    val now = System.currentTimeMillis()
-                    listOf(pillGlassController, overlayGlassController).map { ctrl ->
-                        val info = ctrl.snapshotInfo()
-                        val ageMs = if (info.capturedAtMs > 0L) now - info.capturedAtMs else -1L
-                        "${info.surfaceName}: ${info.state} age=${ageMs}ms null=${info.nullCount} rec=${info.recycledCount}"
-                    }
-                } else {
-                    emptyList()
-                },
-                activeScrollY = activeScrollY,
-                onRevealPillRequest = { schedulePillBackdropCapture(0L) },
-                onDynamicToolbarChanged = { reservationPx, clippingPx ->
-                    engine.setDynamicToolbar(reservationPx, clippingPx)
-                },
-                onSafeAreaInsetsChanged = { topPx, rightPx, bottomPx, leftPx ->
-                    engine.setSafeAreaInsets(topPx, rightPx, bottomPx, leftPx)
-                },
-                onBrowserChromeOwnsImeChanged = { ownsIme ->
-                    engine.setBrowserChromeOwnsIme(ownsIme)
-                },
-                onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
-                onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
-                thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
-                // Reading faviconsMap subscribes the caller, so icons appear once loaded.
-                faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
-                onToggleReader = { engine.toggleReaderMode() },
-                onImportBookmarks = { importBookmarksLauncher.launch(arrayOf("text/html", "text/plain", "application/octet-stream")) },
-                onExportBookmarks = { exportBookmarksLauncher.launch("bookmarks.html") },
-                onSetBookmarkFolder = { url, folder ->
-                    BgExecutors.io.execute {
-                        placesDb.setBookmarkFolder(url, folder)
-                        val updated = placesDb.listBookmarks()
-                        runOnUiThread { bookmarksState = updated }
-                    }
-                },
-                onCaptureOverlaySnapshot = {
-                    captureOverlayAndThumbnail()
-                    thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
-                },
-                onSelectTab = { id ->
-                    captureCurrentThumbnail()
-                    activeScrollY = 0
-                    tabManager.selectTab(id)
-                    schedulePillBackdropCapture(120L)
-                },
-                onCloseTab = { tabId ->
-                    val closing = tabs.firstOrNull { it.id == tabId }
-                    tabManager.closeTab(tabId)
-                    if (closing?.isPrivate == true) suggestionProvider?.clearCache()
-                },
-                suggestionProviderFactory = { ensureSuggestionProvider() },
-                onSetDefaultSearchEngine = { engine ->
-                    settingsStore.update { it.copy(searchEngineId = engine.id) }
-                    applyEngineSettings()
-                },
-                shortcuts = shortcutsState,
-                onToggleShortcutForCurrent = { title, url ->
-                    BgExecutors.io.execute {
-                        val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
-                        val existing = normalized?.let { target ->
-                            placesDb.listShortcuts().firstOrNull {
-                                com.etched.browser.engineapi.ShortcutRules.normalizeUrl(it.url) == target
-                            }
-                        }
-                        if (existing != null) {
-                            removeShortcutWithUndo(existing)
-                        } else {
-                            addShortcut(title, url, tabManager.currentState()?.isPrivate == true)
-                        }
-                    }
-                },
-                onAddShortcut = { title, url -> addShortcut(title, url, isPrivate = false) },
-                onEditShortcut = { id, title, url, color ->
-                    val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
-                    if (normalized == null) {
-                        toastController.show(
-                            message = "Invalid shortcut URL",
-                            kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                            isError = true,
-                        )
-                    } else {
-                        BgExecutors.io.execute {
-                            placesDb.updateShortcut(id, title, normalized, color)
-                            refreshShortcuts()
-                        }
-                    }
-                },
-                onRemoveShortcut = { id ->
-                    shortcutsState.firstOrNull { it.id == id }?.let { removeShortcutWithUndo(it) }
-                },
-                onReorderShortcuts = { ids ->
-                    BgExecutors.io.execute {
-                        placesDb.reorderShortcuts(ids)
-                        refreshShortcuts()
-                    }
-                },
-                onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
-                onRemoveClosedTab = { tabManager.removeClosedTab(it) },
-                onClearClosedTabs = { tabManager.clearClosedTabs() },
-                onMoveTaskToBack = { moveTaskToBack(true) },
-                onFinishActivity = { finish() },
-                onBackDecision = { decision ->
-                    recordDiag("back:$decision finishing=$isFinishing")
-                    android.util.Log.i("EtchedBack", "decision=$decision")
-                },
                 toastController = toastController,
-                onClearSearchHistory = {
-                    BgExecutors.io.execute {
-                        placesDb.clearSearchHistory()
-                        val updated = placesDb.listHistory(50)
-                        runOnUiThread { historyState = updated }
-                    }
-                },
-                onTogglePinTab = { tabManager.togglePinTab(it) },
-                onUndoClose = { tabManager.undoLastClose() },
-                onReopenClosed = { tabManager.reopenClosedTab(it) },
-                onRestoreArchived = { tabManager.restoreArchivedTab(it) },
-                onNewTab = { priv ->
-                    pillGlassController.invalidate()
-                    pillBackdropState = pillGlassController.state
-                    tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
-                },
-                onNavigate = {
-                    tabManager.navigateCurrent(it)
-                },
-                onBack = { tabManager.currentSession()?.goBack() },
-                onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
-                onForward = { tabManager.currentSession()?.goForward() },
-                onReloadOrStop = {
-                    val s = tabManager.currentSession()
-                    if (currentState.isLoading) s?.stop() else s?.reload()
-                },
-                onCopyLink = {
-                    val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
-                },
-                onShare = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, currentState.title)
-                        putExtra(Intent.EXTRA_TEXT, currentState.url)
-                    }
-                    startActivity(Intent.createChooser(send, currentState.title))
-                },
-                onToggleBookmark = {
-                    BgExecutors.io.execute {
-                        if (isBookmarked) placesDb.removeBookmark(currentState.url)
-                        else placesDb.addBookmark(currentState.url, currentState.title)
-                        val updated = placesDb.listBookmarks()
-                        runOnUiThread { bookmarksState = updated }
-                    }
-                },
-                onDeleteBookmark = { url ->
-                    BgExecutors.io.execute {
-                        placesDb.removeBookmark(url)
-                        val updated = placesDb.listBookmarks()
-                        runOnUiThread { bookmarksState = updated }
-                    }
-                },
-                onRenameBookmark = { url, newTitle ->
-                    BgExecutors.io.execute {
-                        placesDb.updateBookmarkTitle(url, newTitle)
-                        val updated = placesDb.listBookmarks()
-                        runOnUiThread { bookmarksState = updated }
-                    }
-                },
-                onDeleteHistory = { url ->
-                    BgExecutors.io.execute {
-                        val deleted = placesDb.getHistoryEntry(url)
-                        placesDb.deleteHistory(url)
-                        val updated = placesDb.listHistory(50)
-                        runOnUiThread {
-                            historyState = updated
-                            if (deleted != null) {
-                                toastController.show(
-                                    message = "History item removed",
-                                    actionLabel = "Undo",
-                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
-                                    onAction = {
-                                        BgExecutors.io.execute {
-                                            placesDb.restoreHistory(deleted)
-                                            val restored = placesDb.listHistory(50)
-                                            runOnUiThread { historyState = restored }
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
-                onOpenSystemDownloads = {
-                    ensureDownloadManager()
-                },
-                pendingDownloadConfirm = pendingDownloadConfirm,
-                duplicateDownloadPrompt = duplicateDownloadPrompt,
-                openDownloadsNonce = openDownloadsNonce,
-                onConfirmPendingDownload = { name ->
-                    downloadManagerInstance?.confirmPending(name)
-                },
-                onDismissPendingDownload = { downloadManagerInstance?.cancelPending() },
-                onDuplicateOpenExisting = {
-                    val prompt = duplicateDownloadPrompt
-                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.OPEN_EXISTING)
-                    val existing = prompt?.existingUri?.let { uriStr ->
-                        downloadsState.firstOrNull { it.contentUri == uriStr }
-                    } ?: prompt?.let { pr ->
-                        downloadsState.firstOrNull {
-                            it.status == DownloadStatus.COMPLETE &&
-                                it.filename.equals(pr.existingName, ignoreCase = true)
-                        }
-                    }
-                    if (existing != null) openDownloadItem(existing)
-                },
-                onDuplicateDownloadAgain = {
-                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN)
-                },
-                onDuplicateCancel = {
-                    downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL)
-                },
-                onOpenCompletedDownload = { item -> openDownloadItem(item) },
-                onDownloadLink = { url ->
-                    val current = tabManager.currentState()
-                    activeLinkPeek = null
-                    engine.closeLinkPeek()
-                    handleExternalDownloadRequest(
-                        ExternalDownloadRequest(
-                            requestId = UUID.randomUUID().toString(),
-                            tabId = current?.tabId.orEmpty(),
-                            url = url,
-                            filename = url.substringBefore('?').substringAfterLast('/').ifBlank { "download" },
-                            isPrivate = current?.isPrivate == true,
-                            source = ExternalDownloadSource.CONTEXT_MENU,
-                        )
-                    )
-                },
-                onPauseDownload = { id -> downloadManagerInstance?.pause(id) },
-                onResumeDownload = { id ->
-                    val mgr = downloadManagerInstance
-                    val item = mgr?.item(id)
-                    if (item?.status == DownloadStatus.FAILED) mgr.requeue(id) else mgr?.resume(id)
-                },
-                onCancelDownload = { id -> downloadManagerInstance?.cancel(id) },
-                onDeleteDownload = { id -> downloadManagerInstance?.delete(id) },
-                onRenameDownload = { id, name -> downloadManagerInstance?.rename(id, name) },
-                onClearFinishedDownloads = { downloadManagerInstance?.clearFinished() },
-                onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url) },
-                onSetDownloadSpeedLimit = { id, limit -> downloadManagerInstance?.setSpeedLimit(id, limit) },
-                onSetDownloadParts = { id, parts -> downloadManagerInstance?.setParts(id, parts) },
-                onDownloadsPageOpened = { ensureDownloadManager() },
-                onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
-                onClearFind = { tabManager.currentSession()?.clearFind() },
-                onToggleDesktop = { enabled ->
-                    tabManager.selectedTabId.value?.let { tabManager.setTabDesktopMode(it, enabled) }
-                },
-                onUpdateSettings = { transform ->
-                    settingsStore.update(transform)
-                    applyEngineSettings()
-                },
-                onClearData = { opts, range ->
-                    if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
-                        themeColorResolver.clearPersistedHostCache()
-                    }
-                    suggestionProvider?.clearCache()
-                    engine.storage.clear(opts) {
-                        if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
-                            BgExecutors.io.execute {
-                                val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
-                                if (cutoff == null) {
-                                    placesDb.clearHistory()
-                                } else {
-                                    placesDb.clearHistorySince(cutoff)
-                                }
-                                val remaining = placesDb.listHistory(50)
-                                runOnUiThread { historyState = remaining }
-                            }
-                        }
-                    }
-                },
-                onInstallUBlock = { cb -> engine.extensions.installUBlockOrigin(cb) },
-                onInstallExtensionUrl = { url, cb -> engine.extensions.installFromUrl(url, cb) },
-                onSetExtensionEnabled = { id, en -> engine.extensions.setEnabled(id, en) },
-                onSetExtensionPrivate = { id, priv -> engine.extensions.setAllowedInPrivate(id, priv) },
-                onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
-                onUpdateExtension = { id -> engine.extensions.update(id) },
-                onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
-                onRefreshExtensions = { engine.extensions.refresh() },
-                onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
-                onRemoveExtension = { id -> engine.extensions.uninstall(id) },
-                onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
-                activeLinkPeek = activeLinkPeek,
-                peekState = peekState,
-                onOpenPeekInTab = { url ->
-                    activeLinkPeek = null
-                    engine.closeLinkPeek()
-                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
-                },
-                onOpenPeekInBackground = { url ->
-                    val currentId = selectedId
-                    activeLinkPeek = null
-                    engine.closeLinkPeek()
-                    tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
-                    if (currentId != null) tabManager.selectTab(currentId)
-                },
-                onDismissLinkPeek = {
-                    activeLinkPeek = null
-                    engine.closeLinkPeek()
-                },
                 peekContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 },
-                mediaState = mediaState,
-                castRoutes = castRoutesState,
-                isInPipMode = videoOnlyPresentation,
-                isInAppPip = inAppPipActive,
-                isRestorationCoverVisible = pipRestorationCoverActive,
-                onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
-                onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
-                onMediaTogglePlayPause = {
-                    if (mediaState?.isPlaying == true) engine.media.pause() else engine.media.play()
-                },
-                onMediaNext = { engine.media.nextTrack() },
-                onMediaStop = {
-                    clearInAppPipState()
-                    engine.media.stop()
-                    MediaPlaybackService.stop(this@MainActivity)
-                },
-                onEnterInAppPip = { _ ->
-                    enterInAppPipWithBackdrop()
-                },
-                onExitInAppPip = {
-                    clearInAppPipState()
-                },
-                onEnterSystemPip = {
-                    pipController.requestPictureInPicture(
-                        mediaState = engine.media.state.value,
-                        selectedTabId = tabManager.selectedTabId.value,
-                        switchToTab = { tabId -> tabManager.selectTab(tabId) },
-                    )
-                },
-                onMiniPlayerActiveChanged = { active, tabId ->
-                    engine.setMiniPlayerMode(active, tabId)
-                },
-                onRefreshCastRoutes = {
-                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
-                },
-                onSelectCastRoute = { routeId ->
-                    CastHelper.selectRoute(this@MainActivity, routeId)
-                    castRoutesState = CastHelper.listRoutes(this@MainActivity)
-                },
-                onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
-                onDismissPopup = {
-                    engine.clearPopupView()
-                    engine.extensions.dismissPopup()
-                },
-                activeWebPrompt = activeWebPrompt,
-                onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
                 popupContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPopupView(ctx) },
@@ -1465,6 +1121,407 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleViewIntent(intent)
     }
+
+    private fun buildNavCallbacks(
+        currentState: TabRuntimeState,
+        isBookmarked: Boolean,
+        thumbnailsMap: Map<String, Bitmap>,
+        faviconsMap: Map<String, Bitmap>,
+    ): ShellNavigationCallbacks = ShellNavigationCallbacks(
+        thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
+        // Reading faviconsMap subscribes the caller, so icons appear once loaded.
+        faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
+        onCaptureOverlaySnapshot = {
+            captureOverlayAndThumbnail()
+            thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
+        },
+        onSelectTab = { id ->
+            captureCurrentThumbnail()
+            activeScrollY = 0
+            tabManager.selectTab(id)
+            schedulePillBackdropCapture(120L)
+        },
+        onCloseTab = { tabId ->
+            val closing = tabManager.tabs.value.firstOrNull { it.id == tabId }
+            tabManager.closeTab(tabId)
+            if (closing?.isPrivate == true) suggestionProvider?.clearCache()
+        },
+        onTogglePinTab = { tabManager.togglePinTab(it) },
+        onUndoClose = { tabManager.undoLastClose() },
+        onReopenClosed = { tabManager.reopenClosedTab(it) },
+        onRestoreArchived = { tabManager.restoreArchivedTab(it) },
+        onNewTab = { priv ->
+            pillGlassController.invalidate()
+            pillBackdropState = pillGlassController.state
+            tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
+        },
+        onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
+        onNavigate = { tabManager.navigateCurrent(it) },
+        onBack = { tabManager.currentSession()?.goBack() },
+        onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
+        onForward = { tabManager.currentSession()?.goForward() },
+        onReloadOrStop = {
+            val s = tabManager.currentSession()
+            if (currentState.isLoading) s?.stop() else s?.reload()
+        },
+        onCopyLink = {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
+        },
+        onShare = {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, currentState.title)
+                putExtra(Intent.EXTRA_TEXT, currentState.url)
+            }
+            startActivity(Intent.createChooser(send, currentState.title))
+        },
+        onToggleBookmark = {
+            BgExecutors.io.execute {
+                if (isBookmarked) placesDb.removeBookmark(currentState.url)
+                else placesDb.addBookmark(currentState.url, currentState.title)
+                val updated = placesDb.listBookmarks()
+                runOnUiThread { bookmarksState = updated }
+            }
+        },
+        onDeleteBookmark = { url ->
+            BgExecutors.io.execute {
+                placesDb.removeBookmark(url)
+                val updated = placesDb.listBookmarks()
+                runOnUiThread { bookmarksState = updated }
+            }
+        },
+        onRenameBookmark = { url, newTitle ->
+            BgExecutors.io.execute {
+                placesDb.updateBookmarkTitle(url, newTitle)
+                val updated = placesDb.listBookmarks()
+                runOnUiThread { bookmarksState = updated }
+            }
+        },
+        onSetBookmarkFolder = { url, folder ->
+            BgExecutors.io.execute {
+                placesDb.setBookmarkFolder(url, folder)
+                val updated = placesDb.listBookmarks()
+                runOnUiThread { bookmarksState = updated }
+            }
+        },
+        onImportBookmarks = {
+            importBookmarksLauncher.launch(arrayOf("text/html", "text/plain", "application/octet-stream"))
+        },
+        onExportBookmarks = { exportBookmarksLauncher.launch("bookmarks.html") },
+        onToggleReader = { engine.toggleReaderMode() },
+        onDeleteHistory = { url ->
+            BgExecutors.io.execute {
+                val deleted = placesDb.getHistoryEntry(url)
+                placesDb.deleteHistory(url)
+                val updated = placesDb.listHistory(50)
+                runOnUiThread {
+                    historyState = updated
+                    if (deleted != null) {
+                        toastController.show(
+                            message = "History item removed",
+                            actionLabel = "Undo",
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                            onAction = {
+                                BgExecutors.io.execute {
+                                    placesDb.restoreHistory(deleted)
+                                    val restored = placesDb.listHistory(50)
+                                    runOnUiThread { historyState = restored }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
+        onClearFind = { tabManager.currentSession()?.clearFind() },
+        onClearFindForTab = { tabManager.clearFindFor(it) },
+        onToggleDesktop = { enabled ->
+            tabManager.selectedTabId.value?.let { tabManager.setTabDesktopMode(it, enabled) }
+        },
+        onUpdateSettings = { transform ->
+            settingsStore.update(transform)
+            applyEngineSettings()
+        },
+        onClearData = { opts, range ->
+            if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
+                themeColorResolver.clearPersistedHostCache()
+            }
+            suggestionProvider?.clearCache()
+            engine.storage.clear(opts) {
+                if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
+                    BgExecutors.io.execute {
+                        val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
+                        if (cutoff == null) {
+                            placesDb.clearHistory()
+                        } else {
+                            placesDb.clearHistorySince(cutoff)
+                        }
+                        val remaining = placesDb.listHistory(50)
+                        runOnUiThread { historyState = remaining }
+                    }
+                }
+            }
+        },
+        suggestionProviderFactory = { ensureSuggestionProvider() },
+        onClearSearchHistory = {
+            BgExecutors.io.execute {
+                placesDb.clearSearchHistory()
+                val updated = placesDb.listHistory(50)
+                runOnUiThread { historyState = updated }
+            }
+        },
+        onSetDefaultSearchEngine = { selectedEngine ->
+            settingsStore.update { it.copy(searchEngineId = selectedEngine.id) }
+            applyEngineSettings()
+        },
+        onToggleShortcutForCurrent = { title, url ->
+            BgExecutors.io.execute {
+                val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
+                val existing = normalized?.let { target ->
+                    placesDb.listShortcuts().firstOrNull {
+                        com.etched.browser.engineapi.ShortcutRules.normalizeUrl(it.url) == target
+                    }
+                }
+                if (existing != null) {
+                    removeShortcutWithUndo(existing)
+                } else {
+                    addShortcut(title, url, tabManager.currentState()?.isPrivate == true)
+                }
+            }
+        },
+        onAddShortcut = { title, url -> addShortcut(title, url, isPrivate = false) },
+        onEditShortcut = { id, title, url, color ->
+            val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
+            if (normalized == null) {
+                toastController.show(
+                    message = "Invalid shortcut URL",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            } else {
+                BgExecutors.io.execute {
+                    placesDb.updateShortcut(id, title, normalized, color)
+                    refreshShortcuts()
+                }
+            }
+        },
+        onRemoveShortcut = { id ->
+            shortcutsState.firstOrNull { it.id == id }?.let { removeShortcutWithUndo(it) }
+        },
+        onReorderShortcuts = { ids ->
+            BgExecutors.io.execute {
+                placesDb.reorderShortcuts(ids)
+                refreshShortcuts()
+            }
+        },
+        onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
+        onRemoveClosedTab = { tabManager.removeClosedTab(it) },
+        onClearClosedTabs = { tabManager.clearClosedTabs() },
+        onMoveTaskToBack = { moveTaskToBack(true) },
+        onFinishActivity = { finish() },
+        onBackDecision = { decision ->
+            recordDiag("back:$decision finishing=$isFinishing")
+            android.util.Log.i("EtchedBack", "decision=$decision")
+        },
+    )
+
+    private fun buildViewportCallbacks(): ShellViewportCallbacks = ShellViewportCallbacks(
+        onRevealPillRequest = { schedulePillBackdropCapture(0L) },
+        onDynamicToolbarChanged = { reservationPx, clippingPx ->
+            engine.setDynamicToolbar(reservationPx, clippingPx)
+        },
+        onSafeAreaInsetsChanged = { topPx, rightPx, bottomPx, leftPx ->
+            engine.setSafeAreaInsets(topPx, rightPx, bottomPx, leftPx)
+        },
+        onBrowserChromeOwnsImeChanged = { ownsIme ->
+            engine.setBrowserChromeOwnsIme(ownsIme)
+        },
+        onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
+        onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
+    )
+
+    private fun buildDownloadCallbacks(): ShellDownloadCallbacks = ShellDownloadCallbacks(
+        onOpenSystemDownloads = { ensureDownloadManager() },
+        onConfirmPendingDownload = { name -> downloadManagerInstance?.confirmPending(name) },
+        onDismissPendingDownload = { downloadManagerInstance?.cancelPending() },
+        onDuplicateOpenExisting = {
+            val prompt = duplicateDownloadPrompt
+            downloadManagerInstance?.resolveDuplicate(DuplicateAction.OPEN_EXISTING)
+            val existing = prompt?.existingUri?.let { uriStr ->
+                downloadsState.firstOrNull { it.contentUri == uriStr }
+            } ?: prompt?.let { pr ->
+                downloadsState.firstOrNull {
+                    it.status == DownloadStatus.COMPLETE &&
+                        it.filename.equals(pr.existingName, ignoreCase = true)
+                }
+            }
+            if (existing != null) openDownloadItem(existing)
+        },
+        onDuplicateDownloadAgain = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN) },
+        onDuplicateCancel = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL) },
+        onOpenCompletedDownload = { item -> openDownloadItem(item) },
+        onDownloadLink = { url ->
+            val current = tabManager.currentState()
+            activeLinkPeek = null
+            engine.closeLinkPeek()
+            handleExternalDownloadRequest(
+                ExternalDownloadRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    tabId = current?.tabId.orEmpty(),
+                    url = url,
+                    filename = url.substringBefore('?').substringAfterLast('/').ifBlank { "download" },
+                    isPrivate = current?.isPrivate == true,
+                    source = ExternalDownloadSource.CONTEXT_MENU,
+                ),
+            )
+        },
+        onPauseDownload = { id -> downloadManagerInstance?.pause(id) },
+        onResumeDownload = { id ->
+            val mgr = downloadManagerInstance
+            val item = mgr?.item(id)
+            if (item?.status == DownloadStatus.FAILED) mgr.requeue(id) else mgr?.resume(id)
+        },
+        onCancelDownload = { id -> downloadManagerInstance?.cancel(id) },
+        onDeleteDownload = { id -> downloadManagerInstance?.delete(id) },
+        onRenameDownload = { id, name -> downloadManagerInstance?.rename(id, name) },
+        onClearFinishedDownloads = { downloadManagerInstance?.clearFinished() },
+        onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url) },
+        onSetDownloadSpeedLimit = { id, limit -> downloadManagerInstance?.setSpeedLimit(id, limit) },
+        onSetDownloadParts = { id, parts -> downloadManagerInstance?.setParts(id, parts) },
+        onDownloadsPageOpened = { ensureDownloadManager() },
+    )
+
+    private fun buildSecurityCallbacks(): ShellSecurityCallbacks = ShellSecurityCallbacks(
+        onDismissExtensionEvent = { engine.extensions.clearInstallEvent() },
+        onSetSitePermission = { origin, type, allowed ->
+            engine.sitePermissions.setPermission(origin, type, allowed)
+        },
+        onUpdateFilterConfig = { transform ->
+            filterRuleStore.update(transform) { compiled ->
+                engine.settings.updateFilterRules(
+                    compiled.blockedDomains,
+                    compiled.blockedPatterns,
+                    compiled.allowlistedHosts,
+                )
+            }
+        },
+        onAddRemoteList = { url, name, onError ->
+            filterRuleStore.addRemoteList(url, name) { result, compiled ->
+                if (compiled != null) {
+                    engine.settings.updateFilterRules(
+                        compiled.blockedDomains,
+                        compiled.blockedPatterns,
+                        compiled.allowlistedHosts,
+                    )
+                }
+                runOnUiThread { onError(result.exceptionOrNull()?.message) }
+            }
+        },
+        onToggleRemoteList = { id, enabled ->
+            filterRuleStore.toggleRemoteList(id, enabled) { compiled ->
+                engine.settings.updateFilterRules(
+                    compiled.blockedDomains,
+                    compiled.blockedPatterns,
+                    compiled.allowlistedHosts,
+                )
+            }
+        },
+        onRefreshRemoteList = { id ->
+            filterRuleStore.refreshRemoteList(id) { _, compiled ->
+                if (compiled != null) {
+                    engine.settings.updateFilterRules(
+                        compiled.blockedDomains,
+                        compiled.blockedPatterns,
+                        compiled.allowlistedHosts,
+                    )
+                }
+            }
+        },
+        onRefreshAllRemoteLists = {
+            filterRuleStore.refreshAllRemoteLists { compiled ->
+                engine.settings.updateFilterRules(
+                    compiled.blockedDomains,
+                    compiled.blockedPatterns,
+                    compiled.allowlistedHosts,
+                )
+            }
+        },
+        onRemoveRemoteList = { id ->
+            filterRuleStore.removeRemoteList(id) { compiled ->
+                engine.settings.updateFilterRules(
+                    compiled.blockedDomains,
+                    compiled.blockedPatterns,
+                    compiled.allowlistedHosts,
+                )
+            }
+        },
+        onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
+        onInstallUBlock = { cb -> engine.extensions.installUBlockOrigin(cb) },
+        onInstallExtensionUrl = { url, cb -> engine.extensions.installFromUrl(url, cb) },
+        onSetExtensionEnabled = { id, en -> engine.extensions.setEnabled(id, en) },
+        onSetExtensionPrivate = { id, priv -> engine.extensions.setAllowedInPrivate(id, priv) },
+        onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
+        onUpdateExtension = { id -> engine.extensions.update(id) },
+        onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
+        onRefreshExtensions = { engine.extensions.refresh() },
+        onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
+        onRemoveExtension = { id -> engine.extensions.uninstall(id) },
+        onDismissPopup = {
+            engine.clearPopupView()
+            engine.extensions.dismissPopup()
+        },
+    )
+
+    private fun buildMediaPromptsCallbacks(
+        currentState: TabRuntimeState,
+        selectedId: String?,
+    ): ShellMediaAndPromptsCallbacks = ShellMediaAndPromptsCallbacks(
+        onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
+        onMiniPlayerActiveChanged = { active, tabId -> engine.setMiniPlayerMode(active, tabId) },
+        onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
+        onMediaTogglePlayPause = {
+            if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
+        },
+        onMediaNext = { engine.media.nextTrack() },
+        onMediaStop = {
+            clearInAppPipState()
+            engine.media.stop()
+            MediaPlaybackService.stop(this@MainActivity)
+        },
+        onEnterInAppPip = { _ -> enterInAppPipWithBackdrop() },
+        onExitInAppPip = { clearInAppPipState() },
+        onEnterSystemPip = {
+            pipController.requestPictureInPicture(
+                mediaState = engine.media.state.value,
+                selectedTabId = tabManager.selectedTabId.value,
+                switchToTab = { tabId -> tabManager.selectTab(tabId) },
+            )
+        },
+        onRefreshCastRoutes = { castRoutesState = CastHelper.listRoutes(this@MainActivity) },
+        onSelectCastRoute = { routeId ->
+            CastHelper.selectRoute(this@MainActivity, routeId)
+            castRoutesState = CastHelper.listRoutes(this@MainActivity)
+        },
+        onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
+        onOpenPeekInTab = { url ->
+            activeLinkPeek = null
+            engine.closeLinkPeek()
+            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+        },
+        onOpenPeekInBackground = { url ->
+            activeLinkPeek = null
+            engine.closeLinkPeek()
+            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+            if (selectedId != null) tabManager.selectTab(selectedId)
+        },
+        onDismissLinkPeek = {
+            activeLinkPeek = null
+            engine.closeLinkPeek()
+        },
+        onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
+    )
 
     /** Lazily creates the native download manager (first download / Downloads page). Cold start untouched. */
     private fun ensureDownloadManager(): DownloadManager {
