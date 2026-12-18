@@ -48,7 +48,11 @@ class TabManagerIdentityTest {
         override fun reload() {}
         override fun stop() {}
         override fun setActive(active: Boolean) {}
-        override fun setDesktopMode(enabled: Boolean) {}
+        val desktopCalls = mutableListOf<Pair<Boolean, Boolean>>()
+        override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
+            desktopCalls += enabled to reloadPage
+            return true
+        }
         override fun findInPage(query: String, forward: Boolean) {}
         override fun clearFind() {}
         override fun close() {}
@@ -163,5 +167,26 @@ class TabManagerIdentityTest {
             listOf("https://github.com/trending", "https://github.com/search?q=kotlin"),
             session.loadedUrls,
         )
+    }
+
+    @Test
+    fun desktopToggleDrivesSessionAndPersistsTabFlag() {
+        val dir = tempFolder.newFolder("tabs-desktop")
+        val store = TabStore(dir)
+        val engine = RecordingEngine()
+        val settings = BrowserSettingsStore(memoryPrefs())
+        val mgr = TabManager(engine, store, ThumbnailStore(dir), settings)
+
+        val tabId = mgr.openNewTab("https://example.org/")
+        val session = engine.createdSessions[tabId]!!
+        assertTrue(session.desktopCalls.isEmpty())
+
+        assertTrue(mgr.setTabDesktopMode(tabId, true))
+        assertEquals(listOf(true to true), session.desktopCalls)
+        assertTrue(mgr.tabs.value.first { it.id == tabId }.desktopMode)
+
+        assertTrue(mgr.setTabDesktopMode(tabId, false))
+        assertEquals(listOf(true to true, false to true), session.desktopCalls)
+        assertEquals(false, mgr.tabs.value.first { it.id == tabId }.desktopMode)
     }
 }

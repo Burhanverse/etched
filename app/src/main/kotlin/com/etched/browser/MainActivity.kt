@@ -1321,7 +1321,9 @@ class MainActivity : ComponentActivity() {
                 onDownloadsPageOpened = { ensureDownloadManager() },
                 onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
                 onClearFind = { tabManager.currentSession()?.clearFind() },
-                onToggleDesktop = { tabManager.currentSession()?.setDesktopMode(it) },
+                onToggleDesktop = { enabled ->
+                    tabManager.selectedTabId.value?.let { tabManager.setTabDesktopMode(it, enabled) }
+                },
                 onUpdateSettings = { transform ->
                     settingsStore.update(transform)
                     applyEngineSettings()

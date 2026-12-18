@@ -83,7 +83,8 @@ class DownloadCharacterizationTest {
         override fun reload() {}
         override fun stop() {}
         override fun setActive(active: Boolean) {}
-        override fun setDesktopMode(enabled: Boolean) {}
+        override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {return true
+        }
         override fun findInPage(query: String, forward: Boolean) {}
         override fun clearFind() {}
         override fun close() { closed = true }

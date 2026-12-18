@@ -32,6 +32,28 @@ class TabStoreTest {
     }
 
     @Test
+    fun desktopFlagRoundTripsForTabsAndClosedTabs() {
+        val store = TabStore(tempFolder.root)
+        val desktop = TabRecord("t1", "https://example.org", "Example", 100L, desktopMode = true)
+        val mobile = TabRecord("t2", "https://mozilla.org", "Mozilla", 90L)
+        store.writeTabs(listOf(desktop, mobile), selectedTabId = "t1")
+        val snap = store.readSnapshot()
+        assertEquals(true, snap.tabs.first { it.id == "t1" }.desktopMode)
+        assertEquals(false, snap.tabs.first { it.id == "t2" }.desktopMode)
+
+        store.writeClosed(
+            listOf(
+                ClosedTabRecord(
+                    record = TabRecord("c1", "https://example.org", "Example", 50L, desktopMode = true),
+                    sessionState = "state-1",
+                    closedAtEpochMs = 1L,
+                ),
+            ),
+        )
+        assertEquals(true, store.readSnapshot().closed.single().record.desktopMode)
+    }
+
+    @Test
     fun closedRingBufferCapsAt25AndPersistsState() {
         val store = TabStore(tempFolder.root)
         val list = (1..30).map { i ->

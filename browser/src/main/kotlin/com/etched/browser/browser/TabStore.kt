@@ -53,6 +53,7 @@ class TabStore(private val filesDir: File) {
                     put("title", t.title)
                     put("lastActive", t.lastActiveEpochMs)
                     put("pinned", t.pinned)
+                    put("desktop", t.desktopMode)
                 },
             )
         }
@@ -89,6 +90,7 @@ class TabStore(private val filesDir: File) {
                     put("title", c.record.title)
                     put("lastActive", c.record.lastActiveEpochMs)
                     put("pinned", c.record.pinned)
+                    put("desktop", c.record.desktopMode)
                     put("closedAt", c.closedAtEpochMs)
                     put("state", c.sessionState ?: JSONObject.NULL)
                 },
@@ -128,6 +130,7 @@ class TabStore(private val filesDir: File) {
                         title = o.optString("title", "New Tab"),
                         lastActiveEpochMs = o.optLong("lastActive", 0L),
                         pinned = o.optBoolean("pinned", false),
+                        desktopMode = o.optBoolean("desktop", false),
                         isPrivate = false,
                     ),
                 )
@@ -151,6 +154,7 @@ class TabStore(private val filesDir: File) {
                     title = o.optString("title", "Closed Tab"),
                     lastActiveEpochMs = o.optLong("lastActive", 0L),
                     pinned = o.optBoolean("pinned", false),
+                    desktopMode = o.optBoolean("desktop", false),
                     isPrivate = false,
                 )
                 val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }

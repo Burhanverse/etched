@@ -25,7 +25,13 @@ interface EngineTabSession {
 
     fun setActive(active: Boolean)
 
-    fun setDesktopMode(enabled: Boolean)
+    /**
+     * Applies desktop/mobile identity (UA mode + viewport mode via the
+     * single UserAgentPolicy path) and, when [reloadPage] and a page is
+     * loaded, reloads bypassing cache so the server sees the new
+     * identity. Returns true when the settings were applied.
+     */
+    fun setDesktopMode(enabled: Boolean, reloadPage: Boolean = true): Boolean
 
     fun findInPage(query: String, forward: Boolean)
 

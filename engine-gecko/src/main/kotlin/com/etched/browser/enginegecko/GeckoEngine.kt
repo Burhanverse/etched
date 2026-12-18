@@ -1302,6 +1302,7 @@ class GeckoEngine(
             sessionToken = token,
             viewTokenProvider = { mainViewToken },
             isPrivate = isPrivate,
+            isDebug = isDebug,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
             useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
             isBackgroundAudioEnabled = { backgroundAudioEnabled && !isPrivate },
@@ -2161,6 +2162,7 @@ private class GeckoSessionWrapper(
     val sessionToken: Long,
     private val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
+    private val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
     private val isBackgroundAudioEnabled: () -> Boolean = { true },
@@ -3214,16 +3216,37 @@ private class GeckoSessionWrapper(
         session.setActive(active)
     }
 
-    override fun setDesktopMode(enabled: Boolean) {
+    override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
         // Identity goes through UserAgentPolicy: no manual UA string is ever
-        // set; desktop mode is GeckoView's own mode. The override is pinned
-        // to the policy value (null = no override) so nothing else can stick.
-        session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
-        session.settings.userAgentMode =
-            if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
-            else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
-        listener.onStateChanged(tabId) { it.copy(desktopMode = enabled) }
-        session.reload()
+        // set; desktop mode is GeckoView's own UA + viewport mode pair
+        // (stock Firefox "Request desktop site" sets both). The override
+        // stays pinned to the policy value (null = no override).
+        if (isDebug) {
+            android.util.Log.d(
+                "etched.desktop",
+                "tab=${tabId.take(8)} enabled=$enabled reloadPage=$reloadPage url=$lastUrl",
+            )
+        }
+        return try {
+            session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
+            session.settings.userAgentMode =
+                if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+                else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            session.settings.viewportMode =
+                if (enabled) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+                else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+            listener.onStateChanged(tabId) { it.copy(desktopMode = enabled) }
+            if (reloadPage && lastUrl.isNotBlank() && lastUrl != "about:blank") {
+                lastDispatchedLoadUrl = null
+                session.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+            }
+            true
+        } catch (t: Throwable) {
+            if (isDebug) {
+                android.util.Log.w("etched.desktop", "setDesktopMode failed tab=${tabId.take(8)} enabled=$enabled", t)
+            }
+            false
+        }
     }
 
     override fun findInPage(query: String, forward: Boolean) {

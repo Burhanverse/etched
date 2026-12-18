@@ -10,6 +10,8 @@ data class TabRecord(
     var lastActiveEpochMs: Long,
     var pinned: Boolean = false,
     val isPrivate: Boolean = false,
+    /** Per-tab desktop-site flag (persisted for non-private tabs only). */
+    var desktopMode: Boolean = false,
 )
 
 data class ClosedTabRecord(

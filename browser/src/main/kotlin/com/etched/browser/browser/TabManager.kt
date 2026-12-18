@@ -428,10 +428,42 @@ class TabManager(
         thumbnails.writeAsync(tabId, bitmap)
     }
 
+    /**
+     * Single desktop-mode command path: persists the per-tab flag
+     * (non-private tabs to disk via TabStore, private in memory only)
+     * and drives the live session when one exists.
+     */
+    fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean {
+        val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        rec.desktopMode = enabled
+        if (!rec.isPrivate) {
+            BgExecutors.io.execute { store.writeTabs(_tabs.value, _selectedTabId.value) }
+        }
+        val session = liveSessions[tabId]
+        return if (session != null) {
+            val applied = runCatching { session.setDesktopMode(enabled) }.getOrDefault(false)
+            if (!applied) {
+                rec.desktopMode = !enabled
+                if (!rec.isPrivate) {
+                    BgExecutors.io.execute { store.writeTabs(_tabs.value, _selectedTabId.value) }
+                }
+            }
+            applied
+        } else {
+            // No live session yet (lazy restore): flag applies on open.
+            true
+        }
+    }
+
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
         val session = engine.createSession(rec.id, rec.isPrivate, this)
-        if (settings.state.value.desktopByDefault) {
-            session.setDesktopMode(true)
+        val wantDesktop = rec.desktopMode || settings.state.value.desktopByDefault
+        if (wantDesktop) {
+            // Apply before restore/load; no reload needed on a fresh session.
+            session.setDesktopMode(true, reloadPage = false)
+            if (settings.state.value.desktopByDefault && !rec.desktopMode) {
+                rec.desktopMode = true
+            }
         }
         val expectedGen = (loadGenerations[rec.id] ?: 0L) + 1L
         loadGenerations[rec.id] = expectedGen
