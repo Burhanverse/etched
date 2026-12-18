@@ -6,32 +6,28 @@ package com.etched.browser.coreui
 import android.app.Activity
 import android.content.ContextWrapper
 import android.graphics.Bitmap
-import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.zIndex
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -45,14 +41,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -61,16 +63,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -78,52 +79,52 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.etched.browser.browser.BackPriority
+import com.etched.browser.browser.BackStack
+import com.etched.browser.browser.BottomBarPixelSignal
+import com.etched.browser.browser.BottomBarStyle
+import com.etched.browser.browser.BottomConflictDecider
 import com.etched.browser.browser.BrowserSettings
-import com.etched.browser.browser.ClearTimeRange
-import com.etched.browser.browser.SafeAreaRules
-import com.etched.browser.browser.SystemInsetsPx
-import com.etched.browser.browser.normalizeSiteHost
+import com.etched.browser.browser.DockedBarGeometry
+import com.etched.browser.browser.DockedBarRules
+import com.etched.browser.browser.FindBarController
+import com.etched.browser.browser.FindBarUiState
 import com.etched.browser.browser.ImmersiveScrollingMode
 import com.etched.browser.browser.MiniPlayerRules
+import com.etched.browser.browser.SafeAreaPlan
+import com.etched.browser.browser.SafeAreaRules
+import com.etched.browser.browser.SystemInsetsPx
+import com.etched.browser.browser.ThemeColorResolver
 import com.etched.browser.browser.ToolbarPosition
+import com.etched.browser.browser.normalizeSiteHost
 import com.etched.browser.coreui.components.CastRouteSheet
-import com.etched.browser.coreui.components.PillAutoHideController
-import com.etched.browser.coreui.components.PullRefreshPhase
-import com.etched.browser.coreui.components.PullRefreshUiState
-import com.etched.browser.coreui.components.PullToRefreshStateMachine
-import com.etched.browser.coreui.icons.SolarIcon
-import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.FindInPageBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
+import com.etched.browser.coreui.components.PillAutoHideController
 import com.etched.browser.coreui.components.PipVideoViewportHost
+import com.etched.browser.coreui.components.PullRefreshLayout
+import com.etched.browser.coreui.components.PullRefreshPhase
+import com.etched.browser.coreui.components.PullRefreshUiState
+import com.etched.browser.coreui.components.PullToRefreshStateMachine
 import com.etched.browser.coreui.components.VideoMiniPlayerChrome
-import com.etched.browser.coreui.screens.ClearDataScreen
-import com.etched.browser.coreui.screens.CommandSheet
-import com.etched.browser.coreui.screens.EtchedAboutInfo
-import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
-import com.etched.browser.coreui.screens.ExtensionsScreen
-import com.etched.browser.coreui.screens.DownloadConfirmSheet
-import com.etched.browser.coreui.screens.DownloadOptionsSheet
-import com.etched.browser.coreui.screens.DuplicateDownloadSheet
-import com.etched.browser.coreui.screens.LinkPeekSheet
-import com.etched.browser.coreui.screens.OmniboxOverlay
-import com.etched.browser.coreui.screens.OnboardingScreen
-import com.etched.browser.coreui.screens.SettingsDestination
-import com.etched.browser.coreui.screens.SettingsScreen
-import com.etched.browser.coreui.screens.SitePanelSheet
-import com.etched.browser.coreui.screens.StartPage
-import com.etched.browser.coreui.screens.TabSwitcherScreen
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.EtchedOverlayHost
@@ -133,43 +134,49 @@ import com.etched.browser.coreui.overlays.GlassToastHost
 import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.overlays.OverlayBackdropContext
 import com.etched.browser.coreui.overlays.WebPromptOverlay
+import com.etched.browser.coreui.screens.ClearDataScreen
+import com.etched.browser.coreui.screens.CommandSheet
+import com.etched.browser.coreui.screens.DownloadConfirmSheet
+import com.etched.browser.coreui.screens.DownloadOptionsSheet
+import com.etched.browser.coreui.screens.DuplicateDownloadSheet
+import com.etched.browser.coreui.screens.EtchedAboutInfo
+import com.etched.browser.coreui.screens.ExtensionInstallPromptDialog
+import com.etched.browser.coreui.screens.ExtensionsScreen
+import com.etched.browser.coreui.screens.HomepageCustomizeSheet
+import com.etched.browser.coreui.screens.LinkPeekSheet
+import com.etched.browser.coreui.screens.OmniboxOverlay
+import com.etched.browser.coreui.screens.OnboardingScreen
+import com.etched.browser.coreui.screens.SettingsDestination
+import com.etched.browser.coreui.screens.SettingsScreen
+import com.etched.browser.coreui.screens.ShortcutEditorSheet
+import com.etched.browser.coreui.screens.SitePanelSheet
+import com.etched.browser.coreui.screens.StartPage
+import com.etched.browser.coreui.screens.TabSwitcherScreen
 import com.etched.browser.coreui.theme.EtchedMotion
-import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
-import com.etched.browser.coreui.theme.GlassBlurState
-import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.LocalBackStack
+import com.etched.browser.coreui.theme.RegisterBackHandler
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.AmoOriginPolicy
-import com.etched.browser.engineapi.ArchivedTabRecord
-import com.etched.browser.engineapi.BlockedRequestEvent
-import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
-import com.etched.browser.engineapi.CastRouteInfo
 import com.etched.browser.engineapi.ClearDataOption
-import com.etched.browser.engineapi.ClosedTabRecord
-import com.etched.browser.browser.download.DuplicatePrompt
 import com.etched.browser.engineapi.DownloadItem
-import com.etched.browser.engineapi.ExternalDownloadRequest
-import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.DownloadStatus
 import com.etched.browser.engineapi.ExtensionInstallEvent
-import com.etched.browser.engineapi.ExtensionInstallPrompt
-import com.etched.browser.engineapi.FilterRuleConfig
-import com.etched.browser.engineapi.HistoryRecord
-import com.etched.browser.engineapi.LinkPeekRequest
-import com.etched.browser.engineapi.MediaPlaybackState
-import com.etched.browser.engineapi.PermissionRadarEvent
+import com.etched.browser.engineapi.PullGestureHandler
 import com.etched.browser.engineapi.SearchEngine
-import com.etched.browser.engineapi.SitePermissionPrompt
-import com.etched.browser.engineapi.SitePermissionRecord
-import com.etched.browser.engineapi.SitePermissionType
-import com.etched.browser.engineapi.TabRecord
-import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.ShortcutRecord
+import com.etched.browser.engineapi.StatusBarColorRules
 import com.etched.browser.engineapi.UrlParser
 import com.etched.browser.engineapi.WebPromptOutcome
-import com.etched.browser.engineapi.WebPromptRequest
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class EtchedOverlay {
     NONE,
@@ -183,198 +190,139 @@ enum class EtchedOverlay {
     ONBOARDING,
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Stable
+private class ShellUiState(
+    overlayState: MutableState<EtchedOverlay>,
+    settingsPageOverrideState: MutableState<SettingsDestination>,
+) {
+    var overlayState by mutableStateOf(overlayState)
+    var settingsPageOverrideState by mutableStateOf(settingsPageOverrideState)
+
+    var overlay: EtchedOverlay
+        get() = overlayState.value
+        set(value) {
+            overlayState.value = value
+        }
+
+    var settingsPageOverride: SettingsDestination
+        get() = settingsPageOverrideState.value
+        set(value) {
+            settingsPageOverrideState.value = value
+        }
+
+    var switcherInitialArchive by mutableStateOf(false)
+    var menuInitialDownloads by mutableStateOf(false)
+    var initialExtensionDetailId by mutableStateOf<String?>(null)
+    var showCastSheet by mutableStateOf(false)
+    var downloadDeleteCandidate by mutableStateOf<DownloadItem?>(null)
+    val backStack = BackStack()
+    var lastExitBackMs by mutableLongStateOf(0L)
+    var showCustomizeSheet by mutableStateOf(false)
+    var showAddShortcutSheet by mutableStateOf(false)
+    var editingShortcut by mutableStateOf<ShortcutRecord?>(null)
+    var showClearDownloadsConfirm by mutableStateOf(false)
+    var downloadOptionsItem by mutableStateOf<DownloadItem?>(null)
+
+    var pillHidden by mutableStateOf(false)
+    var pillRevealNonce by mutableIntStateOf(0)
+    var mediaChromeHidden by mutableStateOf(false)
+    var mediaChromeTouchTick by mutableIntStateOf(0)
+    var pillHeightPx by mutableIntStateOf(0)
+    var miniPlayerHeightPx by mutableIntStateOf(0)
+    var pillDragging by mutableStateOf(false)
+
+    val findControllers = mutableMapOf<String, FindBarController>()
+    var findUi by mutableStateOf(FindBarUiState())
+    var findBarHeightPx by mutableIntStateOf(0)
+
+    fun openFind(tabId: String?, prefill: String = "") {
+        val controller = findControllers.getOrPut(tabId.orEmpty()) { FindBarController() }
+        controller.open(prefill)
+        findUi = controller.uiState
+    }
+
+    fun closeFind(
+        tabId: String?,
+        onClearFind: () -> Unit,
+        keyboardController: SoftwareKeyboardController?,
+        clearHighlights: Boolean = true,
+    ) {
+        val controller = findControllers.getOrPut(tabId.orEmpty()) { FindBarController() }
+        controller.close()
+        findUi = controller.uiState
+        if (clearHighlights) onClearFind()
+        keyboardController?.hide()
+    }
+}
+
+@Composable
+private fun rememberShellUiState(
+    onboardingCompleted: Boolean,
+    initialOverlay: EtchedOverlay?,
+    initialSettingsPage: SettingsDestination,
+): ShellUiState {
+    val overlayState = remember(onboardingCompleted, initialOverlay) {
+        mutableStateOf(
+            initialOverlay ?: if (onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING,
+        )
+    }
+    val settingsPageOverrideState = remember(initialSettingsPage) {
+        mutableStateOf(initialSettingsPage)
+    }
+    return remember {
+        ShellUiState(overlayState, settingsPageOverrideState)
+    }.apply {
+        this.overlayState = overlayState
+        this.settingsPageOverrideState = settingsPageOverrideState
+    }
+}
+
+@Stable
+private class ShellPullVisualState(
+    val pullUiState: PullRefreshUiState,
+    val pullVisible: Boolean,
+    val offsetPx: Float,
+    val alpha: Float,
+)
+
+@Stable
+private class ShellSafeAreaState(
+    val systemInsetsPx: SystemInsetsPx,
+    val safeAreaPlan: SafeAreaPlan,
+    val appliedTopPx: Int,
+    val appliedLeftPx: Int,
+    val appliedRightPx: Int,
+    val appliedBottomPx: Int,
+    val marginEase: Animatable<Float, *>,
+)
+
+/**
+ * Root browser shell hosting the Gecko viewport, floating/docked navigation pill, find bar,
+ * pull-to-refresh indicator, start page, mini-player, and frosted overlay sheets.
+ */
 @Composable
 fun EtchedBrowserShell(
     settings: BrowserSettings,
-    paletteOverride: EtchedRolePalette? = null,
-    themeRefreshKey: Int = 0,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    visualState: ShellVisualState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    navCallbacks: ShellNavigationCallbacks,
+    viewportCallbacks: ShellViewportCallbacks,
+    downloadCallbacks: ShellDownloadCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+    mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
-    tabs: List<TabRecord>,
-    selectedTabId: String?,
-    currentState: TabRuntimeState,
-    closedTabs: List<ClosedTabRecord>,
-    archivedTabs: List<ArchivedTabRecord>,
-    undoTab: TabRecord?,
-    bookmarks: List<BookmarkRecord>,
-    isBookmarked: Boolean,
-    history: List<HistoryRecord>,
-    downloads: List<DownloadItem>,
-    extensions: List<ExtensionInfo>,
-    pendingExtensionPrompt: ExtensionInstallPrompt?,
-    extensionInstallEvent: ExtensionInstallEvent? = null,
-    onDismissExtensionEvent: () -> Unit = {},
-    sitePermissions: List<SitePermissionRecord> = emptyList(),
-    pendingSitePermissionPrompt: SitePermissionPrompt? = null,
-    onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
-    blockedRequests: Map<String, List<BlockedRequestEvent>> = emptyMap(),
-    permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
-    filterConfig: FilterRuleConfig = FilterRuleConfig(),
-    syncingRemoteIds: Set<String> = emptySet(),
-    onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
-    onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
-    onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
-    onRefreshRemoteList: (id: String) -> Unit = {},
-    onRefreshAllRemoteLists: () -> Unit = {},
-    onRemoveRemoteList: (id: String) -> Unit = {},
-    onTestShieldUrl: (String) -> String? = { null },
-    activePopupTitle: String?,
-    @Suppress("UNUSED_PARAMETER") coldStartThumb: Bitmap? = null,
-    @Suppress("UNUSED_PARAMETER") showColdStartThumb: Boolean = false,
-    overlaySnapshot: Bitmap?,
-    inAppPipPageSnapshot: Bitmap? = null,
-    pillBackdropSnapshot: Bitmap? = null,
-    bottomBarReport: com.etched.browser.engineapi.BottomBarReport? = null,
-    pillBackdropState: GlassBlurState = GlassBlurState.READY,
-    overlayBackdropArgb: Int? = null,
-    glassDebugLines: List<String> = emptyList(),
-    activeScrollY: Int = 0,
-    onRevealPillRequest: () -> Unit = {},
-    onDynamicToolbarChanged: (reservationPx: Int, clippingPx: Int) -> Unit = { _, _ -> },
-    onSafeAreaInsetsChanged: (topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) -> Unit = { _, _, _, _ -> },
-    onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
-    onRegisterPullTouchHandler: ((com.etched.browser.engineapi.PullGestureHandler?) -> Unit) = {},
-    onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
-    thumbnailProvider: (String) -> Bitmap?,
-    onCaptureOverlaySnapshot: () -> Unit,
-    onSelectTab: (String) -> Unit,
-    onCloseTab: (String) -> Unit,
-    onTogglePinTab: (String) -> Unit = {},
-    onUndoClose: () -> Unit,
-    onReopenClosed: (String?) -> Unit,
-    onRestoreArchived: (String) -> Unit,
-    onNewTab: (Boolean) -> Unit,
-    onNavigate: (String) -> Unit,
-    onBack: () -> Unit,
-    onExitFullscreen: () -> Unit = {},
-    onForward: () -> Unit,
-    onReloadOrStop: () -> Unit,
-    onCopyLink: () -> Unit,
-    onShare: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onDeleteBookmark: (String) -> Unit = {},
-    onRenameBookmark: (String, String) -> Unit = { _, _ -> },
-    onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
-    onImportBookmarks: () -> Unit = {},
-    onExportBookmarks: () -> Unit = {},
-    onToggleReader: () -> Unit = {},
-    faviconFor: (String) -> Bitmap? = { null },
-    onDeleteHistory: (String) -> Unit = {},
-    onOpenSystemDownloads: () -> Unit = {},
-    pendingDownloadConfirm: ExternalDownloadRequest? = null,
-    duplicateDownloadPrompt: DuplicatePrompt? = null,
-    onConfirmPendingDownload: (String) -> Unit = {},
-    onDismissPendingDownload: () -> Unit = {},
-    onDuplicateOpenExisting: () -> Unit = {},
-    onDuplicateDownloadAgain: () -> Unit = {},
-    onDuplicateCancel: () -> Unit = {},
-    onOpenCompletedDownload: (DownloadItem) -> Unit = {},
-    openDownloadsNonce: Int = 0,
-    onDownloadLink: (String) -> Unit = {},
-    onPauseDownload: (String) -> Unit = {},
-    onResumeDownload: (String) -> Unit = {},
-    onCancelDownload: (String) -> Unit = {},
-    onDeleteDownload: (String) -> Unit = {},
-    onRenameDownload: (String, String) -> Unit = { _, _ -> },
-    onClearFinishedDownloads: () -> Unit = {},
-    onManualDownloadUrl: (String) -> Unit = {},
-    onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
-    onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
-    onDownloadsPageOpened: () -> Unit = {},
-    onFindInPage: (String, Boolean) -> Unit,
-    onClearFind: () -> Unit,
-    /** Hardware-keyboard Ctrl+F trigger (nonce increments per request). */
-    openFindNonce: Int = 0,
-    onClearFindForTab: (String) -> Unit = {},
-    onToggleDesktop: (Boolean) -> Unit,
-    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
-    /** Lazily creates the remote suggestion provider on first omnibox focus. */
-    suggestionProviderFactory: (() -> com.etched.browser.engineapi.SearchSuggestionProvider?)? = null,
-    onClearSearchHistory: () -> Unit = {},
-    /** Persists an engine as default from the omnibox chip switcher. */
-    onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
-    shortcuts: List<com.etched.browser.engineapi.ShortcutRecord> = emptyList(),
-    onToggleShortcutForCurrent: (String, String) -> Unit = { _, _ -> },
-    onAddShortcut: (String, String) -> Unit = { _, _ -> },
-    onEditShortcut: (String, String, String, Int?) -> Unit = { _, _, _, _ -> },
-    onRemoveShortcut: (String) -> Unit = {},
-    onReorderShortcuts: (List<String>) -> Unit = {},
-    onOpenUrlInNewTab: (String) -> Unit = {},
-    onRemoveClosedTab: (String) -> Unit = {},
-    onClearClosedTabs: () -> Unit = {},
-    onMoveTaskToBack: () -> Unit = {},
-    onFinishActivity: () -> Unit = {},
-    onBackDecision: (String) -> Unit = {},
     toastController: GlassToastController = remember { GlassToastController() },
-    /** Exact active-page top color for the status-bar backdrop; null = app surface. */
-    pageStatusBarColor: Int? = null,
-    onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
-    onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
-    onSetExtensionEnabled: (String, Boolean) -> Unit,
-    onSetExtensionPrivate: (String, Boolean) -> Unit,
-    onSetExtensionPinned: (String, Boolean) -> Unit,
-    onUpdateExtension: (String) -> Unit,
-    onOpenExtensionOptions: (String) -> Unit,
-    onRefreshExtensions: () -> Unit = {},
-    onTriggerExtensionAction: (String) -> Unit,
-    onRemoveExtension: (String) -> Unit,
-    onCloseAllTabs: (Boolean) -> Unit = {},
-    activeLinkPeek: LinkPeekRequest? = null,
-    peekState: TabRuntimeState = TabRuntimeState(tabId = "peek"),
-    onOpenPeekInTab: (String) -> Unit = {},
-    onOpenPeekInBackground: (String) -> Unit = {},
-    onDismissLinkPeek: () -> Unit = {},
     peekContentSlot: @Composable () -> Unit = {},
-    mediaState: MediaPlaybackState? = null,
-    castRoutes: List<CastRouteInfo> = emptyList(),
-    isInPipMode: Boolean = false,
-    isInAppPip: Boolean = false,
-    isRestorationCoverVisible: Boolean = false,
-    onVideoBoundsChanged: (android.graphics.Rect) -> Unit = {},
-    onMiniPlayerActiveChanged: (Boolean, String?) -> Unit = { _, _ -> },
-    onFocusMediaTab: (String) -> Unit = {},
-    onMediaTogglePlayPause: () -> Unit = {},
-    onMediaNext: () -> Unit = {},
-    onMediaStop: () -> Unit = {},
-    onEnterInAppPip: (String) -> Unit = {},
-    onExitInAppPip: () -> Unit = {},
-    onEnterSystemPip: () -> Unit = {},
-    onRefreshCastRoutes: () -> Unit = {},
-    onSelectCastRoute: (String) -> Unit = {},
-    onOpenSystemCast: () -> Unit = {},
-    onDismissPopup: () -> Unit,
     popupContentSlot: @Composable () -> Unit,
-    activeWebPrompt: WebPromptRequest? = null,
-    onCompleteWebPrompt: (String, WebPromptOutcome) -> Unit = { _, _ -> },
     engineContentSlot: @Composable () -> Unit,
 ) {
-    var overlay by remember(settings.onboardingCompleted, initialOverlay) {
-        mutableStateOf(
-            initialOverlay ?: if (settings.onboardingCompleted) EtchedOverlay.NONE else EtchedOverlay.ONBOARDING,
-        )
-    }
-    var switcherInitialArchive by remember { mutableStateOf(false) }
-    var menuInitialDownloads by remember { mutableStateOf(false) }
-    var settingsPageOverride by remember(initialSettingsPage) { mutableStateOf(initialSettingsPage) }
-    var initialExtensionDetailId by remember { mutableStateOf<String?>(null) }
-    var showCastSheet by remember { mutableStateOf(false) }
-    // DL-15: download dialogs/sheets hoisted here (full-screen overlay slot).
-    var downloadDeleteCandidate by remember { mutableStateOf<DownloadItem?>(null) }
-    val backStack = remember { com.etched.browser.browser.BackStack() }
-    var lastExitBackMs by remember { mutableLongStateOf(0L) }
-    // Homepage sheets are hosted here (above the pill) so their scrim covers the
-    // pill and their glass blurs the start page instead of sitting under it.
-    var showCustomizeSheet by remember { mutableStateOf(false) }
-    var showAddShortcutSheet by remember { mutableStateOf(false) }
-    var editingShortcut by remember { mutableStateOf<com.etched.browser.engineapi.ShortcutRecord?>(null) }
-    var showClearDownloadsConfirm by remember { mutableStateOf(false) }
-    var downloadOptionsItem by remember { mutableStateOf<DownloadItem?>(null) }
-
-    val activeTabs = tabs.filter { it.isPrivate == currentState.isPrivate }
+    val ui = rememberShellUiState(settings.onboardingCompleted, initialOverlay, initialSettingsPage)
     val pillHaze = rememberHazeState()
+    val currentState = tabState.currentState
     val isStartPage = currentState.url == "about:blank"
     val isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP
     val resolvedSearchEngine = SearchEngine.resolve(
@@ -383,191 +331,498 @@ fun EtchedBrowserShell(
         settings.customSearchUrlTemplate,
         settings.customSuggestUrlTemplate,
     )
-    val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val hideChrome = isInPipMode || currentState.isFullscreen
+    val hideChrome = mediaAndPromptsState.isInPipMode || currentState.isFullscreen
     val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val pillHideBlocked = isPillHideBlocked(
+        hideChrome = hideChrome,
+        overlay = ui.overlay,
+        imeVisible = imeVisible,
+        showCastSheet = ui.showCastSheet,
+        securityState = securityState,
+        mediaAndPromptsState = mediaAndPromptsState,
+    )
+
+    val findOpen = ui.findUi.isOpen
+    val findEnabled = !isStartPage && !hideChrome &&
+        !ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
+
+    ShellAutoHideAndMediaEffects(
+        settings = settings,
+        tabState = tabState,
+        mediaAndPromptsState = mediaAndPromptsState,
+        ui = ui,
+        isStartPage = isStartPage,
+        hideChrome = hideChrome,
+        pillHideBlocked = pillHideBlocked,
+        viewportCallbacks = viewportCallbacks,
+    )
+    ShellFindEffects(
+        tabState = tabState,
+        ui = ui,
+        openFindNonce = mediaAndPromptsState.openFindNonce,
+        findEnabled = findEnabled,
+        navCallbacks = navCallbacks,
+    )
+    val (bottomAppliedTarget, bottomDockFraction) = rememberShellBottomDockFraction(
+        settings = settings,
+        tabState = tabState,
+        visualState = visualState,
+        ui = ui,
+        isStartPage = isStartPage,
+        isTopToolbar = isTopToolbar,
+        imeVisible = imeVisible,
+        hideChrome = hideChrome,
+        pillHideBlocked = pillHideBlocked,
+        animationsEnabled = animationsEnabled,
+    )
+    val pullVisual = rememberShellPullRefreshState(
+        settings = settings,
+        tabState = tabState,
+        ui = ui,
+        isStartPage = isStartPage,
+        hideChrome = hideChrome,
+        imeVisible = imeVisible,
+        isInAppPip = mediaAndPromptsState.isInAppPip,
+        bottomAppliedTarget = bottomAppliedTarget,
+        animationsEnabled = animationsEnabled,
+        navCallbacks = navCallbacks,
+        viewportCallbacks = viewportCallbacks,
+    )
+
+    val effectivePillHidden = ui.pillHidden ||
+        (ui.mediaChromeHidden && mediaAndPromptsState.mediaState?.tabId == tabState.selectedTabId)
+    val pillHiddenFraction by animateFloatAsState(
+        targetValue = if (effectivePillHidden) 1f else 0f,
+        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
+        label = "pillAutoHide",
+    )
+    val mediaChromeHiddenFraction by animateFloatAsState(
+        targetValue = if (ui.mediaChromeHidden) 1f else 0f,
+        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
+        label = "mediaChromeAutoHide",
+    )
+
+    val statusBarDarkIcons = rememberShellSystemChromeEffects(
+        settings = settings,
+        tabState = tabState,
+        securityState = securityState,
+        visualState = visualState,
+        mediaAndPromptsState = mediaAndPromptsState,
+        ui = ui,
+        hideChrome = hideChrome,
+        animationsEnabled = animationsEnabled,
+        toastController = toastController,
+        navCallbacks = navCallbacks,
+        securityCallbacks = securityCallbacks,
+    )
+
+    EtchedTheme(
+        settings = settings,
+        isPrivate = currentState.isPrivate,
+        paletteOverride = visualState.paletteOverride,
+        refreshKey = visualState.themeRefreshKey,
+        statusBarUseDarkIcons = statusBarDarkIcons,
+    ) {
+        CompositionLocalProvider(LocalBackStack provides ui.backStack) {
+            ShellBackDispatchEffect(
+                tabState = tabState,
+                securityState = securityState,
+                mediaAndPromptsState = mediaAndPromptsState,
+                settings = settings,
+                ui = ui,
+                toastController = toastController,
+                navCallbacks = navCallbacks,
+                securityCallbacks = securityCallbacks,
+                mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+            )
+
+            val hasBlockingOverlay = findOpen || isPillHideBlocked(
+                hideChrome = false,
+                overlay = ui.overlay,
+                imeVisible = false,
+                showCastSheet = ui.showCastSheet,
+                securityState = securityState,
+                mediaAndPromptsState = mediaAndPromptsState,
+            )
+            LaunchedEffect(hasBlockingOverlay) {
+                viewportCallbacks.onBrowserChromeOwnsImeChanged(hasBlockingOverlay)
+            }
+
+            val toastBottomGap = computeToastBottomGapDp(
+                hideChrome = hideChrome,
+                overlay = ui.overlay,
+                isTopToolbar = isTopToolbar,
+                imeVisible = imeVisible,
+                pillHeightPx = ui.pillHeightPx,
+                pillHiddenFraction = pillHiddenFraction,
+                mediaState = mediaAndPromptsState.mediaState,
+                mediaChromeHiddenFraction = mediaChromeHiddenFraction,
+            )
+
+            EtchedOverlayHost(
+                hasActiveOverlay = hasBlockingOverlay,
+                backdrop = OverlayBackdropContext(
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
+                    snapshot = visualState.overlaySnapshot,
+                    backdropState = visualState.pillBackdropState,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                ),
+                toast = {
+                    GlassToastHost(
+                        toast = toastController.current,
+                        bottomGap = toastBottomGap,
+                        onDismiss = { id -> toastController.dismiss(id) },
+                    )
+                },
+                content = {
+                    val safeArea = rememberShellSafeAreaState(
+                        settings = settings,
+                        tabState = tabState,
+                        ui = ui,
+                        isStartPage = isStartPage,
+                        isTopToolbar = isTopToolbar,
+                        isInPipMode = mediaAndPromptsState.isInPipMode,
+                        pillHiddenFraction = pillHiddenFraction,
+                        chromeOwnsIme = hasBlockingOverlay,
+                        animationsEnabled = animationsEnabled,
+                        viewportCallbacks = viewportCallbacks,
+                    )
+                    ShellViewportAndMediaLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        visualState = visualState,
+                        mediaAndPromptsState = mediaAndPromptsState,
+                        ui = ui,
+                        safeArea = safeArea,
+                        pillHaze = pillHaze,
+                        isStartPage = isStartPage,
+                        isTopToolbar = isTopToolbar,
+                        hideChrome = hideChrome,
+                        animationsEnabled = animationsEnabled,
+                        mediaChromeHiddenFraction = mediaChromeHiddenFraction,
+                        resolvedSearchEngine = resolvedSearchEngine,
+                        navCallbacks = navCallbacks,
+                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                        engineContentSlot = engineContentSlot,
+                    )
+                    ShellChromeAndFindLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        visualState = visualState,
+                        ui = ui,
+                        safeArea = safeArea,
+                        pullVisual = pullVisual,
+                        pillHaze = pillHaze,
+                        isStartPage = isStartPage,
+                        isTopToolbar = isTopToolbar,
+                        hideChrome = hideChrome,
+                        animationsEnabled = animationsEnabled,
+                        pillHiddenFraction = pillHiddenFraction,
+                        bottomDockFraction = bottomDockFraction,
+                        resolvedSearchEngine = resolvedSearchEngine,
+                        navCallbacks = navCallbacks,
+                        viewportCallbacks = viewportCallbacks,
+                    )
+                    ShellHomepageSheetsLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        ui = ui,
+                        navCallbacks = navCallbacks,
+                    )
+                    ShellOmniboxAndTabSwitcherLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        visualState = visualState,
+                        ui = ui,
+                        pillHaze = pillHaze,
+                        isStartPage = isStartPage,
+                        animationsEnabled = animationsEnabled,
+                        resolvedSearchEngine = resolvedSearchEngine,
+                        navCallbacks = navCallbacks,
+                    )
+                    ShellOverlayScreensLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        securityState = securityState,
+                        visualState = visualState,
+                        ui = ui,
+                        pillHaze = pillHaze,
+                        isStartPage = isStartPage,
+                        findEnabled = findEnabled,
+                        aboutInfo = aboutInfo,
+                        navCallbacks = navCallbacks,
+                        downloadCallbacks = downloadCallbacks,
+                        securityCallbacks = securityCallbacks,
+                    )
+                    ShellFloatingSheetsLayer(
+                        settings = settings,
+                        securityState = securityState,
+                        visualState = visualState,
+                        mediaAndPromptsState = mediaAndPromptsState,
+                        ui = ui,
+                        hideChrome = hideChrome,
+                        navCallbacks = navCallbacks,
+                        downloadCallbacks = downloadCallbacks,
+                        securityCallbacks = securityCallbacks,
+                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                        peekContentSlot = peekContentSlot,
+                        popupContentSlot = popupContentSlot,
+                    )
+                },
+                overlays = {
+                    ShellPromptsOverlayLayer(
+                        settings = settings,
+                        tabState = tabState,
+                        securityState = securityState,
+                        mediaAndPromptsState = mediaAndPromptsState,
+                        ui = ui,
+                        downloadCallbacks = downloadCallbacks,
+                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                    )
+                },
+            )
+        }
+    }
+}
+
+private fun isPillHideBlocked(
+    hideChrome: Boolean,
+    overlay: EtchedOverlay,
+    imeVisible: Boolean,
+    showCastSheet: Boolean,
+    securityState: ShellSecurityState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+): Boolean = hideChrome ||
+    overlay != EtchedOverlay.NONE ||
+    imeVisible ||
+    showCastSheet ||
+    securityState.activePopupTitle != null ||
+    mediaAndPromptsState.activeLinkPeek != null ||
+    securityState.pendingSitePermissionPrompt != null ||
+    securityState.pendingExtensionPrompt != null ||
+    mediaAndPromptsState.pendingDownloadConfirm != null ||
+    mediaAndPromptsState.duplicateDownloadPrompt != null ||
+    mediaAndPromptsState.activeWebPrompt != null
+
+@Composable
+private fun computeToastBottomGapDp(
+    hideChrome: Boolean,
+    overlay: EtchedOverlay,
+    isTopToolbar: Boolean,
+    imeVisible: Boolean,
+    pillHeightPx: Int,
+    pillHiddenFraction: Float,
+    mediaState: com.etched.browser.engineapi.MediaPlaybackState?,
+    mediaChromeHiddenFraction: Float,
+): androidx.compose.ui.unit.Dp {
+    val density = LocalDensity.current
+    val navBottomPx = with(density) { WindowInsets.navigationBars.getBottom(density) }
+    val pillVisibleDp = if (!hideChrome && overlay == EtchedOverlay.NONE && !isTopToolbar && !imeVisible) {
+        val measuredPillAboveNavPx = ((pillHeightPx - navBottomPx).takeIf { it > 0 }
+            ?: with(density) { 68.dp.roundToPx() })
+        with(density) { measuredPillAboveNavPx.toDp() } * (1f - pillHiddenFraction)
+    } else {
+        0.dp
+    }
+    val miniClearanceDp = if (
+        !hideChrome &&
+        overlay == EtchedOverlay.NONE &&
+        !isTopToolbar &&
+        !imeVisible &&
+        mediaState?.isActive == true &&
+        !mediaState.isPrivate &&
+        mediaChromeHiddenFraction < 0.99f
+    ) {
+        72.dp * (1f - mediaChromeHiddenFraction)
+    } else {
+        0.dp
+    }
+    // GlassToast carries 10dp bottom shadow margin, so +2dp yields an exact 12dp visual gap.
+    return pillVisibleDp + miniClearanceDp + 2.dp
+}
+
+@Composable
+private fun ShellAutoHideAndMediaEffects(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    ui: ShellUiState,
+    isStartPage: Boolean,
+    hideChrome: Boolean,
+    pillHideBlocked: Boolean,
+    viewportCallbacks: ShellViewportCallbacks,
+) {
+    val density = LocalDensity.current
+    val autoHideEnabled = settings.immersiveScrolling != ImmersiveScrollingMode.OFF && !isStartPage
     val hideThresholdPx = with(density) { 24.dp.toPx() }
     val revealThresholdPx = with(density) { 12.dp.toPx() }
     val autoHideController = remember(hideThresholdPx, revealThresholdPx) {
         PillAutoHideController(hideThresholdPx = hideThresholdPx, revealThresholdPx = revealThresholdPx)
     }
     val mediaChromeController = remember { com.etched.browser.coreui.components.MediaChromeAutoHideController() }
-    var pillHidden by remember { mutableStateOf(false) }
-    var mediaChromeHidden by remember { mutableStateOf(false) }
-    var mediaChromeTouchTick by remember { mutableIntStateOf(0) }
-    var pillHeightPx by remember { mutableIntStateOf(0) }
-    var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
-    val autoHideEnabled = settings.immersiveScrolling != ImmersiveScrollingMode.OFF && !isStartPage
-    val pillHideBlocked = hideChrome ||
-        overlay != EtchedOverlay.NONE ||
-        imeVisible ||
-        activePopupTitle != null ||
-        showCastSheet ||
-        activeLinkPeek != null ||
-        pendingSitePermissionPrompt != null ||
-        pendingExtensionPrompt != null ||
-        (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
-        activeWebPrompt != null
-    val mediaPlayingActive = !isStartPage && !isInAppPip && mediaState?.isActive == true && mediaState.isPlaying
-    val mediaOnActiveTab = mediaState?.tabId == selectedTabId
+    val mediaState = mediaAndPromptsState.mediaState
+    val mediaPlayingActive = !isStartPage && !mediaAndPromptsState.isInAppPip &&
+        mediaState?.isActive == true && mediaState.isPlaying
 
-    LaunchedEffect(selectedTabId, currentState.isLoading) {
-        if (currentState.isLoading) {
+    LaunchedEffect(ui.pillRevealNonce) {
+        if (ui.pillRevealNonce > 0) {
             autoHideController.reveal()
-            pillHidden = false
+            ui.pillHidden = false
         }
     }
-    LaunchedEffect(selectedTabId) {
-        autoHideController.resetForTabOrNavigation(initialScrollY = activeScrollY)
-        pillHidden = false
-        mediaChromeHidden = mediaChromeController.reset()
-        mediaChromeTouchTick++
+    LaunchedEffect(tabState.selectedTabId, tabState.currentState.isLoading) {
+        if (tabState.currentState.isLoading) {
+            autoHideController.reveal()
+            ui.pillHidden = false
+        }
+    }
+    LaunchedEffect(tabState.selectedTabId) {
+        autoHideController.resetForTabOrNavigation(initialScrollY = tabState.activeScrollY)
+        ui.pillHidden = false
+        ui.mediaChromeHidden = mediaChromeController.reset()
+        ui.mediaChromeTouchTick++
     }
     LaunchedEffect(mediaPlayingActive, pillHideBlocked) {
-        mediaChromeHidden = mediaChromeController.syncState(
+        ui.mediaChromeHidden = mediaChromeController.syncState(
             mediaActive = !isStartPage && mediaState?.isActive == true,
             isPlaying = mediaState?.isPlaying == true,
             blockedByUi = pillHideBlocked,
         )
     }
-    LaunchedEffect(mediaPlayingActive, pillHideBlocked, mediaChromeTouchTick) {
+    LaunchedEffect(mediaPlayingActive, pillHideBlocked, ui.mediaChromeTouchTick) {
         if (mediaPlayingActive && !pillHideBlocked) {
-            kotlinx.coroutines.delay(4_000L)
-            val hidden = mediaChromeController.onIdleTimeout(
+            delay(4_000L)
+            ui.mediaChromeHidden = mediaChromeController.onIdleTimeout(
                 mediaActive = true,
                 isPlaying = true,
                 blockedByUi = false,
             )
-            mediaChromeHidden = hidden
         }
     }
-    DisposableEffect(onRegisterViewportTapHandler, mediaPlayingActive) {
-        onRegisterViewportTapHandler {
+    DisposableEffect(viewportCallbacks.onRegisterViewportTapHandler, mediaPlayingActive) {
+        viewportCallbacks.onRegisterViewportTapHandler {
             if (mediaPlayingActive) {
-                val wasHidden = mediaChromeHidden
-                mediaChromeHidden = mediaChromeController.onViewportTap()
-                mediaChromeTouchTick++
-                if (wasHidden || pillHidden) {
+                val wasHidden = ui.mediaChromeHidden
+                ui.mediaChromeHidden = mediaChromeController.onViewportTap()
+                ui.mediaChromeTouchTick++
+                if (wasHidden || ui.pillHidden) {
                     autoHideController.reveal()
-                    pillHidden = false
-                    onRevealPillRequest()
+                    ui.pillHidden = false
+                    viewportCallbacks.onRevealPillRequest()
                 }
             }
         }
-        onDispose { onRegisterViewportTapHandler(null) }
+        onDispose { viewportCallbacks.onRegisterViewportTapHandler(null) }
     }
-    LaunchedEffect(activeScrollY, autoHideEnabled, pillHideBlocked, mediaChromeHidden) {
+    LaunchedEffect(tabState.activeScrollY, autoHideEnabled, pillHideBlocked, ui.mediaChromeHidden) {
         val nextHidden = autoHideController.onScrollY(
-            newScrollY = activeScrollY,
+            newScrollY = tabState.activeScrollY,
             enabled = autoHideEnabled,
             blockedByUi = pillHideBlocked,
         )
-        if (pillHidden != nextHidden) {
-            if (!nextHidden && !mediaChromeHidden) onRevealPillRequest()
-            pillHidden = nextHidden
+        if (ui.pillHidden != nextHidden) {
+            if (!nextHidden && !ui.mediaChromeHidden) viewportCallbacks.onRevealPillRequest()
+            ui.pillHidden = nextHidden
         }
     }
+}
 
-    // Find-in-page bar state: one in-memory controller per tab (query and
-    // open state never persist; private tabs store nothing). Opening the
-    // bar replaces the pill/dock; closing clears engine highlights.
-    val findControllers = remember { mutableMapOf<String, com.etched.browser.browser.FindBarController>() }
-    fun findControllerFor(tabId: String): com.etched.browser.browser.FindBarController =
-        findControllers.getOrPut(tabId) { com.etched.browser.browser.FindBarController() }
-    var findUi by remember { mutableStateOf(com.etched.browser.browser.FindBarUiState()) }
-    var findBarHeightPx by remember { mutableIntStateOf(0) }
-    val findOpen = findUi.isOpen
-    val findKeyboardController = LocalSoftwareKeyboardController.current
-    fun openFind(prefill: String = "") {
-        val controller = findControllerFor(selectedTabId.orEmpty())
-        controller.open(prefill)
-        findUi = controller.uiState
-    }
-    fun closeFind(clearHighlights: Boolean = true) {
-        val controller = findControllerFor(selectedTabId.orEmpty())
-        controller.close()
-        findUi = controller.uiState
-        if (clearHighlights) onClearFind()
-        findKeyboardController?.hide()
-    }
-    val findEnabled = !isStartPage && !hideChrome &&
-        !com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
+@Composable
+private fun ShellFindEffects(
+    tabState: ShellTabState,
+    ui: ShellUiState,
+    openFindNonce: Int,
+    findEnabled: Boolean,
+    navCallbacks: ShellNavigationCallbacks,
+) {
+    val haptic = LocalHapticFeedback.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(openFindNonce) {
-        if (openFindNonce > 0 && findEnabled) openFind()
+        if (openFindNonce > 0 && findEnabled) ui.openFind(tabState.selectedTabId)
     }
     var prevFindTabId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(selectedTabId) {
+    LaunchedEffect(tabState.selectedTabId) {
         val prevTab = prevFindTabId
-        if (prevTab != null && prevTab != selectedTabId) {
-            findControllers[prevTab]?.close()
-            onClearFindForTab(prevTab)
+        if (prevTab != null && prevTab != tabState.selectedTabId) {
+            ui.findControllers[prevTab]?.close()
+            navCallbacks.onClearFindForTab(prevTab)
         }
-        prevFindTabId = selectedTabId
-        findUi = findControllerFor(selectedTabId.orEmpty()).close()
+        prevFindTabId = tabState.selectedTabId
+        ui.findUi = ui.findControllers.getOrPut(tabState.selectedTabId.orEmpty()) { FindBarController() }.close()
     }
-    LaunchedEffect(overlay) {
-        if (overlay != EtchedOverlay.NONE && findUi.isOpen) closeFind()
+    LaunchedEffect(ui.overlay) {
+        if (ui.overlay != EtchedOverlay.NONE && ui.findUi.isOpen) {
+            ui.closeFind(tabState.selectedTabId, navCallbacks.onClearFind, keyboardController)
+        }
     }
     var prevFindGenKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(selectedTabId, currentState.url) {
-        val genKey = selectedTabId.orEmpty() + "|" + currentState.url.substringBefore('#')
+    LaunchedEffect(tabState.selectedTabId, tabState.currentState.url) {
+        val genKey = tabState.selectedTabId.orEmpty() + "|" + tabState.currentState.url.substringBefore('#')
         val prev = prevFindGenKey
         prevFindGenKey = genKey
-        if (prev != null && prev != genKey && findUi.isOpen) closeFind()
-    }
-    LaunchedEffect(findUi.query, findUi.isOpen) {
-        if (!findUi.isOpen) return@LaunchedEffect
-        kotlinx.coroutines.delay(com.etched.browser.browser.FindBarController.SEARCH_DEBOUNCE_MS)
-        val queryNow = findUi.query
-        if (queryNow.isBlank()) {
-            onClearFind()
-        } else {
-            onFindInPage(queryNow, true)
+        if (prev != null && prev != genKey && ui.findUi.isOpen) {
+            ui.closeFind(tabState.selectedTabId, navCallbacks.onClearFind, keyboardController)
         }
     }
-    LaunchedEffect(currentState.findWrapped) {
-        if (currentState.findWrapped && findOpen) {
+    LaunchedEffect(ui.findUi.query, ui.findUi.isOpen) {
+        if (!ui.findUi.isOpen) return@LaunchedEffect
+        delay(FindBarController.SEARCH_DEBOUNCE_MS)
+        val queryNow = ui.findUi.query
+        if (queryNow.isBlank()) {
+            navCallbacks.onClearFind()
+        } else {
+            navCallbacks.onFindInPage(queryNow, true)
+        }
+    }
+    LaunchedEffect(tabState.currentState.findWrapped) {
+        if (tabState.currentState.findWrapped && ui.findUi.isOpen) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
+}
 
-    // Adaptive bottom bar decision (Auto): DOM geometry reports feed a pure
-    // precision-first decider keyed by (tab, navigation generation), but
-    // ONLY at idle (scroll settled ≥300ms, no hide/show or morph in flight,
-    // no editor/menu/keyboard/drag). Reports arriving while busy are
-    // coalesced by the debounce below and never counted mid-transition, so
-    // measurement stays invariant to our own bar state. The pixel fallback
-    // runs only while no DOM report exists for this generation.
-    val bottomGenerationKey = remember(selectedTabId, currentState.url) {
-        selectedTabId.orEmpty() + "|" + currentState.url.substringBefore('#')
+@Composable
+private fun rememberShellBottomDockFraction(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    visualState: ShellVisualState,
+    ui: ShellUiState,
+    isStartPage: Boolean,
+    isTopToolbar: Boolean,
+    imeVisible: Boolean,
+    hideChrome: Boolean,
+    pillHideBlocked: Boolean,
+    animationsEnabled: Boolean,
+): Pair<Boolean, Float> {
+    val findOpen = ui.findUi.isOpen
+    val bottomGenerationKey = remember(tabState.selectedTabId, tabState.currentState.url) {
+        tabState.selectedTabId.orEmpty() + "|" + tabState.currentState.url.substringBefore('#')
     }
-    val bottomConflictDecider = remember(bottomGenerationKey) {
-        com.etched.browser.browser.BottomConflictDecider()
-    }
+    val bottomConflictDecider = remember(bottomGenerationKey) { BottomConflictDecider() }
     var bottomAutoDocked by remember(bottomGenerationKey) { mutableStateOf(false) }
     var bottomPixelLastEvalMs by remember(bottomGenerationKey) { mutableLongStateOf(0L) }
-    var pillDragging by remember { mutableStateOf(false) }
     var bottomLastScrollChangeMs by remember { mutableLongStateOf(0L) }
     var bottomLastMorphChangeMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(activeScrollY) {
+    LaunchedEffect(tabState.activeScrollY) {
         bottomLastScrollChangeMs = System.currentTimeMillis()
     }
-    LaunchedEffect(pillHidden) {
+    LaunchedEffect(ui.pillHidden) {
         bottomLastMorphChangeMs = System.currentTimeMillis()
     }
     fun bottomIdleNow(): Boolean {
         val now = System.currentTimeMillis()
-        return !pillHideBlocked && !pillDragging &&
+        return !pillHideBlocked && !ui.pillDragging &&
             now - bottomLastScrollChangeMs >= 300L &&
             now - bottomLastMorphChangeMs >= 400L
     }
-    LaunchedEffect(bottomBarReport, activeScrollY, bottomGenerationKey, settings.bottomBarStyle) {
-        val report = bottomBarReport ?: return@LaunchedEffect
-        if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
-        if (findOpen) return@LaunchedEffect
-        kotlinx.coroutines.delay(300L)
+    LaunchedEffect(visualState.bottomBarReport, tabState.activeScrollY, bottomGenerationKey, settings.bottomBarStyle) {
+        val report = visualState.bottomBarReport ?: return@LaunchedEffect
+        if (settings.bottomBarStyle != BottomBarStyle.AUTO || findOpen) return@LaunchedEffect
+        delay(300L)
         val decision = bottomConflictDecider.onReport(
             report,
             System.currentTimeMillis(),
@@ -576,7 +831,7 @@ fun EtchedBrowserShell(
         )
         bottomAutoDocked = decision.docked
         if (decision.pendingEnter) {
-            kotlinx.coroutines.delay(450L)
+            delay(450L)
             bottomAutoDocked = bottomConflictDecider.onTick(
                 System.currentTimeMillis(),
                 bottomGenerationKey,
@@ -584,17 +839,15 @@ fun EtchedBrowserShell(
             ).docked
         }
     }
-    LaunchedEffect(pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, activeScrollY) {
-        val snapshot = pillBackdropSnapshot ?: return@LaunchedEffect
-        if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
+    LaunchedEffect(visualState.pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, tabState.activeScrollY) {
+        val snapshot = visualState.pillBackdropSnapshot ?: return@LaunchedEffect
+        if (settings.bottomBarStyle != BottomBarStyle.AUTO) return@LaunchedEffect
         if (bottomConflictDecider.hasDomSignal || isStartPage || hideChrome) return@LaunchedEffect
         if (!bottomIdleNow()) return@LaunchedEffect
         val now = System.currentTimeMillis()
         if (now - bottomPixelLastEvalMs < 1_000L) return@LaunchedEffect
         bottomPixelLastEvalMs = now
-        val conflict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            samplePillStripBoundary(snapshot)
-        }
+        val conflict = withContext(Dispatchers.Default) { samplePillStripBoundary(snapshot) }
         bottomAutoDocked = bottomConflictDecider.onPixelConflict(
             conflict,
             System.currentTimeMillis(),
@@ -603,26 +856,20 @@ fun EtchedBrowserShell(
         ).docked
     }
 
-    // Docked morph: resolve the target from style + Auto decision, then
-    // apply it only while idle (never mid-edit, mid-menu, or mid-drag).
-    // The reserved region is identical in both presentations, so the
-    // dynamic-toolbar plan below is untouched by the morph itself.
     val bottomSuppressed = isStartPage ||
         isTopToolbar ||
         imeVisible ||
-        com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
-    val bottomDockTarget = com.etched.browser.browser.DockedBarRules.resolveTarget(
+        ThemeColorResolver.isSpecialOrInternalPage(tabState.currentState.url)
+    val bottomDockTarget = DockedBarRules.resolveTarget(
         style = settings.bottomBarStyle,
         autoDocked = bottomAutoDocked,
         suppressed = bottomSuppressed,
         chromeHidden = hideChrome,
     )
     var bottomAppliedTarget by remember(bottomGenerationKey) { mutableStateOf(false) }
-    val bottomMorphBusy = pillHideBlocked || pillDragging || findOpen
+    val bottomMorphBusy = pillHideBlocked || ui.pillDragging || findOpen
     LaunchedEffect(bottomDockTarget, bottomMorphBusy) {
-        // Apply only when idle; a queued switch naturally drops if the
-        // decision reverts before the UI goes idle.
-        if (com.etched.browser.browser.DockedBarRules.shouldApplyTarget(bottomMorphBusy)) {
+        if (DockedBarRules.shouldApplyTarget(bottomMorphBusy)) {
             if (bottomAppliedTarget != bottomDockTarget) {
                 bottomAppliedTarget = bottomDockTarget
                 bottomLastMorphChangeMs = System.currentTimeMillis()
@@ -633,31 +880,46 @@ fun EtchedBrowserShell(
         targetValue = if (bottomAppliedTarget && !isTopToolbar) 1f else 0f,
         animationSpec = if (animationsEnabled) {
             tween(
-                durationMillis = com.etched.browser.browser.DockedBarGeometry.MORPH_DURATION_MS,
-                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                durationMillis = DockedBarGeometry.MORPH_DURATION_MS,
+                easing = FastOutSlowInEasing,
             )
         } else {
             snap()
         },
         label = "bottomDockMorph",
     )
+    return bottomAppliedTarget to bottomDockFraction
+}
 
-    val pullThresholdPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.TRIGGER_DP.dp.toPx() }
+@Composable
+private fun rememberShellPullRefreshState(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    ui: ShellUiState,
+    isStartPage: Boolean,
+    hideChrome: Boolean,
+    imeVisible: Boolean,
+    isInAppPip: Boolean,
+    bottomAppliedTarget: Boolean,
+    animationsEnabled: Boolean,
+    navCallbacks: ShellNavigationCallbacks,
+    viewportCallbacks: ShellViewportCallbacks,
+): ShellPullVisualState {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val shellView = LocalView.current
+    val pullThresholdPx = with(density) { PullRefreshLayout.TRIGGER_DP.dp.toPx() }
     val pullStateMachine = remember(pullThresholdPx) {
         PullToRefreshStateMachine(thresholdPx = pullThresholdPx)
     }
     var pullUiState by remember { mutableStateOf(PullRefreshUiState()) }
     var refreshObservedLoading by remember { mutableStateOf(false) }
-    val shellView = LocalView.current
+    val currentState = tabState.currentState
 
-    // Pull eligibility gate: reloadable web page, no competing UI state.
-    // The engine view additionally requires GeckoView's own at-top +
-    // vertical-overscroll detail before it confirms a pull (see
-    // PullTouchPolicy), so pages with their own pull handling win.
     val pullGate = settings.pullToRefreshEnabled &&
-        !findOpen &&
+        !ui.findUi.isOpen &&
         !isStartPage &&
-        overlay == EtchedOverlay.NONE &&
+        ui.overlay == EtchedOverlay.NONE &&
         !hideChrome &&
         !isInAppPip &&
         !imeVisible &&
@@ -666,7 +928,7 @@ fun EtchedBrowserShell(
     val pullGateLatest by rememberUpdatedState(pullGate)
     val currentUrlLatest by rememberUpdatedState(currentState.url)
     val pullHandler = remember(pullStateMachine) {
-        object : com.etched.browser.engineapi.PullGestureHandler {
+        object : PullGestureHandler {
             override fun onPullDown(): Boolean {
                 val next = pullStateMachine.onDown(pullGateLatest)
                 pullUiState = next
@@ -692,12 +954,12 @@ fun EtchedBrowserShell(
                 }
             }
 
-            override fun onPullReleased(dyFromDownPx: Float): Unit {
+            override fun onPullReleased(dyFromDownPx: Float) {
                 val triggered = pullStateMachine.onRelease(dyFromDownPx, currentUrlLatest)
                 pullUiState = pullStateMachine.uiState
                 if (triggered) {
                     refreshObservedLoading = false
-                    onReloadOrStop()
+                    navCallbacks.onReloadOrStop()
                     shellView.announceForAccessibility("Refreshing")
                 }
             }
@@ -711,13 +973,12 @@ fun EtchedBrowserShell(
             }
         }
     }
+    val onRegisterPullTouchHandler = viewportCallbacks.onRegisterPullTouchHandler
     DisposableEffect(pullHandler) {
         onRegisterPullTouchHandler(pullHandler)
         onDispose { onRegisterPullTouchHandler(null) }
     }
 
-    // Bar-mode switch (floating <-> docked morph) resets any in-flight
-    // gesture tracking; an active refresh indicator is left to finish.
     LaunchedEffect(bottomAppliedTarget) {
         if (pullUiState.phase != PullRefreshPhase.REFRESHING &&
             pullUiState.phase != PullRefreshPhase.FINISHING
@@ -725,18 +986,14 @@ fun EtchedBrowserShell(
             pullUiState = pullStateMachine.onCancel()
         }
     }
-
     LaunchedEffect(currentState.url) {
         pullUiState = pullStateMachine.onNavigation(currentState.url)
     }
-    LaunchedEffect(selectedTabId) {
+    LaunchedEffect(tabState.selectedTabId) {
         pullUiState = pullStateMachine.onCancel()
         refreshObservedLoading = false
     }
 
-    // Completion observer: records the loading->loaded transition only.
-    // It owns no timers and never drives the fade, so effect restarts
-    // cannot strand the machine in FINISHING (the repeat-pull bug).
     val currentIsLoadingLatest by rememberUpdatedState(currentState.isLoading)
     LaunchedEffect(pullUiState.phase, currentState.isLoading) {
         if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
@@ -752,35 +1009,28 @@ fun EtchedBrowserShell(
         }
     }
 
-    // Single phase-keyed finish driver: every REFRESHING exit (load
-    // finished, missed transition, error/stop, max timeout) lands in
-    // FINISHING here, and every FINISHING fade lands in Idle via reset.
-    // A second pull right after completion therefore always works.
     LaunchedEffect(pullUiState.phase) {
         when (pullUiState.phase) {
             PullRefreshPhase.REFRESHING -> {
-                kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.MIN_REFRESH_MS)
+                delay(PullRefreshLayout.MIN_REFRESH_MS)
                 pullStateMachine.onMinTimeReached(currentIsLoadingLatest)
                 pullUiState = pullStateMachine.uiState
                 if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
-                    kotlinx.coroutines.delay(
-                        com.etched.browser.coreui.components.PullRefreshLayout.MAX_REFRESH_MS -
-                            com.etched.browser.coreui.components.PullRefreshLayout.MIN_REFRESH_MS,
-                    )
+                    delay(PullRefreshLayout.MAX_REFRESH_MS - PullRefreshLayout.MIN_REFRESH_MS)
                     pullStateMachine.onTick()
                     pullUiState = pullStateMachine.uiState
                 }
             }
             PullRefreshPhase.FINISHING -> {
                 shellView.announceForAccessibility("Refreshed")
-                kotlinx.coroutines.delay(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS)
+                delay(PullRefreshLayout.FINISH_FADE_MS)
                 pullUiState = pullStateMachine.onFinished()
             }
             else -> Unit
         }
     }
 
-    val pullHoldPx = with(density) { com.etched.browser.coreui.components.PullRefreshLayout.HOLD_DP.dp.toPx() }
+    val pullHoldPx = with(density) { PullRefreshLayout.HOLD_DP.dp.toPx() }
     val pullVisible = pullUiState.phase == PullRefreshPhase.PULLING ||
         pullUiState.phase == PullRefreshPhase.ARMED ||
         pullUiState.phase == PullRefreshPhase.REFRESHING ||
@@ -810,30 +1060,40 @@ fun EtchedBrowserShell(
             else -> 0f
         },
         animationSpec = if (pullUiState.phase == PullRefreshPhase.FINISHING && animationsEnabled) {
-            tween(com.etched.browser.coreui.components.PullRefreshLayout.FINISH_FADE_MS.toInt())
+            tween(PullRefreshLayout.FINISH_FADE_MS.toInt())
         } else {
             snap()
         },
         label = "pullIndicatorAlpha",
     )
-
-    val effectivePillHidden = pillHidden || (mediaChromeHidden && mediaOnActiveTab)
-    val pillHiddenFraction by animateFloatAsState(
-        targetValue = if (effectivePillHidden) 1f else 0f,
-        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
-        label = "pillAutoHide",
+    return ShellPullVisualState(
+        pullUiState = pullUiState,
+        pullVisible = pullVisible,
+        offsetPx = pullIndicatorOffsetPx,
+        alpha = pullIndicatorAlpha,
     )
-    val mediaChromeHiddenFraction by animateFloatAsState(
-        targetValue = if (mediaChromeHidden) 1f else 0f,
-        animationSpec = if (animationsEnabled) spring(dampingRatio = 0.85f, stiffness = 380f) else snap(),
-        label = "mediaChromeAutoHide",
-    )
+}
 
+@Composable
+private fun rememberShellSystemChromeEffects(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    visualState: ShellVisualState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    ui: ShellUiState,
+    hideChrome: Boolean,
+    animationsEnabled: Boolean,
+    toastController: GlassToastController,
+    navCallbacks: ShellNavigationCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+): Boolean? {
     val hostView = LocalView.current
-    val hideSystemBars = !isInPipMode &&
-        overlay == EtchedOverlay.NONE &&
+    val currentState = tabState.currentState
+    val hideSystemBars = !mediaAndPromptsState.isInPipMode &&
+        ui.overlay == EtchedOverlay.NONE &&
         (currentState.isFullscreen ||
-            (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && pillHidden))
+            (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && ui.pillHidden))
     DisposableEffect(hideSystemBars, hostView) {
         val window = generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>()
@@ -856,22 +1116,20 @@ fun EtchedBrowserShell(
         }
     }
 
-    // Pre-warm overlay icon drawables on the first idle frame after launch
     val prewarmContext = LocalContext.current
-    LaunchedEffect(prewarmContext) {
+    LaunchedEffect(prewarmContext, visualState.safeModeNotice == null) {
+        if (visualState.safeModeNotice != null) return@LaunchedEffect
         withFrameNanos { }
         SolarIcons.entries.forEach { runCatching { prewarmContext.getDrawable(it.resId) } }
     }
 
-    // Status-bar backdrop follows the page color (exact ARGB, crossfaded in the
-    // backdrop Box below); icons flip at the crossfade midpoint.
     val statusBackdropArgb: Int? = if (
         settings.statusBarFollowsPage &&
-        overlay == EtchedOverlay.NONE &&
+        ui.overlay == EtchedOverlay.NONE &&
         !hideChrome &&
         !currentState.isFullscreen
     ) {
-        pageStatusBarColor
+        visualState.pageStatusBarColor
     } else {
         null
     }
@@ -880,1487 +1138,1663 @@ fun EtchedBrowserShell(
         if (statusBackdropArgb == null) {
             statusBarDarkIcons = null
         } else {
-            if (animationsEnabled) kotlinx.coroutines.delay(100)
-            statusBarDarkIcons =
-                com.etched.browser.engineapi.StatusBarColorRules.useDarkIcons(statusBackdropArgb)
+            if (animationsEnabled) delay(100)
+            statusBarDarkIcons = StatusBarColorRules.useDarkIcons(statusBackdropArgb)
         }
     }
 
-    EtchedTheme(
-        settings = settings,
-        isPrivate = currentState.isPrivate,
-        paletteOverride = paletteOverride,
-        refreshKey = themeRefreshKey,
-        statusBarUseDarkIcons = statusBarDarkIcons,
+    LaunchedEffect(mediaAndPromptsState.openDownloadsNonce) {
+        if (mediaAndPromptsState.openDownloadsNonce > 0) {
+            ui.menuInitialDownloads = true
+            navCallbacks.onCaptureOverlaySnapshot()
+            ui.overlay = EtchedOverlay.MENU
+        }
+    }
+    LaunchedEffect(securityState.extensionInstallEvent) {
+        when (val ev = securityState.extensionInstallEvent) {
+            is ExtensionInstallEvent.Failed -> {
+                toastController.show(
+                    message = "${ev.extensionName ?: "Add-on"}: ${ev.message}",
+                    kind = GlassToastKind.ERROR,
+                    isError = true,
+                    onDismiss = securityCallbacks.onDismissExtensionEvent,
+                )
+            }
+            is ExtensionInstallEvent.Installed -> securityCallbacks.onDismissExtensionEvent()
+            null -> Unit
+        }
+    }
+    LaunchedEffect(currentState.isFullscreen) {
+        toastController.setFullscreenVideo(currentState.isFullscreen)
+    }
+    LaunchedEffect(tabState.undoTab?.id) {
+        val closed = tabState.undoTab ?: return@LaunchedEffect
+        val msg = if (closed.isPrivate) "Private tab closed" else "Closed ${closed.title}"
+        toastController.show(
+            message = msg,
+            actionLabel = "Undo",
+            kind = GlassToastKind.ACTION,
+            onAction = navCallbacks.onUndoClose,
+        )
+    }
+
+    return statusBarDarkIcons
+}
+
+@Composable
+private fun ShellBackDispatchEffect(
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    settings: BrowserSettings,
+    ui: ShellUiState,
+    toastController: GlassToastController,
+    navCallbacks: ShellNavigationCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+    mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val currentState = tabState.currentState
+    val mediaState = mediaAndPromptsState.mediaState
+
+    RegisterBackHandler(BackPriority.ADDRESS_EDITING, enabled = ui.overlay == EtchedOverlay.OMNIBOX) {
+        ui.overlay = EtchedOverlay.NONE
+    }
+    RegisterBackHandler(BackPriority.FIND_SELECTION, enabled = ui.findUi.isOpen) {
+        ui.closeFind(tabState.selectedTabId, navCallbacks.onClearFind, keyboardController)
+    }
+    RegisterBackHandler(BackPriority.POPUP, enabled = mediaAndPromptsState.activeWebPrompt != null) {
+        mediaAndPromptsState.activeWebPrompt?.let {
+            mediaAndPromptsCallbacks.onCompleteWebPrompt(it.id, WebPromptOutcome.Dismissed)
+        }
+    }
+    RegisterBackHandler(BackPriority.POPUP, enabled = securityState.activePopupTitle != null) {
+        securityCallbacks.onDismissPopup()
+    }
+    RegisterBackHandler(BackPriority.POPUP, enabled = ui.showCastSheet) {
+        ui.showCastSheet = false
+    }
+    RegisterBackHandler(BackPriority.POPUP, enabled = mediaAndPromptsState.activeLinkPeek != null) {
+        mediaAndPromptsCallbacks.onDismissLinkPeek()
+    }
+    RegisterBackHandler(BackPriority.FULLSCREEN, enabled = mediaAndPromptsState.isInAppPip) {
+        mediaAndPromptsCallbacks.onExitInAppPip()
+    }
+    RegisterBackHandler(BackPriority.FULLSCREEN, enabled = currentState.isFullscreen) {
+        navCallbacks.onExitFullscreen()
+    }
+    RegisterBackHandler(BackPriority.TAB_OVERVIEW, enabled = ui.overlay == EtchedOverlay.TAB_SWITCHER) {
+        ui.switcherInitialArchive = false
+        ui.overlay = EtchedOverlay.NONE
+    }
+    RegisterBackHandler(
+        BackPriority.PAGE,
+        enabled = ui.overlay == EtchedOverlay.EXTENSIONS ||
+            ui.overlay == EtchedOverlay.CLEAR_DATA ||
+            ui.overlay == EtchedOverlay.SETTINGS ||
+            ui.overlay == EtchedOverlay.SITE_PANEL ||
+            ui.overlay == EtchedOverlay.ONBOARDING,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            com.etched.browser.coreui.theme.LocalBackStack provides backStack,
-        ) {
-        // Central back dispatch: surfaces register into backStack; anything
-        // unhandled falls through to the root fallback below — never to a
-        // platform-default finish().
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.ADDRESS_EDITING,
-            enabled = overlay == EtchedOverlay.OMNIBOX,
-        ) { overlay = EtchedOverlay.NONE }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.FIND_SELECTION,
-            enabled = findOpen,
-        ) { closeFind() }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.POPUP,
-            enabled = activeWebPrompt != null,
-        ) { activeWebPrompt?.let { onCompleteWebPrompt(it.id, WebPromptOutcome.Dismissed) } }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.POPUP,
-            enabled = activePopupTitle != null,
-        ) { onDismissPopup() }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.POPUP,
-            enabled = showCastSheet,
-        ) { showCastSheet = false }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.POPUP,
-            enabled = activeLinkPeek != null,
-        ) { onDismissLinkPeek() }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.FULLSCREEN,
-            enabled = isInAppPip,
-        ) { onExitInAppPip() }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.FULLSCREEN,
-            enabled = currentState.isFullscreen,
-        ) { onExitFullscreen() }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-            enabled = overlay == EtchedOverlay.TAB_SWITCHER,
-        ) {
-            switcherInitialArchive = false
-            overlay = EtchedOverlay.NONE
+        ui.overlay = if (ui.overlay == EtchedOverlay.EXTENSIONS || ui.overlay == EtchedOverlay.CLEAR_DATA) {
+            EtchedOverlay.SETTINGS
+        } else {
+            EtchedOverlay.NONE
         }
-        com.etched.browser.coreui.theme.RegisterBackHandler(
-            com.etched.browser.browser.BackPriority.PAGE,
-            enabled = overlay == EtchedOverlay.EXTENSIONS ||
-                overlay == EtchedOverlay.CLEAR_DATA ||
-                overlay == EtchedOverlay.SETTINGS ||
-                overlay == EtchedOverlay.SITE_PANEL ||
-                overlay == EtchedOverlay.ONBOARDING,
-        ) {
-            overlay = if (overlay == EtchedOverlay.EXTENSIONS || overlay == EtchedOverlay.CLEAR_DATA) {
-                EtchedOverlay.SETTINGS
-            } else {
-                EtchedOverlay.NONE
-            }
+    }
+    BackHandler(enabled = true) {
+        if (ui.backStack.dispatch()) {
+            navCallbacks.onBackDecision("stack")
+            return@BackHandler
         }
-        BackHandler(enabled = true) {
-            if (backStack.dispatch()) {
-                onBackDecision("stack")
-                return@BackHandler
+        when {
+            currentState.canGoBack -> {
+                navCallbacks.onBackDecision("web-history")
+                navCallbacks.onBack()
             }
-            // Root fallback in spec order; canGoBack is re-read from current
-            // state at dispatch time (never a cached value from composition).
-            when {
-                currentState.canGoBack -> {
-                    onBackDecision("web-history")
-                    onBack()
+            tabState.tabs.size > 1 -> {
+                val target = tabState.tabs.filter { it.id != currentState.tabId }
+                    .maxByOrNull { it.lastActiveEpochMs }
+                navCallbacks.onBackDecision("owner-tab")
+                if (target != null) {
+                    navCallbacks.onSelectTab(target.id)
+                    navCallbacks.onCloseTab(currentState.tabId)
                 }
-                tabs.size > 1 -> {
-                    val target = tabs.filter { it.id != currentState.tabId }
-                        .maxByOrNull { it.lastActiveEpochMs }
-                    onBackDecision("owner-tab")
-                    if (target != null) {
-                        onSelectTab(target.id)
-                        onCloseTab(currentState.tabId)
+            }
+            else -> {
+                val busy = mediaAndPromptsState.isInPipMode || mediaState?.isActive == true ||
+                    tabState.downloads.any { it.status in DownloadStatus.RUNNING_OR_QUEUED }
+                val now = System.currentTimeMillis()
+                if (settings.exitOnBackAtHomepage && !busy && now - ui.lastExitBackMs in 1..2000) {
+                    navCallbacks.onBackDecision("exit-confirmed")
+                    navCallbacks.onFinishActivity()
+                } else {
+                    navCallbacks.onBackDecision("move-task-to-back")
+                    if (settings.exitOnBackAtHomepage && !busy) {
+                        ui.lastExitBackMs = now
+                        toastController.show("Press back again to exit")
                     }
-                }
-                else -> {
-                    val busy = isInPipMode || mediaState?.isActive == true ||
-                        downloads.any { it.status in com.etched.browser.engineapi.DownloadStatus.RUNNING_OR_QUEUED }
-                    val now = System.currentTimeMillis()
-                    if (settings.exitOnBackAtHomepage && !busy && now - lastExitBackMs in 1..2000) {
-                        onBackDecision("exit-confirmed")
-                        onFinishActivity()
-                    } else {
-                        onBackDecision("move-task-to-back")
-                        if (settings.exitOnBackAtHomepage && !busy) {
-                            lastExitBackMs = now
-                            toastController.show("Press back again to exit")
-                        }
-                        onMoveTaskToBack()
-                    }
+                    navCallbacks.onMoveTaskToBack()
                 }
             }
         }
+    }
+}
 
-        val hasBlockingOverlay = findOpen || overlay != EtchedOverlay.NONE ||
-            showCastSheet ||
-            activeLinkPeek != null ||
-            activePopupTitle != null ||
-            pendingExtensionPrompt != null ||
-            pendingSitePermissionPrompt != null ||
-            (pendingDownloadConfirm != null || duplicateDownloadPrompt != null) ||
-            activeWebPrompt != null
-        val chromeOwnsIme = hasBlockingOverlay
-        LaunchedEffect(chromeOwnsIme) {
-            onBrowserChromeOwnsImeChanged(chromeOwnsIme)
-        }
+@Composable
+private fun rememberShellSafeAreaState(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    ui: ShellUiState,
+    isStartPage: Boolean,
+    isTopToolbar: Boolean,
+    isInPipMode: Boolean,
+    pillHiddenFraction: Float,
+    chromeOwnsIme: Boolean,
+    animationsEnabled: Boolean,
+    viewportCallbacks: ShellViewportCallbacks,
+): ShellSafeAreaState {
+    val density = LocalDensity.current
+    val hostView = LocalView.current
+    val layoutDirection = LocalLayoutDirection.current
+    val currentState = tabState.currentState
 
-        LaunchedEffect(openDownloadsNonce) {
-            if (openDownloadsNonce > 0) {
-                menuInitialDownloads = true
-                onCaptureOverlaySnapshot()
-                overlay = EtchedOverlay.MENU
-            }
-        }
-        LaunchedEffect(extensionInstallEvent) {
-            when (extensionInstallEvent) {
-                is ExtensionInstallEvent.Failed -> {
-                    toastController.show(
-                        message = "${extensionInstallEvent.extensionName ?: "Add-on"}: ${extensionInstallEvent.message}",
-                        kind = GlassToastKind.ERROR,
-                        isError = true,
-                        onDismiss = onDismissExtensionEvent,
-                    )
-                }
-                is ExtensionInstallEvent.Installed -> onDismissExtensionEvent()
-                null -> Unit
-            }
-        }
-        LaunchedEffect(currentState.isFullscreen) {
-            toastController.setFullscreenVideo(currentState.isFullscreen)
-        }
-        LaunchedEffect(undoTab?.id) {
-            val closed = undoTab ?: return@LaunchedEffect
-            val msg = if (closed.isPrivate) "Private tab closed" else "Closed ${closed.title}"
-            toastController.show(
-                message = msg,
-                actionLabel = "Undo",
-                kind = GlassToastKind.ACTION,
-                onAction = onUndoClose,
+    val statusTopComposePx = with(density) { WindowInsets.statusBars.getTop(density) }
+    val navBottomComposePx = with(density) { WindowInsets.navigationBars.getBottom(density) }
+    val cutoutTopComposePx = with(density) { WindowInsets.displayCutout.getTop(density) }
+    val cutoutBottomComposePx = with(density) { WindowInsets.displayCutout.getBottom(density) }
+    val cutoutLeftComposePx = with(density) { WindowInsets.displayCutout.getLeft(density, layoutDirection) }
+    val cutoutRightComposePx = with(density) { WindowInsets.displayCutout.getRight(density, layoutDirection) }
+    val imeBottomPx = with(density) { WindowInsets.ime.getBottom(density) }
+    val stableRootInsets = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        ViewCompat.getRootWindowInsets(hostView)?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.statusBars() or
+                WindowInsetsCompat.Type.navigationBars() or
+                WindowInsetsCompat.Type.displayCutout(),
+        )
+    } else {
+        null
+    }
+    val systemInsetsPx = if (stableRootInsets != null) {
+        SystemInsetsPx(
+            statusTopPx = maxOf(statusTopComposePx, stableRootInsets.top),
+            navigationBottomPx = maxOf(navBottomComposePx, stableRootInsets.bottom),
+            cutoutTopPx = maxOf(cutoutTopComposePx, stableRootInsets.top),
+            cutoutBottomPx = cutoutBottomComposePx,
+            cutoutLeftPx = maxOf(cutoutLeftComposePx, stableRootInsets.left),
+            cutoutRightPx = maxOf(cutoutRightComposePx, stableRootInsets.right),
+            imeBottomPx = imeBottomPx,
+        )
+    } else {
+        SystemInsetsPx(
+            statusTopPx = statusTopComposePx,
+            navigationBottomPx = navBottomComposePx,
+            cutoutTopPx = cutoutTopComposePx,
+            cutoutBottomPx = cutoutBottomComposePx,
+            cutoutLeftPx = cutoutLeftComposePx,
+            cutoutRightPx = cutoutRightComposePx,
+            imeBottomPx = imeBottomPx,
+        )
+    }
+    val pillRegionPx = if (ui.findUi.isOpen) {
+        ui.findBarHeightPx
+    } else if (!isTopToolbar && !isStartPage && !isInPipMode) {
+        if (ui.pillHeightPx > 0) {
+            SafeAreaRules.pillRegionPx(
+                pillHeightPx = ui.pillHeightPx,
+                pillBottomMarginPx = 0,
+                navigationBottomPx = 0,
+            )
+        } else {
+            SafeAreaRules.pillRegionPx(
+                pillHeightPx = with(density) { 48.dp.roundToPx() },
+                pillBottomMarginPx = with(density) { DockedBarGeometry.BOTTOM_MARGIN_DP.dp.roundToPx() },
+                navigationBottomPx = systemInsetsPx.navigationBottomPx,
             )
         }
-
-        val navBottomPx = with(density) { WindowInsets.navigationBars.getBottom(density) }
-        val pillVisibleDp = if (
-            !hideChrome &&
-            overlay == EtchedOverlay.NONE &&
-            !isTopToolbar &&
-            !imeVisible
+    } else {
+        0
+    }
+    val systemBarsHidden = !isInPipMode &&
+        ui.overlay == EtchedOverlay.NONE &&
+        (currentState.isFullscreen ||
+            (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && ui.pillHidden))
+    val safeAreaPlan = SafeAreaRules.compute(
+        system = systemInsetsPx,
+        globalEdgeToEdge = settings.edgeToEdgeWebsites,
+        perSiteOverride = settings.edgeToEdgeOverrideFor(normalizeSiteHost(UrlParser.displayHost(currentState.url))),
+        fullscreen = currentState.isFullscreen || isInPipMode,
+        pillRegionPx = pillRegionPx,
+        pillHiddenFraction = pillHiddenFraction,
+        pageExtendsUnderPill = settings.pageExtendsUnderPill,
+        reservePill = pillRegionPx > 0,
+        chromeOwnsIme = chromeOwnsIme,
+        systemBarsHidden = systemBarsHidden,
+    )
+    var appliedTopPx by remember { mutableIntStateOf(-1) }
+    var appliedLeftPx by remember { mutableIntStateOf(0) }
+    var appliedRightPx by remember { mutableIntStateOf(0) }
+    val appliedBottomPx = safeAreaPlan.bottomMarginPx
+    val marginEase = remember { Animatable(0f) }
+    val currentScrollY by rememberUpdatedState(tabState.activeScrollY)
+    LaunchedEffect(safeAreaPlan.topMarginPx, safeAreaPlan.leftMarginPx, safeAreaPlan.rightMarginPx) {
+        if (appliedTopPx < 0) {
+            appliedTopPx = safeAreaPlan.topMarginPx
+            appliedLeftPx = safeAreaPlan.leftMarginPx
+            appliedRightPx = safeAreaPlan.rightMarginPx
+            return@LaunchedEffect
+        }
+        if (appliedTopPx == safeAreaPlan.topMarginPx &&
+            appliedLeftPx == safeAreaPlan.leftMarginPx &&
+            appliedRightPx == safeAreaPlan.rightMarginPx
         ) {
-            val measuredPillAboveNavPx = ((pillHeightPx - navBottomPx).takeIf { it > 0 }
-                ?: with(density) { 68.dp.roundToPx() })
-            with(density) { measuredPillAboveNavPx.toDp() } * (1f - pillHiddenFraction)
+            return@LaunchedEffect
+        }
+        var lastScroll = currentScrollY
+        var stableReads = 0
+        while (stableReads < 2) {
+            delay(80L)
+            if (currentScrollY == lastScroll) {
+                stableReads++
+            } else {
+                stableReads = 0
+                lastScroll = currentScrollY
+            }
+        }
+        val oldTopPx = appliedTopPx
+        appliedTopPx = safeAreaPlan.topMarginPx
+        appliedLeftPx = safeAreaPlan.leftMarginPx
+        appliedRightPx = safeAreaPlan.rightMarginPx
+        if (animationsEnabled && oldTopPx != appliedTopPx) {
+            marginEase.snapTo((oldTopPx - appliedTopPx).toFloat())
+            marginEase.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        }
+    }
+    LaunchedEffect(
+        safeAreaPlan.forwardedTopPx,
+        safeAreaPlan.forwardedRightPx,
+        safeAreaPlan.forwardedBottomPx,
+        safeAreaPlan.forwardedLeftPx,
+    ) {
+        viewportCallbacks.onSafeAreaInsetsChanged(
+            safeAreaPlan.forwardedTopPx,
+            safeAreaPlan.forwardedRightPx,
+            safeAreaPlan.forwardedBottomPx,
+            safeAreaPlan.forwardedLeftPx,
+        )
+    }
+    LaunchedEffect(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx) {
+        viewportCallbacks.onDynamicToolbarChanged(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx)
+    }
+    return ShellSafeAreaState(
+        systemInsetsPx = systemInsetsPx,
+        safeAreaPlan = safeAreaPlan,
+        appliedTopPx = appliedTopPx,
+        appliedLeftPx = appliedLeftPx,
+        appliedRightPx = appliedRightPx,
+        appliedBottomPx = appliedBottomPx,
+        marginEase = marginEase,
+    )
+}
+
+@Composable
+private fun BoxScope.ShellViewportAndMediaLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    visualState: ShellVisualState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    ui: ShellUiState,
+    safeArea: ShellSafeAreaState,
+    pillHaze: HazeState,
+    isStartPage: Boolean,
+    isTopToolbar: Boolean,
+    hideChrome: Boolean,
+    animationsEnabled: Boolean,
+    mediaChromeHiddenFraction: Float,
+    resolvedSearchEngine: SearchEngine,
+    navCallbacks: ShellNavigationCallbacks,
+    mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+    engineContentSlot: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val currentState = tabState.currentState
+    val mediaState = mediaAndPromptsState.mediaState
+    val startPageBlur by animateDpAsState(
+        targetValue = if (
+            (ui.overlay == EtchedOverlay.TAB_SWITCHER || ui.showCustomizeSheet ||
+                ui.showAddShortcutSheet || ui.editingShortcut != null) && settings.glassEnabled
+        ) {
+            28.dp
         } else {
             0.dp
+        },
+        animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
+        label = "startPageBlur",
+    )
+    val miniCoroutineScope = rememberCoroutineScope()
+    var rootViewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val miniVideoActive = !hideChrome &&
+        !mediaAndPromptsState.isInPipMode &&
+        !currentState.isPrivate &&
+        mediaState?.isActive == true &&
+        !mediaState.isPrivate &&
+        mediaState.hasVideo &&
+        (mediaAndPromptsState.isInAppPip || ui.overlay == EtchedOverlay.TAB_SWITCHER ||
+            (ui.overlay == EtchedOverlay.NONE && isStartPage))
+    LaunchedEffect(miniVideoActive, mediaState?.tabId, mediaAndPromptsState.isInPipMode) {
+        if (!mediaAndPromptsState.isInPipMode) {
+            mediaAndPromptsCallbacks.onMiniPlayerActiveChanged(miniVideoActive, mediaState?.tabId)
         }
-        val miniClearanceDp = if (
-            !hideChrome &&
-            overlay == EtchedOverlay.NONE &&
-            !isTopToolbar &&
-            !imeVisible &&
-            mediaState?.isActive == true &&
-            !mediaState.isPrivate &&
-            mediaChromeHiddenFraction < 0.99f
-        ) {
-            72.dp * (1f - mediaChromeHiddenFraction)
-        } else {
-            0.dp
-        }
-        // GlassToast carries 10dp bottom shadow margin, so +2dp yields an exact 12dp visual gap.
-        val toastBottomGap = pillVisibleDp + miniClearanceDp + 2.dp
+    }
+    val videoAspect = if (mediaState != null && mediaState.videoWidth > 0 && mediaState.videoHeight > 0) {
+        (mediaState.videoWidth.toFloat() / mediaState.videoHeight.toFloat()).coerceIn(0.6f, 2.39f)
+    } else {
+        16f / 9f
+    }
+    val miniWidthDp = 220.dp
+    val miniHeightDp = (miniWidthDp / videoAspect).coerceIn(96.dp, 240.dp)
+    val miniWidthPx = with(density) { miniWidthDp.toPx() }
+    val miniHeightPx = with(density) { miniHeightDp.toPx() }
+    val miniBounds = MiniPlayerRules.ViewportBounds(
+        viewportWidthPx = rootViewportSize.width.toFloat().coerceAtLeast(miniWidthPx),
+        viewportHeightPx = rootViewportSize.height.toFloat().coerceAtLeast(miniHeightPx),
+        miniWidthPx = miniWidthPx,
+        miniHeightPx = miniHeightPx,
+        topInsetPx = with(density) { WindowInsets.statusBars.getTop(density).toFloat() },
+        bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() } +
+            with(density) { 80.dp.toPx() },
+        marginPx = with(density) { 12.dp.toPx() },
+    )
+    var miniCorner by remember { mutableStateOf(MiniPlayerRules.Corner.BOTTOM_END) }
+    var miniOffset by remember { mutableStateOf(MiniPlayerRules.OffsetPx(0f, 0f)) }
+    var miniDragging by remember { mutableStateOf(false) }
+    var miniInitialized by remember { mutableStateOf(false) }
+    var miniSnapTrigger by remember { mutableIntStateOf(0) }
+    val miniAnimX = remember { Animatable(0f) }
+    val miniAnimY = remember { Animatable(0f) }
 
-        EtchedOverlayHost(
-            hasActiveOverlay = hasBlockingOverlay,
-            backdrop = OverlayBackdropContext(
-                hazeState = if (isStartPage) pillHaze else null,
-                hasHazeSource = isStartPage,
-                snapshot = overlaySnapshot,
-                backdropState = pillBackdropState,
+    LaunchedEffect(miniVideoActive, miniSnapTrigger, miniCorner, miniBounds, animationsEnabled) {
+        if (!miniVideoActive) {
+            miniInitialized = false
+            miniDragging = false
+            return@LaunchedEffect
+        }
+        if (!miniDragging && rootViewportSize.width > 0 && rootViewportSize.height > 0) {
+            val target = MiniPlayerRules.anchorOffset(miniCorner, miniBounds)
+            miniOffset = target
+            if (!miniInitialized || !animationsEnabled) {
+                miniAnimX.snapTo(target.x)
+                miniAnimY.snapTo(target.y)
+                miniInitialized = true
+            } else {
+                val snapSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
+                miniAnimX.animateTo(target.x, snapSpec)
+                miniAnimY.animateTo(target.y, snapSpec)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { rootViewportSize = it },
+    )
+
+    PipVideoViewportHost(
+        isVideoOnlyPresentation = mediaAndPromptsState.isInPipMode,
+        isMiniPlayerMode = miniVideoActive,
+        isRestorationCoverVisible = mediaAndPromptsState.isRestorationCoverVisible,
+        onVideoBoundsChanged = mediaAndPromptsCallbacks.onVideoBoundsChanged,
+        modifier = if (miniVideoActive) {
+            Modifier
+                .zIndex(6f)
+                .size(miniWidthDp, miniHeightDp)
+                .graphicsLayer {
+                    translationX = miniAnimX.value
+                    translationY = miniAnimY.value
+                }
+                .pointerInput(miniBounds) {
+                    detectDragGestures(
+                        onDragStart = { miniDragging = true },
+                        onDragCancel = {
+                            miniDragging = false
+                            val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
+                            miniCorner = corner
+                            miniOffset = target
+                            miniSnapTrigger++
+                        },
+                        onDragEnd = {
+                            miniDragging = false
+                            val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
+                            miniCorner = corner
+                            miniOffset = target
+                            miniSnapTrigger++
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val next = MiniPlayerRules.clampOffset(
+                                MiniPlayerRules.OffsetPx(
+                                    x = miniOffset.x + dragAmount.x,
+                                    y = miniOffset.y + dragAmount.y,
+                                ),
+                                miniBounds,
+                            )
+                            miniOffset = next
+                            miniCoroutineScope.launch {
+                                miniAnimX.snapTo(next.x)
+                                miniAnimY.snapTo(next.y)
+                            }
+                        },
+                    )
+                }
+        } else {
+            val topPadDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
+            val leftPadDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
+            val rightPadDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
+            val bottomPadDp = with(density) { safeArea.appliedBottomPx.coerceAtLeast(0).toDp() }
+            Modifier
+                .zIndex(0f)
+                .then(
+                    if (topPadDp > 0.dp || leftPadDp > 0.dp || rightPadDp > 0.dp || bottomPadDp > 0.dp) {
+                        Modifier.padding(leftPadDp, topPadDp, rightPadDp, bottomPadDp)
+                    } else {
+                        Modifier
+                    },
+                )
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction("Refresh") {
+                            navCallbacks.onReloadOrStop()
+                            true
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    val easeY = safeArea.marginEase.value
+                    if (easeY != 0f) {
+                        translationY = easeY
+                    }
+                }
+        },
+        miniPlayerOverlay = {
+            if (mediaState != null) {
+                VideoMiniPlayerChrome(
+                    state = mediaState,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onExpand = {
+                        mediaAndPromptsCallbacks.onExitInAppPip()
+                        ui.overlay = EtchedOverlay.NONE
+                        if (mediaState.tabId.isNotBlank()) mediaAndPromptsCallbacks.onFocusMediaTab(mediaState.tabId)
+                    },
+                    onTogglePlayPause = mediaAndPromptsCallbacks.onMediaTogglePlayPause,
+                    onEnterPip = mediaAndPromptsCallbacks.onEnterSystemPip,
+                    onStop = {
+                        mediaAndPromptsCallbacks.onExitInAppPip()
+                        mediaAndPromptsCallbacks.onMediaStop()
+                    },
+                )
+            }
+        },
+    ) {
+        engineContentSlot()
+    }
+
+    if (safeArea.safeAreaPlan.showStatusBackdrop && safeArea.appliedTopPx > 0 && !isStartPage) {
+        val statusBackdropArgb = if (
+            settings.statusBarFollowsPage &&
+            ui.overlay == EtchedOverlay.NONE &&
+            !hideChrome &&
+            !currentState.isFullscreen
+        ) {
+            visualState.pageStatusBarColor
+        } else {
+            null
+        }
+        val backdropTarget = statusBackdropArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.surface
+        val backdropColor by animateColorAsState(
+            targetValue = backdropTarget,
+            animationSpec = tween(if (animationsEnabled) 200 else 0),
+            label = "statusBarBackdrop",
+        )
+        val backdropHeightPx = maxOf(
+            safeArea.appliedTopPx.coerceAtLeast(0),
+            safeArea.systemInsetsPx.statusTopPx,
+            safeArea.systemInsetsPx.cutoutTopPx,
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(with(density) { backdropHeightPx.toDp() })
+                .background(backdropColor),
+        )
+    }
+
+    if (mediaAndPromptsState.isInAppPip && !isStartPage && ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode) {
+        val crispPage = (visualState.inAppPipPageSnapshot ?: visualState.overlaySnapshot)
+            ?.takeUnless(Bitmap::isRecycled)
+        val pipBackdropTopDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
+        val pipBackdropLeftDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
+        val pipBackdropRightDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(EtchedThemeTokens.colors.canvas)
+                .padding(start = pipBackdropLeftDp, top = pipBackdropTopDp, end = pipBackdropRightDp),
+        ) {
+            if (crispPage != null) {
+                Image(
+                    bitmap = crispPage.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    if (isStartPage) {
+        StartPage(
+            glassEnabled = settings.glassEnabled,
+            isPrivate = currentState.isPrivate,
+            searchEngineName = resolvedSearchEngine.name,
+            bookmarks = tabState.bookmarks,
+            history = tabState.history,
+            closedTabs = tabState.closedTabs,
+            shortcuts = tabState.shortcuts,
+            shortcutsRows = settings.homepageShortcutsRows,
+            fillMostVisited = settings.homepageFillMostVisited,
+            showShortcutsSection = settings.homepageShortcutsEnabled,
+            showRecentClosedSection = settings.homepageRecentClosedEnabled,
+            shortcutsFirst = settings.homepageShortcutsFirst,
+            recentClosedCount = settings.homepageRecentClosedCount,
+            thumbnailFor = navCallbacks.thumbnailProvider,
+            onRemoveClosed = navCallbacks.onRemoveClosedTab,
+            onClearClosed = navCallbacks.onClearClosedTabs,
+            homepageSettings = settings,
+            onUpdateHomepageSettings = navCallbacks.onUpdateSettings,
+            pickerTabs = tabState.tabs.filter { !it.isPrivate },
+            faviconFor = navCallbacks.faviconFor,
+            onAddShortcut = navCallbacks.onAddShortcut,
+            onEditShortcut = navCallbacks.onEditShortcut,
+            onRemoveShortcut = navCallbacks.onRemoveShortcut,
+            onReorderShortcuts = navCallbacks.onReorderShortcuts,
+            onOpenUrlInNewTab = navCallbacks.onOpenUrlInNewTab,
+            onOpenUrl = navCallbacks.onNavigate,
+            onReopenClosed = { navCallbacks.onReopenClosed(it) },
+            onOpenOmnibox = {
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.overlay = EtchedOverlay.OMNIBOX
+            },
+            onShowCustomizeSheet = {
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.showCustomizeSheet = true
+            },
+            onShowAddSheet = {
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.showAddShortcutSheet = true
+            },
+            onShowEditShortcut = { record ->
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.editingShortcut = record
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
+                .hazeSource(pillHaze)
+                .pointerInput(Unit) {},
+        )
+    }
+
+    if (!hideChrome &&
+        !miniVideoActive &&
+        mediaState?.isActive == true &&
+        !mediaState.isPrivate &&
+        ui.overlay == EtchedOverlay.NONE &&
+        mediaChromeHiddenFraction < 0.99f
+    ) {
+        val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
+        val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
+        val miniSlideBasePx = (ui.miniPlayerHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 64.dp.toPx() }) +
+            with(density) { miniBottomPad.toPx() } +
+            bottomInsetPx +
+            with(density) { 16.dp.toPx() }
+        val miniSlideY = miniSlideBasePx * mediaChromeHiddenFraction
+        val miniAlpha = (1f - mediaChromeHiddenFraction).coerceIn(0f, 1f)
+        val miniAnimating = mediaChromeHiddenFraction in 0.01f..0.99f
+        MediaMiniPlayer(
+            state = mediaState,
+            hazeState = if (isStartPage) pillHaze else null,
+            hasHazeSource = isStartPage,
+            backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+            backdropState = visualState.pillBackdropState,
+            isCroppedBackdrop = !isStartPage,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            onFocusMediaTab = {
+                ui.mediaChromeTouchTick++
+                if (mediaState.tabId.isNotBlank()) mediaAndPromptsCallbacks.onFocusMediaTab(mediaState.tabId)
+            },
+            onTogglePlayPause = {
+                ui.mediaChromeTouchTick++
+                mediaAndPromptsCallbacks.onMediaTogglePlayPause()
+            },
+            onNextTrack = {
+                ui.mediaChromeTouchTick++
+                mediaAndPromptsCallbacks.onMediaNext()
+            },
+            onEnterPip = {
+                ui.mediaChromeTouchTick++
+                mediaAndPromptsCallbacks.onEnterInAppPip(mediaState.tabId)
+            },
+            onOpenCast = {
+                ui.mediaChromeTouchTick++
+                navCallbacks.onCaptureOverlaySnapshot()
+                mediaAndPromptsCallbacks.onRefreshCastRoutes()
+                ui.showCastSheet = true
+            },
+            onStop = {
+                ui.mediaChromeTouchTick++
+                mediaAndPromptsCallbacks.onMediaStop()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 12.dp, bottom = miniBottomPad)
+                .onSizeChanged { ui.miniPlayerHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = miniSlideY
+                    alpha = miniAlpha
+                    compositingStrategy = if (miniAnimating) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
+                },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BoxScope.ShellChromeAndFindLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    visualState: ShellVisualState,
+    ui: ShellUiState,
+    safeArea: ShellSafeAreaState,
+    pullVisual: ShellPullVisualState,
+    pillHaze: HazeState,
+    isStartPage: Boolean,
+    isTopToolbar: Boolean,
+    hideChrome: Boolean,
+    animationsEnabled: Boolean,
+    pillHiddenFraction: Float,
+    bottomDockFraction: Float,
+    resolvedSearchEngine: SearchEngine,
+    navCallbacks: ShellNavigationCallbacks,
+    viewportCallbacks: ShellViewportCallbacks,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val currentState = tabState.currentState
+    val activeTabs = tabState.tabs.filter { it.isPrivate == currentState.isPrivate }
+    val findOpen = ui.findUi.isOpen
+
+    if (!hideChrome && ui.overlay == EtchedOverlay.NONE && (pullVisual.pullVisible || pullVisual.offsetPx > 1f)) {
+        val indicatorScale = (0.6f + 0.4f * pullVisual.pullUiState.progress.coerceIn(0f, 1f))
+        val pullTopPadDp = with(density) {
+            maxOf(
+                safeArea.appliedTopPx.coerceAtLeast(0),
+                safeArea.systemInsetsPx.statusTopPx,
+                safeArea.systemInsetsPx.cutoutTopPx,
+            ).toDp()
+        } + 8.dp
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = pullTopPadDp)
+                .graphicsLayer {
+                    translationY = pullVisual.offsetPx
+                    scaleX = indicatorScale
+                    scaleY = indicatorScale
+                    alpha = pullVisual.alpha.coerceIn(0f, 1f)
+                },
+        ) {
+            com.etched.browser.coreui.theme.GlassSurface(
+                hazeState = null,
                 glassEnabled = settings.glassEnabled,
                 glassIntensity = settings.glassIntensity,
-            ),
-            toast = {
-                GlassToastHost(
-                    toast = toastController.current,
-                    bottomGap = toastBottomGap,
-                    onDismiss = { id -> toastController.dismiss(id) },
-                )
-            },
-            content = {
-            // Blur the Compose start page behind the tab switcher. Web pages render in a
-            // SurfaceView (RenderEffect can't reach it) and use the capturePixels snapshot blur.
-            val startPageBlur by animateDpAsState(
-                targetValue = if (
-                    (overlay == EtchedOverlay.TAB_SWITCHER || showCustomizeSheet ||
-                        showAddShortcutSheet || editingShortcut != null) && settings.glassEnabled
-                ) {
-                    28.dp
-                } else {
-                    0.dp
-                },
-                animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
-                label = "startPageBlur",
-            )
-            val miniCoroutineScope = rememberCoroutineScope()
-            var rootViewportSize by remember { mutableStateOf(IntSize.Zero) }
-            val miniVideoActive = !hideChrome &&
-                !isInPipMode &&
-                !currentState.isPrivate &&
-                mediaState?.isActive == true &&
-                !mediaState.isPrivate &&
-                mediaState.hasVideo &&
-                (isInAppPip || overlay == EtchedOverlay.TAB_SWITCHER || (overlay == EtchedOverlay.NONE && isStartPage))
-            LaunchedEffect(miniVideoActive, mediaState?.tabId, isInPipMode) {
-                if (!isInPipMode) {
-                    onMiniPlayerActiveChanged(miniVideoActive, mediaState?.tabId)
-                }
-            }
-            val videoAspect = if (mediaState != null && mediaState.videoWidth > 0 && mediaState.videoHeight > 0) {
-                (mediaState.videoWidth.toFloat() / mediaState.videoHeight.toFloat()).coerceIn(0.6f, 2.39f)
-            } else {
-                16f / 9f
-            }
-            val miniWidthDp = 220.dp
-            val miniHeightDp = (miniWidthDp / videoAspect).coerceIn(96.dp, 240.dp)
-            val miniWidthPx = with(density) { miniWidthDp.toPx() }
-            val miniHeightPx = with(density) { miniHeightDp.toPx() }
-            val topInsetPx = with(density) { WindowInsets.statusBars.getTop(density).toFloat() }
-            val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
-            val miniBounds = MiniPlayerRules.ViewportBounds(
-                viewportWidthPx = rootViewportSize.width.toFloat().coerceAtLeast(miniWidthPx),
-                viewportHeightPx = rootViewportSize.height.toFloat().coerceAtLeast(miniHeightPx),
-                miniWidthPx = miniWidthPx,
-                miniHeightPx = miniHeightPx,
-                topInsetPx = topInsetPx,
-                bottomInsetPx = bottomInsetPx + with(density) { 80.dp.toPx() },
-                marginPx = with(density) { 12.dp.toPx() },
-            )
-            // ── Safe area: native margins keep the CSS viewport below status bar/cutout;
-            // the pill region is reserved via GeckoView dynamic-toolbar clipping (no relayout).
-            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-            val statusTopComposePx = with(density) { WindowInsets.statusBars.getTop(density) }
-            val navBottomComposePx = with(density) { WindowInsets.navigationBars.getBottom(density) }
-            val cutoutTopComposePx = with(density) { WindowInsets.displayCutout.getTop(density) }
-            val cutoutBottomComposePx = with(density) { WindowInsets.displayCutout.getBottom(density) }
-            val cutoutLeftComposePx = with(density) { WindowInsets.displayCutout.getLeft(density, layoutDirection) }
-            val cutoutRightComposePx = with(density) { WindowInsets.displayCutout.getRight(density, layoutDirection) }
-            val imeBottomPx = with(density) { WindowInsets.ime.getBottom(density) }
-            val stableRootInsets = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                ViewCompat.getRootWindowInsets(hostView)?.getInsetsIgnoringVisibility(
-                    WindowInsetsCompat.Type.statusBars() or
-                        WindowInsetsCompat.Type.navigationBars() or
-                        WindowInsetsCompat.Type.displayCutout(),
-                )
-            } else {
-                null
-            }
-            val systemInsetsPx = if (stableRootInsets != null) {
-                SystemInsetsPx(
-                    statusTopPx = maxOf(statusTopComposePx, stableRootInsets.top),
-                    navigationBottomPx = maxOf(navBottomComposePx, stableRootInsets.bottom),
-                    cutoutTopPx = maxOf(cutoutTopComposePx, stableRootInsets.top),
-                    cutoutBottomPx = cutoutBottomComposePx,
-                    cutoutLeftPx = maxOf(cutoutLeftComposePx, stableRootInsets.left),
-                    cutoutRightPx = maxOf(cutoutRightComposePx, stableRootInsets.right),
-                    imeBottomPx = imeBottomPx,
-                )
-            } else {
-                SystemInsetsPx(
-                    statusTopPx = statusTopComposePx,
-                    navigationBottomPx = navBottomComposePx,
-                    cutoutTopPx = cutoutTopComposePx,
-                    cutoutBottomPx = cutoutBottomComposePx,
-                    cutoutLeftPx = cutoutLeftComposePx,
-                    cutoutRightPx = cutoutRightComposePx,
-                    imeBottomPx = imeBottomPx,
-                )
-            }
-            val pillRegionPx = if (findOpen) findBarHeightPx else if (!isTopToolbar && !isStartPage && !isInPipMode) {
-                if (pillHeightPx > 0) {
-                    // FloatingPillBar's outer Row already includes navigationBarsPadding() and vertical padding.
-                    SafeAreaRules.pillRegionPx(
-                        pillHeightPx = pillHeightPx,
-                        pillBottomMarginPx = 0,
-                        navigationBottomPx = 0,
-                    )
-                } else {
-                    SafeAreaRules.pillRegionPx(
-                        pillHeightPx = with(density) { 48.dp.roundToPx() },
-                        pillBottomMarginPx = with(density) {
-                            com.etched.browser.browser.DockedBarGeometry.BOTTOM_MARGIN_DP.dp.roundToPx()
-                        },
-                        navigationBottomPx = systemInsetsPx.navigationBottomPx,
-                    )
-                }
-            } else {
-                0
-            }
-            val systemBarsHidden = !isInPipMode &&
-                overlay == EtchedOverlay.NONE &&
-                (currentState.isFullscreen ||
-                    (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && pillHidden))
-            val safeAreaPlan = SafeAreaRules.compute(
-                system = systemInsetsPx,
-                globalEdgeToEdge = settings.edgeToEdgeWebsites,
-                perSiteOverride = settings.edgeToEdgeOverrideFor(
-                    normalizeSiteHost(UrlParser.displayHost(currentState.url)),
-                ),
-                fullscreen = currentState.isFullscreen || isInPipMode,
-                pillRegionPx = pillRegionPx,
-                pillHiddenFraction = pillHiddenFraction,
-                pageExtendsUnderPill = settings.pageExtendsUnderPill,
-                reservePill = pillRegionPx > 0,
-                chromeOwnsIme = chromeOwnsIme,
-                systemBarsHidden = systemBarsHidden,
-            )
-            // Native margins apply in a single pass and never mid-scroll/fling: defer until
-            // scrollY is stable, then ease only the visual offset (transform) to avoid a jump.
-            var appliedTopPx by remember { mutableIntStateOf(-1) }
-            var appliedLeftPx by remember { mutableIntStateOf(0) }
-            var appliedRightPx by remember { mutableIntStateOf(0) }
-            val appliedBottomPx = safeAreaPlan.bottomMarginPx
-            val marginEase = remember { Animatable(0f) }
-            val currentScrollY by rememberUpdatedState(activeScrollY)
-            LaunchedEffect(safeAreaPlan.topMarginPx, safeAreaPlan.leftMarginPx, safeAreaPlan.rightMarginPx) {
-                if (appliedTopPx < 0) {
-                    appliedTopPx = safeAreaPlan.topMarginPx
-                    appliedLeftPx = safeAreaPlan.leftMarginPx
-                    appliedRightPx = safeAreaPlan.rightMarginPx
-                    return@LaunchedEffect
-                }
-                if (appliedTopPx == safeAreaPlan.topMarginPx &&
-                    appliedLeftPx == safeAreaPlan.leftMarginPx &&
-                    appliedRightPx == safeAreaPlan.rightMarginPx
-                ) {
-                    return@LaunchedEffect
-                }
-                var lastScroll = currentScrollY
-                var stableReads = 0
-                while (stableReads < 2) {
-                    kotlinx.coroutines.delay(80L)
-                    if (currentScrollY == lastScroll) {
-                        stableReads++
-                    } else {
-                        stableReads = 0
-                        lastScroll = currentScrollY
-                    }
-                }
-                val oldTopPx = appliedTopPx
-                appliedTopPx = safeAreaPlan.topMarginPx
-                appliedLeftPx = safeAreaPlan.leftMarginPx
-                appliedRightPx = safeAreaPlan.rightMarginPx
-                if (animationsEnabled && oldTopPx != appliedTopPx) {
-                    marginEase.snapTo((oldTopPx - appliedTopPx).toFloat())
-                    marginEase.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 380f))
-                }
-            }
-            LaunchedEffect(
-                safeAreaPlan.forwardedTopPx,
-                safeAreaPlan.forwardedRightPx,
-                safeAreaPlan.forwardedBottomPx,
-                safeAreaPlan.forwardedLeftPx,
+                shape = CircleShape,
+                hasHazeSource = false,
+                backdropSnapshot = visualState.pillBackdropSnapshot,
+                backdropState = visualState.pillBackdropState,
+                isCroppedBackdrop = true,
+                elevated = true,
+                modifier = Modifier.size(PullRefreshLayout.CONTAINER_DP.dp),
             ) {
-                onSafeAreaInsetsChanged(
-                    safeAreaPlan.forwardedTopPx,
-                    safeAreaPlan.forwardedRightPx,
-                    safeAreaPlan.forwardedBottomPx,
-                    safeAreaPlan.forwardedLeftPx,
-                )
-            }
-            LaunchedEffect(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx) {
-                onDynamicToolbarChanged(safeAreaPlan.pillReservationPx, safeAreaPlan.pillClippingPx)
-            }
-            var miniCorner by remember { mutableStateOf(MiniPlayerRules.Corner.BOTTOM_END) }
-            var miniOffset by remember { mutableStateOf(MiniPlayerRules.OffsetPx(0f, 0f)) }
-            var miniDragging by remember { mutableStateOf(false) }
-            var miniInitialized by remember { mutableStateOf(false) }
-            var miniSnapTrigger by remember { mutableIntStateOf(0) }
-            val miniAnimX = remember { Animatable(0f) }
-            val miniAnimY = remember { Animatable(0f) }
-
-            LaunchedEffect(miniVideoActive, miniSnapTrigger, miniCorner, miniBounds, animationsEnabled) {
-                if (!miniVideoActive) {
-                    miniInitialized = false
-                    miniDragging = false
-                    return@LaunchedEffect
-                }
-                if (!miniDragging && rootViewportSize.width > 0 && rootViewportSize.height > 0) {
-                    val target = MiniPlayerRules.anchorOffset(miniCorner, miniBounds)
-                    miniOffset = target
-                    if (!miniInitialized || !animationsEnabled) {
-                        miniAnimX.snapTo(target.x)
-                        miniAnimY.snapTo(target.y)
-                        miniInitialized = true
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (animationsEnabled) {
+                        if (pullVisual.pullUiState.phase == PullRefreshPhase.REFRESHING ||
+                            pullVisual.pullUiState.phase == PullRefreshPhase.FINISHING
+                        ) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(28.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            LoadingIndicator(
+                                progress = { pullVisual.pullUiState.progress },
+                                modifier = Modifier.size(28.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     } else {
-                        val snapSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
-                        miniAnimX.animateTo(target.x, snapSpec)
-                        miniAnimY.animateTo(target.y, snapSpec)
+                        SolarIcon(
+                            icon = SolarIcons.RELOAD,
+                            contentDescription = "Pull to refresh",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
+        }
+    }
 
-            // Engine SurfaceView first (zIndex 0f fullscreen, 6f mini-player) so StartPage and
-            // chrome render above the viewport while StartPage's Haze source remains intact.
+    if (!hideChrome && ui.overlay == EtchedOverlay.NONE && !findOpen) {
+        val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
+        val slideBasePx = (ui.pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
+            bottomInsetPx +
+            with(density) { 16.dp.toPx() }
+        val pillSlideY = if (isTopToolbar) -slideBasePx * pillHiddenFraction else slideBasePx * pillHiddenFraction
+        val pillAlpha = (1f - pillHiddenFraction).coerceIn(0f, 1f)
+        val pillAnimating = pillHiddenFraction in 0.01f..0.99f
+
+        if (pillHiddenFraction < 0.99f) {
+            FloatingPillBar(
+                url = currentState.url,
+                tabCount = activeTabs.size,
+                isSecure = currentState.isSecure,
+                isLoading = currentState.isLoading,
+                progress = currentState.progress,
+                downloadProgress = tabState.downloads.firstOrNull {
+                    it.status in DownloadStatus.ACTIVELY_WORKING || it.status == DownloadStatus.QUEUED
+                }?.let { item ->
+                    if (item.status == DownloadStatus.FINALIZING) {
+                        item.finalizingProgress / 100f
+                    } else if (item.progressPercent >= 0) {
+                        item.progressPercent / 100f
+                    } else {
+                        null
+                    }
+                },
+                isPrivate = currentState.isPrivate,
+                searchEngineName = resolvedSearchEngine.name,
+                hazeState = if (isStartPage) pillHaze else null,
+                hasHazeSource = isStartPage,
+                backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+                backdropState = visualState.pillBackdropState,
+                isCroppedBackdrop = true,
+                glassEnabled = settings.glassEnabled,
+                glassIntensity = settings.glassIntensity,
+                onOpenTabSwitcher = {
+                    ui.switcherInitialArchive = false
+                    navCallbacks.onCaptureOverlaySnapshot()
+                    ui.overlay = EtchedOverlay.TAB_SWITCHER
+                },
+                onLongPressTabs = { navCallbacks.onReopenClosed(null) },
+                onOpenOmnibox = {
+                    navCallbacks.onCaptureOverlaySnapshot()
+                    ui.overlay = EtchedOverlay.OMNIBOX
+                },
+                onOpenMenu = {
+                    ui.menuInitialDownloads = false
+                    navCallbacks.onCaptureOverlaySnapshot()
+                    ui.overlay = EtchedOverlay.MENU
+                },
+                onNewTab = { navCallbacks.onNewTab(currentState.isPrivate) },
+                isTopToolbar = isTopToolbar,
+                dockedFraction = if (isTopToolbar) 0f else bottomDockFraction,
+                onDragActiveChanged = { ui.pillDragging = it },
+                onSwipeTab = { delta ->
+                    when (
+                        val action = com.etched.browser.coreui.components.resolvePillTabSwipe(
+                            tabIds = activeTabs.map { it.id },
+                            selectedTabId = tabState.selectedTabId,
+                            delta = delta,
+                        )
+                    ) {
+                        is com.etched.browser.coreui.components.PillTabSwipeAction.SelectTab -> {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navCallbacks.onSelectTab(action.tabId)
+                        }
+                        com.etched.browser.coreui.components.PillTabSwipeAction.OpenNewTab -> {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navCallbacks.onNewTab(currentState.isPrivate)
+                        }
+                        com.etched.browser.coreui.components.PillTabSwipeAction.None -> Unit
+                    }
+                },
+                modifier = Modifier
+                    .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
+                    .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier)
+                    .onSizeChanged { ui.pillHeightPx = it.height }
+                    .graphicsLayer {
+                        translationY = pillSlideY
+                        alpha = pillAlpha
+                        compositingStrategy = if (pillAnimating) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    },
+            )
+        } else if (!ui.mediaChromeHidden) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { rootViewportSize = it },
-            )
-
-            PipVideoViewportHost(
-                isVideoOnlyPresentation = isInPipMode,
-                isMiniPlayerMode = miniVideoActive,
-                isRestorationCoverVisible = isRestorationCoverVisible,
-                onVideoBoundsChanged = onVideoBoundsChanged,
-                modifier = if (miniVideoActive) {
-                    Modifier
-                        .zIndex(6f)
-                        .size(miniWidthDp, miniHeightDp)
-                        .graphicsLayer {
-                            translationX = miniAnimX.value
-                            translationY = miniAnimY.value
-                        }
-                        .pointerInput(miniBounds) {
-                            detectDragGestures(
-                                onDragStart = { miniDragging = true },
-                                onDragCancel = {
-                                    miniDragging = false
-                                    val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
-                                    miniCorner = corner
-                                    miniOffset = target
-                                    miniSnapTrigger++
-                                },
-                                onDragEnd = {
-                                    miniDragging = false
-                                    val (corner, target) = MiniPlayerRules.snapToNearestAnchor(miniOffset, miniBounds)
-                                    miniCorner = corner
-                                    miniOffset = target
-                                    miniSnapTrigger++
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val next = MiniPlayerRules.clampOffset(
-                                        MiniPlayerRules.OffsetPx(
-                                            x = miniOffset.x + dragAmount.x,
-                                            y = miniOffset.y + dragAmount.y,
-                                        ),
-                                        miniBounds,
-                                    )
-                                    miniOffset = next
-                                    miniCoroutineScope.launch {
-                                        miniAnimX.snapTo(next.x)
-                                        miniAnimY.snapTo(next.y)
-                                    }
-                                },
-                            )
-                        }
-                } else {
-                    val topPadDp = with(density) { appliedTopPx.coerceAtLeast(0).toDp() }
-                    val leftPadDp = with(density) { appliedLeftPx.coerceAtLeast(0).toDp() }
-                    val rightPadDp = with(density) { appliedRightPx.coerceAtLeast(0).toDp() }
-                    val bottomPadDp = with(density) { appliedBottomPx.coerceAtLeast(0).toDp() }
-                    Modifier
-                        .zIndex(0f)
-                        .then(
-                            if (topPadDp > 0.dp || leftPadDp > 0.dp || rightPadDp > 0.dp || bottomPadDp > 0.dp) {
-                                Modifier.padding(leftPadDp, topPadDp, rightPadDp, bottomPadDp)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .semantics {
-                            customActions = listOf(
-                                androidx.compose.ui.semantics.CustomAccessibilityAction("Refresh") {
-                                    onReloadOrStop()
-                                    true
-                                },
-                            )
-                        }
-                        .graphicsLayer {
-                            // Pull-to-refresh never moves the web content; only the
-                            // safe-area margin ease may translate the viewport.
-                            val easeY = marginEase.value
-                            if (easeY != 0f) {
-                                translationY = easeY
-                            }
-                        }
-                },
-                miniPlayerOverlay = {
-                    if (mediaState != null) {
-                        VideoMiniPlayerChrome(
-                            state = mediaState,
-                            glassEnabled = settings.glassEnabled,
-                            glassIntensity = settings.glassIntensity,
-                            onExpand = {
-                                onExitInAppPip()
-                                overlay = EtchedOverlay.NONE
-                                if (mediaState.tabId.isNotBlank()) onFocusMediaTab(mediaState.tabId)
-                            },
-                            onTogglePlayPause = onMediaTogglePlayPause,
-                            onEnterPip = onEnterSystemPip,
-                            onStop = {
-                                onExitInAppPip()
-                                onMediaStop()
-                            },
-                        )
-                    }
-                },
-            ) {
-                engineContentSlot()
-            }
-
-            // Static backdrop behind the status bar in safe-area mode: the page's
-            // exact top color when following is on (crossfaded color-only, no
-            // relayout), otherwise the role surface color. Height never changes.
-            if (safeAreaPlan.showStatusBackdrop && appliedTopPx > 0 && !isStartPage) {
-                val backdropTarget = statusBackdropArgb?.let { androidx.compose.ui.graphics.Color(it) }
-                    ?: MaterialTheme.colorScheme.surface
-                val backdropColor by animateColorAsState(
-                    targetValue = backdropTarget,
-                    animationSpec = androidx.compose.animation.core.tween(
-                        if (animationsEnabled) 200 else 0,
+                    .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            ui.pillRevealNonce++
+                            viewportCallbacks.onRevealPillRequest()
+                            ui.pillHidden = false
+                        },
                     ),
-                    label = "statusBarBackdrop",
-                )
-                // One owner, exactly the status-bar height: never shorter than
-                // the real status/cutout insets (that left a mismatched strip).
-                val backdropHeightPx = maxOf(
-                    appliedTopPx.coerceAtLeast(0),
-                    systemInsetsPx.statusTopPx,
-                    systemInsetsPx.cutoutTopPx,
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(with(density) { backdropHeightPx.toDp() })
-                        .background(backdropColor),
-                )
-            }
+            )
+        }
+    }
 
-            if (isInAppPip && !isStartPage && overlay == EtchedOverlay.NONE && !isInPipMode) {
-                val crispPage = (inAppPipPageSnapshot ?: overlaySnapshot)
-                    ?.takeUnless(Bitmap::isRecycled)
-                val pipBackdropTopDp = with(density) { appliedTopPx.coerceAtLeast(0).toDp() }
-                val pipBackdropLeftDp = with(density) { appliedLeftPx.coerceAtLeast(0).toDp() }
-                val pipBackdropRightDp = with(density) { appliedRightPx.coerceAtLeast(0).toDp() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(EtchedThemeTokens.colors.canvas)
-                        .padding(start = pipBackdropLeftDp, top = pipBackdropTopDp, end = pipBackdropRightDp),
-                ) {
-                    if (crispPage != null) {
-                        Image(
-                            bitmap = crispPage.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillWidth,
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+    AnimatedVisibility(
+        visible = findOpen && !hideChrome && ui.overlay == EtchedOverlay.NONE,
+        // Bottom-anchored in the parent Box (without this the wrapper
+        // defaults to TopStart and the bar lands over the status bar).
+        modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter),
+        enter = if (animationsEnabled) {
+            slideInVertically(tween(180)) { it } + fadeIn(tween(180))
+        } else {
+            androidx.compose.animation.EnterTransition.None
+        },
+        exit = if (animationsEnabled) {
+            slideOutVertically(tween(160)) { it } + fadeOut(tween(160))
+        } else {
+            androidx.compose.animation.ExitTransition.None
+        },
+    ) {
+        FindInPageBar(
+            query = ui.findUi.query,
+            current = currentState.findCurrent,
+            total = currentState.findTotal,
+            wrapped = currentState.findWrapped,
+            docked = bottomDockFraction > 0.5f,
+            hazeState = if (isStartPage) pillHaze else null,
+            hasHazeSource = isStartPage,
+            backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+            backdropState = visualState.pillBackdropState,
+            isCroppedBackdrop = true,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            onQueryChange = { changed ->
+                val controller = ui.findControllers.getOrPut(tabState.selectedTabId.orEmpty()) { FindBarController() }
+                if (controller.onQueryChange(changed)) {
+                    ui.findUi = controller.uiState
                 }
-            }
+            },
+            onNext = { navCallbacks.onFindInPage(ui.findUi.query, true) },
+            onPrev = { navCallbacks.onFindInPage(ui.findUi.query, false) },
+            onClose = { ui.closeFind(tabState.selectedTabId, navCallbacks.onClearFind, keyboardController) },
+            onHeightChanged = { ui.findBarHeightPx = it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
 
-            if (isStartPage) {
-                StartPage(
-                    glassEnabled = settings.glassEnabled,
-                    isPrivate = currentState.isPrivate,
-                    searchEngineName = SearchEngine.byId(settings.searchEngineId).name,
-                    bookmarks = bookmarks,
-                    history = history,
-                    closedTabs = closedTabs,
-                    shortcuts = shortcuts,
-                    shortcutsRows = settings.homepageShortcutsRows,
-                    fillMostVisited = settings.homepageFillMostVisited,
-                    showShortcutsSection = settings.homepageShortcutsEnabled,
-                    showRecentClosedSection = settings.homepageRecentClosedEnabled,
-                    shortcutsFirst = settings.homepageShortcutsFirst,
-                    recentClosedCount = settings.homepageRecentClosedCount,
-                    thumbnailFor = thumbnailProvider,
-                    onRemoveClosed = onRemoveClosedTab,
-                    onClearClosed = onClearClosedTabs,
-                    homepageSettings = settings,
-                    onUpdateHomepageSettings = onUpdateSettings,
-                    pickerTabs = tabs.filter { !it.isPrivate },
-                    faviconFor = faviconFor,
-                    onAddShortcut = onAddShortcut,
-                    onEditShortcut = onEditShortcut,
-                    onRemoveShortcut = onRemoveShortcut,
-                    onReorderShortcuts = onReorderShortcuts,
-                    onOpenUrlInNewTab = onOpenUrlInNewTab,
-                    onOpenUrl = onNavigate,
-                    onReopenClosed = { onReopenClosed(it) },
-                    onOpenOmnibox = {
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.OMNIBOX
-                    },
-                    onShowCustomizeSheet = {
-                        onCaptureOverlaySnapshot()
-                        showCustomizeSheet = true
-                    },
-                    onShowAddSheet = {
-                        onCaptureOverlaySnapshot()
-                        showAddShortcutSheet = true
-                    },
-                    onShowEditShortcut = { record ->
-                        onCaptureOverlaySnapshot()
-                        editingShortcut = record
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
-                        .hazeSource(pillHaze)
-                        .pointerInput(Unit) {},
-                )
-            }
-
-            // Media Mini-Player floating cleanly above FloatingPillBar for background audio or non-video tabs
-            if (!hideChrome &&
-                !miniVideoActive &&
-                mediaState?.isActive == true &&
-                !mediaState.isPrivate &&
-                overlay == EtchedOverlay.NONE &&
-                mediaChromeHiddenFraction < 0.99f
+    visualState.safeModeNotice?.let { safeNotice ->
+        if (!hideChrome && ui.overlay == EtchedOverlay.NONE) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (isTopToolbar) 72.dp else 10.dp, start = 16.dp, end = 16.dp)
+                    .widthIn(max = 420.dp),
             ) {
-                val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
-                val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
-                val miniSlideBasePx = (miniPlayerHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 64.dp.toPx() }) +
-                    with(density) { miniBottomPad.toPx() } +
-                    bottomInsetPx +
-                    with(density) { 16.dp.toPx() }
-                val miniSlideY = miniSlideBasePx * mediaChromeHiddenFraction
-                val miniAlpha = (1f - mediaChromeHiddenFraction).coerceIn(0f, 1f)
-                val miniAnimating = mediaChromeHiddenFraction in 0.01f..0.99f
-                MediaMiniPlayer(
-                    state = mediaState,
-                    hazeState = if (isStartPage) pillHaze else null,
-                    hasHazeSource = isStartPage,
-                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                    backdropState = pillBackdropState,
-                    isCroppedBackdrop = !isStartPage,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onFocusMediaTab = {
-                        mediaChromeTouchTick++
-                        if (mediaState.tabId.isNotBlank()) onFocusMediaTab(mediaState.tabId)
-                    },
-                    onTogglePlayPause = {
-                        mediaChromeTouchTick++
-                        onMediaTogglePlayPause()
-                    },
-                    onNextTrack = {
-                        mediaChromeTouchTick++
-                        onMediaNext()
-                    },
-                    onEnterPip = {
-                        mediaChromeTouchTick++
-                        onEnterInAppPip(mediaState.tabId)
-                    },
-                    onOpenCast = {
-                        mediaChromeTouchTick++
-                        onCaptureOverlaySnapshot()
-                        onRefreshCastRoutes()
-                        showCastSheet = true
-                    },
-                    onStop = {
-                        mediaChromeTouchTick++
-                        onMediaStop()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 12.dp, bottom = miniBottomPad)
-                        .onSizeChanged { miniPlayerHeightPx = it.height }
-                        .graphicsLayer {
-                            translationY = miniSlideY
-                            alpha = miniAlpha
-                            compositingStrategy = if (miniAnimating) {
-                                CompositingStrategy.Offscreen
-                            } else {
-                                CompositingStrategy.Auto
-                            }
-                        },
-                )
-            }
-
-            // Pull-to-refresh indicator: Material 3 Expressive LoadingIndicator
-            // (determinate while pulling, indeterminate while refreshing) in a
-            // glass circle. Transform/alpha only; the web content never moves.
-            if (!hideChrome && overlay == EtchedOverlay.NONE && (pullVisible || pullIndicatorOffsetPx > 1f)) {
-                val indicatorScale = (0.6f + 0.4f * pullUiState.progress.coerceIn(0f, 1f))
-                val pullTopPadDp = with(density) {
-                    maxOf(appliedTopPx.coerceAtLeast(0), systemInsetsPx.statusTopPx, systemInsetsPx.cutoutTopPx).toDp()
-                } + 8.dp
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = pullTopPadDp)
-                        .graphicsLayer {
-                            translationY = pullIndicatorOffsetPx
-                            scaleX = indicatorScale
-                            scaleY = indicatorScale
-                            alpha = pullIndicatorAlpha.coerceIn(0f, 1f)
-                        },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 ) {
-                    GlassSurface(
-                        hazeState = null,
-                        glassEnabled = settings.glassEnabled,
-                        glassIntensity = settings.glassIntensity,
-                        shape = CircleShape,
-                        hasHazeSource = false,
-                        backdropSnapshot = pillBackdropSnapshot,
-                        backdropState = pillBackdropState,
-                        isCroppedBackdrop = true,
-                        elevated = true,
-                        modifier = Modifier.size(com.etched.browser.coreui.components.PullRefreshLayout.CONTAINER_DP.dp),
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (animationsEnabled) {
-                                if (pullUiState.phase == PullRefreshPhase.REFRESHING ||
-                                    pullUiState.phase == PullRefreshPhase.FINISHING
-                                ) {
-                                    androidx.compose.material3.LoadingIndicator(
-                                        modifier = Modifier.size(28.dp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                } else {
-                                    androidx.compose.material3.LoadingIndicator(
-                                        progress = { pullUiState.progress },
-                                        modifier = Modifier.size(28.dp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            } else {
-                                // Reduce motion: static icon, no morphing or rotation.
-                                SolarIcon(
-                                    icon = SolarIcons.RELOAD,
-                                    contentDescription = "Pull to refresh",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
-            if (!hideChrome && overlay == EtchedOverlay.NONE && !findOpen) {
-                val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
-                val slideBasePx = (pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
-                    bottomInsetPx +
-                    with(density) { 16.dp.toPx() }
-                val pillSlideY = if (isTopToolbar) -slideBasePx * pillHiddenFraction else slideBasePx * pillHiddenFraction
-                val pillAlpha = (1f - pillHiddenFraction).coerceIn(0f, 1f)
-                val pillAnimating = pillHiddenFraction in 0.01f..0.99f
-
-                if (pillHiddenFraction < 0.99f) {
-                    FloatingPillBar(
-                        url = currentState.url,
-                        tabCount = activeTabs.size,
-                        isSecure = currentState.isSecure,
-                        isLoading = currentState.isLoading,
-                        progress = currentState.progress,
-                        downloadProgress = downloads.firstOrNull {
-                            it.status in com.etched.browser.engineapi.DownloadStatus.ACTIVELY_WORKING ||
-                                it.status == com.etched.browser.engineapi.DownloadStatus.QUEUED
-                        }?.let { item ->
-                            if (item.status == com.etched.browser.engineapi.DownloadStatus.FINALIZING) {
-                                item.finalizingProgress / 100f
-                            } else if (item.progressPercent >= 0) {
-                                item.progressPercent / 100f
-                            } else {
-                                null
-                            }
-                        },
-                        isPrivate = currentState.isPrivate,
-                        searchEngineName = resolvedSearchEngine.name,
-                        hazeState = if (isStartPage) pillHaze else null,
-                        hasHazeSource = isStartPage,
-                        backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                        backdropState = pillBackdropState,
-                        isCroppedBackdrop = true,
-                        glassEnabled = settings.glassEnabled,
-                        glassIntensity = settings.glassIntensity,
-                        onOpenTabSwitcher = {
-                            switcherInitialArchive = false
-                            onCaptureOverlaySnapshot()
-                            overlay = EtchedOverlay.TAB_SWITCHER
-                        },
-                        onLongPressTabs = { onReopenClosed(null) },
-                        onOpenOmnibox = {
-                            onCaptureOverlaySnapshot()
-                            overlay = EtchedOverlay.OMNIBOX
-                        },
-                        onOpenMenu = {
-                            menuInitialDownloads = false
-                            onCaptureOverlaySnapshot()
-                            overlay = EtchedOverlay.MENU
-                        },
-                        onNewTab = { onNewTab(currentState.isPrivate) },
-                        isTopToolbar = isTopToolbar,
-                        dockedFraction = if (isTopToolbar) 0f else bottomDockFraction,
-                        onDragActiveChanged = { pillDragging = it },
-                        onSwipeTab = { delta ->
-                            when (
-                                val action = com.etched.browser.coreui.components.resolvePillTabSwipe(
-                                    tabIds = activeTabs.map { it.id },
-                                    selectedTabId = selectedTabId,
-                                    delta = delta,
-                                )
-                            ) {
-                                is com.etched.browser.coreui.components.PillTabSwipeAction.SelectTab -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectTab(action.tabId)
-                                }
-                                com.etched.browser.coreui.components.PillTabSwipeAction.OpenNewTab -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onNewTab(currentState.isPrivate)
-                                }
-                                com.etched.browser.coreui.components.PillTabSwipeAction.None -> Unit
-                            }
-                        },
-                        modifier = Modifier
-                            .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
-                            .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier)
-                            .onSizeChanged { pillHeightPx = it.height }
-                            .graphicsLayer {
-                                translationY = pillSlideY
-                                alpha = pillAlpha
-                                compositingStrategy = if (pillAnimating) {
-                                    CompositingStrategy.Offscreen
-                                } else {
-                                    CompositingStrategy.Auto
-                                }
-                            },
+                    SolarIcon(
+                        icon = SolarIcons.INFO,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
                     )
-                } else if (!mediaChromeHidden) {
-                    // Invisible edge-tap target (56dp) to reveal scroll-hidden pill on non-media pages
+                    Text(
+                        text = safeNotice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     Box(
                         modifier = Modifier
-                            .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    autoHideController.reveal()
-                                    onRevealPillRequest()
-                                    pillHidden = false
-                                },
+                            .size(48.dp)
+                            .etchedClickable(
+                                shape = CircleShape,
+                                onClickLabel = "Dismiss safe mode notice",
+                                onClick = navCallbacks.onDismissSafeMode,
                             ),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Dismiss safe mode notice",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
+        }
+    }
 
-            // Find bar replaces the pill/dock while active; it sits above
-            // the keyboard (imePadding) and its measured height drives the
-            // viewport reservation above (same dynamic-toolbar mechanism).
-            // Slide+fade in sync with the IME inset (transform/alpha only);
-            // reduce-motion switches instantly via the same visibility.
-            AnimatedVisibility(
-                visible = findOpen && !hideChrome && overlay == EtchedOverlay.NONE,
-                enter = if (animationsEnabled) {
-                    androidx.compose.animation.slideInVertically(tween(180)) { it } +
-                        fadeIn(tween(180))
+    if (!hideChrome && settings.showDebugOverlay && ui.overlay == EtchedOverlay.NONE) {
+        val rt = Runtime.getRuntime()
+        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = if (isTopToolbar) 72.dp else 8.dp, end = 12.dp),
+        ) {
+            val debugText = buildString {
+                append("Tabs: ${tabState.tabs.size} · SurfaceView · ${usedMb}MB")
+                visualState.glassDebugLines.forEach { line ->
+                    append('\n')
+                    append(line)
+                }
+            }
+            Text(
+                text = debugText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShellHomepageSheetsLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    ui: ShellUiState,
+    navCallbacks: ShellNavigationCallbacks,
+) {
+    if (ui.showCustomizeSheet) {
+        HomepageCustomizeSheet(
+            settings = settings,
+            onUpdateSettings = navCallbacks.onUpdateSettings,
+            onClearClosed = navCallbacks.onClearClosedTabs,
+            onDismiss = { ui.showCustomizeSheet = false },
+        )
+    }
+    if (ui.showAddShortcutSheet || ui.editingShortcut != null) {
+        ShortcutEditorSheet(
+            editing = ui.editingShortcut,
+            bookmarks = tabState.bookmarks,
+            history = tabState.history,
+            pickerTabs = tabState.tabs.filter { !it.isPrivate },
+            onDismiss = {
+                ui.showAddShortcutSheet = false
+                ui.editingShortcut = null
+            },
+            onSave = { title, url, colorArgb ->
+                val target = ui.editingShortcut
+                if (target != null) {
+                    navCallbacks.onEditShortcut(target.id, title, url, colorArgb)
                 } else {
-                    androidx.compose.animation.EnterTransition.None
-                },
-                exit = if (animationsEnabled) {
-                    androidx.compose.animation.slideOutVertically(tween(160)) { it } +
-                        fadeOut(tween(160))
-                } else {
-                    androidx.compose.animation.ExitTransition.None
-                },
-            ) {
-                FindInPageBar(
-                    query = findUi.query,
-                    current = currentState.findCurrent,
-                    total = currentState.findTotal,
-                    wrapped = currentState.findWrapped,
-                    docked = bottomDockFraction > 0.5f,
-                    hazeState = if (isStartPage) pillHaze else null,
-                    hasHazeSource = isStartPage,
-                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
-                    backdropState = pillBackdropState,
-                    isCroppedBackdrop = true,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onQueryChange = { changed ->
-                        val controller = findControllerFor(selectedTabId.orEmpty())
-                        if (controller.onQueryChange(changed)) {
-                            findUi = controller.uiState
-                        }
-                    },
-                    onNext = { onFindInPage(findUi.query, true) },
-                    onPrev = { onFindInPage(findUi.query, false) },
-                    onClose = { closeFind() },
-                    onHeightChanged = { findBarHeightPx = it },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-
-            if (!hideChrome && settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {
-                // (find bar AnimatedVisibility closes above)
-                val rt = Runtime.getRuntime()
-                val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = if (isTopToolbar) 72.dp else 8.dp, end = 12.dp),
-                ) {
-                    val debugText = buildString {
-                        append("Tabs: ${tabs.size} · SurfaceView · ${usedMb}MB")
-                        glassDebugLines.forEach { line ->
-                            append('\n')
-                            append(line)
-                        }
-                    }
-                    Text(
-                        text = debugText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    navCallbacks.onAddShortcut(title, url)
                 }
-            }
+                ui.showAddShortcutSheet = false
+                ui.editingShortcut = null
+            },
+        )
+    }
+}
 
-            val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
+@Composable
+private fun ShellOmniboxAndTabSwitcherLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    visualState: ShellVisualState,
+    ui: ShellUiState,
+    pillHaze: HazeState,
+    isStartPage: Boolean,
+    animationsEnabled: Boolean,
+    resolvedSearchEngine: SearchEngine,
+    navCallbacks: ShellNavigationCallbacks,
+) {
+    val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
+    val currentState = tabState.currentState
 
-            // Homepage sheets render here: above the pill, so the scrim covers the
-            // pill and the glass blurs the (snapshot/haze) homepage behind them.
-            if (showCustomizeSheet) {
-                com.etched.browser.coreui.screens.HomepageCustomizeSheet(
-                    settings = settings,
-                    onUpdateSettings = onUpdateSettings,
-                    onClearClosed = onClearClosedTabs,
-                    onDismiss = { showCustomizeSheet = false },
-                )
-            }
-            if (showAddShortcutSheet || editingShortcut != null) {
-                com.etched.browser.coreui.screens.ShortcutEditorSheet(
-                    editing = editingShortcut,
-                    bookmarks = bookmarks,
-                    history = history,
-                    pickerTabs = tabs.filter { !it.isPrivate },
-                    onDismiss = {
-                        showAddShortcutSheet = false
-                        editingShortcut = null
-                    },
-                    onSave = { title, url, colorArgb ->
-                        val target = editingShortcut
-                        if (target != null) {
-                            onEditShortcut(target.id, title, url, colorArgb)
-                        } else {
-                            onAddShortcut(title, url)
-                        }
-                        showAddShortcutSheet = false
-                        editingShortcut = null
-                    },
-                )
-            }
+    AnimatedVisibility(
+        visible = ui.overlay == EtchedOverlay.OMNIBOX,
+        enter = fadeIn(tween(overlayDuration)),
+        exit = fadeOut(tween(overlayDuration)),
+    ) {
+        OmniboxOverlay(
+            initialUrl = currentState.url,
+            searchEngine = resolvedSearchEngine,
+            historySuggestions = tabState.history,
+            suggestionsEnabled = settings.searchSuggestionsEnabled,
+            snapshot = if (isStartPage) null else visualState.overlaySnapshot,
+            startPageHaze = if (isStartPage) pillHaze else null,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            isLoading = currentState.isLoading,
+            onSubmit = {
+                ui.overlay = EtchedOverlay.NONE
+                navCallbacks.onNavigate(it)
+            },
+            onDismiss = {
+                ui.menuInitialDownloads = false
+                ui.overlay = EtchedOverlay.NONE
+            },
+            bookmarks = tabState.bookmarks,
+            openTabs = tabState.tabs,
+            currentTabId = tabState.selectedTabId,
+            isPrivateTab = currentState.isPrivate,
+            suggestionSettings = com.etched.browser.engineapi.SuggestionSettings(
+                remoteEnabled = settings.remoteSuggestionsEnabled,
+                historyEnabled = settings.historySuggestionsEnabled,
+                bookmarkEnabled = settings.bookmarkSuggestionsEnabled,
+                openTabEnabled = settings.openTabSuggestionsEnabled,
+                inlineAutocompleteEnabled = settings.inlineAutocompleteEnabled,
+                privateTabRemoteEnabled = settings.privateTabRemoteSuggestionsEnabled,
+            ),
+            suggestionProviderFactory = navCallbacks.suggestionProviderFactory,
+            onDeleteHistorySuggestion = navCallbacks.onDeleteHistory,
+            onSwitchTab = {
+                ui.overlay = EtchedOverlay.NONE
+                navCallbacks.onSelectTab(it)
+            },
+            availableEngines = SearchEngine.BUILT_IN +
+                if (resolvedSearchEngine.id == "custom") listOf(resolvedSearchEngine) else emptyList(),
+            onSetAsDefaultEngine = navCallbacks.onSetDefaultSearchEngine,
+            onManageEngines = {
+                ui.settingsPageOverride = SettingsDestination.SEARCH
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+        )
+    }
 
-            // Animated Tab Switcher & Omnibox (alpha only so blurred backdrop never re-blurs per frame)
-            AnimatedVisibility(
-                visible = overlay == EtchedOverlay.OMNIBOX,
-                enter = fadeIn(tween(overlayDuration)),
-                exit = fadeOut(tween(overlayDuration)),
-            ) {
-                OmniboxOverlay(
-                    initialUrl = currentState.url,
-                    searchEngine = resolvedSearchEngine,
-                    historySuggestions = history,
-                    suggestionsEnabled = settings.searchSuggestionsEnabled,
-                    snapshot = if (isStartPage) null else overlaySnapshot,
-                    startPageHaze = if (isStartPage) pillHaze else null,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    isLoading = currentState.isLoading,
-                    onSubmit = {
-                        overlay = EtchedOverlay.NONE
-                        onNavigate(it)
-                    },
-                    onDismiss = {
-                        menuInitialDownloads = false
-                        overlay = EtchedOverlay.NONE
-                    },
-                    bookmarks = bookmarks,
-                    openTabs = tabs,
-                    currentTabId = selectedTabId,
-                    isPrivateTab = currentState.isPrivate,
-                    suggestionSettings = com.etched.browser.engineapi.SuggestionSettings(
-                        remoteEnabled = settings.remoteSuggestionsEnabled,
-                        historyEnabled = settings.historySuggestionsEnabled,
-                        bookmarkEnabled = settings.bookmarkSuggestionsEnabled,
-                        openTabEnabled = settings.openTabSuggestionsEnabled,
-                        inlineAutocompleteEnabled = settings.inlineAutocompleteEnabled,
-                        privateTabRemoteEnabled = settings.privateTabRemoteSuggestionsEnabled,
-                    ),
-                    suggestionProviderFactory = suggestionProviderFactory,
-                    onDeleteHistorySuggestion = onDeleteHistory,
-                    onSwitchTab = {
-                        overlay = EtchedOverlay.NONE
-                        onSelectTab(it)
-                    },
-                    availableEngines = SearchEngine.BUILT_IN +
-                        if (resolvedSearchEngine.id == "custom") listOf(resolvedSearchEngine) else emptyList(),
-                    onSetAsDefaultEngine = onSetDefaultSearchEngine,
-                    onManageEngines = {
-                        settingsPageOverride = SettingsDestination.SEARCH
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                )
-            }
+    AnimatedVisibility(
+        visible = ui.overlay == EtchedOverlay.TAB_SWITCHER,
+        enter = fadeIn(tween(overlayDuration)),
+        exit = fadeOut(tween(overlayDuration)),
+        modifier = Modifier.zIndex(5f),
+    ) {
+        TabSwitcherScreen(
+            settings = settings,
+            tabs = tabState.tabs,
+            selectedTabId = tabState.selectedTabId,
+            closedTabs = tabState.closedTabs,
+            archivedTabs = tabState.archivedTabs,
+            undoTab = tabState.undoTab,
+            layoutMode = settings.tabLayout,
+            initialShowArchive = ui.switcherInitialArchive,
+            thumbnailProvider = navCallbacks.thumbnailProvider,
+            faviconFor = navCallbacks.faviconFor,
+            snapshot = visualState.overlaySnapshot,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            onSelectTab = {
+                ui.switcherInitialArchive = false
+                navCallbacks.onSelectTab(it)
+                ui.overlay = EtchedOverlay.NONE
+            },
+            onCloseTab = navCallbacks.onCloseTab,
+            onTogglePinTab = navCallbacks.onTogglePinTab,
+            onChangeLayoutMode = { mode -> navCallbacks.onUpdateSettings { it.copy(tabLayout = mode) } },
+            onCloseAllTabs = navCallbacks.onCloseAllTabs,
+            onUndoClose = navCallbacks.onUndoClose,
+            onReopenClosed = {
+                ui.switcherInitialArchive = false
+                navCallbacks.onReopenClosed(it)
+                ui.overlay = EtchedOverlay.NONE
+            },
+            onRestoreArchived = {
+                ui.switcherInitialArchive = false
+                navCallbacks.onRestoreArchived(it)
+                ui.overlay = EtchedOverlay.NONE
+            },
+            onNewTab = { priv ->
+                ui.switcherInitialArchive = false
+                navCallbacks.onNewTab(priv)
+                ui.overlay = EtchedOverlay.NONE
+            },
+            onOpenSettings = {
+                ui.switcherInitialArchive = false
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+            onCloseSwitcher = {
+                ui.switcherInitialArchive = false
+                ui.overlay = EtchedOverlay.NONE
+            },
+        )
+    }
+}
 
-            AnimatedVisibility(
-                visible = overlay == EtchedOverlay.TAB_SWITCHER,
-                enter = fadeIn(tween(overlayDuration)),
-                exit = fadeOut(tween(overlayDuration)),
-                modifier = Modifier.zIndex(5f),
-            ) {
-                TabSwitcherScreen(
-                    settings = settings,
-                    tabs = tabs,
-                    selectedTabId = selectedTabId,
-                    closedTabs = closedTabs,
-                    archivedTabs = archivedTabs,
-                    undoTab = undoTab,
-                    layoutMode = settings.tabLayout,
-                    initialShowArchive = switcherInitialArchive,
-                    thumbnailProvider = thumbnailProvider,
-                    faviconFor = faviconFor,
-                    snapshot = overlaySnapshot,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onSelectTab = {
-                        switcherInitialArchive = false
-                        onSelectTab(it)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onCloseTab = onCloseTab,
-                    onTogglePinTab = onTogglePinTab,
-                    onChangeLayoutMode = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
-                    onCloseAllTabs = onCloseAllTabs,
-                    onUndoClose = onUndoClose,
-                    onReopenClosed = {
-                        switcherInitialArchive = false
-                        onReopenClosed(it)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onRestoreArchived = {
-                        switcherInitialArchive = false
-                        onRestoreArchived(it)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onNewTab = { priv ->
-                        switcherInitialArchive = false
-                        onNewTab(priv)
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onOpenSettings = {
-                        switcherInitialArchive = false
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                    onCloseSwitcher = {
-                        switcherInitialArchive = false
-                        overlay = EtchedOverlay.NONE
-                    },
-                )
-            }
+@Composable
+private fun ShellOverlayScreensLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    visualState: ShellVisualState,
+    ui: ShellUiState,
+    pillHaze: HazeState,
+    isStartPage: Boolean,
+    findEnabled: Boolean,
+    aboutInfo: EtchedAboutInfo,
+    navCallbacks: ShellNavigationCallbacks,
+    downloadCallbacks: ShellDownloadCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+) {
+    when (ui.overlay) {
+        EtchedOverlay.NONE,
+        EtchedOverlay.OMNIBOX,
+        EtchedOverlay.TAB_SWITCHER,
+        -> Unit
+        EtchedOverlay.MENU -> ShellMenuOverlay(
+            settings = settings,
+            tabState = tabState,
+            securityState = securityState,
+            visualState = visualState,
+            ui = ui,
+            pillHaze = pillHaze,
+            isStartPage = isStartPage,
+            findEnabled = findEnabled,
+            navCallbacks = navCallbacks,
+            downloadCallbacks = downloadCallbacks,
+            securityCallbacks = securityCallbacks,
+        )
+        EtchedOverlay.SETTINGS -> ShellSettingsOverlay(
+            settings = settings,
+            tabState = tabState,
+            securityState = securityState,
+            ui = ui,
+            aboutInfo = aboutInfo,
+            navCallbacks = navCallbacks,
+            securityCallbacks = securityCallbacks,
+        )
+        EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
+            extensions = securityState.extensions,
+            glassEnabled = settings.glassEnabled,
+            initialExtensionId = ui.initialExtensionDetailId,
+            onInstallUBlock = securityCallbacks.onInstallUBlock,
+            onInstallUrl = securityCallbacks.onInstallExtensionUrl,
+            onSetEnabled = securityCallbacks.onSetExtensionEnabled,
+            onSetAllowedInPrivate = securityCallbacks.onSetExtensionPrivate,
+            onSetPinned = securityCallbacks.onSetExtensionPinned,
+            onUpdate = securityCallbacks.onUpdateExtension,
+            onOpenOptions = securityCallbacks.onOpenExtensionOptions,
+            onTriggerAction = securityCallbacks.onTriggerExtensionAction,
+            onRemove = securityCallbacks.onRemoveExtension,
+            onOpenEtchedXt = {
+                ui.initialExtensionDetailId = null
+                ui.settingsPageOverride = SettingsDestination.ETCHED_XT
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+            onBrowseAmo = {
+                ui.initialExtensionDetailId = null
+                ui.overlay = EtchedOverlay.NONE
+                navCallbacks.onNewTab(tabState.currentState.isPrivate)
+                navCallbacks.onNavigate(AmoOriginPolicy.AMO_ANDROID_URL)
+            },
+            onRefresh = securityCallbacks.onRefreshExtensions,
+            onBack = {
+                ui.initialExtensionDetailId = null
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+        )
+        EtchedOverlay.SITE_PANEL -> ShellSitePanelOverlay(
+            settings = settings,
+            tabState = tabState,
+            securityState = securityState,
+            ui = ui,
+            navCallbacks = navCallbacks,
+            securityCallbacks = securityCallbacks,
+        )
+        EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
+            glassEnabled = settings.glassEnabled,
+            onClear = { opts ->
+                navCallbacks.onClearData(opts, com.etched.browser.browser.ClearTimeRange.ALL_TIME)
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+            onBack = { ui.overlay = EtchedOverlay.SETTINGS },
+        )
+        EtchedOverlay.ONBOARDING -> OnboardingScreen(
+            glassEnabled = settings.glassEnabled,
+            onInstallUBlock = securityCallbacks.onInstallUBlock,
+            onFinish = {
+                navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
+                ui.overlay = EtchedOverlay.NONE
+            },
+        )
+    }
+}
 
-            // Fullscreen & Sheet Overlays
-            when (overlay) {
-                EtchedOverlay.NONE,
-                EtchedOverlay.OMNIBOX,
-                EtchedOverlay.TAB_SWITCHER,
-                -> {}
-                EtchedOverlay.MENU -> CommandSheet(
-                    state = currentState,
-                    initialShowDownloads = menuInitialDownloads,
-                    isBookmarked = isBookmarked,
-                    bookmarks = bookmarks,
-                    history = history,
-                    downloads = downloads,
-                    extensions = extensions,
-                    trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
-                    blockedCountOnTab = blockedRequests[currentState.tabId].orEmpty().size,
-                    canReopenClosed = closedTabs.isNotEmpty(),
-                    snapshot = overlaySnapshot,
-                    startPageHaze = if (isStartPage) pillHaze else null,
-                    backdropArgb = overlayBackdropArgb,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onDismiss = {
-                        menuInitialDownloads = false
-                        overlay = EtchedOverlay.NONE
-                    },
-                    onBack = onBack,
-                    onForward = onForward,
-                    onReloadOrStop = onReloadOrStop,
-                    onCopyLink = onCopyLink,
-                    onShare = onShare,
-                    onToggleBookmark = onToggleBookmark,
-                    isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(shortcuts, currentState.url),
-                    onToggleShortcut = {
-                        onToggleShortcutForCurrent(currentState.title, currentState.url)
-                    },
-                    onSetExtensionEnabled = onSetExtensionEnabled,
-                    onOpenExtensionOptions = onOpenExtensionOptions,
-                    onRemoveExtension = onRemoveExtension,
-                    onDeleteBookmark = onDeleteBookmark,
-                    onRenameBookmark = onRenameBookmark,
-                    onSetBookmarkFolder = onSetBookmarkFolder,
-                    onToggleReader = onToggleReader,
-                    faviconFor = faviconFor,
-                    onDeleteHistory = onDeleteHistory,
-                    onOpenSystemDownloads = onOpenSystemDownloads,
-                    onOpenDownload = { item -> onOpenCompletedDownload(item) },
-                    onPauseDownload = onPauseDownload,
-                    onResumeDownload = onResumeDownload,
-                    onCancelDownload = onCancelDownload,
-                    onDeleteDownload = onDeleteDownload,
-                    onRenameDownload = onRenameDownload,
-                    onClearFinishedDownloads = onClearFinishedDownloads,
-                    onManualDownloadUrl = onManualDownloadUrl,
-                    onSetDownloadSpeedLimit = onSetDownloadSpeedLimit,
-                    onSetDownloadParts = onSetDownloadParts,
-                    onDownloadsPageOpened = onDownloadsPageOpened,
-                    onDeleteDownloadRequest = { downloadDeleteCandidate = it },
-                    onClearFinishedRequest = { showClearDownloadsConfirm = true },
-                    onShowDownloadOptions = { downloadOptionsItem = it },
-                    onOpenUrl = { onNavigate(it) },
-                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
-                    onOpenEtchedXt = {
-                        settingsPageOverride = SettingsDestination.ETCHED_XT
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                    onTriggerExtensionAction = onTriggerExtensionAction,
-                    onOpenFindBar = {
-                        overlay = EtchedOverlay.NONE
-                        openFind()
-                    },
-                    findEnabled = findEnabled,
-                    onToggleDesktop = onToggleDesktop,
-                    onReopenClosed = { onReopenClosed(null) },
-                    onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },
-                    onOpenSettings = {
-                        settingsPageOverride = SettingsDestination.MAIN
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                )
-                EtchedOverlay.SETTINGS -> SettingsScreen(
-                    settings = settings,
-                    currentState = currentState,
-                    extensionCount = BuiltInExtensions.filterUserExtensions(extensions).size,
-                    extensions = extensions,
-                    downloads = downloads,
-                    sitePermissions = sitePermissions,
-                    filterConfig = filterConfig,
-                    totalBlockedCount = blockedRequests.values.sumOf { it.size },
-                    syncingRemoteIds = syncingRemoteIds,
-                    permissionRadarLog = permissionRadarLog,
-                    archivedCount = archivedTabs.size,
-                    aboutInfo = aboutInfo,
-                    initialPage = settingsPageOverride,
-                    onUpdateSettings = onUpdateSettings,
-                    onUpdateFilterConfig = onUpdateFilterConfig,
-                    onAddRemoteList = onAddRemoteList,
-                    onToggleRemoteList = onToggleRemoteList,
-                    onRefreshRemoteList = onRefreshRemoteList,
-                    onRefreshAllRemoteLists = onRefreshAllRemoteLists,
-                    onRemoveRemoteList = onRemoveRemoteList,
-                    onTestShieldUrl = onTestShieldUrl,
-                    onOpenArchive = {
-                        switcherInitialArchive = true
-                        onCaptureOverlaySnapshot()
-                        overlay = EtchedOverlay.TAB_SWITCHER
-                    },
-                    onOpenExtensions = { overlay = EtchedOverlay.EXTENSIONS },
-                    onRefreshExtensions = onRefreshExtensions,
-                    onSetExtensionEnabled = onSetExtensionEnabled,
-                    onSetExtensionPrivate = onSetExtensionPrivate,
-                    onOpenExtensionOptions = onOpenExtensionOptions,
-                    onInstallUBlock = onInstallUBlock,
-                    onSetSitePermission = onSetSitePermission,
-                    onClearData = onClearData,
-                    onClearClosedTabs = onClearClosedTabs,
-                    onClearSearchHistory = onClearSearchHistory,
-                    onOpenClearData = { overlay = EtchedOverlay.CLEAR_DATA },
-                    onImportBookmarks = onImportBookmarks,
-                    onExportBookmarks = onExportBookmarks,
-                    onOpenOnboarding = { overlay = EtchedOverlay.ONBOARDING },
-                    onOpenUrl = {
-                        overlay = EtchedOverlay.NONE
-                        onNavigate(it)
-                    },
-                    onClose = { overlay = EtchedOverlay.NONE },
-                )
-                EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
-                    extensions = extensions,
-                    glassEnabled = settings.glassEnabled,
-                    initialExtensionId = initialExtensionDetailId,
-                    onInstallUBlock = onInstallUBlock,
-                    onInstallUrl = onInstallExtensionUrl,
-                    onSetEnabled = onSetExtensionEnabled,
-                    onSetAllowedInPrivate = onSetExtensionPrivate,
-                    onSetPinned = onSetExtensionPinned,
-                    onUpdate = onUpdateExtension,
-                    onOpenOptions = onOpenExtensionOptions,
-                    onTriggerAction = onTriggerExtensionAction,
-                    onRemove = onRemoveExtension,
-                    onOpenEtchedXt = {
-                        initialExtensionDetailId = null
-                        settingsPageOverride = SettingsDestination.ETCHED_XT
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                    onBrowseAmo = {
-                        initialExtensionDetailId = null
-                        overlay = EtchedOverlay.NONE
-                        onNewTab(currentState.isPrivate)
-                        onNavigate(AmoOriginPolicy.AMO_ANDROID_URL)
-                    },
-                    onRefresh = onRefreshExtensions,
-                    onBack = {
-                        initialExtensionDetailId = null
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                )
-                EtchedOverlay.SITE_PANEL -> {
-                    val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
-                    val isAllowlisted = host.isNotEmpty() && filterConfig.allowlistedSites.any {
-                        it.equals(host, ignoreCase = true)
-                    }
-                    SitePanelSheet(
-                        state = currentState,
-                        sitePermissions = sitePermissions,
-                        blockedEvents = blockedRequests[currentState.tabId].orEmpty(),
-                        permissionRadarLog = permissionRadarLog,
-                        customRules = filterConfig.customRules,
-                        isAllowlisted = isAllowlisted,
-                        glassEnabled = settings.glassEnabled,
-                        onSetPermission = onSetSitePermission,
-                        onToggleAllowlist = { siteHost ->
-                            val clean = siteHost.trim().lowercase().removePrefix("www.")
-                            if (clean.isNotEmpty() && clean != "current page") {
-                                onUpdateFilterConfig { cfg ->
-                                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
-                                    else cfg.allowlistedSites + clean
-                                    cfg.copy(allowlistedSites = next)
-                                }
-                            }
-                        },
-                        onBlockHostRule = { rule ->
-                            onUpdateFilterConfig { cfg ->
-                                if (rule in cfg.customRules) cfg
-                                else cfg.copy(customRules = cfg.customRules + rule)
-                            }
-                        },
-                        onAllowHostRule = { rule ->
-                            onUpdateFilterConfig { cfg ->
-                                if (rule in cfg.customRules) cfg
-                                else cfg.copy(customRules = cfg.customRules + rule)
-                            }
-                        },
-                        onOpenEtchedShield = {
-                            settingsPageOverride = SettingsDestination.ETCHED_SHIELD
-                            overlay = EtchedOverlay.SETTINGS
-                        },
-                        edgeToEdgeOverride = settings.edgeToEdgeOverrideFor(normalizeSiteHost(host)),
-                        onSetEdgeToEdgeOverride = { override ->
-                            val cleanHost = normalizeSiteHost(host)
-                            if (cleanHost.isNotEmpty()) {
-                                onUpdateSettings { s ->
-                                    val next = s.edgeToEdgeSiteOverrides.toMutableMap()
-                                    if (override == null) next.remove(cleanHost) else next[cleanHost] = override
-                                    s.copy(edgeToEdgeSiteOverrides = next)
-                                }
-                            }
-                        },
-                        onClearSiteData = {
-                            // Clear-site-data also resets this host's edge-to-edge override.
-                            val cleanHost = normalizeSiteHost(host)
-                            if (cleanHost.isNotEmpty()) {
-                                onUpdateSettings { s ->
-                                    s.copy(
-                                        edgeToEdgeSiteOverrides =
-                                            s.edgeToEdgeSiteOverrides.filterKeys { it != cleanHost },
-                                    )
-                                }
-                            }
-                            onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME)
-                            overlay = EtchedOverlay.NONE
-                        },
-                        onBack = { overlay = EtchedOverlay.NONE },
-                    )
-                }
-                EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
-                    glassEnabled = settings.glassEnabled,
-                    onClear = { opts ->
-                        onClearData(opts, ClearTimeRange.ALL_TIME)
-                        overlay = EtchedOverlay.SETTINGS
-                    },
-                    onBack = { overlay = EtchedOverlay.SETTINGS },
-                )
-                EtchedOverlay.ONBOARDING -> OnboardingScreen(
-                    glassEnabled = settings.glassEnabled,
-                    onInstallUBlock = onInstallUBlock,
-                    onFinish = {
-                        onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
-                        overlay = EtchedOverlay.NONE
-                    },
-                )
-            }
-
-            if (!hideChrome && showCastSheet) {
-                CastRouteSheet(
-                    routes = castRoutes,
-                    backdropSnapshot = overlaySnapshot,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onRefresh = onRefreshCastRoutes,
-                    onSelectRoute = onSelectCastRoute,
-                    onOpenSystemCast = onOpenSystemCast,
-                    onDismiss = { showCastSheet = false },
-                )
-            }
-
-            if (activeLinkPeek != null) {
-                LinkPeekSheet(
-                    request = activeLinkPeek,
-                    peekState = peekState,
-                    backdropSnapshot = overlaySnapshot,
-                    glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
-                    onOpenInTab = onOpenPeekInTab,
-                    onOpenInBackground = onOpenPeekInBackground,
-                    onCopyUrl = { url ->
-                        val cm = prewarmContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
-                        onDismissLinkPeek()
-                    },
-                    onShareUrl = { title, url ->
-                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_SUBJECT, title)
-                            putExtra(android.content.Intent.EXTRA_TEXT, url)
-                        }
-                        prewarmContext.startActivity(android.content.Intent.createChooser(send, title))
-                        onDismissLinkPeek()
-                    },
-                    onDismiss = onDismissLinkPeek,
-                    onDownloadLink = { url -> onDownloadLink(url) },
-                    onAddShortcutLink = if (peekState.isPrivate) null else ({ title, url ->
-                        onAddShortcut(title, url)
-                    }),
-                    peekContentSlot = peekContentSlot,
-                )
-            }
-
-            // Extension browser-action popup bottom sheet (frosted frame; web content stays as is)
-            if (activePopupTitle != null) {
-                EtchedSheet(
-                    title = activePopupTitle,
-                    icon = SolarIcons.EXTENSIONS,
-                    onDismiss = onDismissPopup,
-                    maxHeightFraction = 0.78f,
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(380.dp)) {
-                        popupContentSlot()
-                    }
-                }
-            }
+@Composable
+private fun ShellMenuOverlay(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    visualState: ShellVisualState,
+    ui: ShellUiState,
+    pillHaze: HazeState,
+    isStartPage: Boolean,
+    findEnabled: Boolean,
+    navCallbacks: ShellNavigationCallbacks,
+    downloadCallbacks: ShellDownloadCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+) {
+    val currentState = tabState.currentState
+    CommandSheet(
+        state = currentState,
+        initialShowDownloads = ui.menuInitialDownloads,
+        isBookmarked = tabState.isBookmarked,
+        bookmarks = tabState.bookmarks,
+        history = tabState.history,
+        downloads = tabState.downloads,
+        extensions = securityState.extensions,
+        trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
+        blockedCountOnTab = securityState.blockedRequests[currentState.tabId].orEmpty().size,
+        canReopenClosed = tabState.closedTabs.isNotEmpty(),
+        snapshot = visualState.overlaySnapshot,
+        startPageHaze = if (isStartPage) pillHaze else null,
+        backdropArgb = visualState.overlayBackdropArgb,
+        glassEnabled = settings.glassEnabled,
+        glassIntensity = settings.glassIntensity,
+        onDismiss = {
+            ui.menuInitialDownloads = false
+            ui.overlay = EtchedOverlay.NONE
         },
-        overlays = {
-            if (pendingExtensionPrompt != null) {
-                ExtensionInstallPromptDialog(
-                    prompt = pendingExtensionPrompt,
-                    glassEnabled = settings.glassEnabled,
-                )
-            }
-
-            if (pendingSitePermissionPrompt != null) {
-                val permNames = pendingSitePermissionPrompt.types.joinToString(" & ") { it.label }
-                EtchedDialog(
-                    title = "Allow ${pendingSitePermissionPrompt.origin}?",
-                    message = "This site is requesting access to: $permNames.",
-                    icon = SolarIcons.SHIELD,
-                    confirmLabel = "Allow",
-                    dismissLabel = "Block",
-                    onConfirm = { pendingSitePermissionPrompt.onResult(true) },
-                    onDismiss = { pendingSitePermissionPrompt.onResult(false) },
-                )
-            }
-
-            if (duplicateDownloadPrompt != null) {
-                DuplicateDownloadSheet(
-                    existingName = duplicateDownloadPrompt.existingName,
-                    onOpenExisting = onDuplicateOpenExisting,
-                    onDownloadAgain = onDuplicateDownloadAgain,
-                    onCancel = onDuplicateCancel,
-                )
-            }
-
-            if (pendingDownloadConfirm != null) {
-                DownloadConfirmSheet(
-                    request = pendingDownloadConfirm,
-                    onConfirm = onConfirmPendingDownload,
-                    onDismiss = onDismissPendingDownload,
-                )
-            }
-
-            downloadDeleteCandidate?.let { candidate ->
-                EtchedDialog(
-                    title = "Delete download?",
-                    message = "\"${candidate.filename}\" will be removed.",
-                    icon = SolarIcons.TRASH,
-                    confirmLabel = "Delete",
-                    dismissLabel = "Cancel",
-                    onConfirm = {
-                        onDeleteDownload(candidate.id)
-                        downloadDeleteCandidate = null
-                    },
-                    onDismiss = { downloadDeleteCandidate = null },
-                )
-            }
-
-            if (showClearDownloadsConfirm) {
-                EtchedDialog(
-                    title = "Clear finished downloads?",
-                    message = "Completed and failed downloads will be removed from this list.",
-                    icon = SolarIcons.TRASH,
-                    confirmLabel = "Clear",
-                    dismissLabel = "Cancel",
-                    onConfirm = {
-                        onClearFinishedDownloads()
-                        showClearDownloadsConfirm = false
-                    },
-                    onDismiss = { showClearDownloadsConfirm = false },
-                )
-            }
-
-            downloadOptionsItem?.let { optItem ->
-                DownloadOptionsSheet(
-                    item = downloads.firstOrNull { it.id == optItem.id } ?: optItem,
-                    onSetSpeedLimit = { onSetDownloadSpeedLimit(optItem.id, it) },
-                    onSetParts = { onSetDownloadParts(optItem.id, it) },
-                    onDismiss = { downloadOptionsItem = null },
-                )
-            }
-
-            if (activeWebPrompt != null) {
-                WebPromptOverlay(
-                    prompt = activeWebPrompt,
-                    onComplete = { outcome -> onCompleteWebPrompt(activeWebPrompt.id, outcome) },
-                )
-            }
+        onBack = navCallbacks.onBack,
+        onForward = navCallbacks.onForward,
+        onReloadOrStop = navCallbacks.onReloadOrStop,
+        onCopyLink = navCallbacks.onCopyLink,
+        onShare = navCallbacks.onShare,
+        onToggleBookmark = navCallbacks.onToggleBookmark,
+        isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(tabState.shortcuts, currentState.url),
+        onToggleShortcut = { navCallbacks.onToggleShortcutForCurrent(currentState.title, currentState.url) },
+        onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
+        onOpenExtensionOptions = securityCallbacks.onOpenExtensionOptions,
+        onRemoveExtension = securityCallbacks.onRemoveExtension,
+        onDeleteBookmark = navCallbacks.onDeleteBookmark,
+        onRenameBookmark = navCallbacks.onRenameBookmark,
+        onSetBookmarkFolder = navCallbacks.onSetBookmarkFolder,
+        onToggleReader = navCallbacks.onToggleReader,
+        faviconFor = navCallbacks.faviconFor,
+        onDeleteHistory = navCallbacks.onDeleteHistory,
+        onOpenSystemDownloads = downloadCallbacks.onOpenSystemDownloads,
+        onOpenDownload = downloadCallbacks.onOpenCompletedDownload,
+        onPauseDownload = downloadCallbacks.onPauseDownload,
+        onResumeDownload = downloadCallbacks.onResumeDownload,
+        onCancelDownload = downloadCallbacks.onCancelDownload,
+        onDeleteDownload = downloadCallbacks.onDeleteDownload,
+        onRenameDownload = downloadCallbacks.onRenameDownload,
+        onClearFinishedDownloads = downloadCallbacks.onClearFinishedDownloads,
+        onManualDownloadUrl = downloadCallbacks.onManualDownloadUrl,
+        onSetDownloadSpeedLimit = downloadCallbacks.onSetDownloadSpeedLimit,
+        onSetDownloadParts = downloadCallbacks.onSetDownloadParts,
+        onDownloadsPageOpened = downloadCallbacks.onDownloadsPageOpened,
+        onDeleteDownloadRequest = { ui.downloadDeleteCandidate = it },
+        onClearFinishedRequest = { ui.showClearDownloadsConfirm = true },
+        onShowDownloadOptions = { ui.downloadOptionsItem = it },
+        onOpenUrl = navCallbacks.onNavigate,
+        onOpenExtensions = { ui.overlay = EtchedOverlay.EXTENSIONS },
+        onOpenEtchedXt = {
+            ui.settingsPageOverride = SettingsDestination.ETCHED_XT
+            ui.overlay = EtchedOverlay.SETTINGS
+        },
+        onTriggerExtensionAction = securityCallbacks.onTriggerExtensionAction,
+        onOpenFindBar = {
+            ui.overlay = EtchedOverlay.NONE
+            ui.openFind(tabState.selectedTabId)
+        },
+        findEnabled = findEnabled,
+        onToggleDesktop = navCallbacks.onToggleDesktop,
+        onReopenClosed = { navCallbacks.onReopenClosed(null) },
+        onOpenSitePanel = { ui.overlay = EtchedOverlay.SITE_PANEL },
+        onOpenSettings = {
+            ui.settingsPageOverride = SettingsDestination.MAIN
+            ui.overlay = EtchedOverlay.SETTINGS
         },
     )
-    } // LocalBackStack provider
+}
+
+@Composable
+private fun ShellSettingsOverlay(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    ui: ShellUiState,
+    aboutInfo: EtchedAboutInfo,
+    navCallbacks: ShellNavigationCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+) {
+    SettingsScreen(
+        settings = settings,
+        currentState = tabState.currentState,
+        extensionCount = BuiltInExtensions.filterUserExtensions(securityState.extensions).size,
+        extensions = securityState.extensions,
+        downloads = tabState.downloads,
+        sitePermissions = securityState.sitePermissions,
+        filterConfig = securityState.filterConfig,
+        totalBlockedCount = securityState.blockedRequests.values.sumOf { it.size },
+        syncingRemoteIds = securityState.syncingRemoteIds,
+        permissionRadarLog = securityState.permissionRadarLog,
+        archivedCount = tabState.archivedTabs.size,
+        aboutInfo = aboutInfo,
+        initialPage = ui.settingsPageOverride,
+        onUpdateSettings = navCallbacks.onUpdateSettings,
+        onUpdateFilterConfig = securityCallbacks.onUpdateFilterConfig,
+        onAddRemoteList = securityCallbacks.onAddRemoteList,
+        onToggleRemoteList = securityCallbacks.onToggleRemoteList,
+        onRefreshRemoteList = securityCallbacks.onRefreshRemoteList,
+        onRefreshAllRemoteLists = securityCallbacks.onRefreshAllRemoteLists,
+        onRemoveRemoteList = securityCallbacks.onRemoveRemoteList,
+        onTestShieldUrl = securityCallbacks.onTestShieldUrl,
+        onOpenArchive = {
+            ui.switcherInitialArchive = true
+            navCallbacks.onCaptureOverlaySnapshot()
+            ui.overlay = EtchedOverlay.TAB_SWITCHER
+        },
+        onOpenExtensions = { ui.overlay = EtchedOverlay.EXTENSIONS },
+        onRefreshExtensions = securityCallbacks.onRefreshExtensions,
+        onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
+        onSetExtensionPrivate = securityCallbacks.onSetExtensionPrivate,
+        onOpenExtensionOptions = securityCallbacks.onOpenExtensionOptions,
+        onInstallUBlock = securityCallbacks.onInstallUBlock,
+        onSetSitePermission = securityCallbacks.onSetSitePermission,
+        onClearData = navCallbacks.onClearData,
+        onClearClosedTabs = navCallbacks.onClearClosedTabs,
+        onClearSearchHistory = navCallbacks.onClearSearchHistory,
+        onOpenClearData = { ui.overlay = EtchedOverlay.CLEAR_DATA },
+        onImportBookmarks = navCallbacks.onImportBookmarks,
+        onExportBookmarks = navCallbacks.onExportBookmarks,
+        onOpenOnboarding = { ui.overlay = EtchedOverlay.ONBOARDING },
+        onOpenUrl = {
+            ui.overlay = EtchedOverlay.NONE
+            navCallbacks.onNavigate(it)
+        },
+        onClose = { ui.overlay = EtchedOverlay.NONE },
+    )
+}
+
+@Composable
+private fun ShellSitePanelOverlay(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    ui: ShellUiState,
+    navCallbacks: ShellNavigationCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+) {
+    val currentState = tabState.currentState
+    val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
+    val isAllowlisted = host.isNotEmpty() && securityState.filterConfig.allowlistedSites.any {
+        it.equals(host, ignoreCase = true)
+    }
+    SitePanelSheet(
+        state = currentState,
+        sitePermissions = securityState.sitePermissions,
+        blockedEvents = securityState.blockedRequests[currentState.tabId].orEmpty(),
+        permissionRadarLog = securityState.permissionRadarLog,
+        customRules = securityState.filterConfig.customRules,
+        isAllowlisted = isAllowlisted,
+        glassEnabled = settings.glassEnabled,
+        onSetPermission = securityCallbacks.onSetSitePermission,
+        onToggleAllowlist = { siteHost ->
+            val clean = siteHost.trim().lowercase().removePrefix("www.")
+            if (clean.isNotEmpty() && clean != "current page") {
+                securityCallbacks.onUpdateFilterConfig { cfg ->
+                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
+                    else cfg.allowlistedSites + clean
+                    cfg.copy(allowlistedSites = next)
+                }
+            }
+        },
+        onBlockHostRule = { rule ->
+            securityCallbacks.onUpdateFilterConfig { cfg ->
+                if (rule in cfg.customRules) cfg else cfg.copy(customRules = cfg.customRules + rule)
+            }
+        },
+        onAllowHostRule = { rule ->
+            securityCallbacks.onUpdateFilterConfig { cfg ->
+                if (rule in cfg.customRules) cfg else cfg.copy(customRules = cfg.customRules + rule)
+            }
+        },
+        onOpenEtchedShield = {
+            ui.settingsPageOverride = SettingsDestination.ETCHED_SHIELD
+            ui.overlay = EtchedOverlay.SETTINGS
+        },
+        edgeToEdgeOverride = settings.edgeToEdgeOverrideFor(normalizeSiteHost(host)),
+        onSetEdgeToEdgeOverride = { override ->
+            val cleanHost = normalizeSiteHost(host)
+            if (cleanHost.isNotEmpty()) {
+                navCallbacks.onUpdateSettings { s ->
+                    val next = s.edgeToEdgeSiteOverrides.toMutableMap()
+                    if (override == null) next.remove(cleanHost) else next[cleanHost] = override
+                    s.copy(edgeToEdgeSiteOverrides = next)
+                }
+            }
+        },
+        onClearSiteData = {
+            val cleanHost = normalizeSiteHost(host)
+            if (cleanHost.isNotEmpty()) {
+                navCallbacks.onUpdateSettings { s ->
+                    s.copy(edgeToEdgeSiteOverrides = s.edgeToEdgeSiteOverrides.filterKeys { it != cleanHost })
+                }
+            }
+            navCallbacks.onClearData(
+                setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA),
+                com.etched.browser.browser.ClearTimeRange.ALL_TIME,
+            )
+            ui.overlay = EtchedOverlay.NONE
+        },
+        onBack = { ui.overlay = EtchedOverlay.NONE },
+    )
+}
+
+@Composable
+private fun ShellFloatingSheetsLayer(
+    settings: BrowserSettings,
+    securityState: ShellSecurityState,
+    visualState: ShellVisualState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    ui: ShellUiState,
+    hideChrome: Boolean,
+    navCallbacks: ShellNavigationCallbacks,
+    downloadCallbacks: ShellDownloadCallbacks,
+    securityCallbacks: ShellSecurityCallbacks,
+    mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+    peekContentSlot: @Composable () -> Unit,
+    popupContentSlot: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+
+    if (!hideChrome && ui.showCastSheet) {
+        CastRouteSheet(
+            routes = mediaAndPromptsState.castRoutes,
+            backdropSnapshot = visualState.overlaySnapshot,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            onRefresh = mediaAndPromptsCallbacks.onRefreshCastRoutes,
+            onSelectRoute = mediaAndPromptsCallbacks.onSelectCastRoute,
+            onOpenSystemCast = mediaAndPromptsCallbacks.onOpenSystemCast,
+            onDismiss = { ui.showCastSheet = false },
+        )
+    }
+
+    val linkPeek = mediaAndPromptsState.activeLinkPeek
+    if (linkPeek != null) {
+        LinkPeekSheet(
+            request = linkPeek,
+            peekState = mediaAndPromptsState.peekState,
+            backdropSnapshot = visualState.overlaySnapshot,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            onOpenInTab = mediaAndPromptsCallbacks.onOpenPeekInTab,
+            onOpenInBackground = mediaAndPromptsCallbacks.onOpenPeekInBackground,
+            onCopyUrl = { url ->
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                mediaAndPromptsCallbacks.onDismissLinkPeek()
+            },
+            onShareUrl = { title, url ->
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                    putExtra(android.content.Intent.EXTRA_TEXT, url)
+                }
+                context.startActivity(android.content.Intent.createChooser(send, title))
+                mediaAndPromptsCallbacks.onDismissLinkPeek()
+            },
+            onDismiss = mediaAndPromptsCallbacks.onDismissLinkPeek,
+            onDownloadLink = downloadCallbacks.onDownloadLink,
+            onAddShortcutLink = if (mediaAndPromptsState.peekState.isPrivate) null else ({ title, url ->
+                navCallbacks.onAddShortcut(title, url)
+            }),
+            peekContentSlot = peekContentSlot,
+        )
+    }
+
+    val popupTitle = securityState.activePopupTitle
+    if (popupTitle != null) {
+        EtchedSheet(
+            title = popupTitle,
+            icon = SolarIcons.EXTENSIONS,
+            onDismiss = securityCallbacks.onDismissPopup,
+            maxHeightFraction = 0.78f,
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().height(380.dp)) {
+                popupContentSlot()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShellPromptsOverlayLayer(
+    settings: BrowserSettings,
+    tabState: ShellTabState,
+    securityState: ShellSecurityState,
+    mediaAndPromptsState: ShellMediaAndPromptsState,
+    ui: ShellUiState,
+    downloadCallbacks: ShellDownloadCallbacks,
+    mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+) {
+    val pendingExt = securityState.pendingExtensionPrompt
+    if (pendingExt != null) {
+        ExtensionInstallPromptDialog(
+            prompt = pendingExt,
+            glassEnabled = settings.glassEnabled,
+        )
+    }
+
+    val pendingPerm = securityState.pendingSitePermissionPrompt
+    if (pendingPerm != null) {
+        val permNames = pendingPerm.types.joinToString(" & ") { it.label }
+        EtchedDialog(
+            title = "Allow ${pendingPerm.origin}?",
+            message = "This site is requesting access to: $permNames.",
+            icon = SolarIcons.SHIELD,
+            confirmLabel = "Allow",
+            dismissLabel = "Block",
+            onConfirm = { pendingPerm.onResult(true) },
+            onDismiss = { pendingPerm.onResult(false) },
+        )
+    }
+
+    val dupPrompt = mediaAndPromptsState.duplicateDownloadPrompt
+    if (dupPrompt != null) {
+        DuplicateDownloadSheet(
+            existingName = dupPrompt.existingName,
+            onOpenExisting = downloadCallbacks.onDuplicateOpenExisting,
+            onDownloadAgain = downloadCallbacks.onDuplicateDownloadAgain,
+            onCancel = downloadCallbacks.onDuplicateCancel,
+        )
+    }
+
+    val pendingDl = mediaAndPromptsState.pendingDownloadConfirm
+    if (pendingDl != null) {
+        DownloadConfirmSheet(
+            request = pendingDl,
+            onConfirm = downloadCallbacks.onConfirmPendingDownload,
+            onDismiss = downloadCallbacks.onDismissPendingDownload,
+        )
+    }
+
+    ui.downloadDeleteCandidate?.let { candidate ->
+        EtchedDialog(
+            title = "Delete download?",
+            message = "\"${candidate.filename}\" will be removed.",
+            icon = SolarIcons.TRASH,
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                downloadCallbacks.onDeleteDownload(candidate.id)
+                ui.downloadDeleteCandidate = null
+            },
+            onDismiss = { ui.downloadDeleteCandidate = null },
+        )
+    }
+
+    if (ui.showClearDownloadsConfirm) {
+        EtchedDialog(
+            title = "Clear finished downloads?",
+            message = "Completed and failed downloads will be removed from this list.",
+            icon = SolarIcons.TRASH,
+            confirmLabel = "Clear",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                downloadCallbacks.onClearFinishedDownloads()
+                ui.showClearDownloadsConfirm = false
+            },
+            onDismiss = { ui.showClearDownloadsConfirm = false },
+        )
+    }
+
+    ui.downloadOptionsItem?.let { optItem ->
+        DownloadOptionsSheet(
+            item = tabState.downloads.firstOrNull { it.id == optItem.id } ?: optItem,
+            onSetSpeedLimit = { downloadCallbacks.onSetDownloadSpeedLimit(optItem.id, it) },
+            onSetParts = { downloadCallbacks.onSetDownloadParts(optItem.id, it) },
+            onDismiss = { ui.downloadOptionsItem = null },
+        )
+    }
+
+    val webPrompt = mediaAndPromptsState.activeWebPrompt
+    if (webPrompt != null) {
+        WebPromptOverlay(
+            prompt = webPrompt,
+            onComplete = { outcome -> mediaAndPromptsCallbacks.onCompleteWebPrompt(webPrompt.id, outcome) },
+        )
     }
 }
 
@@ -2387,5 +2821,5 @@ private fun samplePillStripBoundary(bitmap: Bitmap): Boolean {
             x += strideX
         }
     }
-    return com.etched.browser.browser.BottomBarPixelSignal.evaluate(cols, height, pixels)
+    return BottomBarPixelSignal.evaluate(cols, height, pixels)
 }

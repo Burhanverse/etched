@@ -8,11 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,10 +91,35 @@ fun FindInPageBar(
     val scheme = MaterialTheme.colorScheme
     val canNavigate = FindBarController.canNavigate(total)
     val noMatches = FindBarController.isNoMatches(query, total)
+    // Bottom anchoring (single inset owner): offset follows the IME inset
+    // animation frame by frame; keyboard closed = pill/dock position.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottomPx = androidx.compose.foundation.layout.WindowInsets.ime
+        .getBottom(density)
+    val navBottomPx = androidx.compose.foundation.layout.WindowInsets.navigationBars
+        .getBottom(density)
+    val marginPx = with(density) { DockedBarGeometry.BOTTOM_MARGIN_DP.dp.roundToPx() }
+    val glassPadPx = with(density) {
+        com.etched.browser.browser.FindBarPlacement.GLASS_VERTICAL_PAD_DP.dp.roundToPx()
+    }
+    val bottomOffsetPx = com.etched.browser.browser.FindBarPlacement.bottomOffsetPx(
+        imeBottomPx = imeBottomPx,
+        navigationBottomPx = navBottomPx,
+        docked = docked,
+        floatingMarginPx = marginPx,
+        glassPadPx = glassPadPx,
+    )
+    val insideGlassBottomPadPx = com.etched.browser.browser.FindBarPlacement.insideGlassBottomPadPx(
+        imeBottomPx = imeBottomPx,
+        navigationBottomPx = navBottomPx,
+        docked = docked,
+        floatingMarginPx = marginPx,
+        glassPadPx = glassPadPx,
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .imePadding(),
+            .padding(bottom = with(density) { bottomOffsetPx.toDp() }),
     ) {
         Box(
             modifier = Modifier
@@ -101,7 +127,7 @@ fun FindInPageBar(
                 .fillMaxWidth()
                 .onSizeChanged { onHeightChanged(it.height) }
                 .then(
-                    if (docked) Modifier else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    if (docked) Modifier else Modifier.padding(start = 12.dp, end = 12.dp),
                 ),
         ) {
             GlassSurface(
@@ -127,8 +153,12 @@ fun FindInPageBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (docked) Modifier.navigationBarsPadding() else Modifier)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(
+                            start = 8.dp,
+                            end = 8.dp,
+                            top = 8.dp,
+                            bottom = with(density) { insideGlassBottomPadPx.toDp() },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Borderless tonal text field (no outline anywhere).
@@ -196,8 +226,9 @@ fun FindInPageBar(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = FindBarController.counterText(current, total),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = if (noMatches) scheme.error else scheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         maxLines = 1,
                         modifier = Modifier
                             .width(52.dp)

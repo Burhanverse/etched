@@ -1,0 +1,240 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.coreui
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import androidx.compose.runtime.Stable
+import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.ClearTimeRange
+import com.etched.browser.browser.download.DuplicatePrompt
+import com.etched.browser.coreui.theme.EtchedRolePalette
+import com.etched.browser.coreui.theme.GlassBlurState
+import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.BlockedRequestEvent
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.BottomBarReport
+import com.etched.browser.engineapi.CastRouteInfo
+import com.etched.browser.engineapi.ClearDataOption
+import com.etched.browser.engineapi.ClosedTabRecord
+import com.etched.browser.engineapi.DownloadItem
+import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.ExtensionInstallEvent
+import com.etched.browser.engineapi.ExtensionInstallPrompt
+import com.etched.browser.engineapi.ExternalDownloadRequest
+import com.etched.browser.engineapi.FilterRuleConfig
+import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.MediaPlaybackState
+import com.etched.browser.engineapi.PermissionRadarEvent
+import com.etched.browser.engineapi.PullGestureHandler
+import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.SearchSuggestionProvider
+import com.etched.browser.engineapi.ShortcutRecord
+import com.etched.browser.engineapi.SitePermissionPrompt
+import com.etched.browser.engineapi.SitePermissionRecord
+import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.TabRecord
+import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.WebPromptOutcome
+import com.etched.browser.engineapi.WebPromptRequest
+
+/** Tab collection, active page runtime state, and user browsing records shown by the shell. */
+@Stable
+data class ShellTabState(
+    val tabs: List<TabRecord>,
+    val selectedTabId: String?,
+    val currentState: TabRuntimeState,
+    val closedTabs: List<ClosedTabRecord>,
+    val archivedTabs: List<ArchivedTabRecord>,
+    val undoTab: TabRecord?,
+    val bookmarks: List<BookmarkRecord>,
+    val isBookmarked: Boolean,
+    val history: List<HistoryRecord>,
+    val downloads: List<DownloadItem>,
+    val shortcuts: List<ShortcutRecord> = emptyList(),
+    val activeScrollY: Int = 0,
+)
+
+/** Extension, site-permission, and content-shield state rendered by the shell and overlays. */
+@Stable
+data class ShellSecurityState(
+    val extensions: List<ExtensionInfo>,
+    val pendingExtensionPrompt: ExtensionInstallPrompt?,
+    val extensionInstallEvent: ExtensionInstallEvent? = null,
+    val sitePermissions: List<SitePermissionRecord> = emptyList(),
+    val pendingSitePermissionPrompt: SitePermissionPrompt? = null,
+    val blockedRequests: Map<String, List<BlockedRequestEvent>> = emptyMap(),
+    val permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
+    val filterConfig: FilterRuleConfig = FilterRuleConfig(),
+    val syncingRemoteIds: Set<String> = emptySet(),
+    val activePopupTitle: String?,
+)
+
+/** Dynamic theming, backdrop snapshots, and startup safe-mode banner state for the shell. */
+@Stable
+data class ShellVisualState(
+    val paletteOverride: EtchedRolePalette? = null,
+    val themeRefreshKey: Int = 0,
+    val pageStatusBarColor: Int? = null,
+    val coldStartThumb: Bitmap? = null,
+    val showColdStartThumb: Boolean = false,
+    val overlaySnapshot: Bitmap? = null,
+    val inAppPipPageSnapshot: Bitmap? = null,
+    val pillBackdropSnapshot: Bitmap? = null,
+    val bottomBarReport: BottomBarReport? = null,
+    val pillBackdropState: GlassBlurState = GlassBlurState.READY,
+    val overlayBackdropArgb: Int? = null,
+    val glassDebugLines: List<String> = emptyList(),
+    val safeModeNotice: String? = null,
+)
+
+/** Media playback, PiP, cast routes, link-peek, download prompts, and web prompt requests. */
+@Stable
+data class ShellMediaAndPromptsState(
+    val mediaState: MediaPlaybackState? = null,
+    val castRoutes: List<CastRouteInfo> = emptyList(),
+    val isInPipMode: Boolean = false,
+    val isInAppPip: Boolean = false,
+    val isRestorationCoverVisible: Boolean = false,
+    val activeLinkPeek: LinkPeekRequest? = null,
+    val peekState: TabRuntimeState = TabRuntimeState(tabId = "peek"),
+    val pendingDownloadConfirm: ExternalDownloadRequest? = null,
+    val duplicateDownloadPrompt: DuplicatePrompt? = null,
+    val openDownloadsNonce: Int = 0,
+    val openFindNonce: Int = 0,
+    val activeWebPrompt: WebPromptRequest? = null,
+)
+
+/** Tab, navigation, history, bookmark, shortcut, find, settings, and back-navigation callbacks. */
+@Stable
+data class ShellNavigationCallbacks(
+    val thumbnailProvider: (String) -> Bitmap?,
+    val faviconFor: (String) -> Bitmap? = { null },
+    val onCaptureOverlaySnapshot: () -> Unit,
+    val onSelectTab: (String) -> Unit,
+    val onCloseTab: (String) -> Unit,
+    val onTogglePinTab: (String) -> Unit = {},
+    val onUndoClose: () -> Unit,
+    val onReopenClosed: (String?) -> Unit,
+    val onRestoreArchived: (String) -> Unit,
+    val onNewTab: (Boolean) -> Unit,
+    val onCloseAllTabs: (Boolean) -> Unit = {},
+    val onNavigate: (String) -> Unit,
+    val onBack: () -> Unit,
+    val onExitFullscreen: () -> Unit = {},
+    val onForward: () -> Unit,
+    val onReloadOrStop: () -> Unit,
+    val onCopyLink: () -> Unit,
+    val onShare: () -> Unit,
+    val onToggleBookmark: () -> Unit,
+    val onDeleteBookmark: (String) -> Unit = {},
+    val onRenameBookmark: (String, String) -> Unit = { _, _ -> },
+    val onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
+    val onImportBookmarks: () -> Unit = {},
+    val onExportBookmarks: () -> Unit = {},
+    val onToggleReader: () -> Unit = {},
+    val onDeleteHistory: (String) -> Unit = {},
+    val onFindInPage: (String, Boolean) -> Unit,
+    val onClearFind: () -> Unit,
+    val onClearFindForTab: (String) -> Unit = {},
+    val onToggleDesktop: (Boolean) -> Unit,
+    val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    val onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
+    val suggestionProviderFactory: (() -> SearchSuggestionProvider?)? = null,
+    val onClearSearchHistory: () -> Unit = {},
+    val onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
+    val onToggleShortcutForCurrent: (String, String) -> Unit = { _, _ -> },
+    val onAddShortcut: (String, String) -> Unit = { _, _ -> },
+    val onEditShortcut: (String, String, String, Int?) -> Unit = { _, _, _, _ -> },
+    val onRemoveShortcut: (String) -> Unit = {},
+    val onReorderShortcuts: (List<String>) -> Unit = {},
+    val onOpenUrlInNewTab: (String) -> Unit = {},
+    val onRemoveClosedTab: (String) -> Unit = {},
+    val onClearClosedTabs: () -> Unit = {},
+    val onMoveTaskToBack: () -> Unit = {},
+    val onFinishActivity: () -> Unit = {},
+    val onBackDecision: (String) -> Unit = {},
+    val onDismissSafeMode: () -> Unit = {},
+)
+
+/** Engine viewport, safe-area inset, IME ownership, and pull-gesture hooks. */
+@Stable
+data class ShellViewportCallbacks(
+    val onRevealPillRequest: () -> Unit = {},
+    val onDynamicToolbarChanged: (reservationPx: Int, clippingPx: Int) -> Unit = { _, _ -> },
+    val onSafeAreaInsetsChanged: (topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) -> Unit = { _, _, _, _ -> },
+    val onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
+    val onRegisterPullTouchHandler: ((PullGestureHandler?) -> Unit) = {},
+    val onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
+)
+
+/** Download manager lifecycle, transfer actions, and prompt resolution callbacks. */
+@Stable
+data class ShellDownloadCallbacks(
+    val onOpenSystemDownloads: () -> Unit = {},
+    val onConfirmPendingDownload: (String) -> Unit = {},
+    val onDismissPendingDownload: () -> Unit = {},
+    val onDuplicateOpenExisting: () -> Unit = {},
+    val onDuplicateDownloadAgain: () -> Unit = {},
+    val onDuplicateCancel: () -> Unit = {},
+    val onOpenCompletedDownload: (DownloadItem) -> Unit = {},
+    val onDownloadLink: (String) -> Unit = {},
+    val onPauseDownload: (String) -> Unit = {},
+    val onResumeDownload: (String) -> Unit = {},
+    val onCancelDownload: (String) -> Unit = {},
+    val onDeleteDownload: (String) -> Unit = {},
+    val onRenameDownload: (String, String) -> Unit = { _, _ -> },
+    val onClearFinishedDownloads: () -> Unit = {},
+    val onManualDownloadUrl: (String) -> Unit = {},
+    val onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
+    val onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
+    val onDownloadsPageOpened: () -> Unit = {},
+)
+
+/** Extension management, site permission, and filter-rule action callbacks. */
+@Stable
+data class ShellSecurityCallbacks(
+    val onDismissExtensionEvent: () -> Unit = {},
+    val onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    val onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    val onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
+    val onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
+    val onRefreshRemoteList: (id: String) -> Unit = {},
+    val onRefreshAllRemoteLists: () -> Unit = {},
+    val onRemoveRemoteList: (id: String) -> Unit = {},
+    val onTestShieldUrl: (String) -> String? = { null },
+    val onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
+    val onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
+    val onSetExtensionEnabled: (String, Boolean) -> Unit,
+    val onSetExtensionPrivate: (String, Boolean) -> Unit,
+    val onSetExtensionPinned: (String, Boolean) -> Unit,
+    val onUpdateExtension: (String) -> Unit,
+    val onOpenExtensionOptions: (String) -> Unit,
+    val onRefreshExtensions: () -> Unit = {},
+    val onTriggerExtensionAction: (String) -> Unit,
+    val onRemoveExtension: (String) -> Unit,
+    val onDismissPopup: () -> Unit,
+)
+
+/** Media controls, PiP transitions, cast route selection, link peek, and web prompt callbacks. */
+@Stable
+data class ShellMediaAndPromptsCallbacks(
+    val onVideoBoundsChanged: (Rect) -> Unit = {},
+    val onMiniPlayerActiveChanged: (Boolean, String?) -> Unit = { _, _ -> },
+    val onFocusMediaTab: (String) -> Unit = {},
+    val onMediaTogglePlayPause: () -> Unit = {},
+    val onMediaNext: () -> Unit = {},
+    val onMediaStop: () -> Unit = {},
+    val onEnterInAppPip: (String) -> Unit = {},
+    val onExitInAppPip: () -> Unit = {},
+    val onEnterSystemPip: () -> Unit = {},
+    val onRefreshCastRoutes: () -> Unit = {},
+    val onSelectCastRoute: (String) -> Unit = {},
+    val onOpenSystemCast: () -> Unit = {},
+    val onOpenPeekInTab: (String) -> Unit = {},
+    val onOpenPeekInBackground: (String) -> Unit = {},
+    val onDismissLinkPeek: () -> Unit = {},
+    val onCompleteWebPrompt: (String, WebPromptOutcome) -> Unit = { _, _ -> },
+)

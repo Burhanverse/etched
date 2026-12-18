@@ -3,6 +3,69 @@
 
 package com.etched.browser.browser
 
+/**
+ * Bottom-anchoring math for the find bar (px space, single inset owner).
+ *
+ * - Floating: root offset = max(ime, nav) + pill margin − glass pad;
+ *   row bottom offset = max(ime, nav) + margin (pill parity, keyboard
+ *   closed = margin + nav exactly like the pill).
+ * - Docked: root offset = ime (glass bottom flush above the keyboard,
+ *   or at the screen bottom when closed); the remaining
+ *   margin+nav−ime lives as padding inside the glass, so the row bottom
+ *   offset = max(ime, margin+nav) — identical to floating when closed.
+ *
+ * The bar is always bottom-anchored by construction: offsets are ≥ 0
+ * and applied as bottom padding inside a bottom-aligned container, so
+ * it can never reach the top/status-bar area for sane bar heights.
+ */
+object FindBarPlacement {
+
+    /** Glass container vertical padding (top, and floating bottom). */
+    const val GLASS_VERTICAL_PAD_DP = 8f
+
+    fun bottomOffsetPx(
+        imeBottomPx: Int,
+        navigationBottomPx: Int,
+        docked: Boolean,
+        floatingMarginPx: Int,
+        glassPadPx: Int,
+    ): Int {
+        val ime = imeBottomPx.coerceAtLeast(0)
+        val nav = navigationBottomPx.coerceAtLeast(0)
+        return if (docked) {
+            ime
+        } else {
+            (maxOf(ime, nav) + floatingMarginPx - glassPadPx).coerceAtLeast(0)
+        }
+    }
+
+    fun insideGlassBottomPadPx(
+        imeBottomPx: Int,
+        navigationBottomPx: Int,
+        docked: Boolean,
+        floatingMarginPx: Int,
+        glassPadPx: Int,
+    ): Int {
+        val ime = imeBottomPx.coerceAtLeast(0)
+        val nav = navigationBottomPx.coerceAtLeast(0)
+        return if (docked) {
+            (floatingMarginPx + nav - ime).coerceAtLeast(0)
+        } else {
+            glassPadPx.coerceAtLeast(0)
+        }
+    }
+
+    /** Row bottom edge distance from the physical screen bottom. */
+    fun rowBottomOffsetPx(
+        imeBottomPx: Int,
+        navigationBottomPx: Int,
+        docked: Boolean,
+        floatingMarginPx: Int,
+        glassPadPx: Int,
+    ): Int = bottomOffsetPx(imeBottomPx, navigationBottomPx, docked, floatingMarginPx, glassPadPx) +
+        insideGlassBottomPadPx(imeBottomPx, navigationBottomPx, docked, floatingMarginPx, glassPadPx)
+}
+
 /** UI state of the find bar for one tab (in memory only, never persisted). */
 data class FindBarUiState(
     val isOpen: Boolean = false,
