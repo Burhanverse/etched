@@ -20,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,9 +47,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -61,13 +60,23 @@ import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -76,18 +85,24 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -95,8 +110,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.CoverCarouselLayout
+import com.etched.browser.browser.CoverFrostCurve
+import com.etched.browser.browser.CoverPagingConfig
+import com.etched.browser.browser.CoverPagingController
 import com.etched.browser.browser.TabLayoutMode
+import com.etched.browser.coreui.BuildConfig
 import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
@@ -104,6 +125,8 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.etchedCachedSoftShadow
+import com.etched.browser.coreui.theme.etchedSoftShadow
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.ClosedTabRecord
@@ -111,7 +134,10 @@ import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private typealias FloatAnimatable = Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
 
 @Composable
 fun TabSwitcherScreen(
@@ -124,7 +150,10 @@ fun TabSwitcherScreen(
     layoutMode: TabLayoutMode,
     initialShowArchive: Boolean = false,
     thumbnailProvider: (String) -> Bitmap?,
+    blurredThumbnailProvider: (String) -> Bitmap? = { null },
+    onPrefetchBlurredThumbnails: (List<String>) -> Unit = {},
     faviconFor: (String) -> Bitmap? = { null },
+    pageColorFor: (String) -> Int? = { null },
     snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
@@ -141,6 +170,7 @@ fun TabSwitcherScreen(
     onCloseSwitcher: () -> Unit,
 ) {
     val hazeState = rememberHazeState()
+    val effectiveHazeState = if (layoutMode == TabLayoutMode.COVER_FLOW) null else hazeState
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
@@ -197,7 +227,7 @@ fun TabSwitcherScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             SnapshotBlurBackdrop(
                 snapshot = snapshot,
-                hazeState = hazeState,
+                hazeState = effectiveHazeState,
                 blurFullScreen = true,
                 glassEnabled = glassEnabled,
             )
@@ -245,7 +275,7 @@ fun TabSwitcherScreen(
                             GlassIconButton(
                                 icon = tabLayoutIcon(mode),
                                 contentDescription = "Tab layout: ${layoutMode.label}. Tap to switch to ${layoutMode.next().label}",
-                                hazeState = hazeState,
+                                hazeState = effectiveHazeState,
                                 glassEnabled = glassEnabled,
                                 onClick = {
                                     styleHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -258,7 +288,7 @@ fun TabSwitcherScreen(
                     GlassIconButton(
                         icon = SolarIcons.MENU,
                         contentDescription = "More",
-                        hazeState = hazeState,
+                        hazeState = effectiveHazeState,
                         glassEnabled = glassEnabled,
                         onClick = { showOverflow = true },
                     )
@@ -266,7 +296,7 @@ fun TabSwitcherScreen(
                     GlassIconButton(
                         icon = SolarIcons.CLOSE,
                         contentDescription = "Close Tabs",
-                        hazeState = hazeState,
+                        hazeState = effectiveHazeState,
                         glassEnabled = glassEnabled,
                         onClick = onCloseSwitcher,
                     )
@@ -366,89 +396,434 @@ fun TabSwitcherScreen(
                         }
                     }
                     layoutMode == TabLayoutMode.COVER_FLOW -> {
-                        val initialPage = filtered.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
-                        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { filtered.size })
-                        val screenW = LocalConfiguration.current.screenWidthDp.dp
-                        val cardW = (screenW * 0.68f).coerceAtMost(330.dp)
-                        val density = LocalDensity.current.density
-                        val dismissThresholdPx = with(LocalDensity.current) { 90.dp.toPx() }
-                        val scope = rememberCoroutineScope()
-                        val currentOnCloseTab by rememberUpdatedState(onCloseTab)
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val cardPreviewH = (maxHeight * 0.72f).coerceIn(300.dp, 490.dp)
-                            HorizontalPager(
-                                state = pagerState,
-                                pageSize = PageSize.Fixed(cardW),
-                                contentPadding = PaddingValues(
-                                    horizontal = ((screenW - cardW) / 2f).coerceAtLeast(16.dp),
-                                    vertical = 16.dp,
-                                ),
-                                pageSpacing = 14.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { page ->
-                                val tab = filtered[page]
-                                val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                val absOffset = abs(pageOffset).coerceIn(0f, 1.5f)
-                                val scale = (1f - 0.10f * absOffset).coerceIn(0.86f, 1f)
-                                val rotY = (-6f * pageOffset).coerceIn(-10f, 10f)
-                                val baseAlpha = (1f - 0.22f * absOffset).coerceIn(0.68f, 1f)
-                                val dismissOffsetY = remember(tab.id) { Animatable(0f) }
-                                val dismissFraction = (abs(dismissOffsetY.value) / dismissThresholdPx).coerceIn(0f, 1f)
-                                val cardAlpha = (baseAlpha * (1f - 0.55f * dismissFraction)).coerceIn(0.25f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .pointerInput(tab.id) {
-                                            detectVerticalDragGestures(
-                                                onVerticalDrag = { _, dragAmount ->
-                                                    scope.launch {
-                                                        val next = (dismissOffsetY.value + dragAmount).coerceAtMost(0f)
-                                                        dismissOffsetY.snapTo(next)
+                        // Recents fan: ONE gesture owner on the root Box and ONE
+                        // CoverPagingController owning fractional scrollPos.
+                        val coverHaptic = LocalHapticFeedback.current
+                        val coverAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+                        val reduceMotion = !coverAnimations
+                        val coverRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                            androidx.compose.ui.unit.LayoutDirection.Rtl
+                        val coverScope = rememberCoroutineScope()
+                        val controller = remember { CoverPagingController() }
+                        var focusedTabId by rememberSaveable { mutableStateOf(selectedTabId) }
+                        var previousIds by remember { mutableStateOf<List<String>>(emptyList()) }
+                        var scrollPosState by remember { mutableFloatStateOf(0f) }
+                        var animJob by remember { mutableStateOf<Job?>(null) }
+                        val dismissOffsets = remember { mutableStateMapOf<String, Float>() }
+                        val flyOffProgressMap = remember { mutableStateMapOf<String, Float>() }
+                        var dismissJob by remember { mutableStateOf<Job?>(null) }
+                        val coverContext = androidx.compose.ui.platform.LocalContext.current
+                        val blurAvailable = glassEnabled &&
+                            !com.etched.browser.coreui.theme.isReduceTransparencyOrPowerSave(coverContext)
+
+                        controller.onFocusedIndexChanged = { _ ->
+                            coverHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        controller.debugTraceLogger = if (BuildConfig.DEBUG) {
+                            { trace ->
+                                android.util.Log.d(
+                                    "etched.cover",
+                                    "start=${trace.startIndex} vPx=${trace.releaseVelocityPxPerSec} " +
+                                        "vCards=${trace.releaseVelocityCardsPerSec} drag=${trace.dragDeltaCards} " +
+                                        "delta=${trace.delta} target=${trace.chosenTarget} " +
+                                        "settleMs=${trace.settleTimeMs} path=${trace.transitions.joinToString("->")}",
+                                )
+                            }
+                        } else {
+                            null
+                        }
+
+                        fun launchSpringLoop() {
+                            animJob?.cancel()
+                            if (!controller.isAnimating) {
+                                scrollPosState = controller.position
+                                focusedTabId = filtered.getOrNull(controller.focusedIndex)?.id
+                                return
+                            }
+                            animJob = coverScope.launch {
+                                var lastNanos = 0L
+                                while (controller.isAnimating) {
+                                    withFrameNanos { frameNanos ->
+                                        if (lastNanos == 0L) {
+                                            lastNanos = frameNanos
+                                        } else {
+                                            val dtSec = (frameNanos - lastNanos) / 1_000_000_000f
+                                            lastNanos = frameNanos
+                                            controller.stepFrame(dtSec)
+                                            scrollPosState = controller.position
+                                        }
+                                    }
+                                }
+                                scrollPosState = controller.position
+                                focusedTabId = filtered.getOrNull(controller.focusedIndex)?.id
+                            }
+                        }
+
+                        val currentIds = remember(filtered) { filtered.map { it.id } }
+                        LaunchedEffect(currentIds, selectedTabId, reduceMotion) {
+                            val preferred = focusedTabId?.takeIf { it in currentIds } ?: selectedTabId
+                            controller.onItemsChanged(
+                                oldIds = previousIds,
+                                newIds = currentIds,
+                                preferredSelectedId = preferred,
+                                reduceMotion = reduceMotion,
+                            )
+                            previousIds = currentIds
+                            scrollPosState = controller.position
+                            focusedTabId = filtered.getOrNull(controller.focusedIndex)?.id
+                            if (controller.isAnimating) {
+                                launchSpringLoop()
+                            }
+                        }
+
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val density = LocalDensity.current
+                            val containerWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                            val containerHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                            val labelHPx = with(density) { 28.dp.toPx() }
+                            val (cardWPx, cardHPx) = CoverCarouselLayout.focusedCardSizePx(
+                                containerWidthPx = containerWPx,
+                                containerHeightPx = containerHPx,
+                                labelHeightPx = labelHPx,
+                            )
+                            val cardW = with(density) { cardWPx.toDp() }
+                            val cardH = with(density) { cardHPx.toDp() }
+                            val cardPitchPx = CoverCarouselLayout.cardPitchPx(cardWPx, controller.config)
+                            val dismissThresholdPx = with(density) { controller.config.dismissThresholdDp.dp.toPx() }
+                            val dismissVelocityThresholdPx = with(density) {
+                                controller.config.dismissVelocityDpPerSec.dp.toPx()
+                            }
+                            val hitPose = remember { CoverCarouselLayout.MutablePose() }
+                            val velocityTracker = remember { VelocityTracker() }
+
+                            fun hitIndexAt(
+                                xPx: Float,
+                                yPx: Float,
+                                pos: Float,
+                                centerXPx: Float,
+                                centerYPx: Float,
+                            ): Int? {
+                                val count = filtered.size
+                                if (count <= 0) return null
+                                val center = CoverCarouselLayout.nearestIndex(pos, count)
+                                val minIdx = (center - 3).coerceAtLeast(0)
+                                val maxIdx = (center + 3).coerceAtMost(count - 1)
+                                var bestIndex: Int? = null
+                                var bestDist = Float.MAX_VALUE
+                                for (index in minIdx..maxIdx) {
+                                    if (!CoverCarouselLayout.isVisible(index, pos, controller.config)) continue
+                                    val dist = abs(index - pos)
+                                    if (dist >= bestDist) continue
+                                    CoverCarouselLayout.computePoseInto(
+                                        index = index,
+                                        scrollPosition = pos,
+                                        focusedWidthPx = cardWPx,
+                                        cardPitchPx = cardPitchPx,
+                                        rtl = coverRtl,
+                                        reduceMotion = reduceMotion,
+                                        out = hitPose,
+                                        config = controller.config,
+                                    )
+                                    val cx = centerXPx + hitPose.translationXPx
+                                    val halfW = cardWPx * hitPose.scale / 2f
+                                    val halfCol = (cardHPx + labelHPx) * hitPose.scale / 2f
+                                    if (xPx in (cx - halfW)..(cx + halfW) &&
+                                        yPx in (centerYPx - halfCol)..(centerYPx + halfCol)
+                                    ) {
+                                        bestDist = dist
+                                        bestIndex = index
+                                    }
+                                }
+                                return bestIndex
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        val nearest = CoverCarouselLayout.nearestIndex(controller.position, filtered.size)
+                                        when (keyEvent.nativeKeyEvent.keyCode) {
+                                            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                controller.animateToIndex(
+                                                    nearest + if (coverRtl) 1 else -1,
+                                                    filtered.size,
+                                                    reduceMotion,
+                                                )
+                                                launchSpringLoop()
+                                            }
+                                            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                controller.animateToIndex(
+                                                    nearest + if (coverRtl) -1 else 1,
+                                                    filtered.size,
+                                                    reduceMotion,
+                                                )
+                                                launchSpringLoop()
+                                            }
+                                            android.view.KeyEvent.KEYCODE_ENTER,
+                                            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                                                filtered.getOrNull(nearest)?.let { onSelectTab(it.id) }
+                                            android.view.KeyEvent.KEYCODE_DEL,
+                                            android.view.KeyEvent.KEYCODE_FORWARD_DEL ->
+                                                filtered.getOrNull(nearest)?.let { onCloseTab(it.id) }
+                                            else -> return@onPreviewKeyEvent false
+                                        }
+                                        true
+                                    }
+                                    .pointerInput(
+                                        filtered.size,
+                                        coverRtl,
+                                        reduceMotion,
+                                        cardPitchPx,
+                                        cardWPx,
+                                        cardHPx,
+                                        containerWPx,
+                                    ) {
+                                        val touchSlopPx = viewConfiguration.touchSlop
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val down = awaitPointerEvent(
+                                                    androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                                ).changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                                                    ?: continue
+                                                // Synchronously cancel any running animator and grab at exact p.
+                                                animJob?.cancel()
+                                                animJob = null
+                                                controller.onTouchDown(filtered.size)
+                                                scrollPosState = controller.position
+                                                down.consume()
+
+                                                val startX = down.position.x
+                                                val startY = down.position.y
+                                                val startTime = down.uptimeMillis
+                                                var axis = 0
+                                                var dismissTabId: String? = null
+                                                velocityTracker.resetTracking()
+                                                velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                                                var finished = false
+                                                while (!finished) {
+                                                    val event = awaitPointerEvent(
+                                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                                    )
+                                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                                    if (change == null) {
+                                                        if (axis == 1) {
+                                                            controller.onDragCancel(reduceMotion)
+                                                            launchSpringLoop()
+                                                        }
+                                                        finished = true
+                                                        break
                                                     }
-                                                },
-                                                onDragEnd = {
-                                                    if (dismissOffsetY.value <= -dismissThresholdPx) {
-                                                        currentOnCloseTab(tab.id)
-                                                    } else {
-                                                        scope.launch {
-                                                            dismissOffsetY.animateTo(
-                                                                0f,
-                                                                spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                                                    if (!change.pressed) {
+                                                        val velocity = velocityTracker.calculateVelocity()
+                                                        when (axis) {
+                                                            1 -> {
+                                                                controller.onDragEnd(
+                                                                    velocityXPxPerSec = velocity.x,
+                                                                    cardPitchPx = cardPitchPx,
+                                                                    containerWidthPx = containerWPx,
+                                                                    density = density.density,
+                                                                    rtl = coverRtl,
+                                                                    reduceMotion = reduceMotion,
+                                                                )
+                                                                launchSpringLoop()
+                                                            }
+                                                            -1 -> {
+                                                                val tabId = dismissTabId
+                                                                if (tabId != null) {
+                                                                    val curOffset = dismissOffsets[tabId] ?: 0f
+                                                                    if (CoverCarouselLayout.shouldDismiss(
+                                                                            dyPx = curOffset,
+                                                                            velocityYPxPerSec = velocity.y,
+                                                                            thresholdPx = dismissThresholdPx,
+                                                                            velocityThresholdPxPerSec = dismissVelocityThresholdPx,
+                                                                        )
+                                                                    ) {
+                                                                        dismissJob?.cancel()
+                                                                        dismissJob = coverScope.launch {
+                                                                            val targetY = -dismissThresholdPx * 4f
+                                                                            val startYOffset = curOffset
+                                                                            val span = (startYOffset - targetY).coerceAtLeast(1f)
+                                                                            val anim = Animatable(curOffset)
+                                                                            anim.animateTo(
+                                                                                targetY,
+                                                                                tween(
+                                                                                    durationMillis = if (reduceMotion) 0 else 200,
+                                                                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                                                                ),
+                                                                            ) {
+                                                                                dismissOffsets[tabId] = value
+                                                                                flyOffProgressMap[tabId] =
+                                                                                    ((startYOffset - value) / span).coerceIn(0f, 1f)
+                                                                            }
+                                                                            onCloseTab(tabId)
+                                                                            dismissOffsets.remove(tabId)
+                                                                            flyOffProgressMap.remove(tabId)
+                                                                        }
+                                                                    } else {
+                                                                        dismissJob?.cancel()
+                                                                        dismissJob = coverScope.launch {
+                                                                            flyOffProgressMap.remove(tabId)
+                                                                            val anim = Animatable(curOffset)
+                                                                            anim.animateTo(
+                                                                                0f,
+                                                                                spring(dampingRatio = 1.0f, stiffness = 300f),
+                                                                            ) {
+                                                                                dismissOffsets[tabId] = value
+                                                                            }
+                                                                            dismissOffsets.remove(tabId)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            else -> {
+                                                                if (change.changedToUp()) {
+                                                                    if (!controller.shouldOpenOnTap()) {
+                                                                        // Tapping while moving only stops motion.
+                                                                        controller.onTapUpWhileStopping(reduceMotion)
+                                                                        launchSpringLoop()
+                                                                    } else {
+                                                                        val heldMs = change.uptimeMillis - startTime
+                                                                        val posNow = controller.position
+                                                                        val hit = hitIndexAt(
+                                                                            startX,
+                                                                            startY,
+                                                                            posNow,
+                                                                            size.width / 2f,
+                                                                            size.height / 2f,
+                                                                        )
+                                                                        if (hit != null) {
+                                                                            val tab = filtered[hit]
+                                                                            when {
+                                                                                heldMs >= 400L -> {
+                                                                                    coverHaptic.performHapticFeedback(
+                                                                                        HapticFeedbackType.LongPress,
+                                                                                    )
+                                                                                    onTogglePinTab(tab.id)
+                                                                                }
+                                                                                hit == CoverCarouselLayout.nearestIndex(
+                                                                                    posNow,
+                                                                                    filtered.size,
+                                                                                ) -> onSelectTab(tab.id)
+                                                                                else -> {
+                                                                                    controller.animateToIndex(
+                                                                                        hit,
+                                                                                        filtered.size,
+                                                                                        reduceMotion,
+                                                                                    )
+                                                                                    launchSpringLoop()
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        finished = true
+                                                        break
+                                                    }
+
+                                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                    val dxTotal = change.position.x - startX
+                                                    val dyTotal = change.position.y - startY
+                                                    if (axis == 0 &&
+                                                        (abs(dxTotal) > touchSlopPx || abs(dyTotal) > touchSlopPx)
+                                                    ) {
+                                                        axis = if (abs(dxTotal) >= abs(dyTotal) * controller.config.axisLockBias) {
+                                                            controller.onDragStart()
+                                                            1
+                                                        } else {
+                                                            val hit = hitIndexAt(
+                                                                startX,
+                                                                startY,
+                                                                controller.position,
+                                                                size.width / 2f,
+                                                                size.height / 2f,
                                                             )
+                                                            dismissTabId = hit?.let { filtered.getOrNull(it)?.id }
+                                                            -1
                                                         }
                                                     }
-                                                },
-                                                onDragCancel = {
-                                                    scope.launch {
-                                                        dismissOffsetY.animateTo(
-                                                            0f,
-                                                            spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-                                                        )
+                                                    when (axis) {
+                                                        1 -> {
+                                                            controller.onDragDelta(
+                                                                totalDxPx = dxTotal,
+                                                                cardPitchPx = cardPitchPx,
+                                                                containerWidthPx = containerWPx,
+                                                                rtl = coverRtl,
+                                                            )
+                                                            scrollPosState = controller.position
+                                                            focusedTabId = filtered.getOrNull(controller.focusedIndex)?.id
+                                                            change.consume()
+                                                        }
+                                                        -1 -> {
+                                                            dismissTabId?.let { id ->
+                                                                dismissOffsets[id] = dyTotal.coerceAtMost(0f)
+                                                            }
+                                                            change.consume()
+                                                        }
                                                     }
-                                                },
-                                            )
+                                                }
+                                            }
                                         }
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                            rotationY = rotY
-                                            translationY = dismissOffsetY.value
-                                            alpha = cardAlpha
-                                            cameraDistance = 12f * density
-                                        },
-                                ) {
-                                    CoverFlowTabCard(
-                                        tab = tab,
-                                        isSelected = tab.id == selectedTabId,
-                                        previewHeight = cardPreviewH,
-                                        thumbnail = thumbnailProvider(tab.id),
-                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
-                                        onSelect = { onSelectTab(tab.id) },
-                                        onTogglePin = { onTogglePinTab(tab.id) },
-                                    )
+                                    },
+                            ) {
+                                val count = filtered.size
+                                val centerIdx by remember(count) {
+                                    derivedStateOf { CoverCarouselLayout.nearestIndex(scrollPosState, count) }
+                                }
+                                LaunchedEffect(centerIdx, currentIds, blurAvailable) {
+                                    if (blurAvailable && count > 0) {
+                                        val pMin = (centerIdx - 3).coerceAtLeast(0)
+                                        val pMax = (centerIdx + 3).coerceAtMost(count - 1)
+                                        val ids = ArrayList<String>(pMax - pMin + 1)
+                                        for (i in pMin..pMax) ids.add(filtered[i].id)
+                                        onPrefetchBlurredThumbnails(ids)
+                                    }
+                                }
+                                val minVis = (centerIdx - 2).coerceAtLeast(0)
+                                val maxVis = (centerIdx + 2).coerceAtMost(count - 1)
+                                for (index in minVis..maxVis) {
+                                    val tab = filtered[index]
+                                    val isFocused = index == centerIdx
+                                    key(tab.id) {
+                                        RecentsCoverCard(
+                                            tab = tab,
+                                            index = index,
+                                            count = count,
+                                            isSelected = tab.id == selectedTabId,
+                                            isFocused = isFocused,
+                                            scrollPosProvider = { scrollPosState },
+                                            dismissOffsetProvider = { dismissOffsets[tab.id] ?: 0f },
+                                            flyOffProgressProvider = { flyOffProgressMap[tab.id] ?: 0f },
+                                            focusedWidthPx = cardWPx,
+                                            cardPitchPx = cardPitchPx,
+                                            rtl = coverRtl,
+                                            reduceMotion = reduceMotion,
+                                            blurAvailable = blurAvailable,
+                                            config = controller.config,
+                                            cardWidth = cardW,
+                                            cardHeight = cardH,
+                                            dismissThresholdPx = dismissThresholdPx,
+                                            thumbnail = thumbnailProvider(tab.id),
+                                            blurredThumbnail = blurredThumbnailProvider(tab.id),
+                                            icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                            pageColorArgb = pageColorFor(tab.id),
+                                            onOpen = {
+                                                if (isFocused) {
+                                                    onSelectTab(tab.id)
+                                                } else {
+                                                    controller.animateToIndex(index, count, reduceMotion)
+                                                    launchSpringLoop()
+                                                }
+                                            },
+                                            onClose = { onCloseTab(tab.id) },
+                                            modifier = Modifier.align(Alignment.Center),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -475,6 +850,7 @@ fun TabSwitcherScreen(
                                         isSelected = tab.id == selectedTabId,
                                         thumbnail = thumbnailProvider(tab.id),
                                         icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                        pageColorArgb = pageColorFor(tab.id),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
@@ -499,6 +875,7 @@ fun TabSwitcherScreen(
                                     isSelected = tab.id == selectedTabId,
                                     thumbnail = thumbnailProvider(tab.id),
                                     icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                    pageColorArgb = pageColorFor(tab.id),
                                     hazeState = hazeState,
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
@@ -531,6 +908,7 @@ fun TabSwitcherScreen(
                                         isGrid = false,
                                         thumbnail = thumbnailProvider(tab.id),
                                         icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                        pageColorArgb = pageColorFor(tab.id),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
@@ -594,7 +972,7 @@ fun TabSwitcherScreen(
                             GlassIconButton(
                                 icon = SolarIcons.PRIVATE,
                                 contentDescription = "Toggle Private Tabs",
-                                hazeState = hazeState,
+                                hazeState = effectiveHazeState,
                                 glassEnabled = glassEnabled,
                                 tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                 onClick = { privateFilter = !privateFilter },
@@ -603,7 +981,7 @@ fun TabSwitcherScreen(
                         GlassIconButton(
                             icon = SolarIcons.SEARCH,
                             contentDescription = "Search Tabs",
-                            hazeState = hazeState,
+                            hazeState = effectiveHazeState,
                             glassEnabled = glassEnabled,
                             tint = scheme.onSurfaceVariant,
                             onClick = { searchExpanded = true },
@@ -611,7 +989,7 @@ fun TabSwitcherScreen(
                         GlassIconButton(
                             icon = SolarIcons.ADD,
                             contentDescription = "New Tab",
-                            hazeState = hazeState,
+                            hazeState = effectiveHazeState,
                             glassEnabled = glassEnabled,
                             tint = scheme.onSurfaceVariant,
                             onClick = { onNewTab(privateFilter) },
@@ -651,40 +1029,182 @@ fun TabSwitcherScreen(
     }
 }
 
+/**
+ * One card in the recents fan. Non-interactive surface: the carousel
+ * root owns all touches (drag/tap/dismiss hit-tested by geometry).
+ * Label sits above this card's top-left, clipped to its visible strip
+ * and faded as the strip shrinks; the focused card's label is full.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CoverFlowTabCard(
+private fun RecentsCoverCard(
     tab: TabRecord,
+    index: Int,
+    count: Int,
     isSelected: Boolean,
-    previewHeight: androidx.compose.ui.unit.Dp,
+    isFocused: Boolean,
+    scrollPosProvider: () -> Float,
+    dismissOffsetProvider: () -> Float,
+    flyOffProgressProvider: () -> Float,
+    focusedWidthPx: Float,
+    cardPitchPx: Float,
+    rtl: Boolean,
+    reduceMotion: Boolean,
+    blurAvailable: Boolean,
+    config: CoverPagingConfig,
+    cardWidth: androidx.compose.ui.unit.Dp,
+    cardHeight: androidx.compose.ui.unit.Dp,
+    dismissThresholdPx: Float,
     thumbnail: Bitmap?,
+    blurredThumbnail: Bitmap? = null,
     icon: Bitmap? = null,
-    onSelect: () -> Unit,
-    onTogglePin: () -> Unit = {},
+    pageColorArgb: Int? = null,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(26.dp)
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(CoverCarouselLayout.CORNER_RADIUS_DP.dp)
     val titleText = tab.title.ifBlank { UrlParser.displayHost(tab.url).ifBlank { "New Tab" } }
+    val faviconPlusGapPx = with(density) { 30.dp.toPx() }
+    val layerPose = remember { CoverCarouselLayout.MutablePose() }
+    val labelPose = remember { CoverCarouselLayout.MutablePose() }
+    val frostLayerPose = remember { CoverFrostCurve.MutableFrostVisuals() }
+    val frostBlurPose = remember { CoverFrostCurve.MutableFrostVisuals() }
+    val frostTintPose = remember { CoverFrostCurve.MutableFrostVisuals() }
+    val hasBlurred = blurredThumbnail != null && !blurredThumbnail.isRecycled
+    val blurredImageBitmap = remember(blurredThumbnail) {
+        if (blurredThumbnail != null && !blurredThumbnail.isRecycled) blurredThumbnail.asImageBitmap() else null
+    }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .width(cardWidth)
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val d = abs(index.toFloat() - scrollPosProvider())
+                    placeable.place(0, 0, zIndex = -d)
+                }
+            }
+            .graphicsLayer {
+                val pos = scrollPosProvider()
+                if (!CoverCarouselLayout.isVisible(index, pos, config)) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                CoverCarouselLayout.computePoseInto(
+                    index = index,
+                    scrollPosition = pos,
+                    focusedWidthPx = focusedWidthPx,
+                    cardPitchPx = cardPitchPx,
+                    rtl = rtl,
+                    reduceMotion = reduceMotion,
+                    out = layerPose,
+                    config = config,
+                )
+                val dismissOffsetPx = dismissOffsetProvider()
+                val dismissFraction = (abs(dismissOffsetPx) / dismissThresholdPx).coerceIn(0f, 1f)
+                val dismissScale = 1f - 0.06f * dismissFraction
+                val flyOff = flyOffProgressProvider()
+                CoverFrostCurve.computeInto(
+                    absDistance = abs(index.toFloat() - pos),
+                    dismissProgress = dismissFraction,
+                    flyOffProgress = flyOff,
+                    blurAvailable = blurAvailable,
+                    blurredBitmapReady = hasBlurred,
+                    out = frostLayerPose,
+                    config = config,
+                )
+                translationX = layerPose.translationXPx
+                translationY = dismissOffsetPx
+                scaleX = layerPose.scale * dismissScale
+                scaleY = layerPose.scale * dismissScale
+                alpha = if (reduceMotion) {
+                    layerPose.alpha * frostLayerPose.cardOpacity
+                } else {
+                    frostLayerPose.cardOpacity
+                }
+            }
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$titleText, tab ${index + 1} of $count"
+                stateDescription = when {
+                    tab.isPrivate && isSelected -> "Private tab, current tab"
+                    tab.isPrivate -> "Private tab"
+                    isSelected -> "Current tab"
+                    else -> ""
+                }
+                customActions = listOf(
+                    androidx.compose.ui.semantics.CustomAccessibilityAction("Open tab") {
+                        onOpen(); true
+                    },
+                    androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") {
+                        onClose(); true
+                    },
+                )
+            }
+            .focusable(),
     ) {
-        // Floating header above the full-bleed card
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 10.dp),
+                .height(28.dp)
+                .padding(start = 2.dp, bottom = 6.dp)
+                .graphicsLayer {
+                    val pos = scrollPosProvider()
+                    CoverCarouselLayout.computePoseInto(
+                        index = index,
+                        scrollPosition = pos,
+                        focusedWidthPx = focusedWidthPx,
+                        cardPitchPx = cardPitchPx,
+                        rtl = rtl,
+                        reduceMotion = reduceMotion,
+                        out = labelPose,
+                        config = config,
+                    )
+                    val stripLocalPx = if (labelPose.scale > 0f) labelPose.visibleStripPx / labelPose.scale else 0f
+                    alpha = when {
+                        isFocused -> 1f
+                        stripLocalPx < faviconPlusGapPx -> 0f
+                        else -> (stripLocalPx / faviconPlusGapPx).coerceIn(0f, 1f)
+                    }
+                }
+                .drawWithContent {
+                    if (isFocused) {
+                        drawContent()
+                    } else {
+                        val pos = scrollPosProvider()
+                        CoverCarouselLayout.computePoseInto(
+                            index = index,
+                            scrollPosition = pos,
+                            focusedWidthPx = focusedWidthPx,
+                            cardPitchPx = cardPitchPx,
+                            rtl = rtl,
+                            reduceMotion = reduceMotion,
+                            out = labelPose,
+                            config = config,
+                        )
+                        val stripLocalPx = if (labelPose.scale > 0f) labelPose.visibleStripPx / labelPose.scale else 0f
+                        if (stripLocalPx >= faviconPlusGapPx) {
+                            clipRect(right = stripLocalPx.coerceAtMost(size.width)) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
         ) {
             TabFaviconBadge(icon = icon, isPrivate = tab.isPrivate, sizeDp = 22)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = titleText,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.onSurface,
+                style = if (isFocused) {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                },
+                color = if (isFocused) scheme.onSurface else scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -708,28 +1228,65 @@ private fun CoverFlowTabCard(
                 )
             }
         }
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(previewHeight)
-                .shadow(elevation = if (isSelected) 14.dp else 6.dp, shape = shape)
+                .height(cardHeight)
+                .etchedCachedSoftShadow(
+                    cornerRadius = CoverCarouselLayout.CORNER_RADIUS_DP.dp,
+                    elevation = 12.dp,
+                    yOffset = 3.dp,
+                )
                 .clip(shape)
-                .background(scheme.surfaceContainerHigh)
-                .combinedClickable(
-                    onClickLabel = "Switch to $titleText",
-                    onLongClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onTogglePin()
-                    },
-                    onClick = onSelect,
-                ),
+                .background(scheme.surfaceContainerHigh),
         ) {
             TabPreviewContent(
                 tab = tab,
                 thumbnail = thumbnail,
+                pageColorArgb = pageColorArgb,
                 modifier = Modifier.fillMaxSize(),
+            )
+            if (blurredImageBitmap != null) {
+                Image(
+                    bitmap = blurredImageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val dismissFraction = (abs(dismissOffsetProvider()) / dismissThresholdPx).coerceIn(0f, 1f)
+                            CoverFrostCurve.computeInto(
+                                absDistance = abs(index.toFloat() - scrollPosProvider()),
+                                dismissProgress = dismissFraction,
+                                flyOffProgress = flyOffProgressProvider(),
+                                blurAvailable = blurAvailable,
+                                blurredBitmapReady = true,
+                                out = frostBlurPose,
+                                config = config,
+                            )
+                            alpha = frostBlurPose.blurredLayerAlpha
+                        },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val dismissFraction = (abs(dismissOffsetProvider()) / dismissThresholdPx).coerceIn(0f, 1f)
+                        CoverFrostCurve.computeInto(
+                            absDistance = abs(index.toFloat() - scrollPosProvider()),
+                            dismissProgress = dismissFraction,
+                            flyOffProgress = flyOffProgressProvider(),
+                            blurAvailable = blurAvailable,
+                            blurredBitmapReady = hasBlurred,
+                            out = frostTintPose,
+                            config = config,
+                        )
+                        alpha = frostTintPose.tintOverlayAlpha
+                    }
+                    .background(scheme.surfaceContainerHigh),
             )
         }
     }
@@ -742,6 +1299,7 @@ private fun GridTabCard(
     isSelected: Boolean,
     thumbnail: Bitmap?,
     icon: Bitmap? = null,
+    pageColorArgb: Int? = null,
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
@@ -779,6 +1337,7 @@ private fun GridTabCard(
         TabPreviewContent(
             tab = tab,
             thumbnail = thumbnail,
+            pageColorArgb = pageColorArgb,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -876,8 +1435,9 @@ private fun TabFaviconBadge(
 ) {
     val scheme = MaterialTheme.colorScheme
     if (icon != null && !icon.isRecycled) {
+        val iconBitmap = remember(icon) { icon.asImageBitmap() }
         Image(
-            bitmap = icon.asImageBitmap(),
+            bitmap = iconBitmap,
             contentDescription = null,
             filterQuality = FilterQuality.High,
             modifier = Modifier
@@ -906,22 +1466,33 @@ private fun TabFaviconBadge(
 private fun TabPreviewContent(
     tab: TabRecord,
     thumbnail: Bitmap?,
+    pageColorArgb: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val isNewTab = tab.url == "about:blank" || tab.url == "about:empty"
     val showThumb = !isNewTab && thumbnail != null && !thumbnail.isRecycled
     if (showThumb && thumbnail != null) {
-        Image(
-            bitmap = thumbnail.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            filterQuality = FilterQuality.High,
-            modifier = modifier,
-        )
+        val thumbBitmap = remember(thumbnail) { thumbnail.asImageBitmap() }
+        val fillColor = pageColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceContainerHigh
+        Box(
+            modifier = modifier
+                .background(fillColor)
+                .clipToBounds(),
+        ) {
+            Image(
+                bitmap = thumbBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                alignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     } else {
         Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
+            modifier = modifier
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -956,6 +1527,7 @@ private fun TabCard(
     isCoverFlow: Boolean = false,
     thumbnail: Bitmap?,
     icon: Bitmap? = null,
+    pageColorArgb: Int? = null,
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
@@ -1044,6 +1616,7 @@ private fun TabCard(
             TabPreviewContent(
                 tab = tab,
                 thumbnail = thumbnail,
+                pageColorArgb = pageColorArgb,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(previewHeight)
@@ -1068,6 +1641,7 @@ private fun TabListRow(
     isSelected: Boolean,
     thumbnail: Bitmap?,
     icon: Bitmap? = null,
+    pageColorArgb: Int? = null,
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onSelect: () -> Unit,
@@ -1094,16 +1668,21 @@ private fun TabListRow(
         ) {
             val showThumb = tab.url != "about:blank" && thumbnail != null && !thumbnail.isRecycled
             if (showThumb && thumbnail != null) {
-                Image(
-                    bitmap = thumbnail.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    filterQuality = FilterQuality.High,
+                Box(
                     modifier = Modifier
                         .size(width = 48.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(pageColorArgb?.let { Color(it) } ?: scheme.surfaceContainerHigh),
+                ) {
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillWidth,
+                        alignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier

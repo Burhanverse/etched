@@ -10,18 +10,27 @@ import org.junit.Test
 class ThumbnailStoreTest {
 
     @Test
-    fun `computes crisp 1080px portrait dimensions from tall device capture`() {
-        val spec = ThumbnailStore.computePortraitDimensions(srcWidth = 1260, srcHeight = 2800)
+    fun `preserves full portrait aspect without horizontal or 1_68 vertical crop`() {
+        val spec = ThumbnailStore.computePortraitDimensions(srcWidth = 1260, srcHeight = 2600)
+        assertEquals(2600, spec.cropHeight)
         assertEquals(1080, spec.targetWidth)
-        assertTrue("Expected portrait thumbnail height > width, got ${spec.targetHeight}", spec.targetHeight > spec.targetWidth)
-        assertEquals((1260 * 1.68f).toInt(), spec.cropHeight)
+        assertEquals((2600f * (1080f / 1260f)).toInt(), spec.targetHeight)
+        assertTrue("Expected full portrait aspect preserved", spec.targetHeight > spec.targetWidth * 2)
+    }
+
+    @Test
+    fun `preserves landscape and desktop mode aspect ratios without cropping`() {
+        val spec = ThumbnailStore.computePortraitDimensions(srcWidth = 2600, srcHeight = 1100)
+        assertEquals(1100, spec.cropHeight)
+        assertEquals(1080, spec.targetWidth)
+        assertEquals((1100f * (1080f / 2600f)).toInt(), spec.targetHeight)
     }
 
     @Test
     fun `preserves smaller capture width without upscaling`() {
         val spec = ThumbnailStore.computePortraitDimensions(srcWidth = 720, srcHeight = 1400)
         assertEquals(720, spec.targetWidth)
-        assertEquals((720 * 1.68f).toInt(), spec.cropHeight)
-        assertEquals(spec.cropHeight, spec.targetHeight)
+        assertEquals(1400, spec.cropHeight)
+        assertEquals(1400, spec.targetHeight)
     }
 }

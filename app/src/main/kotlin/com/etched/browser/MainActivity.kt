@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var engine: GeckoEngine
     private lateinit var tabStore: TabStore
     private lateinit var thumbnailStore: ThumbnailStore
+    private lateinit var blurredThumbnailCache: com.etched.browser.browser.BlurredThumbnailCache
     private lateinit var faviconStore: FaviconStore
     private lateinit var downloadStore: DownloadStore
     private lateinit var filterRuleStore: FilterRuleStore
@@ -600,6 +601,7 @@ class MainActivity : ComponentActivity() {
         }
         tabStore = TabStore(filesDir)
         thumbnailStore = ThumbnailStore(cacheDir)
+        blurredThumbnailCache = com.etched.browser.browser.BlurredThumbnailCache()
         faviconStore = FaviconStore(
             cacheDir = cacheDir,
             canFetch = { engine.isStarted },
@@ -625,6 +627,7 @@ class MainActivity : ComponentActivity() {
             thumbnails = thumbnailStore,
             settings = settingsStore,
             themeResolver = themeColorResolver,
+            blurredThumbnails = blurredThumbnailCache,
             bottomBarStore = bottomBarProbeStore,
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 scheduleThemeSettleSampling(
@@ -802,6 +805,7 @@ class MainActivity : ComponentActivity() {
             val mediaState by engine.media.state.collectAsState()
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
+            val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
 
             // Live backdrop frames from the shared source feed the existing
@@ -993,7 +997,9 @@ class MainActivity : ComponentActivity() {
                 currentState = currentState,
                 isBookmarked = isBookmarked,
                 thumbnailsMap = thumbnailsMap,
+                blurredThumbsMap = blurredThumbsMap,
                 faviconsMap = faviconsMap,
+                resolvedThemes = resolvedThemes,
             )
             val mediaAndPromptsCallbacks = buildMediaPromptsCallbacks(
                 currentState = currentState,
@@ -1126,11 +1132,32 @@ class MainActivity : ComponentActivity() {
         currentState: TabRuntimeState,
         isBookmarked: Boolean,
         thumbnailsMap: Map<String, Bitmap>,
+        blurredThumbsMap: Map<String, Bitmap>,
         faviconsMap: Map<String, Bitmap>,
+        resolvedThemes: Map<String, com.etched.browser.browser.ResolvedTabTheme>,
     ): ShellNavigationCallbacks = ShellNavigationCallbacks(
         thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
+        blurredThumbnailProvider = { id ->
+            blurredThumbsMap[id] ?: blurredThumbnailCache.getCached(id, thumbnailStore.versionFor(id))
+        },
+        onPrefetchBlurredThumbnails = { ids ->
+            val currentTabs = tabManager.tabs.value
+            for (id in ids) {
+                val rec = currentTabs.firstOrNull { it.id == id }
+                val src = thumbnailsMap[id] ?: thumbnailStore.getCached(id)
+                if (src != null) {
+                    blurredThumbnailCache.request(
+                        tabId = id,
+                        source = src,
+                        version = thumbnailStore.versionFor(id),
+                        isPrivate = rec?.isPrivate == true,
+                    )
+                }
+            }
+        },
         // Reading faviconsMap subscribes the caller, so icons appear once loaded.
         faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
+        pageColorFor = { id -> resolvedThemes[id]?.statusBarColor },
         onCaptureOverlaySnapshot = {
             captureOverlayAndThumbnail()
             thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
@@ -1733,31 +1760,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureThumbnailOnly(tabId: String?) {
+        if (tabId == null) return
         engine.captureVisiblePixels { bmp ->
-            if (bmp == null) return@captureVisiblePixels
-            BgExecutors.io.execute {
-                if (bmp.isRecycled) return@execute
-                val thumb = if (tabId != null) {
-                    val spec = com.etched.browser.browser.ThumbnailStore.computePortraitDimensions(bmp.width, bmp.height)
-                    val cropped = if (spec.cropHeight < bmp.height) {
-                        Bitmap.createBitmap(bmp, 0, 0, bmp.width, spec.cropHeight)
-                    } else {
-                        bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
-                    }
-                    val scaled = if (cropped !== null && spec.targetWidth < cropped.width) {
-                        Bitmap.createScaledBitmap(cropped, spec.targetWidth, spec.targetHeight, true)
-                            .also { if (it !== cropped && !cropped.isRecycled) cropped.recycle() }
-                    } else {
-                        cropped
-                    }
-                    scaled
-                } else {
-                    null
-                }
-                if (!bmp.isRecycled) bmp.recycle()
-                if (tabId != null && thumb != null && !thumb.isRecycled) {
-                    tabManager.saveThumbnail(tabId, thumb)
-                }
+            if (bmp != null && !bmp.isRecycled) {
+                tabManager.saveThumbnail(tabId, bmp)
             }
         }
     }

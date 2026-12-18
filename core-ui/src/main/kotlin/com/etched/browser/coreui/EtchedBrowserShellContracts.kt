@@ -111,7 +111,10 @@ data class ShellMediaAndPromptsState(
 @Stable
 data class ShellNavigationCallbacks(
     val thumbnailProvider: (String) -> Bitmap?,
+    val blurredThumbnailProvider: (String) -> Bitmap? = { null },
+    val onPrefetchBlurredThumbnails: (List<String>) -> Unit = {},
     val faviconFor: (String) -> Bitmap? = { null },
+    val pageColorFor: (String) -> Int? = { null },
     val onCaptureOverlaySnapshot: () -> Unit,
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,

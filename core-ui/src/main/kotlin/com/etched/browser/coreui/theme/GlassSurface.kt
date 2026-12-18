@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.widget.ImageView
@@ -43,11 +46,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -176,6 +183,74 @@ fun Modifier.etchedSoftShadow(
                     canvas.nativeCanvas.restore()
                 }
             }
+        }
+    }
+}
+
+/**
+ * Pre-renders a 1/4-scale soft outer drop shadow with interior cutout once per
+ * card size/theme and draws it as a cached [ImageBitmap] — zero per-frame
+ * [BlurMaskFilter] or path clipping during carousel animations.
+ */
+fun Modifier.etchedCachedSoftShadow(
+    cornerRadius: Dp,
+    elevation: Dp = 12.dp,
+    yOffset: Dp = 3.dp,
+    shadowColor: Color? = null,
+): Modifier = composed {
+    val isDark = EtchedThemeTokens.colors.isDark
+    val baseColor = shadowColor ?: MaterialTheme.colorScheme.scrim
+    val alpha = if (isDark) 0.30f else 0.13f
+    val resolvedColor = baseColor.copy(alpha = alpha).toArgb()
+    val density = LocalDensity.current
+    val cornerPx = with(density) { cornerRadius.toPx() }
+    val blurPx = with(density) { elevation.toPx().coerceAtLeast(1f) }
+    val dyPx = with(density) { yOffset.toPx() }
+    val cacheHolder = remember { arrayOfNulls<Pair<Long, androidx.compose.ui.graphics.ImageBitmap>>(1) }
+
+    this.drawWithCache {
+        val w = size.width
+        val h = size.height
+        val pad = (blurPx * 2.2f + kotlin.math.abs(dyPx)).coerceAtLeast(4f)
+        val key = (w.roundToInt().toLong() shl 32) xor
+            (h.roundToInt().toLong() shl 16) xor
+            resolvedColor.toLong()
+        val cached = cacheHolder[0]?.takeIf { it.first == key }?.second ?: run {
+            val scale = 0.25f
+            val totalW = ((w + pad * 2f) * scale).roundToInt().coerceAtLeast(8)
+            val totalH = ((h + pad * 2f) * scale).roundToInt().coerceAtLeast(8)
+            val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val sx = pad * scale
+            val sy = pad * scale
+            val sw = w * scale
+            val sh = h * scale
+            val sr = cornerPx * scale
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = resolvedColor
+                maskFilter = BlurMaskFilter((blurPx * scale).coerceAtLeast(0.5f), BlurMaskFilter.Blur.NORMAL)
+            }
+            c.save()
+            c.translate(0f, dyPx * scale)
+            c.drawRoundRect(sx, sy, sx + sw, sy + sh, sr, sr, shadowPaint)
+            c.restore()
+            val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            }
+            c.drawRoundRect(sx, sy, sx + sw, sy + sh, sr, sr, clearPaint)
+            val img = bmp.asImageBitmap()
+            cacheHolder[0] = key to img
+            img
+        }
+        val dstOffset = IntOffset((-pad).roundToInt(), (-pad).roundToInt())
+        val dstSize = IntSize((w + pad * 2f).roundToInt(), (h + pad * 2f).roundToInt())
+        onDrawBehind {
+            drawImage(
+                image = cached,
+                dstOffset = dstOffset,
+                dstSize = dstSize,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
         }
     }
 }

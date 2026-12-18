@@ -43,6 +43,7 @@ class TabManager(
         { _, _, _ -> },
     private val onTabThemeClosed: (String) -> Unit = {},
     private val themeResolver: ThemeColorResolver? = null,
+    private val blurredThumbnails: BlurredThumbnailCache? = null,
     private val bottomBarStore: BottomBarProbeStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
@@ -229,10 +230,15 @@ class TabManager(
         if (rec.isPrivate) {
             onTabThemeClosed(tabId)
             themeResolver?.onTabClosed(tabId)
+            blurredThumbnails?.evict(tabId)
+            if (_tabs.value.none { it.isPrivate }) {
+                blurredThumbnails?.clearPrivate()
+            }
             live?.close()
             _runtimeStates.value = _runtimeStates.value - tabId
             return
         }
+        blurredThumbnails?.evict(tabId)
 
         live?.setActive(false)
         val r = Runnable { finalizeClose(tabId) }
@@ -247,6 +253,9 @@ class TabManager(
         val ids = _tabs.value.filter { it.isPrivate == isPrivate }.map { it.id }
         for (id in ids) {
             closeTab(id)
+        }
+        if (isPrivate) {
+            blurredThumbnails?.clearPrivate()
         }
     }
 

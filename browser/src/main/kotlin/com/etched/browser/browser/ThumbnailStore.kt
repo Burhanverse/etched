@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Off-main-thread WebP thumbnail store + in-memory LRU cache.
@@ -19,15 +21,22 @@ import java.io.FileOutputStream
  * cards render crisp previews without querying GeckoView.
  */
 class ThumbnailStore(cacheDir: File) {
-    private val thumbsDir = File(cacheDir, "thumbs_v3")
-    private val legacyThumbsDir = File(cacheDir, "thumbs_v2")
+    private val thumbsDir = File(cacheDir, "thumbs_v4")
+    private val legacyThumbsDirs = listOf(
+        File(cacheDir, "thumbs_v2"),
+        File(cacheDir, "thumbs_v3"),
+    )
     private val cache = object : LruCache<String, Bitmap>(24) {}
     private val _bitmaps = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val bitmaps: StateFlow<Map<String, Bitmap>> = _bitmaps.asStateFlow()
+    private val versions = ConcurrentHashMap<String, Long>()
+    private val versionSeq = AtomicLong(1L)
     @Volatile
     private var legacyCleaned = false
 
     fun getCached(tabId: String): Bitmap? = cache.get(tabId)
+
+    fun versionFor(tabId: String): Long = versions[tabId] ?: 0L
 
     private fun publishSnapshot() {
         _bitmaps.value = cache.snapshot()
@@ -70,7 +79,9 @@ class ThumbnailStore(cacheDir: File) {
         BgExecutors.io.execute {
             if (!legacyCleaned) {
                 legacyCleaned = true
-                if (legacyThumbsDir.exists()) legacyThumbsDir.deleteRecursively()
+                for (legacyDir in legacyThumbsDirs) {
+                    if (legacyDir.exists()) legacyDir.deleteRecursively()
+                }
             }
             if (!thumbsDir.exists()) thumbsDir.mkdirs()
             val spec = computePortraitDimensions(bitmap.width, bitmap.height)
@@ -86,6 +97,7 @@ class ThumbnailStore(cacheDir: File) {
             }
             if (cropped !== bitmap && cropped !== scaled) cropped.recycle()
             if (bitmap !== scaled && !bitmap.isRecycled) bitmap.recycle()
+            versions[tabId] = versionSeq.incrementAndGet()
             cache.put(tabId, scaled)
             publishSnapshot()
 
@@ -105,6 +117,7 @@ class ThumbnailStore(cacheDir: File) {
     }
 
     fun deleteAsync(tabId: String) {
+        versions[tabId] = versionSeq.incrementAndGet()
         cache.remove(tabId)
         publishSnapshot()
         BgExecutors.io.execute {
@@ -120,17 +133,25 @@ class ThumbnailStore(cacheDir: File) {
 
     companion object {
         const val MAX_THUMB_WIDTH = 1080
-        const val PORTRAIT_ASPECT_HEIGHT_RATIO = 1.68f
+        const val MAX_THUMB_HEIGHT = 2400
         const val WEBP_QUALITY = 92
 
+        /**
+         * Preserves the exact captured viewport aspect ratio without
+         * horizontal or artificial vertical cropping; downscales uniformly
+         * within [MAX_THUMB_WIDTH] x [MAX_THUMB_HEIGHT] without upscaling.
+         */
         fun computePortraitDimensions(srcWidth: Int, srcHeight: Int): PortraitSpec {
             val w = srcWidth.coerceAtLeast(1)
             val h = srcHeight.coerceAtLeast(1)
-            val cropH = (w * PORTRAIT_ASPECT_HEIGHT_RATIO).toInt().coerceIn(1, h)
-            val targetW = w.coerceAtMost(MAX_THUMB_WIDTH)
-            val scale = targetW.toFloat() / w.toFloat()
-            val targetH = (cropH * scale).toInt().coerceAtLeast(1)
-            return PortraitSpec(cropHeight = cropH, targetWidth = targetW, targetHeight = targetH)
+            val scale = minOf(
+                1f,
+                MAX_THUMB_WIDTH.toFloat() / w.toFloat(),
+                MAX_THUMB_HEIGHT.toFloat() / h.toFloat(),
+            )
+            val targetW = (w * scale).toInt().coerceAtLeast(1)
+            val targetH = (h * scale).toInt().coerceAtLeast(1)
+            return PortraitSpec(cropHeight = h, targetWidth = targetW, targetHeight = targetH)
         }
     }
 }
