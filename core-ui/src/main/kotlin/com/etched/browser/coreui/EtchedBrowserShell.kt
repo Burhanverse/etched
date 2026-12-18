@@ -2018,13 +2018,15 @@ private fun BoxScope.ShellChromeAndFindLayer(
         modifier = Modifier
             .fillMaxWidth()
             .align(Alignment.BottomCenter),
+        // Fade only here: the bar's slide is a fixed-distance internal
+        // animation (size-independent, cancel-safe rest state).
         enter = if (animationsEnabled) {
-            slideInVertically(tween(180)) { it } + fadeIn(tween(180))
+            fadeIn(tween(180))
         } else {
             androidx.compose.animation.EnterTransition.None
         },
         exit = if (animationsEnabled) {
-            slideOutVertically(tween(160)) { it } + fadeOut(tween(160))
+            fadeOut(tween(160))
         } else {
             androidx.compose.animation.ExitTransition.None
         },

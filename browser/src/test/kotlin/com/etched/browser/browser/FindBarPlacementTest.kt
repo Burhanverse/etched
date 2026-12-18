@@ -60,6 +60,38 @@ class FindBarPlacementTest {
     }
 
     @Test
+    fun interruptedImeSequencesAlwaysLandOnRestOffsets() {
+        // Hide -> show -> hide -> show with intermediate animation values:
+        // every sampled frame must be a pure function of the current ime
+        // (no memory of previous frames), ending exactly at the targets.
+        val sequence = listOf(800, 400, 0, 200, 800, 0)
+        for (ime in sequence) {
+            assertEquals(
+                "floating ime=$ime",
+                maxOf(ime, nav) + margin,
+                rowOffset(ime, docked = false),
+            )
+            assertEquals(
+                "docked ime=$ime",
+                maxOf(ime, margin + nav),
+                rowOffset(ime, docked = true),
+            )
+        }
+        // Rest states after the sequence: closed keyboard parity, open flush.
+        assertEquals(margin + nav, rowOffset(ime = 0, docked = false))
+        assertEquals(margin + nav, rowOffset(ime = 0, docked = true))
+        assertEquals(800, rowOffset(ime = 800, docked = true))
+        assertEquals(800 + margin, rowOffset(ime = 800, docked = false))
+    }
+
+    @Test
+    fun dockedInsidePadShootsToZeroExactlyWhenKeyboardCoversMargin() {
+        assertEquals(margin + nav, FindBarPlacement.insideGlassBottomPadPx(0, nav, true, margin, pad))
+        assertEquals(0, FindBarPlacement.insideGlassBottomPadPx(margin + nav, nav, true, margin, pad))
+        assertEquals(0, FindBarPlacement.insideGlassBottomPadPx(800, nav, true, margin, pad))
+    }
+
+    @Test
     fun threeButtonNavLargerInsetStillParity() {
         val nav3 = 144
         val floating = FindBarPlacement.rowBottomOffsetPx(0, nav3, false, margin, pad)

@@ -25,6 +25,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,8 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,7 +56,9 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.etchedSoftShadow
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 
 /**
  * Compact glass find bar docked directly above the keyboard (or the
@@ -91,35 +98,80 @@ fun FindInPageBar(
     val scheme = MaterialTheme.colorScheme
     val canNavigate = FindBarController.canNavigate(total)
     val noMatches = FindBarController.isNoMatches(query, total)
-    // Bottom anchoring (single inset owner): offset follows the IME inset
-    // animation frame by frame; keyboard closed = pill/dock position.
+    // Bottom anchoring (single inset owner): position is a pure function
+    // of the CURRENT root window insets, read live from the root view —
+    // never from composition-cached values (which lag the IME animation
+    // and left the bar mid-screen until the next recomposition). The
+    // layout-time safeguard below re-derives it on every layout pass and
+    // snaps any drift within a frame; requestApplyInsets on show/focus
+    // guarantees the first frame already has final insets.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val imeBottomPx = androidx.compose.foundation.layout.WindowInsets.ime
-        .getBottom(density)
-    val navBottomPx = androidx.compose.foundation.layout.WindowInsets.navigationBars
-        .getBottom(density)
+    val rootView = androidx.compose.ui.platform.LocalView.current
     val marginPx = with(density) { DockedBarGeometry.BOTTOM_MARGIN_DP.dp.roundToPx() }
     val glassPadPx = with(density) {
         com.etched.browser.browser.FindBarPlacement.GLASS_VERTICAL_PAD_DP.dp.roundToPx()
     }
-    val bottomOffsetPx = com.etched.browser.browser.FindBarPlacement.bottomOffsetPx(
-        imeBottomPx = imeBottomPx,
-        navigationBottomPx = navBottomPx,
-        docked = docked,
-        floatingMarginPx = marginPx,
-        glassPadPx = glassPadPx,
-    )
-    val insideGlassBottomPadPx = com.etched.browser.browser.FindBarPlacement.insideGlassBottomPadPx(
-        imeBottomPx = imeBottomPx,
-        navigationBottomPx = navBottomPx,
-        docked = docked,
-        floatingMarginPx = marginPx,
-        glassPadPx = glassPadPx,
-    )
+    fun liveOffsetsPx(): Pair<Int, Int> {
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
+        val imePx = insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        val navPx = insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        return com.etched.browser.browser.FindBarPlacement.bottomOffsetPx(
+            imeBottomPx = imePx,
+            navigationBottomPx = navPx,
+            docked = docked,
+            floatingMarginPx = marginPx,
+            glassPadPx = glassPadPx,
+        ) to com.etched.browser.browser.FindBarPlacement.insideGlassBottomPadPx(
+            imeBottomPx = imePx,
+            navigationBottomPx = navPx,
+            docked = docked,
+            floatingMarginPx = marginPx,
+            glassPadPx = glassPadPx,
+        )
+    }
+    var bottomPadPxState by remember { mutableIntStateOf(liveOffsetsPx().first) }
+    var insidePadPxState by remember { mutableIntStateOf(liveOffsetsPx().second) }
+    LaunchedEffect(Unit) {
+        androidx.core.view.ViewCompat.requestApplyInsets(rootView)
+    }
+    // Cancel-safe enter: fixed-distance slide + fade from remembered
+    // animatables (no size-captured offsets); rest state alpha 1 / ty 0.
+    val animationsEnabled = rememberAnimationsEnabled()
+    val enterSlidePx = remember {
+        androidx.compose.animation.core.Animatable(
+            if (animationsEnabled) with(density) { 48.dp.toPx() } else 0f,
+        )
+    }
+    val enterFade = remember {
+        androidx.compose.animation.core.Animatable(if (animationsEnabled) 0f else 1f)
+    }
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            launch { enterFade.animateTo(1f, androidx.compose.animation.core.tween(180)) }
+            enterSlidePx.animateTo(0f, androidx.compose.animation.core.tween(180))
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = with(density) { bottomOffsetPx.toDp() }),
+            .graphicsLayer {
+                translationY = enterSlidePx.value
+                alpha = enterFade.value
+            }
+            .onGloballyPositioned {
+                val (expectedOffset, expectedInside) = liveOffsetsPx()
+                if (expectedOffset != bottomPadPxState || expectedInside != insidePadPxState) {
+                    if (com.etched.browser.coreui.BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "etched.findbar",
+                            "snap offset=$expectedOffset inside=$expectedInside docked=$docked",
+                        )
+                    }
+                    bottomPadPxState = expectedOffset
+                    insidePadPxState = expectedInside
+                }
+            }
+            .padding(bottom = with(density) { bottomPadPxState.toDp() }),
     ) {
         Box(
             modifier = Modifier
@@ -157,7 +209,7 @@ fun FindInPageBar(
                             start = 8.dp,
                             end = 8.dp,
                             top = 8.dp,
-                            bottom = with(density) { insideGlassBottomPadPx.toDp() },
+                            bottom = with(density) { insidePadPxState.toDp() },
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -186,6 +238,11 @@ fun FindInPageBar(
                                 .fillMaxSize()
                                 .padding(start = 16.dp, end = if (query.isNotEmpty()) 48.dp else 16.dp)
                                 .focusRequester(focusRequester)
+                                .onFocusChanged { focus ->
+                                    if (focus.isFocused) {
+                                        androidx.core.view.ViewCompat.requestApplyInsets(rootView)
+                                    }
+                                }
                                 .semantics { contentDescription = "Find on page" },
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
