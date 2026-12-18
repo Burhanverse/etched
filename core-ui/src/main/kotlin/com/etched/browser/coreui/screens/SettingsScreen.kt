@@ -877,7 +877,7 @@ private fun AppearancePage(
             EtchedSegmented(
                 options = TabLayoutMode.entries.map { it to it.shortLabel },
                 selected = settings.tabLayout,
-                onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode) } },
+                onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode, tabLayoutExplicit = true) } },
             )
         }
 

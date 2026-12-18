@@ -23,7 +23,10 @@ enum class TabLayoutMode(val label: String, val shortLabel: String) {
     COVER_FLOW("Cover Flow", "Cover"),
     GRID("Grid", "Grid"),
     LIST("List", "List"),
-    STACK("Stack", "Stack"),
+    STACK("Stack", "Stack");
+
+    /** Next style in the overview switcher cycle (Cover → Grid → List → Stack). */
+    fun next(): TabLayoutMode = entries[(ordinal + 1) % entries.size]
 }
 
 enum class ToolbarPosition {
@@ -61,7 +64,9 @@ data class BrowserSettings(
     /** Off (default): back at the last tab/homepage backgrounds the task. On: second back press exits. */
     val exitOnBackAtHomepage: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val tabLayout: TabLayoutMode = TabLayoutMode.STACK,
+    val tabLayout: TabLayoutMode = TabLayoutMode.COVER_FLOW,
+    /** True once the user explicitly picks a tab layout (migration guard). */
+    val tabLayoutExplicit: Boolean = false,
     val trackingProtection: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD,
     val cookieBlockingPolicy: CookieBlockingPolicy = CookieBlockingPolicy.ISOLATE_CROSS_SITE,
     val dohMode: DohMode = DohMode.OFF,
@@ -153,6 +158,25 @@ class BrowserSettingsStore internal constructor(
     init {
         migrateDefaultsV04Once()
         migrateUserAgentPolicyOnce()
+        migrateTabLayoutDefaultOnce()
+    }
+
+    /**
+     * One-time migration to the Cover default: users who never explicitly
+     * chose a style (no explicit flag; stored value is the old STACK
+     * default, which older builds rewrote on every settings update) move
+     * to Cover Flow. Explicit choosers keep their style. Note: a user who
+     * explicitly chose Stack before this flag existed is indistinguishable
+     * from a never-changed user and also migrates — accepted tradeoff,
+     * they can switch back in one tap.
+     */
+    private fun migrateTabLayoutDefaultOnce() {
+        if (prefs.getBoolean(KEY_TAB_LAYOUT_COVER_MIGRATED, false)) return
+        val current = _state.value
+        if (!current.tabLayoutExplicit && current.tabLayout == TabLayoutMode.STACK) {
+            update { it.copy(tabLayout = TabLayoutMode.COVER_FLOW) }
+        }
+        prefs.edit().putBoolean(KEY_TAB_LAYOUT_COVER_MIGRATED, true).apply()
     }
 
     /**
@@ -196,6 +220,7 @@ class BrowserSettingsStore internal constructor(
     private companion object {
         const val KEY_DEFAULTS_MIGRATED_V4 = "defaults_migrated_v4"
         const val KEY_UA_POLICY_MIGRATED_V1 = "ua_policy_migrated_v1"
+        const val KEY_TAB_LAYOUT_COVER_MIGRATED = "tab_layout_cover_migrated_v1"
     }
 
     private fun readInitial(): BrowserSettings = BrowserSettings(
@@ -210,8 +235,9 @@ class BrowserSettingsStore internal constructor(
             ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM),
         tabLayout = runCatching {
-            TabLayoutMode.valueOf(prefs.getString("tab_layout", TabLayoutMode.STACK.name) ?: TabLayoutMode.STACK.name)
-        }.getOrDefault(TabLayoutMode.STACK),
+            TabLayoutMode.valueOf(prefs.getString("tab_layout", TabLayoutMode.COVER_FLOW.name) ?: TabLayoutMode.COVER_FLOW.name)
+        }.getOrDefault(TabLayoutMode.COVER_FLOW),
+        tabLayoutExplicit = prefs.getBoolean("tab_layout_explicit", false),
         trackingProtection = runCatching {
             TrackingProtectionLevel.valueOf(
                 prefs.getString("tracking_protection", TrackingProtectionLevel.STANDARD.name)
@@ -322,6 +348,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("exit_on_back_at_homepage", next.exitOnBackAtHomepage)
             .putString("theme_mode", next.themeMode.name)
             .putString("tab_layout", next.tabLayout.name)
+            .putBoolean("tab_layout_explicit", next.tabLayoutExplicit)
             .putString("tracking_protection", next.trackingProtection.name)
             .putString("cookie_policy", next.cookieBlockingPolicy.name)
             .putString("doh_mode", next.dohMode.name)

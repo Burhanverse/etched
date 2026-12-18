@@ -5,7 +5,14 @@ package com.etched.browser.coreui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -63,6 +70,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -128,20 +143,37 @@ fun TabSwitcherScreen(
     val hazeState = rememberHazeState()
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    val searchKeyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searchQuery) {
+        kotlinx.coroutines.delay(100L)
+        debouncedQuery = searchQuery
+    }
+    fun collapseSearch() {
+        searchExpanded = false
+        searchQuery = ""
+        debouncedQuery = ""
+        searchKeyboard?.hide()
+    }
     var showOverflow by remember { mutableStateOf(false) }
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-        enabled = showRecentlyClosed || showArchive,
+        enabled = showRecentlyClosed || showArchive || searchExpanded,
     ) {
-        showRecentlyClosed = false
-        showArchive = false
+        if (searchExpanded) {
+            collapseSearch()
+        } else {
+            showRecentlyClosed = false
+            showArchive = false
+        }
     }
 
-    val filtered = remember(tabs, privateFilter, searchQuery) {
-        val q = searchQuery.trim()
+    val filtered = remember(tabs, privateFilter, debouncedQuery) {
+        val q = debouncedQuery.trim()
         tabs.filter { t ->
             t.isPrivate == privateFilter &&
                 (q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true))
@@ -190,6 +222,39 @@ fun TabSwitcherScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
+                    // Single style switcher: shows the CURRENT style icon,
+                    // tap cycles Cover -> Grid -> List -> Stack.
+                    Box(
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = "${layoutMode.label} layout"
+                        },
+                    ) {
+                        val styleHaptic = LocalHapticFeedback.current
+                        val styleAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+                        AnimatedContent(
+                            targetState = layoutMode,
+                            transitionSpec = {
+                                (fadeIn(tween(if (styleAnimations) 150 else 0)) +
+                                    scaleIn(tween(if (styleAnimations) 150 else 0), initialScale = 0.8f)) togetherWith
+                                    (fadeOut(tween(if (styleAnimations) 150 else 0)) +
+                                        scaleOut(tween(if (styleAnimations) 150 else 0), targetScale = 0.8f))
+                            },
+                            label = "tabStyleIcon",
+                        ) { mode ->
+                            GlassIconButton(
+                                icon = tabLayoutIcon(mode),
+                                contentDescription = "Tab layout: ${layoutMode.label}. Tap to switch to ${layoutMode.next().label}",
+                                hazeState = hazeState,
+                                glassEnabled = glassEnabled,
+                                onClick = {
+                                    styleHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onChangeLayoutMode(layoutMode.next())
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     GlassIconButton(
                         icon = SolarIcons.MENU,
                         contentDescription = "More",
@@ -205,46 +270,6 @@ fun TabSwitcherScreen(
                         glassEnabled = glassEnabled,
                         onClick = onCloseSwitcher,
                     )
-                }
-
-                // Compact layout mode switcher: Cover Flow / Grid / List / Stack
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TabLayoutMode.entries.forEach { mode ->
-                        val active = mode == layoutMode
-                        GlassSurface(
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            glassIntensity = glassIntensity,
-                            shape = CircleShape,
-                            blurRadius = 32.dp,
-                            tintOverride = if (active) scheme.primaryContainer.copy(alpha = 0.86f) else null,
-                            innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = mode.label) {
-                                onChangeLayoutMode(mode)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = mode.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
                 }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -322,7 +347,13 @@ fun TabSwitcherScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                if (privateFilter) "No Private Tabs" else "No Open Tabs",
+                                if (searchExpanded && debouncedQuery.isNotBlank()) {
+                                    "No tabs found"
+                                } else if (privateFilter) {
+                                    "No Private Tabs"
+                                } else {
+                                    "No Open Tabs"
+                                },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                             if (privateFilter) {
@@ -511,96 +542,79 @@ fun TabSwitcherScreen(
                         }
                     }
                 }
+                    // Tap-outside collapse while the query is empty (first
+                    // tap defocuses/collapses instead of selecting a tab).
+                    if (searchExpanded && debouncedQuery.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember {
+                                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                                    },
+                                    indication = null,
+                                ) { collapseSearch() },
+                        )
+                    }
             }
 
-            // Bottom Dock: 64dp tall, 32dp radius glass pill [Private Toggle] [Search Tabs] [+]
-            val dockShape = RoundedCornerShape(32.dp)
-            GlassSurface(
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                glassIntensity = glassIntensity,
-                shape = dockShape,
-                blurRadius = 38.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .height(64.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .then(
-                                if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
-                                else Modifier,
-                            )
-                            .etchedClickable(CircleShape, onClickLabel = "Toggle Private Tabs") {
-                                privateFilter = !privateFilter
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                    SolarIcon(
-                        SolarIcons.PRIVATE,
-                        "Toggle Private Tabs",
-                        tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.56f))
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SolarIcon(
-                        SolarIcons.SEARCH,
-                        null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = scheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(scheme.primary),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (searchQuery.isEmpty()) {
-                                Text("Search Tabs", color = scheme.onSurfaceVariant)
-                            }
-                            inner()
-                        },
-                    )
-                }
-
+            // Bottom controls: compact glass cluster (idle) that expands
+            // in place into the search row (searching). Same 48dp glass
+            // circles as the pill; the Column's imePadding keeps the row
+            // flush above the keyboard with no window pan.
+            if (searchExpanded) {
+                TabSearchFieldRow(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onClose = { collapseSearch() },
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    glassIntensity = glassIntensity,
+                )
+            } else {
                 Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(CircleShape, onClickLabel = "New Tab") {
-                            onNewTab(privateFilter)
-                        },
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                        SolarIcon(
-                            SolarIcons.ADD,
-                            "New Tab",
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
+                                    else Modifier,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GlassIconButton(
+                                icon = SolarIcons.PRIVATE,
+                                contentDescription = "Toggle Private Tabs",
+                                hazeState = hazeState,
+                                glassEnabled = glassEnabled,
+                                tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                onClick = { privateFilter = !privateFilter },
+                            )
+                        }
+                        GlassIconButton(
+                            icon = SolarIcons.SEARCH,
+                            contentDescription = "Search Tabs",
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
                             tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                            onClick = { searchExpanded = true },
+                        )
+                        GlassIconButton(
+                            icon = SolarIcons.ADD,
+                            contentDescription = "New Tab",
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            tint = scheme.onSurfaceVariant,
+                            onClick = { onNewTab(privateFilter) },
                         )
                     }
                 }
@@ -1156,6 +1170,117 @@ private fun TabListRow(
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+    }
+}
+
+/** Solar icon for each tab layout (switcher shows the CURRENT style). */
+private fun tabLayoutIcon(mode: TabLayoutMode): SolarIcons = when (mode) {
+    TabLayoutMode.COVER_FLOW -> SolarIcons.LAYOUT_COVER
+    TabLayoutMode.GRID -> SolarIcons.LAYOUT_GRID
+    TabLayoutMode.LIST -> SolarIcons.LAYOUT_LIST
+    TabLayoutMode.STACK -> SolarIcons.LAYOUT_STACK
+}
+
+/**
+ * Expanded tab-search row: full-width glass bar with [close] [field]
+ * (search icon + clear X). Focused on expand; sits flush above the
+ * keyboard via the parent Column's imePadding (no window pan).
+ */
+@Composable
+private fun TabSearchFieldRow(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    glassEnabled: Boolean,
+    glassIntensity: Float,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+    GlassSurface(
+        hazeState = hazeState,
+        glassEnabled = glassEnabled,
+        glassIntensity = glassIntensity,
+        shape = RoundedCornerShape(28.dp),
+        blurRadius = 38.dp,
+        elevated = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassIconButton(
+                icon = SolarIcons.OUTLINE_CLOSE,
+                contentDescription = "Close search",
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                tint = scheme.onSurfaceVariant,
+                onClick = onClose,
+            )
+            Spacer(Modifier.width(4.dp))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.56f))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SolarIcon(
+                    icon = SolarIcons.SEARCH,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text("Search tabs", color = scheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            inner()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .etchedClickable(CircleShape, onClickLabel = "Clear search") {
+                                onQueryChange("")
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Clear search",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }

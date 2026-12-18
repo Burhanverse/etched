@@ -84,7 +84,8 @@ class BrowserSettingsStoreTest {
             glassIntensity = 0.68f,
             exitOnBackAtHomepage = true,
             themeMode = ThemeMode.DARK,
-            tabLayout = TabLayoutMode.COVER_FLOW,
+            tabLayout = TabLayoutMode.GRID,
+            tabLayoutExplicit = true,
             trackingProtection = TrackingProtectionLevel.STRICT,
             cookieBlockingPolicy = CookieBlockingPolicy.BLOCK_ALL,
             dohMode = DohMode.STRICT,
@@ -157,6 +158,36 @@ class BrowserSettingsStoreTest {
 
         val reloaded = BrowserSettingsStore(prefs)
         assertEquals(nonDefaults, reloaded.state.value)
+    }
+
+    @Test
+    fun tabLayoutDefaultsToCoverAndMigratesImplicitStackOnly() {
+        // Fresh install: Cover.
+        val fresh = BrowserSettingsStore(FakeSharedPreferences())
+        assertEquals(TabLayoutMode.COVER_FLOW, fresh.state.value.tabLayout)
+
+        // Legacy implicit STACK (rewritten by old updates, no explicit flag): migrate.
+        val legacyPrefs = FakeSharedPreferences()
+        legacyPrefs.edit().putString("tab_layout", TabLayoutMode.STACK.name).apply()
+        val legacy = BrowserSettingsStore(legacyPrefs)
+        assertEquals(TabLayoutMode.COVER_FLOW, legacy.state.value.tabLayout)
+
+        // Explicit STACK choice is preserved.
+        val explicitPrefs = FakeSharedPreferences()
+        explicitPrefs.edit()
+            .putString("tab_layout", TabLayoutMode.STACK.name)
+            .putBoolean("tab_layout_explicit", true)
+            .apply()
+        val explicit = BrowserSettingsStore(explicitPrefs)
+        assertEquals(TabLayoutMode.STACK, explicit.state.value.tabLayout)
+    }
+
+    @Test
+    fun tabLayoutCycleOrderIsCoverGridListStack() {
+        assertEquals(TabLayoutMode.GRID, TabLayoutMode.COVER_FLOW.next())
+        assertEquals(TabLayoutMode.LIST, TabLayoutMode.GRID.next())
+        assertEquals(TabLayoutMode.STACK, TabLayoutMode.LIST.next())
+        assertEquals(TabLayoutMode.COVER_FLOW, TabLayoutMode.STACK.next())
     }
 
     @Test

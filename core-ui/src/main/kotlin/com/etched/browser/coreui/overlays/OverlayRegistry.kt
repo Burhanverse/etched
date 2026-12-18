@@ -34,5 +34,7 @@ object OverlayRegistry {
         RegisteredOverlay("omnibox_overlay", "OmniboxOverlay", "FullscreenOverlay", "Omnibox", "screens/OmniboxOverlay.kt"),
         RegisteredOverlay("etched_docked_bar", "FloatingPillBar(dockedFraction=1, rectangle)", "BottomBar", "Shell", "components/FloatingPillBar.kt"),
         RegisteredOverlay("find_bar", "FindInPageBar", "BottomBar", "Shell", "components/FindInPageBar.kt"),
+        RegisteredOverlay("tab_search_cluster", "TabSwitcherSearchCluster", "BottomBar", "Tabs", "screens/TabSwitcherScreen.kt"),
+        RegisteredOverlay("tab_style_switcher", "TabStyleSwitcherButton", "HeaderControl", "Tabs", "screens/TabSwitcherScreen.kt"),
     )
 }
