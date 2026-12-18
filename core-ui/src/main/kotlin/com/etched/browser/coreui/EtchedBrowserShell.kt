@@ -78,6 +78,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +103,7 @@ import com.etched.browser.coreui.components.PullRefreshUiState
 import com.etched.browser.coreui.components.PullToRefreshStateMachine
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.components.EtchedHeaderBar
+import com.etched.browser.coreui.components.FindInPageBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.MediaMiniPlayer
 import com.etched.browser.coreui.components.PipVideoViewportHost
@@ -283,6 +285,9 @@ fun EtchedBrowserShell(
     onDownloadsPageOpened: () -> Unit = {},
     onFindInPage: (String, Boolean) -> Unit,
     onClearFind: () -> Unit,
+    /** Hardware-keyboard Ctrl+F trigger (nonce increments per request). */
+    openFindNonce: Int = 0,
+    onClearFindForTab: (String) -> Unit = {},
     onToggleDesktop: (Boolean) -> Unit,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
@@ -465,6 +470,69 @@ fun EtchedBrowserShell(
         }
     }
 
+    // Find-in-page bar state: one in-memory controller per tab (query and
+    // open state never persist; private tabs store nothing). Opening the
+    // bar replaces the pill/dock; closing clears engine highlights.
+    val findControllers = remember { mutableMapOf<String, com.etched.browser.browser.FindBarController>() }
+    fun findControllerFor(tabId: String): com.etched.browser.browser.FindBarController =
+        findControllers.getOrPut(tabId) { com.etched.browser.browser.FindBarController() }
+    var findUi by remember { mutableStateOf(com.etched.browser.browser.FindBarUiState()) }
+    var findBarHeightPx by remember { mutableIntStateOf(0) }
+    val findOpen = findUi.isOpen
+    val findKeyboardController = LocalSoftwareKeyboardController.current
+    fun openFind(prefill: String = "") {
+        val controller = findControllerFor(selectedTabId.orEmpty())
+        controller.open(prefill)
+        findUi = controller.uiState
+    }
+    fun closeFind(clearHighlights: Boolean = true) {
+        val controller = findControllerFor(selectedTabId.orEmpty())
+        controller.close()
+        findUi = controller.uiState
+        if (clearHighlights) onClearFind()
+        findKeyboardController?.hide()
+    }
+    val findEnabled = !isStartPage && !hideChrome &&
+        !com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
+    LaunchedEffect(openFindNonce) {
+        if (openFindNonce > 0 && findEnabled) openFind()
+    }
+    var prevFindTabId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedTabId) {
+        val prevTab = prevFindTabId
+        if (prevTab != null && prevTab != selectedTabId) {
+            findControllers[prevTab]?.close()
+            onClearFindForTab(prevTab)
+        }
+        prevFindTabId = selectedTabId
+        findUi = findControllerFor(selectedTabId.orEmpty()).close()
+    }
+    LaunchedEffect(overlay) {
+        if (overlay != EtchedOverlay.NONE && findUi.isOpen) closeFind()
+    }
+    var prevFindGenKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedTabId, currentState.url) {
+        val genKey = selectedTabId.orEmpty() + "|" + currentState.url.substringBefore('#')
+        val prev = prevFindGenKey
+        prevFindGenKey = genKey
+        if (prev != null && prev != genKey && findUi.isOpen) closeFind()
+    }
+    LaunchedEffect(findUi.query, findUi.isOpen) {
+        if (!findUi.isOpen) return@LaunchedEffect
+        kotlinx.coroutines.delay(com.etched.browser.browser.FindBarController.SEARCH_DEBOUNCE_MS)
+        val queryNow = findUi.query
+        if (queryNow.isBlank()) {
+            onClearFind()
+        } else {
+            onFindInPage(queryNow, true)
+        }
+    }
+    LaunchedEffect(currentState.findWrapped) {
+        if (currentState.findWrapped && findOpen) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     // Adaptive bottom bar decision (Auto): DOM geometry reports feed a pure
     // precision-first decider keyed by (tab, navigation generation), but
     // ONLY at idle (scroll settled ≥300ms, no hide/show or morph in flight,
@@ -498,6 +566,7 @@ fun EtchedBrowserShell(
     LaunchedEffect(bottomBarReport, activeScrollY, bottomGenerationKey, settings.bottomBarStyle) {
         val report = bottomBarReport ?: return@LaunchedEffect
         if (settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.AUTO) return@LaunchedEffect
+        if (findOpen) return@LaunchedEffect
         kotlinx.coroutines.delay(300L)
         val decision = bottomConflictDecider.onReport(
             report,
@@ -549,7 +618,7 @@ fun EtchedBrowserShell(
         chromeHidden = hideChrome,
     )
     var bottomAppliedTarget by remember(bottomGenerationKey) { mutableStateOf(false) }
-    val bottomMorphBusy = pillHideBlocked || pillDragging
+    val bottomMorphBusy = pillHideBlocked || pillDragging || findOpen
     LaunchedEffect(bottomDockTarget, bottomMorphBusy) {
         // Apply only when idle; a queued switch naturally drops if the
         // decision reverts before the UI goes idle.
@@ -586,6 +655,7 @@ fun EtchedBrowserShell(
     // vertical-overscroll detail before it confirms a pull (see
     // PullTouchPolicy), so pages with their own pull handling win.
     val pullGate = settings.pullToRefreshEnabled &&
+        !findOpen &&
         !isStartPage &&
         overlay == EtchedOverlay.NONE &&
         !hideChrome &&
@@ -834,6 +904,10 @@ fun EtchedBrowserShell(
             enabled = overlay == EtchedOverlay.OMNIBOX,
         ) { overlay = EtchedOverlay.NONE }
         com.etched.browser.coreui.theme.RegisterBackHandler(
+            com.etched.browser.browser.BackPriority.FIND_SELECTION,
+            enabled = findOpen,
+        ) { closeFind() }
+        com.etched.browser.coreui.theme.RegisterBackHandler(
             com.etched.browser.browser.BackPriority.POPUP,
             enabled = activeWebPrompt != null,
         ) { activeWebPrompt?.let { onCompleteWebPrompt(it.id, WebPromptOutcome.Dismissed) } }
@@ -918,7 +992,7 @@ fun EtchedBrowserShell(
             }
         }
 
-        val hasBlockingOverlay = overlay != EtchedOverlay.NONE ||
+        val hasBlockingOverlay = findOpen || overlay != EtchedOverlay.NONE ||
             showCastSheet ||
             activeLinkPeek != null ||
             activePopupTitle != null ||
@@ -1101,7 +1175,7 @@ fun EtchedBrowserShell(
                     imeBottomPx = imeBottomPx,
                 )
             }
-            val pillRegionPx = if (!isTopToolbar && !isStartPage && !isInPipMode) {
+            val pillRegionPx = if (findOpen) findBarHeightPx else if (!isTopToolbar && !isStartPage && !isInPipMode) {
                 if (pillHeightPx > 0) {
                     // FloatingPillBar's outer Row already includes navigationBarsPadding() and vertical padding.
                     SafeAreaRules.pillRegionPx(
@@ -1572,7 +1646,7 @@ fun EtchedBrowserShell(
             }
 
             // Floating Glass Pill (Bottom or Top per settings.toolbarPosition)
-            if (!hideChrome && overlay == EtchedOverlay.NONE) {
+            if (!hideChrome && overlay == EtchedOverlay.NONE && !findOpen) {
                 val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
                 val slideBasePx = (pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
                     bottomInsetPx +
@@ -1681,7 +1755,55 @@ fun EtchedBrowserShell(
                 }
             }
 
+            // Find bar replaces the pill/dock while active; it sits above
+            // the keyboard (imePadding) and its measured height drives the
+            // viewport reservation above (same dynamic-toolbar mechanism).
+            // Slide+fade in sync with the IME inset (transform/alpha only);
+            // reduce-motion switches instantly via the same visibility.
+            AnimatedVisibility(
+                visible = findOpen && !hideChrome && overlay == EtchedOverlay.NONE,
+                enter = if (animationsEnabled) {
+                    androidx.compose.animation.slideInVertically(tween(180)) { it } +
+                        fadeIn(tween(180))
+                } else {
+                    androidx.compose.animation.EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    androidx.compose.animation.slideOutVertically(tween(160)) { it } +
+                        fadeOut(tween(160))
+                } else {
+                    androidx.compose.animation.ExitTransition.None
+                },
+            ) {
+                FindInPageBar(
+                    query = findUi.query,
+                    current = currentState.findCurrent,
+                    total = currentState.findTotal,
+                    wrapped = currentState.findWrapped,
+                    docked = bottomDockFraction > 0.5f,
+                    hazeState = if (isStartPage) pillHaze else null,
+                    hasHazeSource = isStartPage,
+                    backdropSnapshot = if (isStartPage) null else pillBackdropSnapshot,
+                    backdropState = pillBackdropState,
+                    isCroppedBackdrop = true,
+                    glassEnabled = settings.glassEnabled,
+                    glassIntensity = settings.glassIntensity,
+                    onQueryChange = { changed ->
+                        val controller = findControllerFor(selectedTabId.orEmpty())
+                        if (controller.onQueryChange(changed)) {
+                            findUi = controller.uiState
+                        }
+                    },
+                    onNext = { onFindInPage(findUi.query, true) },
+                    onPrev = { onFindInPage(findUi.query, false) },
+                    onClose = { closeFind() },
+                    onHeightChanged = { findBarHeightPx = it },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
             if (!hideChrome && settings.showDebugOverlay && overlay == EtchedOverlay.NONE) {
+                // (find bar AnimatedVisibility closes above)
                 val rt = Runtime.getRuntime()
                 val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
                 Surface(
@@ -1918,8 +2040,11 @@ fun EtchedBrowserShell(
                         overlay = EtchedOverlay.SETTINGS
                     },
                     onTriggerExtensionAction = onTriggerExtensionAction,
-                    onFindInPage = onFindInPage,
-                    onClearFind = onClearFind,
+                    onOpenFindBar = {
+                        overlay = EtchedOverlay.NONE
+                        openFind()
+                    },
+                    findEnabled = findEnabled,
                     onToggleDesktop = onToggleDesktop,
                     onReopenClosed = { onReopenClosed(null) },
                     onOpenSitePanel = { overlay = EtchedOverlay.SITE_PANEL },

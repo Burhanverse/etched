@@ -301,6 +301,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
+    private var openFindNonce by mutableIntStateOf(0)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.isCtrlPressed &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_F
+        ) {
+            openFindNonce++
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     private var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
     private var overlayBackdropArgb by mutableStateOf<Int?>(null)
@@ -1321,6 +1335,8 @@ class MainActivity : ComponentActivity() {
                 onDownloadsPageOpened = { ensureDownloadManager() },
                 onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
                 onClearFind = { tabManager.currentSession()?.clearFind() },
+                openFindNonce = openFindNonce,
+                onClearFindForTab = { tabManager.clearFindFor(it) },
                 onToggleDesktop = { enabled ->
                     tabManager.selectedTabId.value?.let { tabManager.setTabDesktopMode(it, enabled) }
                 },

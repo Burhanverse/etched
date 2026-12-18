@@ -197,6 +197,11 @@ class TabManager(
 
     fun currentSession(): EngineTabSession? = _selectedTabId.value?.let { liveSessions[it] }
 
+    /** Clears find highlights on a specific (possibly background) tab. */
+    fun clearFindFor(tabId: String) {
+        liveSessions[tabId]?.clearFind()
+    }
+
     fun currentState(): TabRuntimeState? = _selectedTabId.value?.let { _runtimeStates.value[it] }
 
     /**

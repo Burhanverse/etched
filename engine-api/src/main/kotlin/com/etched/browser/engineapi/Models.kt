@@ -43,6 +43,8 @@ data class TabRuntimeState(
     val isMediaPlaying: Boolean = false,
     val findCurrent: Int = 0,
     val findTotal: Int = 0,
+    /** True when the last finder step wrapped around the document end. */
+    val findWrapped: Boolean = false,
     val errorMessage: String? = null,
     /** True while DOM/media fullscreen is active (the only truly edge-to-edge state). */
     val isFullscreen: Boolean = false,

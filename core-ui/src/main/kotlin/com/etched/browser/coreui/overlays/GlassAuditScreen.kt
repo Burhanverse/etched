@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.FindInPageBar
 import com.etched.browser.coreui.components.FloatingPillBar
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedRow
@@ -229,6 +230,29 @@ fun GlassAuditScreen(
                             onSwipeTab = {},
                         )
                         Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Find bar (replaces the pill while searching)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FindInPageBar(
+                            query = "port",
+                            current = 2,
+                            total = 5,
+                            wrapped = false,
+                            docked = true,
+                            hazeState = null,
+                            hasHazeSource = false,
+                            backdropSnapshot = null,
+                            backdropState = com.etched.browser.coreui.theme.GlassBlurState.NONE,
+                            isCroppedBackdrop = true,
+                            glassEnabled = settings.glassEnabled,
+                            glassIntensity = settings.glassIntensity,
+                            onQueryChange = {},
+                            onNext = {},
+                            onPrev = {},
+                            onClose = {},
+                        )
                     }
                 }
             },
