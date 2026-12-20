@@ -2458,7 +2458,12 @@ private fun ShellMenuOverlay(
         isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(tabState.shortcuts, currentState.url),
         onToggleShortcut = { navCallbacks.onToggleShortcutForCurrent(currentState.title, currentState.url) },
         onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
-        onOpenExtensionOptions = { id -> securityCallbacks.onOpenExtensionOptions(id) },
+        onOpenExtensionOptions = { id ->
+            if (securityCallbacks.onOpenExtensionOptions(id)) {
+                ui.settingsPageOverride = SettingsDestination.MAIN
+                ui.overlay = EtchedOverlay.NONE
+            }
+        },
         onRemoveExtension = securityCallbacks.onRemoveExtension,
         onDeleteBookmark = navCallbacks.onDeleteBookmark,
         onRenameBookmark = navCallbacks.onRenameBookmark,
@@ -2544,7 +2549,12 @@ private fun ShellSettingsOverlay(
         onRefreshExtensions = securityCallbacks.onRefreshExtensions,
         onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
         onSetExtensionPrivate = securityCallbacks.onSetExtensionPrivate,
-        onOpenExtensionOptions = { id -> securityCallbacks.onOpenExtensionOptions(id) },
+        onOpenExtensionOptions = { id ->
+            if (securityCallbacks.onOpenExtensionOptions(id)) {
+                ui.settingsPageOverride = SettingsDestination.MAIN
+                ui.overlay = EtchedOverlay.NONE
+            }
+        },
         onInstallUBlock = securityCallbacks.onInstallUBlock,
         onSetSitePermission = securityCallbacks.onSetSitePermission,
         onClearData = navCallbacks.onClearData,

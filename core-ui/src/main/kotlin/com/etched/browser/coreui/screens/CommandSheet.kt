@@ -692,11 +692,22 @@ fun CommandSheet(
                                                         shape = RoundedCornerShape(16.dp),
                                                         onClickLabel = ext.name,
                                                         onClick = {
-                                                            onDismiss()
-                                                            if (ext.hasAction) {
-                                                                onTriggerExtensionAction(ext.id)
-                                                            } else {
-                                                                onOpenExtensionOptions(ext.id)
+                                                            when {
+                                                                notAllowedPrivate || !ext.enabled -> {
+                                                                    onOpenExtensionOptions(ext.id)
+                                                                }
+                                                                ext.hasAction -> {
+                                                                    onDismiss()
+                                                                    onTriggerExtensionAction(ext.id)
+                                                                }
+                                                                !ext.optionsPageUrl.isNullOrBlank() -> {
+                                                                    onDismiss()
+                                                                    onOpenExtensionOptions(ext.id)
+                                                                }
+                                                                else -> {
+                                                                    onDismiss()
+                                                                    onOpenExtensions()
+                                                                }
                                                             }
                                                         },
                                                     )
@@ -789,18 +800,25 @@ fun CommandSheet(
                                 }
                                 val menuExt = userExts.firstOrNull { it.id == extMenuTarget }
                                 if (menuExt != null) {
-                                    EtchedAnchoredMenu(
-                                        expanded = true,
-                                        items = listOf(
-                                            EtchedMenuOption(
-                                                id = "options",
-                                                label = "Options",
-                                                icon = SolarIcons.SETTINGS,
-                                                onClick = {
-                                                    onDismiss()
-                                                    onOpenExtensionOptions(menuExt.id)
-                                                },
-                                            ),
+                                    val menuNotAllowedPrivate = state.isPrivate && !menuExt.allowedInPrivate
+                                    val menuItems = buildList {
+                                        if (!menuExt.optionsPageUrl.isNullOrBlank() &&
+                                            menuExt.enabled &&
+                                            !menuNotAllowedPrivate
+                                        ) {
+                                            add(
+                                                EtchedMenuOption(
+                                                    id = "options",
+                                                    label = "Options",
+                                                    icon = SolarIcons.SETTINGS,
+                                                    onClick = {
+                                                        onDismiss()
+                                                        onOpenExtensionOptions(menuExt.id)
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                        add(
                                             EtchedMenuOption(
                                                 id = "remove",
                                                 label = "Remove",
@@ -808,7 +826,11 @@ fun CommandSheet(
                                                 isDestructive = true,
                                                 onClick = { onRemoveExtension(menuExt.id) },
                                             ),
-                                        ),
+                                        )
+                                    }
+                                    EtchedAnchoredMenu(
+                                        expanded = true,
+                                        items = menuItems,
                                         alignment = Alignment.Center,
                                         onDismiss = { extMenuTarget = null },
                                     )

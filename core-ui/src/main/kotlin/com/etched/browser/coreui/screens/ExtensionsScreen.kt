@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -346,13 +347,19 @@ private fun ExtensionDetailPage(
                 )
             }
             if (!ext.optionsPageUrl.isNullOrBlank()) {
-                EtchedRow(
-                    icon = SolarIcons.SETTINGS,
-                    title = "Extension options",
-                    summary = "Open add-on settings page",
-                    showChevron = true,
-                    onClick = onOpenOptions,
-                )
+                Box(modifier = if (ext.enabled) Modifier else Modifier.alpha(0.55f)) {
+                    EtchedRow(
+                        icon = SolarIcons.SETTINGS,
+                        title = "Extension options",
+                        summary = if (ext.enabled) {
+                            "Open add-on settings page"
+                        } else {
+                            "Enable this extension to open options"
+                        },
+                        showChevron = ext.enabled,
+                        onClick = onOpenOptions,
+                    )
+                }
             }
             EtchedRow(
                 icon = SolarIcons.RELOAD,
