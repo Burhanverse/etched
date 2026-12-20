@@ -102,6 +102,8 @@
     <string name="about_row_report_issue_sub">github.com/Burhanverse/etched/issues</string>
     <string name="about_row_license_gpl">License: GPL-3.0</string>
     <string name="about_row_license_gpl_sub">GNU General Public License v3.0</string>
+    <string name="about_row_default_browser">Default browser</string>
+    <string name="about_row_default_browser_sub">System default apps</string>
     <string name="about_row_advanced">Advanced</string>
     <string name="about_row_advanced_sub">Device &amp; diagnostics</string>
     <string name="about_trademark_footer">Built on GeckoView. Etched is not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation.</string>

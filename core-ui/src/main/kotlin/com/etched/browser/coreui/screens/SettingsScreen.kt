@@ -3,8 +3,6 @@
 
 package com.etched.browser.coreui.screens
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -159,6 +157,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("text_zoom", "Text Zoom", "font size accessibility", SettingsDestination.ADVANCED, "Advanced", { s, _ -> "${s.textZoomPercent}%" }),
     SearchableSetting("onboarding", "Show Onboarding", "welcome setup", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Replay intro" }),
     SearchableSetting("about", "About Etched", "version geckoview licenses changelog debug", SettingsDestination.ABOUT, "About", { _, _ -> "Version & diagnostics" }),
+    SearchableSetting("default_browser", "Default browser", "system default apps browser", SettingsDestination.ABOUT, "About", { _, _ -> "System default apps" }),
     SearchableSetting("glass_audit", "Glass Audit", "overlay dialog sheet menu snackbar audit", SettingsDestination.GLASS_AUDIT, "Glass Audit", { _, _ -> "Overlay kit preview" }),
 )
 
@@ -422,7 +421,6 @@ private fun SettingsMainPage(
     onNavigate: (SettingsDestination, String?) -> Unit,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val glass = settings.glassEnabled
 
@@ -504,7 +502,6 @@ private fun SettingsMainPage(
                 Triple(SolarIcons.LOCK, "Site settings", siteSummary) to SettingsDestination.SITE_SETTINGS,
                 Triple(SolarIcons.TRASH, "Data & storage", "Cache & site data") to SettingsDestination.DATA_STORAGE,
                 Triple(SolarIcons.DESKTOP, "Advanced", "Zoom & developer") to SettingsDestination.ADVANCED,
-                Triple(SolarIcons.PHONE, "Default browser", "System default apps") to null,
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -520,16 +517,7 @@ private fun SettingsMainPage(
                                 summary = meta.third,
                                 glassEnabled = glass,
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    if (dest != null) {
-                                        onNavigate(dest, null)
-                                    } else {
-                                        val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                },
+                                onClick = { onNavigate(dest, null) },
                             )
                         }
                     }

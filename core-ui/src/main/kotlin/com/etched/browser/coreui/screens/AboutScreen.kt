@@ -7,7 +7,9 @@ import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -481,6 +483,27 @@ private fun AboutMainPage(
                 titleMaxLines = 2,
                 summaryMaxLines = 2,
                 onClick = { onOpenUrlInNewTab(AboutUiModel.LICENSE_URL) },
+            )
+        }
+
+        // Default browser entry (moved from Settings main)
+        EtchedCard(
+            glassEnabled = glassEnabled,
+            modifier = Modifier.semantics { isTraversalGroup = true },
+        ) {
+            EtchedRow(
+                icon = SolarIcons.PHONE,
+                title = stringResource(R.string.about_row_default_browser),
+                summary = stringResource(R.string.about_row_default_browser_sub),
+                showChevron = true,
+                titleMaxLines = 2,
+                summaryMaxLines = 2,
+                onClick = {
+                    val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
             )
         }
 
