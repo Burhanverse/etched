@@ -83,10 +83,48 @@ data class AboutDiagnosticsInfo(
     val webExtensionsStatus: String,
 )
 
+enum class AboutMainSectionId {
+    HERO,
+    UPDATES_CARD,
+    LINKS_CARD,
+    FOOTER,
+}
+
+enum class AboutMainRowId {
+    WHATS_NEW,
+    UPDATE_SETTINGS,
+    SOURCE_CODE,
+    REPORT_ISSUE,
+    PRIVACY_AND_LICENSES,
+}
+
 object AboutUiModel {
     const val REPO_URL = "https://github.com/Burhanverse/etched"
     const val ISSUES_URL = "https://github.com/Burhanverse/etched/issues"
     const val LICENSE_URL = "https://github.com/Burhanverse/etched/blob/main/LICENSE"
+
+    fun mainSections(): List<AboutMainSectionId> = listOf(
+        AboutMainSectionId.HERO,
+        AboutMainSectionId.UPDATES_CARD,
+        AboutMainSectionId.LINKS_CARD,
+        AboutMainSectionId.FOOTER,
+    )
+
+    fun updatesCardRows(updaterEnabled: Boolean): List<AboutMainRowId> =
+        if (updaterEnabled) {
+            listOf(AboutMainRowId.WHATS_NEW, AboutMainRowId.UPDATE_SETTINGS)
+        } else {
+            listOf(AboutMainRowId.WHATS_NEW)
+        }
+
+    fun linksCardRows(): List<AboutMainRowId> = listOf(
+        AboutMainRowId.SOURCE_CODE,
+        AboutMainRowId.REPORT_ISSUE,
+        AboutMainRowId.PRIVACY_AND_LICENSES,
+    )
+
+    fun allMainCardRows(updaterEnabled: Boolean): List<AboutMainRowId> =
+        updatesCardRows(updaterEnabled) + linksCardRows()
 
     fun shortGeckoVersion(fullVersion: String): String {
         val trimmed = fullVersion.trim()

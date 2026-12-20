@@ -9,6 +9,8 @@ import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.screens.AboutDebugInfoFormatter
 import com.etched.browser.coreui.screens.AboutDiagnosticsInfo
+import com.etched.browser.coreui.screens.AboutMainRowId
+import com.etched.browser.coreui.screens.AboutMainSectionId
 import com.etched.browser.coreui.screens.AboutNavigator
 import com.etched.browser.coreui.screens.AboutSubPage
 import com.etched.browser.coreui.screens.AboutUiModel
@@ -199,5 +201,23 @@ class AboutScreenModelTest {
         // Next back closes sub-page.
         assertTrue(stack.dispatch())
         assertEquals(AboutSubPage.MAIN, nav.currentPage)
+    }
+
+    @Test
+    fun `main sections and rows are unique with at most five rows`() {
+        val sections = AboutUiModel.mainSections()
+        assertEquals(AboutMainSectionId.entries.size, sections.size)
+        assertEquals(sections.size, sections.distinct().size)
+        assertEquals(AboutMainSectionId.entries.toSet(), sections.toSet())
+
+        val enabledRows = AboutUiModel.allMainCardRows(updaterEnabled = true)
+        assertEquals(5, enabledRows.size)
+        assertEquals(enabledRows.size, enabledRows.distinct().size)
+        assertTrue(AboutMainRowId.UPDATE_SETTINGS in enabledRows)
+
+        val disabledRows = AboutUiModel.allMainCardRows(updaterEnabled = false)
+        assertEquals(4, disabledRows.size)
+        assertEquals(disabledRows.size, disabledRows.distinct().size)
+        assertFalse(AboutMainRowId.UPDATE_SETTINGS in disabledRows)
     }
 }
