@@ -502,8 +502,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Volatile private var securityPromptActive: Boolean = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
+                securityPromptActive = securityPromptActive,
+                flags = ev.flags,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
@@ -885,6 +900,23 @@ class MainActivity : ComponentActivity() {
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
+            val isPromptActiveNow = pendingPermPrompt != null ||
+                pendingPrompt != null ||
+                extensionInstallEvent != null ||
+                activeWebPrompt != null ||
+                pendingDownloadConfirm != null ||
+                duplicateDownloadPrompt != null
+            androidx.compose.runtime.SideEffect {
+                securityPromptActive = isPromptActiveNow
+            }
+            val activeTabIsPrivate = tabs.firstOrNull { it.id == selectedId }?.isPrivate == true
+            LaunchedEffect(activeTabIsPrivate) {
+                if (activeTabIsPrivate) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()

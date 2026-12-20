@@ -177,11 +177,10 @@ fun OmniboxOverlay(
     val chipTappable = availableEngines.size > 1
 
     val context = LocalContext.current
-    val clipboardText = remember {
+    val hasClipboardText = remember {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-            ?.takeIf { it.isNotBlank() && it != initialUrl }
+        cm?.hasPrimaryClip() == true &&
+            (cm.primaryClipDescription?.hasMimeType("text/*") == true)
     }
 
     fun submitText(raw: String) {
@@ -536,8 +535,7 @@ fun OmniboxOverlay(
 
             Spacer(Modifier.height(OmniboxLayout.GAP_FIELD_LIST))
 
-            if (clipboardText != null && (field.text.isEmpty() || field.text == initialText)) {
-                val preview = UrlParser.displayHost(clipboardText)
+            if (hasClipboardText && (field.text.isEmpty() || field.text == initialText)) {
                 EtchedFrostedCard(
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
@@ -549,7 +547,20 @@ fun OmniboxOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Paste and go") {
-                                submitText(clipboardText)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                                if (pasted != null) {
+                                    val classified = UrlParser.classify(
+                                        pasted,
+                                        effectiveEngine,
+                                        com.etched.browser.engineapi.InputSource.PASTE_AND_GO,
+                                    )
+                                    if (classified !is UrlClassification.Blocked) {
+                                        submitText(pasted)
+                                    }
+                                }
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -568,11 +579,10 @@ fun OmniboxOverlay(
                                 maxLines = 1,
                             )
                             Text(
-                                text = preview,
+                                text = "Open copied link or search",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

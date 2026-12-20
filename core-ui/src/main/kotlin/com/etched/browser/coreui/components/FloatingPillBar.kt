@@ -636,7 +636,14 @@ fun FloatingPillBar(
                                 icon = SolarIcons.LINEAR_FORWARD,
                                 onClick = {
                                     showPillContextMenu = false
-                                    onPasteAndGo(clip)
+                                    val classified = UrlParser.classify(
+                                        clip,
+                                        com.etched.browser.engineapi.SearchEngine.BUILT_IN.first(),
+                                        com.etched.browser.engineapi.InputSource.PASTE_AND_GO,
+                                    )
+                                    if (classified !is com.etched.browser.engineapi.UrlClassification.Blocked) {
+                                        onPasteAndGo(clip)
+                                    }
                                 },
                             ),
                         )

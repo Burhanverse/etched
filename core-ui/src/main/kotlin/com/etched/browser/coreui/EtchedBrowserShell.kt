@@ -1760,6 +1760,50 @@ private fun BoxScope.ShellViewportAndMediaLayer(
         }
     }
 
+    if (currentState.isFullscreen) {
+        var showFullscreenNotice by remember(currentState.isFullscreen) { mutableStateOf(true) }
+        LaunchedEffect(currentState.isFullscreen) {
+            kotlinx.coroutines.delay(3500L)
+            showFullscreenNotice = false
+        }
+        if (showFullscreenNotice) {
+            com.etched.browser.coreui.theme.GlassSurface(
+                hazeState = null,
+                glassEnabled = settings.glassEnabled,
+                glassIntensity = settings.glassIntensity,
+                shape = RoundedCornerShape(999.dp),
+                hasHazeSource = false,
+                elevated = true,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Fullscreen · Press Back to exit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Exit",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.etchedClickable(RoundedCornerShape(12.dp), onClickLabel = "Exit fullscreen") {
+                            showFullscreenNotice = false
+                            navCallbacks.onExitFullscreen()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     if (isStartPage) {
         StartPage(
             glassEnabled = settings.glassEnabled,
@@ -2960,7 +3004,15 @@ private fun ShellFloatingSheetsLayer(
             onOpenInBackground = mediaAndPromptsCallbacks.onOpenPeekInBackground,
             onCopyUrl = { url ->
                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                val clip = android.content.ClipData.newPlainText("URL", url)
+                if (mediaAndPromptsState.peekState.isPrivate &&
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+                ) {
+                    clip.description.extras = android.os.PersistableBundle().apply {
+                        putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+                cm?.setPrimaryClip(clip)
                 mediaAndPromptsCallbacks.onDismissLinkPeek()
             },
             onShareUrl = { title, url ->
