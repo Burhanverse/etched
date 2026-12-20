@@ -62,5 +62,8 @@
                 <action android:name="com.etched.browser.download.CANCEL" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="com.etched.browser.browser.updater.UpdateInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>
