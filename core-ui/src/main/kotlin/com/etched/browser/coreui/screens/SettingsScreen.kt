@@ -216,6 +216,9 @@ fun SettingsScreen(
     onDeleteAllTranslationModels: () -> Unit = {},
     onClearTranslationLanguageSetting: (String) -> Unit = {},
     onRemoveTranslationNeverSite: (String) -> Unit = {},
+    updaterState: com.etched.browser.coreui.ShellUpdaterState = com.etched.browser.coreui.ShellUpdaterState(),
+    updaterCallbacks: com.etched.browser.coreui.ShellUpdaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(),
+    onOpenUpdateSheet: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
@@ -240,6 +243,7 @@ fun SettingsScreen(
             currentState = currentState,
             extensionCount = extensionCount,
             downloadsCount = downloads.size,
+            hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             onNavigate = { dest, itemId ->
@@ -380,6 +384,19 @@ fun SettingsScreen(
             aboutInfo = aboutInfo,
             extensionCount = extensionCount,
             onOpenUrl = onOpenUrl,
+            updaterEnabled = updaterState.enabled,
+            updateState = updaterState.state,
+            lastCheckedAtMs = updaterState.lastCheckedAtMs,
+            hasPendingUpdate = updaterState.hasPendingUpdate,
+            autoCheckEnabled = settings.updaterAutoCheckEnabled,
+            channel = settings.updaterChannel,
+            allowMetered = settings.updaterAllowMetered,
+            onCheckUpdates = updaterCallbacks.onCheckUpdates,
+            onOpenUpdateSheet = onOpenUpdateSheet,
+            onSetAutoCheck = updaterCallbacks.onSetAutoCheck,
+            onSetChannel = updaterCallbacks.onSetChannel,
+            onSetAllowMetered = updaterCallbacks.onSetAllowMetered,
+            openChangelogSignal = updaterState.openChangelogSignal,
             onBack = { page = SettingsDestination.MAIN },
         )
         SettingsDestination.GLASS_AUDIT -> GlassAuditScreen(
@@ -395,6 +412,7 @@ private fun SettingsMainPage(
     currentState: TabRuntimeState,
     extensionCount: Int,
     downloadsCount: Int,
+    hasPendingUpdate: Boolean = false,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onNavigate: (SettingsDestination, String?) -> Unit,
@@ -543,6 +561,15 @@ private fun SettingsMainPage(
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (hasPendingUpdate) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(scheme.primary),
                         )
                     }
                     SolarIcon(

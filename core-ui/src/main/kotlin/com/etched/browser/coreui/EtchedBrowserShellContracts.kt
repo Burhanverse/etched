@@ -10,6 +10,9 @@ import androidx.compose.runtime.Stable
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.download.DuplicatePrompt
+import com.etched.browser.browser.updater.UpdateChannel
+import com.etched.browser.browser.updater.UpdateRelease
+import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.theme.EtchedRolePalette
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.engineapi.ArchivedTabRecord
@@ -291,4 +294,32 @@ data class ShellTranslationCallbacks(
     val onSetNeverSite: (Boolean) -> Unit = {},
     val onRemoveNeverSite: (String) -> Unit = {},
     val onRefreshSettings: () -> Unit = {},
+)
+
+@Immutable
+data class ShellUpdaterState(
+    val enabled: Boolean = false,
+    val state: UpdateState = UpdateState.Idle,
+    val bannerRelease: UpdateRelease? = null,
+    val lastCheckedAtMs: Long = 0L,
+    val hasPendingUpdate: Boolean = false,
+    val installedVersionName: String = "0.4.1",
+    val showUnknownSourcesDialog: Boolean = false,
+    val openSheetSignal: Int = 0,
+    val openChangelogSignal: Int = 0,
+)
+
+@Stable
+data class ShellUpdaterCallbacks(
+    val onCheckUpdates: () -> Unit = {},
+    val onStartDownload: (UpdateRelease) -> Unit = {},
+    val onCancelDownload: () -> Unit = {},
+    val onInstallReady: () -> Unit = {},
+    val onSkipVersion: (UpdateRelease) -> Unit = {},
+    val onDismissBanner: () -> Unit = {},
+    val onOpenUnknownSourcesSettings: () -> Unit = {},
+    val onDismissUnknownSourcesDialog: () -> Unit = {},
+    val onSetAutoCheck: (Boolean) -> Unit = {},
+    val onSetChannel: (UpdateChannel) -> Unit = {},
+    val onSetAllowMetered: (Boolean) -> Unit = {},
 )

@@ -365,6 +365,9 @@ class MainActivity : ComponentActivity() {
     private val inAppPipState = MutableStateFlow(false)
     private var videoOnlyPresentation by mutableStateOf(false)
     private var pipRestorationCoverActive by mutableStateOf(false)
+    private var openUpdateSheetSignal by mutableIntStateOf(0)
+    private var openChangelogSignal by mutableIntStateOf(0)
+    private var showUnknownSourcesDialog by mutableStateOf(false)
     private val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
     private var notifPermissionRequested = false
@@ -374,6 +377,62 @@ class MainActivity : ComponentActivity() {
 
     private val requestNotifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    private val unknownSourcesLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            updaterManager?.onHostResumed()
+        }
+
+    private val updaterManager: com.etched.browser.browser.updater.AppUpdaterManager? by lazy {
+        if (!BuildConfig.UPDATER_ENABLED) {
+            null
+        } else {
+            val debugMockProvider: () -> String? = if (BuildConfig.DEBUG) {
+                {
+                    runCatching {
+                        val hook = Class.forName("com.etched.browser.updater.UpdaterDebugHook")
+                        val instance = hook.getField("INSTANCE").get(null)
+                        val method = hook.getMethod("mockBaseUrl", Context::class.java)
+                        method.invoke(instance, applicationContext) as? String
+                    }.getOrNull()
+                }
+            } else {
+                { null }
+            }
+            com.etched.browser.browser.updater.AppUpdaterManager(
+                appContext = applicationContext,
+                updaterEnabled = true,
+                installedVersionName = BuildConfig.VERSION_NAME,
+                installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                settingsStore = settingsStore,
+                isNetworkMetered = {
+                    getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+                },
+                notifications = com.etched.browser.browser.updater.UpdateNotifications(
+                    context = applicationContext,
+                    iconResId = R.drawable.ic_launcher_monochrome,
+                    launchIntentFactory = {
+                        Intent(applicationContext, MainActivity::class.java).apply {
+                            action = com.etched.browser.browser.updater.UpdateNotifications.ACTION_OPEN_UPDATE
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                    },
+                ),
+                debugMockBaseUrlProvider = debugMockProvider,
+                onUnknownSourcesPermissionNeeded = { showUnknownSourcesDialog = true },
+                onRequestNotificationPermission = {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                        !notifPermissionRequested
+                    ) {
+                        notifPermissionRequested = true
+                        requestNotifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onToast = { msg -> toastController.show(msg) },
+            )
+        }
+    }
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1071,6 +1130,28 @@ class MainActivity : ComponentActivity() {
                     pageUrl = currentState.url,
                 )
 
+            val updater = updaterManager
+            val updaterStateValue = updater?.state?.collectAsState()?.value
+                ?: com.etched.browser.browser.updater.UpdateState.Idle
+            val updaterBannerRelease = updater?.bannerRelease?.collectAsState()?.value
+            val updaterLastCheckedMs = updater?.lastCheckedAtMs?.collectAsState()?.value ?: 0L
+            val updaterHasPending = updater?.hasPendingUpdate?.collectAsState()?.value ?: false
+            val updaterShowWhatsNew = updater?.showWhatsNewBanner?.collectAsState()?.value ?: false
+
+            LaunchedEffect(updaterShowWhatsNew) {
+                if (updaterShowWhatsNew && updater != null) {
+                    updater.dismissWhatsNewBanner()
+                    toastController.show(
+                        message = getString(
+                            com.etched.browser.coreui.R.string.updater_whats_new_toast,
+                            BuildConfig.VERSION_NAME,
+                        ),
+                        actionLabel = getString(com.etched.browser.coreui.R.string.updater_whats_new_action),
+                        onAction = { openChangelogSignal++ },
+                    )
+                }
+            }
+
             EtchedBrowserShell(
                 settings = settings,
                 tabState = ShellTabState(
@@ -1228,6 +1309,43 @@ class MainActivity : ComponentActivity() {
                         translationController.refreshSettingsLists()
                     },
                 ),
+                updaterState = com.etched.browser.coreui.ShellUpdaterState(
+                    enabled = BuildConfig.UPDATER_ENABLED,
+                    state = updaterStateValue,
+                    bannerRelease = updaterBannerRelease,
+                    lastCheckedAtMs = updaterLastCheckedMs,
+                    hasPendingUpdate = updaterHasPending,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    showUnknownSourcesDialog = showUnknownSourcesDialog,
+                    openSheetSignal = openUpdateSheetSignal,
+                    openChangelogSignal = openChangelogSignal,
+                ),
+                updaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(
+                    onCheckUpdates = { updaterManager?.checkForUpdates(manual = true) },
+                    onStartDownload = { release -> updaterManager?.startDownload(release) },
+                    onCancelDownload = { updaterManager?.cancelDownload() },
+                    onInstallReady = { updaterManager?.installReadyApk() },
+                    onSkipVersion = { release -> updaterManager?.skipVersion(release) },
+                    onDismissBanner = { updaterManager?.dismissBanner(markShown = true) },
+                    onOpenUnknownSourcesSettings = {
+                        showUnknownSourcesDialog = false
+                        runCatching {
+                            unknownSourcesLauncher.launch(
+                                com.etched.browser.browser.updater.UpdateInstaller.unknownSourcesSettingsIntent(this@MainActivity),
+                            )
+                        }
+                    },
+                    onDismissUnknownSourcesDialog = { showUnknownSourcesDialog = false },
+                    onSetAutoCheck = { enabled ->
+                        settingsStore.update { it.copy(updaterAutoCheckEnabled = enabled) }
+                    },
+                    onSetChannel = { channel ->
+                        settingsStore.update { it.copy(updaterChannel = channel) }
+                    },
+                    onSetAllowMetered = { allow ->
+                        settingsStore.update { it.copy(updaterAllowMetered = allow) }
+                    },
+                ),
                 peekContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
@@ -1276,6 +1394,7 @@ class MainActivity : ComponentActivity() {
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
                         translationController.refreshRuntimeSupport()
+                        updaterManager?.onAppIdleAfterFirstFrame()
                     }
                 }
                 return true
@@ -1977,6 +2096,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleViewIntent(intent: Intent?) {
+        if (BuildConfig.UPDATER_ENABLED &&
+            intent?.action == com.etched.browser.browser.updater.UpdateNotifications.ACTION_OPEN_UPDATE
+        ) {
+            openUpdateSheetSignal++
+            return
+        }
         // Security: external VIEW / SEND intents must never open internal moz-extension:// or file:// pages.
         when (intent?.action) {
             Intent.ACTION_VIEW -> {
@@ -2352,6 +2477,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
+        updaterManager?.onHostResumed()
         backdropLifecycle.onResume()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         maybeDispatchResumeBackdropCapture()

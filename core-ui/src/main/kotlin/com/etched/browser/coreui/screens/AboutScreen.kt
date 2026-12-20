@@ -36,11 +36,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BgExecutors
+import com.etched.browser.browser.updater.UpdateChannel
+import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedFooterNote
@@ -49,6 +52,9 @@ import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.icons.SolarIcons
+
+import java.text.DateFormat
+import java.util.Date
 
 data class EtchedAboutInfo(
     val versionName: String = "0.4.1",
@@ -72,12 +78,31 @@ fun AboutScreen(
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     extensionCount: Int = 0,
     onOpenUrl: (String) -> Unit = {},
+    updaterEnabled: Boolean = false,
+    updateState: UpdateState = UpdateState.Idle,
+    lastCheckedAtMs: Long = 0L,
+    hasPendingUpdate: Boolean = false,
+    autoCheckEnabled: Boolean = true,
+    channel: UpdateChannel = UpdateChannel.STABLE,
+    allowMetered: Boolean = false,
+    onCheckUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
+    onSetAutoCheck: (Boolean) -> Unit = {},
+    onSetChannel: (UpdateChannel) -> Unit = {},
+    onSetAllowMetered: (Boolean) -> Unit = {},
+    openChangelogSignal: Int = 0,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var subPage by remember { mutableStateOf(AboutSubPage.MAIN) }
     var copiedReport by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openChangelogSignal) {
+        if (openChangelogSignal > 0) {
+            subPage = AboutSubPage.CHANGELOG
+        }
+    }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
@@ -141,6 +166,92 @@ fun AboutScreen(
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+        }
+
+        if (updaterEnabled) {
+            val isChecking = updateState is UpdateState.Checking
+            val isUpdateReadyOrAvailable =
+                updateState is UpdateState.Available ||
+                    updateState is UpdateState.Downloading ||
+                    updateState is UpdateState.Verifying ||
+                    updateState is UpdateState.ReadyToInstall ||
+                    updateState is UpdateState.Installing
+            val lastCheckedLabel = remember(lastCheckedAtMs) {
+                if (lastCheckedAtMs <= 0L) {
+                    context.getString(R.string.updater_last_checked_never)
+                } else {
+                    val formatted = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                        .format(Date(lastCheckedAtMs))
+                    context.getString(R.string.updater_last_checked_format, formatted)
+                }
+            }
+            val checkSummary = when {
+                isChecking -> stringResource(R.string.updater_checking)
+                updateState is UpdateState.Available ->
+                    "${updateState.release.versionName} available · $lastCheckedLabel"
+                updateState is UpdateState.ReadyToInstall ->
+                    "${updateState.release.versionName} ready to install"
+                updateState is UpdateState.UpToDate ->
+                    "${stringResource(R.string.updater_up_to_date)} · $lastCheckedLabel"
+                else -> "v${aboutInfo.versionName} · $lastCheckedLabel"
+            }
+            EtchedSection(title = stringResource(R.string.updater_section_title), glassEnabled = glassEnabled) {
+                EtchedRow(
+                    icon = SolarIcons.DOWNLOAD,
+                    title = stringResource(R.string.updater_check_now),
+                    summary = checkSummary,
+                    showChevron = true,
+                    trailing = if (hasPendingUpdate || isUpdateReadyOrAvailable) {
+                        {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        if (isUpdateReadyOrAvailable) {
+                            onOpenUpdateSheet()
+                        } else if (!isChecking) {
+                            onCheckUpdates()
+                        }
+                    },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.RELOAD,
+                    title = stringResource(R.string.updater_auto_check),
+                    summary = stringResource(R.string.updater_auto_check_sub),
+                    checked = autoCheckEnabled,
+                    onCheckedChange = onSetAutoCheck,
+                )
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.updater_channel),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    SettingsSegmentedChips(
+                        options = listOf(
+                            UpdateChannel.STABLE to stringResource(R.string.updater_channel_stable),
+                            UpdateChannel.BETA to stringResource(R.string.updater_channel_beta),
+                        ),
+                        selected = channel,
+                        onSelect = onSetChannel,
+                    )
+                }
+                SettingsSwitchRow(
+                    icon = SolarIcons.GLOBE,
+                    title = stringResource(R.string.updater_allow_metered),
+                    summary = stringResource(R.string.updater_allow_metered_sub),
+                    checked = allowMetered,
+                    onCheckedChange = onSetAllowMetered,
+                )
+            }
         }
 
         // Engine & Device in two clean minimalist cards

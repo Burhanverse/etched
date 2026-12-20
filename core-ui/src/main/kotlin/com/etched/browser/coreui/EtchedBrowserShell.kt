@@ -5,6 +5,8 @@ package com.etched.browser.coreui
 
 import com.etched.browser.coreui.screens.TranslateOfferBanner
 import com.etched.browser.coreui.screens.TranslateSheet
+import com.etched.browser.coreui.screens.UpdateBanner
+import com.etched.browser.coreui.screens.UpdateSheet
 
 import android.app.Activity
 import android.content.ContextWrapper
@@ -317,6 +319,8 @@ fun EtchedBrowserShell(
     mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
     translationState: ShellTranslationState = ShellTranslationState(),
     translationCallbacks: ShellTranslationCallbacks = ShellTranslationCallbacks(),
+    updaterState: ShellUpdaterState = ShellUpdaterState(),
+    updaterCallbacks: ShellUpdaterCallbacks = ShellUpdaterCallbacks(),
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
@@ -354,8 +358,34 @@ fun EtchedBrowserShell(
         !ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
 
     var showTranslateSheet by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+    var pendingManualCheckOpen by remember { mutableStateOf(false) }
     LaunchedEffect(tabState.selectedTabId, ui.overlay) {
         if (ui.overlay != EtchedOverlay.NONE) showTranslateSheet = false
+    }
+    LaunchedEffect(updaterState.openSheetSignal) {
+        if (updaterState.openSheetSignal > 0 && updaterState.enabled) {
+            navCallbacks.onCaptureOverlaySnapshot()
+            showUpdateSheet = true
+        }
+    }
+    LaunchedEffect(updaterState.openChangelogSignal) {
+        if (updaterState.openChangelogSignal > 0) {
+            ui.settingsPageOverride = SettingsDestination.ABOUT
+            ui.overlay = EtchedOverlay.SETTINGS
+        }
+    }
+    LaunchedEffect(updaterState.state) {
+        if (pendingManualCheckOpen && updaterState.state !is com.etched.browser.browser.updater.UpdateState.Checking) {
+            pendingManualCheckOpen = false
+            if (updaterState.state is com.etched.browser.browser.updater.UpdateState.Available ||
+                updaterState.state is com.etched.browser.browser.updater.UpdateState.ReadyToInstall ||
+                updaterState.state is com.etched.browser.browser.updater.UpdateState.Error
+            ) {
+                navCallbacks.onCaptureOverlaySnapshot()
+                showUpdateSheet = true
+            }
+        }
     }
     LaunchedEffect(tabState.selectedTabId) {
         showTranslateSheet = false
@@ -545,6 +575,13 @@ fun EtchedBrowserShell(
                             navCallbacks.onCaptureOverlaySnapshot()
                             showTranslateSheet = true
                         },
+                        updaterState = updaterState,
+                        updaterCallbacks = updaterCallbacks,
+                        showUpdateSheet = showUpdateSheet,
+                        onOpenUpdateSheet = {
+                            navCallbacks.onCaptureOverlaySnapshot()
+                            showUpdateSheet = true
+                        },
                         navCallbacks = navCallbacks,
                         viewportCallbacks = viewportCallbacks,
                     )
@@ -583,6 +620,15 @@ fun EtchedBrowserShell(
                             showTranslateSheet = true
                         },
                         onDismissTranslateSheet = { showTranslateSheet = false },
+                        updaterState = updaterState,
+                        updaterCallbacks = updaterCallbacks,
+                        showUpdateSheet = showUpdateSheet,
+                        onOpenUpdateSheet = {
+                            navCallbacks.onCaptureOverlaySnapshot()
+                            showUpdateSheet = true
+                        },
+                        onDismissUpdateSheet = { showUpdateSheet = false },
+                        onManualCheckStarted = { pendingManualCheckOpen = true },
                         navCallbacks = navCallbacks,
                         downloadCallbacks = downloadCallbacks,
                         securityCallbacks = securityCallbacks,
@@ -1867,6 +1913,10 @@ private fun BoxScope.ShellChromeAndFindLayer(
     translationCallbacks: ShellTranslationCallbacks,
     showTranslateSheet: Boolean,
     onOpenTranslate: () -> Unit,
+    updaterState: ShellUpdaterState,
+    updaterCallbacks: ShellUpdaterCallbacks,
+    showUpdateSheet: Boolean,
+    onOpenUpdateSheet: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     viewportCallbacks: ShellViewportCallbacks,
 ) {
@@ -2121,6 +2171,35 @@ private fun BoxScope.ShellChromeAndFindLayer(
             onOpenTranslate()
         },
         onDismiss = translationCallbacks.onDismissOffer,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(bottom = if (isTopToolbar) 16.dp else 88.dp),
+    )
+
+    val showUpdateBanner = updaterState.enabled &&
+        updaterState.bannerRelease != null &&
+        !hideChrome &&
+        ui.overlay == EtchedOverlay.NONE &&
+        !showUpdateSheet &&
+        !showTranslateSheet &&
+        !showOfferBanner &&
+        !findOpen &&
+        !imeVisible &&
+        !ui.showCastSheet &&
+        tabState.downloads.none { it.status in com.etched.browser.engineapi.DownloadStatus.ACTIVELY_WORKING }
+    UpdateBanner(
+        visible = showUpdateBanner,
+        versionName = updaterState.bannerRelease?.versionName.orEmpty(),
+        glassEnabled = settings.glassEnabled,
+        glassIntensity = settings.glassIntensity,
+        snapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+        hazeState = if (isStartPage) pillHaze else null,
+        onUpdateClick = {
+            updaterCallbacks.onDismissBanner()
+            onOpenUpdateSheet()
+        },
+        onDismiss = updaterCallbacks.onDismissBanner,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
@@ -2392,6 +2471,12 @@ private fun ShellOverlayScreensLayer(
     showTranslateSheet: Boolean,
     onOpenTranslate: () -> Unit,
     onDismissTranslateSheet: () -> Unit,
+    updaterState: ShellUpdaterState,
+    updaterCallbacks: ShellUpdaterCallbacks,
+    showUpdateSheet: Boolean,
+    onOpenUpdateSheet: () -> Unit,
+    onDismissUpdateSheet: () -> Unit,
+    onManualCheckStarted: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
@@ -2425,6 +2510,10 @@ private fun ShellOverlayScreensLayer(
             aboutInfo = aboutInfo,
             translationState = translationState,
             translationCallbacks = translationCallbacks,
+            updaterState = updaterState,
+            updaterCallbacks = updaterCallbacks,
+            onOpenUpdateSheet = onOpenUpdateSheet,
+            onManualCheckStarted = onManualCheckStarted,
             navCallbacks = navCallbacks,
             securityCallbacks = securityCallbacks,
         )
@@ -2488,6 +2577,31 @@ private fun ShellOverlayScreensLayer(
                 navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                 ui.overlay = EtchedOverlay.NONE
             },
+        )
+    }
+
+    if (showUpdateSheet && updaterState.enabled) {
+        UpdateSheet(
+            state = updaterState.state,
+            installedVersionName = updaterState.installedVersionName,
+            showUnknownSourcesDialog = updaterState.showUnknownSourcesDialog,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            snapshot = visualState.overlaySnapshot,
+            backdropArgb = visualState.overlayBackdropArgb,
+            startPageHaze = if (isStartPage) pillHaze else null,
+            onStartDownload = updaterCallbacks.onStartDownload,
+            onCancelDownload = updaterCallbacks.onCancelDownload,
+            onInstallReady = updaterCallbacks.onInstallReady,
+            onSkipVersion = updaterCallbacks.onSkipVersion,
+            onOpenUrl = { url ->
+                onDismissUpdateSheet()
+                ui.overlay = EtchedOverlay.NONE
+                navCallbacks.onNavigate(url)
+            },
+            onOpenUnknownSourcesSettings = updaterCallbacks.onOpenUnknownSourcesSettings,
+            onDismissUnknownSourcesDialog = updaterCallbacks.onDismissUnknownSourcesDialog,
+            onDismiss = onDismissUpdateSheet,
         )
     }
 
@@ -2642,6 +2756,10 @@ private fun ShellSettingsOverlay(
     aboutInfo: EtchedAboutInfo,
     translationState: ShellTranslationState,
     translationCallbacks: ShellTranslationCallbacks,
+    updaterState: ShellUpdaterState,
+    updaterCallbacks: ShellUpdaterCallbacks,
+    onOpenUpdateSheet: () -> Unit,
+    onManualCheckStarted: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
@@ -2713,6 +2831,14 @@ private fun ShellSettingsOverlay(
         onDeleteAllTranslationModels = translationCallbacks.onDeleteAllModels,
         onClearTranslationLanguageSetting = translationCallbacks.onClearLanguageSetting,
         onRemoveTranslationNeverSite = translationCallbacks.onRemoveNeverSite,
+        updaterState = updaterState,
+        updaterCallbacks = updaterCallbacks.copy(
+            onCheckUpdates = {
+                onManualCheckStarted()
+                updaterCallbacks.onCheckUpdates()
+            },
+        ),
+        onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )
 }

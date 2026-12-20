@@ -38,5 +38,7 @@ object OverlayRegistry {
         RegisteredOverlay("tab_style_switcher", "TabStyleSwitcherButton", "HeaderControl", "Tabs", "screens/TabSwitcherScreen.kt"),
         RegisteredOverlay("translate_sheet", "TranslateSheet", "BottomSheet", "Browser", "screens/TranslateSheet.kt"),
         RegisteredOverlay("translate_offer_banner", "TranslateOfferBanner", "Banner", "Browser", "screens/TranslateOfferBanner.kt"),
+        RegisteredOverlay("update_sheet", "UpdateSheet", "BottomSheet", "Browser", "screens/UpdateSheet.kt"),
+        RegisteredOverlay("update_banner", "UpdateBanner", "Banner", "Browser", "screens/UpdateBanner.kt"),
     )
 }
