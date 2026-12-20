@@ -3088,18 +3088,16 @@ private class GeckoSessionWrapper(
                 } else {
                     UrlParser.displayHost(uri ?: "")
                 }
-                val msg = "Unable to load $targetLabel (code ${error.code})"
-                listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg) }
-                val html = """
-                    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                    <style>body{font-family:sans-serif;background:#16151a;color:#f3eff4;padding:32px;text-align:center}
-                    h2{margin-top:48px;font-size:20px}p{opacity:.78;font-size:14px}
-                    button{margin-top:18px;padding:12px 24px;border:none;border-radius:24px;background:#efb8c8;color:#492532;font-weight:600;font-size:14px}</style></head>
-                    <body><h2>Page didn't load</h2><p id="s">$msg</p>
-                    <button onclick="location.reload()">Try again</button>
-                    <script>if(!navigator.onLine){document.getElementById('s').textContent="You appear to be offline. "+document.getElementById('s').textContent;}</script>
-                    </body></html>
-                """.trimIndent()
+                val kind = when (error.category) {
+                    WebRequestError.ERROR_CATEGORY_SECURITY ->
+                        com.etched.browser.engineapi.LoadErrorKind.SECURITY
+                    WebRequestError.ERROR_CATEGORY_SAFEBROWSING ->
+                        com.etched.browser.engineapi.LoadErrorKind.SAFE_BROWSING
+                    else -> com.etched.browser.engineapi.LoadErrorKind.GENERAL
+                }
+                val msg = com.etched.browser.engineapi.ErrorPageHtml.buildMessage(targetLabel, error.code, kind)
+                listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg, isSecure = false) }
+                val html = com.etched.browser.engineapi.ErrorPageHtml.render(targetLabel, error.code, kind)
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
