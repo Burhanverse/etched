@@ -92,7 +92,7 @@ class BrowserSettingsStoreTest {
             dohProvider = DohProvider.CUSTOM,
             dohCustomUrl = "https://dns.example.org/dns-query",
             httpsOnly = true,
-            gpcEnabled = false,
+            gpcEnabled = true,
             downloadLocation = "Downloads/Etched",
             downloadAskEachTime = true,
             downloadAutoStart = false,
@@ -263,5 +263,22 @@ class BrowserSettingsStoreTest {
         assertEquals(true, store.state.value.translationYandexConsent)
         assertEquals(false, legacyPrefs.contains("translation_legacy_consent"))
         assertEquals(true, legacyPrefs.getBoolean("translation_provider_migrated_v1", false))
+    }
+
+    @Test
+    fun gpcDefaultsOffAndMigratesOncePreservingSubsequentUserChoice() {
+        val legacyPrefs = FakeSharedPreferences().apply {
+            edit().putBoolean("gpc_enabled", true).apply()
+        }
+        val store = BrowserSettingsStore(legacyPrefs)
+        assertEquals(true, store.state.value.gpcEnabled)
+
+        store.migrateGpcDefaultOnce()
+        assertEquals(false, store.state.value.gpcEnabled)
+
+        // Subsequent explicit user opt-in is preserved across future calls.
+        store.update { it.copy(gpcEnabled = true) }
+        store.migrateGpcDefaultOnce()
+        assertEquals(true, store.state.value.gpcEnabled)
     }
 }

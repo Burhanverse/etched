@@ -73,7 +73,7 @@ data class BrowserSettings(
     val dohProvider: DohProvider = DohProvider.CLOUDFLARE,
     val dohCustomUrl: String = "",
     val httpsOnly: Boolean = false,
-    val gpcEnabled: Boolean = true,
+    val gpcEnabled: Boolean = false,
     val downloadLocation: String = "Downloads",
     val downloadAskEachTime: Boolean = false,
     /** Native engine: start downloads immediately without a confirm sheet. */
@@ -281,7 +281,7 @@ class BrowserSettingsStore internal constructor(
         }.getOrDefault(DohProvider.CLOUDFLARE),
         dohCustomUrl = prefs.getString("doh_custom_url", "") ?: "",
         httpsOnly = prefs.getBoolean("https_only", false),
-        gpcEnabled = prefs.getBoolean("gpc_enabled", true),
+        gpcEnabled = prefs.getBoolean("gpc_enabled", false),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
         downloadAskEachTime = prefs.getBoolean("download_ask", false),
         downloadAutoStart = prefs.getBoolean("download_auto_start", true),
@@ -361,6 +361,16 @@ class BrowserSettingsStore internal constructor(
         if (prefs.getBoolean("unmetered_migrated_v2", false)) return
         update { it.copy(downloadUnmeteredOnly = false) }
         prefs.edit().putBoolean("unmetered_migrated_v2", true).apply()
+    }
+
+    /**
+     * One-time migration: installs that persisted the old default-on GPC
+     * value align to stock Firefox's default (OFF in regular tabs) once.
+     */
+    fun migrateGpcDefaultOnce() {
+        if (prefs.getBoolean("gpc_default_migrated_v1", false)) return
+        update { it.copy(gpcEnabled = false) }
+        prefs.edit().putBoolean("gpc_default_migrated_v1", true).apply()
     }
 
     fun update(transform: (BrowserSettings) -> BrowserSettings) {

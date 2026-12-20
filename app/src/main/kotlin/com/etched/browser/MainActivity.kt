@@ -2029,6 +2029,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyEngineSettings() {
+        settingsStore.migrateGpcDefaultOnce()
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
         engine.settings.setCookieBlockingPolicy(s.cookieBlockingPolicy)
