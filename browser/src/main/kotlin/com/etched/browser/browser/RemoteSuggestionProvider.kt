@@ -120,22 +120,27 @@ class HttpSuggestionTransport(
         isPrivateContext: Boolean,
     ): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
-            val uri = URI(url)
-            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@runCatching null
             val userAgent = userAgentProvider()
                 ?.takeIf { UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
                 ?: return@runCatching null
-            val conn = uri.toURL().openConnection() as HttpURLConnection
+            val timeout = timeoutMs.toInt().coerceIn(100, 5_000)
+            val conn = com.etched.browser.engineapi.PublicNetworkPolicy.openPinnedConnection(
+                rawUrl = url,
+                requireHttps = true,
+                connectTimeoutMs = timeout,
+                readTimeoutMs = timeout,
+            ) ?: return@runCatching null
             conn.setRequestProperty("User-Agent", userAgent)
             try {
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = timeoutMs.toInt().coerceIn(100, 5_000)
-                conn.readTimeout = timeoutMs.toInt().coerceIn(100, 5_000)
                 conn.setRequestProperty("Accept", "application/json, text/plain, */*")
                 acceptLanguage?.takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Accept-Language", it) }
                 if (conn.responseCode !in 200..299) return@runCatching null
-                val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.size > SuggestionParsers.MAX_BODY_BYTES) null else bytes
+                conn.inputStream.use {
+                    com.etched.browser.engineapi.PublicNetworkPolicy.readBoundedBytes(
+                        it,
+                        SuggestionParsers.MAX_BODY_BYTES,
+                    )
+                }
             } finally {
                 conn.disconnect()
             }

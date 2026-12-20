@@ -317,6 +317,9 @@ class GeckoEngine(
             if (!com.etched.browser.engineapi.FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) {
                 return null
             }
+            if (com.etched.browser.engineapi.PublicNetworkPolicy.resolvePublicAddress(currentUrl, requireHttps = false) == null) {
+                return null
+            }
             val stepResult = fetchSingleFaviconHop(exec, currentUrl, userAgent, isPrivate) ?: return null
             if (stepResult.redirectLocation != null) {
                 if (redirects >= 2) return null

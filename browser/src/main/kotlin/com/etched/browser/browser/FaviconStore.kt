@@ -324,14 +324,16 @@ class FaviconStore(
         var redirects = 0
         while (true) {
             if (!FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) return null
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
-                instanceFollowRedirects = false
+            val conn = com.etched.browser.engineapi.PublicNetworkPolicy.openPinnedConnection(
+                rawUrl = currentUrl,
+                requireHttps = false,
+                connectTimeoutMs = 5_000,
+                readTimeoutMs = 5_000,
+            )?.apply {
                 useCaches = !isPrivate
                 setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.5")
                 setRequestProperty("User-Agent", userAgent)
-            }
+            } ?: return null
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {

@@ -42,6 +42,10 @@ class GeckoSuggestionTransport(
         timeoutMs: Long,
         isPrivateContext: Boolean,
     ): ByteArray? {
+        val allowed = withContext(Dispatchers.IO) {
+            com.etched.browser.engineapi.PublicNetworkPolicy.resolvePublicAddress(url, requireHttps = true) != null
+        }
+        if (!allowed) return null
         val builder = WebRequest.Builder(url)
             .method("GET")
             .header("Accept", "application/json, text/plain, */*")
