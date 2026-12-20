@@ -359,7 +359,6 @@ fun EtchedBrowserShell(
 
     var showTranslateSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
-    var pendingManualCheckOpen by remember { mutableStateOf(false) }
     LaunchedEffect(tabState.selectedTabId, ui.overlay) {
         if (ui.overlay != EtchedOverlay.NONE) showTranslateSheet = false
     }
@@ -373,18 +372,6 @@ fun EtchedBrowserShell(
         if (updaterState.openChangelogSignal > 0) {
             ui.settingsPageOverride = SettingsDestination.ABOUT
             ui.overlay = EtchedOverlay.SETTINGS
-        }
-    }
-    LaunchedEffect(updaterState.state) {
-        if (pendingManualCheckOpen && updaterState.state !is com.etched.browser.browser.updater.UpdateState.Checking) {
-            pendingManualCheckOpen = false
-            if (updaterState.state is com.etched.browser.browser.updater.UpdateState.Available ||
-                updaterState.state is com.etched.browser.browser.updater.UpdateState.ReadyToInstall ||
-                updaterState.state is com.etched.browser.browser.updater.UpdateState.Error
-            ) {
-                navCallbacks.onCaptureOverlaySnapshot()
-                showUpdateSheet = true
-            }
         }
     }
     LaunchedEffect(tabState.selectedTabId) {
@@ -628,7 +615,7 @@ fun EtchedBrowserShell(
                             showUpdateSheet = true
                         },
                         onDismissUpdateSheet = { showUpdateSheet = false },
-                        onManualCheckStarted = { pendingManualCheckOpen = true },
+                        toastController = toastController,
                         navCallbacks = navCallbacks,
                         downloadCallbacks = downloadCallbacks,
                         securityCallbacks = securityCallbacks,
@@ -2476,7 +2463,7 @@ private fun ShellOverlayScreensLayer(
     showUpdateSheet: Boolean,
     onOpenUpdateSheet: () -> Unit,
     onDismissUpdateSheet: () -> Unit,
-    onManualCheckStarted: () -> Unit,
+    toastController: GlassToastController,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
@@ -2513,7 +2500,7 @@ private fun ShellOverlayScreensLayer(
             updaterState = updaterState,
             updaterCallbacks = updaterCallbacks,
             onOpenUpdateSheet = onOpenUpdateSheet,
-            onManualCheckStarted = onManualCheckStarted,
+            toastController = toastController,
             navCallbacks = navCallbacks,
             securityCallbacks = securityCallbacks,
         )
@@ -2759,7 +2746,7 @@ private fun ShellSettingsOverlay(
     updaterState: ShellUpdaterState,
     updaterCallbacks: ShellUpdaterCallbacks,
     onOpenUpdateSheet: () -> Unit,
-    onManualCheckStarted: () -> Unit,
+    toastController: GlassToastController,
     navCallbacks: ShellNavigationCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
@@ -2816,6 +2803,13 @@ private fun ShellSettingsOverlay(
             ui.overlay = EtchedOverlay.NONE
             navCallbacks.onNavigate(it)
         },
+        onOpenUrlInNewTab = {
+            ui.overlay = EtchedOverlay.NONE
+            navCallbacks.onOpenUrlInNewTab(it)
+        },
+        onShowToast = { msg ->
+            toastController.show(msg, kind = GlassToastKind.INFO)
+        },
         translationOnDeviceSupported = translationState.isOnDeviceSupported,
         translationLanguages = translationState.onDeviceLanguages,
         translationModels = translationState.models,
@@ -2832,12 +2826,7 @@ private fun ShellSettingsOverlay(
         onClearTranslationLanguageSetting = translationCallbacks.onClearLanguageSetting,
         onRemoveTranslationNeverSite = translationCallbacks.onRemoveNeverSite,
         updaterState = updaterState,
-        updaterCallbacks = updaterCallbacks.copy(
-            onCheckUpdates = {
-                onManualCheckStarted()
-                updaterCallbacks.onCheckUpdates()
-            },
-        ),
+        updaterCallbacks = updaterCallbacks,
         onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )

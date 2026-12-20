@@ -178,7 +178,6 @@ class AppUpdaterManager(
                         _bannerRelease.value = null
                         if (manual) {
                             _state.value = UpdateState.UpToDate(outcome.checkedAtMs)
-                            onToast("Etched is up to date")
                         }
                     }
                     is CheckOutcome.RateLimited -> {
