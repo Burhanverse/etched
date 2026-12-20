@@ -2389,6 +2389,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearInAppPipState()
+        updaterManager?.destroy()
+        if (backdropSourceCreated) backdropSource.destroy()
+        if (::translationController.isInitialized) translationController.destroy()
         downloadNetworkMonitor?.unregister()
         downloadNetworkMonitor = null
         downloadManagerInstance?.shutdown()
@@ -2396,6 +2399,8 @@ class MainActivity : ComponentActivity() {
         engine.cancelAllPrompts()
         engine.destroy()
         if (::tabManager.isInitialized) tabManager.destroy()
+        runCatching { placesDb.close() }
+        mainHandler.removeCallbacksAndMessages(null)
         mediaScope.cancel()
         mediaCommandGateway.clearOnTeardown()
         MediaPlaybackService.clearCommandSinks()

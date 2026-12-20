@@ -11,6 +11,7 @@ import com.etched.browser.engineapi.BackdropRefreshPolicy
 import com.etched.browser.engineapi.BackdropRegion
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -61,7 +62,7 @@ class BackdropSource(
     private val batterySaver: () -> Boolean = { false },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private val _pillBitmap = MutableStateFlow<KeyedFrame?>(null)
     val pillBitmap: StateFlow<KeyedFrame?> = _pillBitmap.asStateFlow()
@@ -231,6 +232,16 @@ class BackdropSource(
     private fun recycleDelayed(bmp: Bitmap?) {
         if (bmp == null || bmp.isRecycled) return
         mainHandler.postDelayed({ if (!bmp.isRecycled) bmp.recycle() }, RECYCLE_DELAY_MS)
+    }
+
+    fun destroy() {
+        clear()
+        scope.cancel()
+        runCatching { mainHandler.removeCallbacksAndMessages(null) }
+        lastRegions.clear()
+        onPillResult = null
+        onFullResult = null
+        onFullAverage = null
     }
 
     private fun bottomHalfAverage(bmp: Bitmap): Int? {

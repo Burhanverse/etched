@@ -101,6 +101,13 @@ private class GlassBackdropImageView(context: Context) : ImageView(context) {
         applyBlurEffect()
     }
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        currentBitmap = null
+        setImageBitmap(null)
+        setRenderEffect(null)
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility == VISIBLE) {

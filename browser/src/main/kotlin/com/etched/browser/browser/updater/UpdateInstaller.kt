@@ -66,6 +66,10 @@ object UpdateInstaller {
         }
     }
 
+    fun clearCallback() {
+        activeCallback = null
+    }
+
     internal fun notifyInstallResult(success: Boolean, message: String?) {
         val cb = activeCallback
         activeCallback = null

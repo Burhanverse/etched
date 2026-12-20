@@ -350,6 +350,7 @@ class GeckoEngine(
         isPrivate: Boolean,
     ): FaviconHopResult? {
         val future = java.util.concurrent.CompletableFuture<FaviconHopResult?>()
+        val geckoResultRef = java.util.concurrent.atomic.AtomicReference<org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.WebResponse>?>(null)
         mainHandler.post {
             runCatching {
                 val req = org.mozilla.geckoview.WebRequest.Builder(url)
@@ -365,8 +366,9 @@ class GeckoEngine(
                 val flags = org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS or
                     org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NO_REDIRECTS or
                     (if (isPrivate) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else 0)
-                exec.fetch(req, flags)
-                    .withHandler(mainHandler)
+                val res = exec.fetch(req, flags)
+                geckoResultRef.set(res)
+                res.withHandler(mainHandler)
                     .accept(
                         { resp ->
                             if (resp == null) {
@@ -423,7 +425,9 @@ class GeckoEngine(
                     )
             }.onFailure { future.complete(null) }
         }
-        return runCatching { future.get(5_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()
+        return runCatching { future.get(5_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            .onFailure { runCatching { geckoResultRef.get()?.cancel() } }
+            .getOrNull()
     }
 
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)

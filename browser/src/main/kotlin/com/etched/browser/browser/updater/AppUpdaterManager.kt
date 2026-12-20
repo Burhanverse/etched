@@ -78,7 +78,7 @@ class AppUpdaterManager(
             }
             cache.lastSeenVersionCode = installedVersionCode
 
-            BgExecutors.io.execute {
+            BgExecutors.network.execute {
                 // Keep any ready/partial cached file for the currently cached release so resume survives process death.
                 val cachedRelease = cache.cachedJson?.let {
                     UpdateReleaseParser.parseLatestEligibleRelease(
@@ -145,7 +145,7 @@ class AppUpdaterManager(
         if (manual) {
             _state.value = UpdateState.Checking
         }
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             try {
                 val channel = settingsStore.state.value.updaterChannel
                 when (val outcome = checker.check(channel = channel, manual = manual)) {
@@ -225,7 +225,7 @@ class AppUpdaterManager(
         onRequestNotificationPermission()
         _state.value = UpdateState.Downloading(release, 0L, release.apkSizeBytes)
 
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             try {
                 var lastNotifPercent = -1
                 val outcome = downloader.download(release, cancelDownloadFlag) { done, total ->
@@ -324,5 +324,11 @@ class AppUpdaterManager(
             waitingForUnknownSources = false
             installReadyApk()
         }
+    }
+
+    fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        cancelDownloadFlag.set(true)
+        UpdateInstaller.clearCallback()
     }
 }
