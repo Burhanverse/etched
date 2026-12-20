@@ -14,6 +14,8 @@ android {
         }
     }
 
+    val updaterEnabled = (findProperty("etched.updaterEnabled")?.toString()?.toBooleanStrictOrNull()) ?: true
+
     defaultConfig {
         applicationId = "com.etched.browser"
         minSdk = 31
@@ -26,8 +28,7 @@ android {
             isIgnoreExitValue = true
         }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }.getOrElse("unknown")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
-        buildConfigField("String", "GECKO_VERSION", "\"162.0.20261204170453\"")
-        val updaterEnabled = (findProperty("etched.updaterEnabled")?.toString()?.toBooleanStrictOrNull()) ?: true
+        buildConfigField("String", "GECKO_VERSION", "\"${libs.versions.geckoview.get()}\"")
         buildConfigField("boolean", "UPDATER_ENABLED", updaterEnabled.toString())
 
         ndk {
@@ -38,6 +39,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    if (updaterEnabled) {
+        sourceSets.getByName("debug").manifest.srcFile("src/updater/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/updater/AndroidManifest.xml")
     }
 
     compileOptions {

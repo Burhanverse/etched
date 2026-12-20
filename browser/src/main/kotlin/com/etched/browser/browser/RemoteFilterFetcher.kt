@@ -106,15 +106,13 @@ object RemoteFilterFetcher {
 
         var redirects = 0
         while (true) {
-            val conn = runCatching {
-                URI(currentUrl).toURL().openConnection() as HttpURLConnection
-            }.getOrElse {
-                return Result.failure(IllegalArgumentException("Invalid URL"))
-            }
+            val conn = com.etched.browser.engineapi.PublicNetworkPolicy.openPinnedConnection(
+                rawUrl = currentUrl,
+                requireHttps = true,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+            ) ?: return Result.failure(IllegalArgumentException("Only valid public HTTPS URLs are supported"))
             try {
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = CONNECT_TIMEOUT_MS
-                conn.readTimeout = READ_TIMEOUT_MS
                 conn.setRequestProperty("Accept", "text/plain, */*")
                 conn.setRequestProperty("User-Agent", userAgent)
 

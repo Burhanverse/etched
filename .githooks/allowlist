@@ -6,5 +6,6 @@ core-ui/
 engine-api/
 engine-gecko/
 LICENSES.md
+SECURITY.md
 assets/icon.svg
 .github/workflows/

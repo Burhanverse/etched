@@ -169,9 +169,14 @@ function connectMediaNative() {
   }
 }
 
+let lastPipMetaAt = 0;
+
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "pip_video_meta") return undefined;
   if (!sender || (typeof sender.frameId === "number" && sender.frameId !== 0)) return undefined;
+  const now = Date.now();
+  if (now - lastPipMetaAt < 80) return undefined;
+  lastPipMetaAt = now;
   if (sender.tab && typeof sender.tab.id === "number") {
     lastVideoTabId = sender.tab.id;
   }

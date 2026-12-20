@@ -358,6 +358,7 @@ class MainActivity : ComponentActivity() {
     private var downloadNetworkMonitor: DownloadNetworkMonitor? = null
     private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
     private var duplicateDownloadPrompt by mutableStateOf<DuplicatePrompt?>(null)
+    private var pendingApkOpen by mutableStateOf<Pair<DownloadItem, Uri>?>(null)
     private var openDownloadsNonce by mutableIntStateOf(0)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
@@ -485,7 +486,7 @@ class MainActivity : ComponentActivity() {
     private fun importBookmarksFrom(uri: Uri) {
         BgExecutors.io.execute {
             val added = runCatching {
-                val html = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                val html = contentResolver.openInputStream(uri)!!.use { BookmarksHtml.readBoundedUtf8(it) }
                 placesDb.importBookmarks(BookmarksHtml.parse(html))
             }.getOrNull()
             val updated = placesDb.listBookmarks()
@@ -502,8 +503,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Volatile private var securityPromptActive: Boolean = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
+                securityPromptActive = securityPromptActive,
+                flags = ev.flags,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
@@ -885,6 +901,24 @@ class MainActivity : ComponentActivity() {
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
+            val isPromptActiveNow = pendingPermPrompt != null ||
+                pendingPrompt != null ||
+                extensionInstallEvent != null ||
+                activeWebPrompt != null ||
+                pendingDownloadConfirm != null ||
+                duplicateDownloadPrompt != null ||
+                pendingApkOpen != null
+            androidx.compose.runtime.SideEffect {
+                securityPromptActive = isPromptActiveNow
+            }
+            val activeTabIsPrivate = tabs.firstOrNull { it.id == selectedId }?.isPrivate == true
+            LaunchedEffect(activeTabIsPrivate) {
+                if (activeTabIsPrivate) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
@@ -1366,12 +1400,28 @@ class MainActivity : ComponentActivity() {
                 },
             )
 
+            pendingApkOpen?.let { (apkItem, apkUri) ->
+                com.etched.browser.coreui.overlays.EtchedDialog(
+                    title = "Install app from download?",
+                    message = "\"${apkItem.filename}\" is an Android package (APK). Only install apps from sources you trust.",
+                    confirmLabel = "Continue",
+                    dismissLabel = "Cancel",
+                    onConfirm = {
+                        pendingApkOpen = null
+                        launchDownloadOpenIntent(apkUri, "application/vnd.android.package-archive")
+                    },
+                    onDismiss = { pendingApkOpen = null },
+                )
+            }
             val extUri = pendingExternalUri
             if (extUri != null) {
                 val scheme = extUri.substringBefore(':').lowercase()
+                val safePreview = extUri
+                    .filter { it >= ' ' && Character.getType(it) != Character.FORMAT.toInt() }
+                    .take(120)
                 com.etched.browser.coreui.overlays.EtchedDialog(
                     title = "Open in another app?",
-                    message = "Open $scheme link outside Etched?\n\n$extUri",
+                    message = "Open $scheme link outside Etched?\n\n$safePreview",
                     confirmLabel = "Open",
                     dismissLabel = "Cancel",
                     onConfirm = {
@@ -1484,7 +1534,10 @@ class MainActivity : ComponentActivity() {
             pillBackdropState = pillGlassController.state
             tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
         },
-        onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
+        onCloseAllTabs = { priv ->
+            if (priv) suggestionProvider?.clearCache()
+            tabManager.closeAllTabs(priv)
+        },
         onNavigate = { navigateFromInput(it, com.etched.browser.engineapi.InputSource.TYPED) },
         onBack = { tabManager.currentSession()?.goBack() },
         onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
@@ -1851,12 +1904,20 @@ class MainActivity : ComponentActivity() {
         onOpenPeekInTab = { url ->
             activeLinkPeek = null
             engine.closeLinkPeek()
-            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+            tabManager.openNewTab(
+                url,
+                isPrivate = currentState.isPrivate,
+                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
+            )
         },
         onOpenPeekInBackground = { url ->
             activeLinkPeek = null
             engine.closeLinkPeek()
-            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+            tabManager.openNewTab(
+                url,
+                isPrivate = currentState.isPrivate,
+                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
+            )
             if (selectedId != null) tabManager.selectTab(selectedId)
         },
         onDismissLinkPeek = {
@@ -1988,7 +2049,7 @@ class MainActivity : ComponentActivity() {
         if (item.status != DownloadStatus.COMPLETE) return
         val uriStr = item.contentUri
         if (uriStr.isNullOrBlank()) {
-            if (item.url.startsWith("http", ignoreCase = true)) {
+            if (item.url.startsWith("https://", ignoreCase = true) || item.url.startsWith("http://", ignoreCase = true)) {
                 runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
                 }
@@ -1996,19 +2057,22 @@ class MainActivity : ComponentActivity() {
             return
         }
         val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
+        if (!uri.scheme.equals("content", ignoreCase = true)) return
         val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+        if (com.etched.browser.browser.download.DownloadFilenameResolver.isApkDownload(item.filename, mime)) {
+            pendingApkOpen = item to uri
+            return
+        }
+        launchDownloadOpenIntent(uri, mime)
+    }
+
+    private fun launchDownloadOpenIntent(uri: Uri, mime: String) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_ACTIVITY_NEW_TASK
             )
-            // APKs open via the package installer (REQUEST_INSTALL_PACKAGES is declared).
-            if (mime == "application/vnd.android.package-archive" ||
-                item.filename.endsWith(".apk", ignoreCase = true)
-            ) {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-            }
         }
         runCatching { startActivity(intent) }
     }
@@ -2076,9 +2140,23 @@ class MainActivity : ComponentActivity() {
         try {
             val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
                 Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
+                    if (action != null && action != Intent.ACTION_VIEW) {
+                        throw SecurityException("Unsupported external action")
+                    }
+                    if (`package` == packageName) {
+                        throw SecurityException("Self-targeting intent rejected")
+                    }
+                    action = Intent.ACTION_VIEW
                     addCategory(Intent.CATEGORY_BROWSABLE)
                     component = null
                     selector = null
+                    clipData = null
+                    flags = flags and (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        ).inv()
                 }
             } else {
                 Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
@@ -2386,7 +2464,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearInAppPipState()
+        updaterManager?.destroy()
+        if (backdropSourceCreated) backdropSource.destroy()
+        if (::translationController.isInitialized) translationController.destroy()
+        downloadNetworkMonitor?.unregister()
+        downloadNetworkMonitor = null
+        downloadManagerInstance?.shutdown()
+        downloadManagerInstance = null
         engine.cancelAllPrompts()
+        engine.destroy()
+        if (::tabManager.isInitialized) tabManager.destroy()
+        runCatching { placesDb.close() }
+        mainHandler.removeCallbacksAndMessages(null)
         mediaScope.cancel()
         mediaCommandGateway.clearOnTeardown()
         MediaPlaybackService.clearCommandSinks()
@@ -2402,6 +2491,13 @@ class MainActivity : ComponentActivity() {
             wallpaperColorsListener = null
         }
         super.onDestroy()
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                Class.forName("com.etched.browser.debug.DebugObjectWatcher")
+                    .getMethod("watch", Any::class.java, String::class.java)
+                    .invoke(null, this, "MainActivity")
+            }
+        }
     }
 
     private fun maybeRequestNotificationPermission() {
@@ -2517,6 +2613,10 @@ class MainActivity : ComponentActivity() {
         backdropLifecycle.onStopOrTrimMemory(releaseBitmaps = true)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (backdropSourceCreated) backdropSource.clear()
+        pillBackdropSnapshot = null
+        overlaySnapshot = null
+        if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = false)
+        if (::blurredThumbnailCache.isInitialized) blurredThumbnailCache.trimMemory(aggressive = false)
         pillGlassController.invalidate()
         overlayGlassController.invalidate()
         pillBackdropState = pillGlassController.state
@@ -2531,6 +2631,11 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             if (backdropSourceCreated) backdropSource.clear()
+            pillBackdropSnapshot = null
+            overlaySnapshot = null
+            if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = true)
+            if (::blurredThumbnailCache.isInitialized) blurredThumbnailCache.trimMemory(aggressive = true)
+            if (::faviconStore.isInitialized) faviconStore.trimMemory(aggressive = true)
             pillGlassController.invalidate()
             overlayGlassController.invalidate()
             pillBackdropState = pillGlassController.state
@@ -2545,6 +2650,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = false)
+            if (::faviconStore.isInitialized) faviconStore.trimMemory(aggressive = false)
             tabManager.finalizeAllPendingCloses()
         }
     }

@@ -71,7 +71,26 @@ function connectNative() {
 
 connectNative();
 
+const lastMessageAt = new Map();
+const MESSAGE_THROTTLE_MS = 80;
+
+function allowProbeMessage(sender, msg) {
+  if (!msg || typeof msg.type !== "string") return false;
+  if (sender && typeof sender.frameId === "number" && sender.frameId !== 0) return false;
+  const tabKey = `${sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : "global"}:${msg.type}`;
+  const now = Date.now();
+  const prev = lastMessageAt.get(tabKey) || 0;
+  if (now - prev < MESSAGE_THROTTLE_MS) return false;
+  lastMessageAt.set(tabKey, now);
+  if (lastMessageAt.size > 64) {
+    const oldest = lastMessageAt.keys().next().value;
+    lastMessageAt.delete(oldest);
+  }
+  return true;
+}
+
 browser.runtime.onMessage.addListener((msg, sender) => {
+  if (!allowProbeMessage(sender, msg)) return;
   if (msg && msg.type === "bottom_bar_probe") {
     const tab = sender && sender.tab ? sender.tab : null;
     sendProbePayload({

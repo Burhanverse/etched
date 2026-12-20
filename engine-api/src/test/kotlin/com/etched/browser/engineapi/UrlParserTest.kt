@@ -166,4 +166,35 @@ class UrlParserTest {
         assertTrue(UrlParser.isExcludedFromHistory("blob:https://example.com/1"))
         assertFalse(UrlParser.isExcludedFromHistory("https://example.com/"))
     }
+
+    @Test
+    fun `web navigation, share in, and paste-and-go block sensitive schemes`() {
+        for (source in listOf(
+            InputSource.WEB_NAVIGATION,
+            InputSource.SHARE_IN,
+            InputSource.EXTERNAL_INTENT,
+            InputSource.PASTE_AND_GO,
+        )) {
+            assertTrue(UrlParser.classify("file:///etc/passwd", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("data:text/html,<script>", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("blob:https://example.com/1", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("moz-extension://id/page.html", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("https://example.com", source = source) is UrlClassification.Url)
+        }
+        assertFalse(UrlParser.isSafeNavigationUrl("java\tscript:alert(1)", fromUserGesture = true, isDirectNavigation = true))
+        assertFalse(UrlParser.isSafeNavigationUrl("content://com.example/secret", fromUserGesture = true, isDirectNavigation = false))
+        assertFalse(UrlParser.isSafeNavigationUrl("chrome://settings", fromUserGesture = true, isDirectNavigation = true))
+    }
+
+    @Test
+    fun `displayHost strips userinfo, bidi, zero-width, and converts mixed-script idn to punycode`() {
+        assertEquals("evil.com", UrlParser.displayHost("https://google.com@evil.com/login"))
+        assertEquals("example.com", UrlParser.displayHost("https://exa\u200Bmple.com/\u202Egpj.exe"))
+        assertEquals("data: page", UrlParser.displayHost("data:text/html,https://google.com"))
+        assertEquals("file: local document", UrlParser.displayHost("file:///sdcard/Download/bank.html"))
+        // Mixed Latin + Cyrillic 'а' (U+0430) in label -> punycode xn--
+        val spoofed = "https://goog\u0430l.com/test"
+        val displayed = UrlParser.displayHost(spoofed)
+        assertTrue("Expected punycode xn-- for mixed script host, got: $displayed", displayed.startsWith("xn--"))
+    }
 }

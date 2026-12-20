@@ -11,6 +11,8 @@ enum class InputSource {
     SUGGESTION,
     SHARE_IN,
     EXTERNAL_INTENT,
+    WEB_NAVIGATION,
+    PASTE_AND_GO,
 }
 
 sealed interface UrlClassification {
@@ -100,8 +102,12 @@ object UrlParser {
                 }
 
                 "moz-extension" -> {
-                    // Security: external VIEW/SHARE intents must never open moz-extension:// pages.
-                    if (source == InputSource.EXTERNAL_INTENT || source == InputSource.SHARE_IN) {
+                    // Security: external, share, paste, and web-triggered navigations must never open moz-extension:// pages.
+                    if (source == InputSource.EXTERNAL_INTENT ||
+                        source == InputSource.SHARE_IN ||
+                        source == InputSource.WEB_NAVIGATION ||
+                        source == InputSource.PASTE_AND_GO
+                    ) {
                         return UrlClassification.Blocked(trimmed, scheme)
                     }
                     if (!rest.startsWith("//") || trimmed.any { it.isWhitespace() }) {
@@ -124,13 +130,29 @@ object UrlParser {
                         } else {
                             page.lowercase()
                         }
+                        if (source == InputSource.EXTERNAL_INTENT ||
+                            source == InputSource.SHARE_IN ||
+                            source == InputSource.PASTE_AND_GO
+                        ) {
+                            return UrlClassification.Blocked(trimmed, "about")
+                        }
+                        if (source == InputSource.WEB_NAVIGATION &&
+                            lowerPage != "blank" &&
+                            lowerPage != "empty"
+                        ) {
+                            return UrlClassification.Blocked(trimmed, "about")
+                        }
                         return UrlClassification.Url("about:$lowerPage", "about")
                     }
                     return UrlClassification.UnknownScheme(trimmed, "about")
                 }
 
                 "file" -> {
-                    if (source == InputSource.EXTERNAL_INTENT) {
+                    if (source == InputSource.EXTERNAL_INTENT ||
+                        source == InputSource.SHARE_IN ||
+                        source == InputSource.WEB_NAVIGATION ||
+                        source == InputSource.PASTE_AND_GO
+                    ) {
                         return UrlClassification.Blocked(trimmed, "file")
                     }
                     return if (rest.startsWith("//") && !trimmed.any { it.isWhitespace() }) {
@@ -249,15 +271,21 @@ object UrlParser {
         fromUserGesture: Boolean = false,
         isDirectNavigation: Boolean = false,
     ): Boolean {
-        val lower = url.trim().lowercase()
-        if (lower.startsWith("javascript:") || lower.startsWith("vbscript:")) return false
-        if (lower.startsWith("file:") || lower.startsWith("data:") || lower.startsWith("blob:")) {
+        val compact = url.filterNot { it <= ' ' || it == '\u007F' }.lowercase()
+        if (compact.isEmpty()) return false
+        if (compact.startsWith("http://") || compact.startsWith("https://")) return true
+        if (compact == "about:blank" || compact == "about:empty") return true
+        if (compact.startsWith("moz-extension://") ||
+            compact.startsWith("file:") ||
+            compact.startsWith("data:") ||
+            compact.startsWith("blob:")
+        ) {
             return isDirectNavigation
         }
-        if (EXTERNAL_SCHEMES.any { lower.startsWith("$it:") }) {
+        if (EXTERNAL_SCHEMES.any { compact.startsWith("$it:") }) {
             return fromUserGesture
         }
-        return true
+        return false
     }
 
     fun isExtensionPage(url: String): Boolean =
@@ -311,11 +339,96 @@ object UrlParser {
     }
 
     fun displayHost(url: String): String {
-        if (url.isBlank() || url == "about:blank") return "Search or enter URL"
-        if (isExtensionPage(url)) return "Extension page"
-        val withoutScheme = url.substringAfter("://", url)
-        val hostPort = withoutScheme.substringBefore('/').substringBefore('?')
-        return hostPort.removePrefix("www.").ifBlank { url }
+        val cleaned = stripSpoofChars(url).trim()
+        if (cleaned.isEmpty() || cleaned.equals("about:blank", ignoreCase = true)) {
+            return "Search or enter URL"
+        }
+        if (isExtensionPage(cleaned)) return "Extension page"
+        val lower = cleaned.lowercase()
+        when {
+            lower.startsWith("about:") -> return cleaned.take(64)
+            lower.startsWith("data:") -> return "data: page"
+            lower.startsWith("blob:") -> return "blob: page"
+            lower.startsWith("file:") -> return "file: local document"
+            lower.startsWith("content:") -> return "content: document"
+            lower.startsWith("javascript:") -> return "javascript:"
+            lower.startsWith("view-source:") -> {
+                val inner = cleaned.substringAfter(':')
+                val innerHost = displayHost(inner)
+                return "view-source: $innerHost".take(128)
+            }
+        }
+        val withoutScheme = cleaned.substringAfter("://", cleaned)
+        val authority = withoutScheme
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+        // Strip userinfo@ tricks (e.g. https://google.com@evil.com -> evil.com).
+        val hostPort = authority.substringAfterLast('@')
+        val normalized = normalizeDisplayAuthority(hostPort).removePrefix("www.")
+        return normalized.take(253).ifBlank { "Search or enter URL" }
+    }
+
+    private fun stripSpoofChars(input: String): String = buildString(input.length) {
+        for (ch in input) {
+            val isControl = ch < ' ' || ch == '\u007F'
+            val isBidiOrZeroWidth = ch in '\u202A'..'\u202E' ||
+                ch in '\u2066'..'\u2069' ||
+                ch == '\u200E' || ch == '\u200F' || ch == '\u061C' ||
+                ch in '\u200B'..'\u200D' ||
+                ch == '\uFEFF' || ch == '\u00AD' || ch == '\u034F'
+            if (!isControl && !isBidiOrZeroWidth) append(ch)
+        }
+    }
+
+    private fun normalizeDisplayAuthority(hostPort: String): String {
+        if (hostPort.isBlank()) return ""
+        val (host, portSuffix) = if (hostPort.startsWith("[")) {
+            val closeIdx = hostPort.indexOf(']')
+            if (closeIdx > 0) {
+                hostPort.substring(0, closeIdx + 1) to hostPort.substring(closeIdx + 1)
+            } else {
+                hostPort to ""
+            }
+        } else {
+            val colonIdx = hostPort.lastIndexOf(':')
+            if (colonIdx > 0 && hostPort.indexOf(':') == colonIdx) {
+                hostPort.substring(0, colonIdx) to hostPort.substring(colonIdx)
+            } else {
+                hostPort to ""
+            }
+        }
+        val displayHost = host.split('.').joinToString(".") { label ->
+            if (hasMixedScripts(label)) {
+                runCatching { java.net.IDN.toASCII(label, java.net.IDN.ALLOW_UNASSIGNED) }
+                    .getOrDefault(label)
+            } else {
+                label
+            }
+        }
+        return displayHost + portSuffix
+    }
+
+    private fun hasMixedScripts(label: String): Boolean {
+        if (label.all { it.code < 128 }) return false
+        val scripts = HashSet<Character.UnicodeScript>(4)
+        var i = 0
+        while (i < label.length) {
+            val cp = label.codePointAt(i)
+            i += Character.charCount(cp)
+            val script = Character.UnicodeScript.of(cp)
+            if (script != Character.UnicodeScript.COMMON &&
+                script != Character.UnicodeScript.INHERITED &&
+                script != Character.UnicodeScript.UNKNOWN
+            ) {
+                scripts.add(script)
+                if (scripts.size > 1) return true
+            }
+        }
+        // Single non-Latin script mixed with Cyrillic/Greek/Cherokee/Armenian only triggers
+        // mixed-script when >= 2 scripts are present; also flag pure Cyrillic/Greek/Cherokee
+        // if ASCII/Latin was present (handled above since Latin is its own UnicodeScript).
+        return false
     }
 
     private fun isIpv4(host: String): Boolean {

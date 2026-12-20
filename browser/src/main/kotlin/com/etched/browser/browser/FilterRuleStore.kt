@@ -123,7 +123,7 @@ class FilterRuleStore(
             return
         }
         _syncingListIds.value = _syncingListIds.value + id
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             try {
                 val result = refreshSingleOnIo(existing)
                 val compiled = if (result.isSuccess) compileWithCachedRemotes(_config.value) else null
@@ -137,7 +137,7 @@ class FilterRuleStore(
     fun refreshAllRemoteLists(onCompiled: (CompiledFilters) -> Unit) {
         val currentLists = _config.value.remoteLists
         if (currentLists.isEmpty()) return
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             var anySuccess = false
             for (item in currentLists) {
                 _syncingListIds.value = _syncingListIds.value + item.id

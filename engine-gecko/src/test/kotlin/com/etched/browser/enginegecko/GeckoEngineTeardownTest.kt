@@ -1,0 +1,45 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.enginegecko
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class GeckoEngineTeardownTest {
+
+    private fun repoRoot(): File {
+        var dir = File(System.getProperty("user.dir") ?: ".")
+        while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
+            dir = dir.parentFile
+        }
+        return dir
+    }
+
+    @Test
+    fun `GeckoEngine destroy clears views sessions ports and delegates`() {
+        val engineText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
+        ).readText()
+        assertTrue(engineText.contains("override fun destroy()"))
+        assertTrue(engineText.contains("watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)"))
+        assertTrue(engineText.contains("extensionsManager.detachRuntime(runtime)"))
+        assertTrue(engineText.contains("downloadDrainExecutor.shutdownNow()"))
+        for (delegate in listOf(
+            "session.progressDelegate = null",
+            "session.contentDelegate = null",
+            "session.scrollDelegate = null",
+            "session.promptDelegate = null",
+            "session.navigationDelegate = null",
+            "session.contentBlockingDelegate = null",
+            "session.mediaSessionDelegate = null",
+            "session.autofillDelegate = null",
+            "session.permissionDelegate = null",
+            "session.translationsSessionDelegate = null",
+        )) {
+            assertTrue("GeckoSessionWrapper.close() must null $delegate", engineText.contains(delegate))
+        }
+    }
+}

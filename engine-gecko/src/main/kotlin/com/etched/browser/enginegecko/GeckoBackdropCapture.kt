@@ -96,7 +96,10 @@ class GeckoBackdropCapture(
         val full = suspendCancellableCoroutine<Bitmap?> { cont ->
             runCatching {
                 view.capturePixels().accept(
-                    { bmp -> if (cont.isActive) cont.resume(bmp) },
+                    { bmp ->
+                        if (cont.isActive) cont.resume(bmp)
+                        else if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                    },
                     { if (cont.isActive) cont.resume(null) },
                 )
             }.onFailure { if (cont.isActive) cont.resume(null) }
@@ -142,10 +145,9 @@ class GeckoBackdropCapture(
             .getOrNull()?.takeIf { it.isValid } ?: return null
         val dest = Bitmap.createBitmap(destW, destH, Bitmap.Config.ARGB_8888)
         val result = suspendCancellableCoroutine<Bitmap?> { cont ->
-            var cancelled = false
+            val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
             cont.invokeOnCancellation {
-                cancelled = true
-                if (!dest.isRecycled) dest.recycle()
+                cancelled.set(true)
             }
             runCatching {
                 PixelCopy.request(
@@ -153,7 +155,7 @@ class GeckoBackdropCapture(
                     rect,
                     dest,
                     { copyResult ->
-                        if (cancelled) {
+                        if (cancelled.get()) {
                             if (!dest.isRecycled) dest.recycle()
                             return@request
                         }
@@ -183,7 +185,10 @@ class GeckoBackdropCapture(
         val full = suspendCancellableCoroutine<Bitmap?> { cont ->
             runCatching {
                 view.capturePixels().accept(
-                    { bmp -> if (cont.isActive) cont.resume(bmp) },
+                    { bmp ->
+                        if (cont.isActive) cont.resume(bmp)
+                        else if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                    },
                     { if (cont.isActive) cont.resume(null) },
                 )
             }.onFailure { if (cont.isActive) cont.resume(null) }

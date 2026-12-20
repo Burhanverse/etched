@@ -73,6 +73,8 @@ class GeckoDownloadTransport(
                     if (cont.isActive) {
                         if (value != null) cont.resume(value)
                         else cont.resumeWithException(IllegalStateException("empty Gecko response"))
+                    } else {
+                        runCatching { value?.body?.close() }
                     }
                 },
                 { error ->

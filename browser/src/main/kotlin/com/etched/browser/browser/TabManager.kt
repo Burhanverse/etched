@@ -331,16 +331,12 @@ class TabManager(
         }
 
         if (rec.isPrivate) {
-            onTabThemeClosed(tabId)
-            themeResolver?.onTabClosed(tabId)
-            blurredThumbnails?.evict(tabId)
             if (_tabs.value.none { it.isPrivate }) {
                 blurredThumbnails?.clearPrivate()
                 faviconStore?.clearPrivate()
             }
             live?.close()
-            _runtimeStates.value = _runtimeStates.value - tabId
-            translationController?.onTabClosed(tabId)
+            evictTabState(tabId, deleteDiskState = false)
             return
         }
         blurredThumbnails?.evict(tabId)
@@ -498,22 +494,25 @@ class TabManager(
     }
 
     private fun finalizeClose(tabId: String) {
-        onTabThemeClosed(tabId)
-        themeResolver?.onTabClosed(tabId)
-        bottomBarStore?.onTabClosed(tabId)
         val pending = pendingCloses.remove(tabId) ?: return
-        translationController?.onTabClosed(tabId)
         mainHandler.removeCallbacks(pending.timerRunnable)
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null
 
         val stateStr = pending.serializedState ?: latestStates[tabId]
-        engine.cancelPromptsForTab(tabId)
         pending.session?.close()
+        evictTabState(tabId, deleteDiskState = false)
 
         val entry = ClosedTabRecord(pending.record, stateStr, System.currentTimeMillis())
         val cap = settings.state.value.closedTabHistoryLimit.coerceIn(5, TabStore.MAX_CLOSED)
-        val updated = (_closedTabs.value + entry).takeLast(cap)
+        val combined = _closedTabs.value + entry
+        val evicted = if (combined.size > cap) combined.dropLast(cap) else emptyList()
+        val updated = combined.takeLast(cap)
         _closedTabs.value = updated
+        if (evicted.isNotEmpty()) {
+            BgExecutors.io.execute {
+                evicted.forEach { store.deleteState(it.record.id) }
+            }
+        }
         persistClosedAsync()
     }
 
@@ -532,7 +531,7 @@ class TabManager(
         _tabs.value = _tabs.value.filterNot { it.id in archivedIds }
         for (t in toArchive) {
             liveSessions.remove(t.id)?.close()
-            _runtimeStates.value = _runtimeStates.value - t.id
+            evictTabState(t.id, deleteDiskState = false)
         }
         val newRecords = toArchive.map {
             ArchivedTabRecord(it.id, it.url, it.title, System.currentTimeMillis())
@@ -557,9 +556,38 @@ class TabManager(
     }
 
     fun saveThumbnail(tabId: String, bitmap: Bitmap) {
-        val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (rec.isPrivate || UrlParser.isExtensionPage(rec.url)) return
+        val rec = _tabs.value.firstOrNull { it.id == tabId }
+        if (rec == null || rec.isPrivate || UrlParser.isExtensionPage(rec.url)) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
         thumbnails.writeAsync(tabId, bitmap)
+    }
+
+    private fun evictTabState(tabId: String, deleteDiskState: Boolean) {
+        onTabThemeClosed(tabId)
+        themeResolver?.onTabClosed(tabId)
+        bottomBarStore?.onTabClosed(tabId)
+        translationController?.onTabClosed(tabId)
+        blurredThumbnails?.evict(tabId)
+        thumbnails.deleteAsync(tabId)
+        engine.cancelPromptsForTab(tabId)
+        _runtimeStates.value = _runtimeStates.value - tabId
+        latestStates.remove(tabId)
+        loadGenerations.remove(tabId)
+        freshTabIds.remove(tabId)
+        if (deleteDiskState) {
+            BgExecutors.io.execute { store.deleteState(tabId) }
+        }
+    }
+
+    fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        persistRunnable = null
+        pendingCloses.values.forEach { runCatching { it.session?.close() } }
+        pendingCloses.clear()
+        liveSessions.values.forEach { runCatching { it.close() } }
+        liveSessions.clear()
     }
 
     /**
@@ -665,7 +693,7 @@ class TabManager(
     }
 
     override fun onOpenNewTab(url: String, isPrivate: Boolean) {
-        openNewTab(url, isPrivate)
+        openNewTab(url, isPrivate, source = InputSource.WEB_NAVIGATION)
     }
 
     override fun onDownloadRequested(url: String, fileName: String, totalBytes: Long) {

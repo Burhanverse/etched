@@ -78,7 +78,7 @@ class AppUpdaterManager(
             }
             cache.lastSeenVersionCode = installedVersionCode
 
-            BgExecutors.io.execute {
+            BgExecutors.network.execute {
                 // Keep any ready/partial cached file for the currently cached release so resume survives process death.
                 val cachedRelease = cache.cachedJson?.let {
                     UpdateReleaseParser.parseLatestEligibleRelease(
@@ -104,8 +104,25 @@ class AppUpdaterManager(
                 if (cachedRelease != null && keepVer != null) {
                     val file = downloader.targetFileFor(cachedRelease)
                     if (file.isFile && file.length() == cachedRelease.apkSizeBytes) {
-                        _hasPendingUpdate.value = true
-                        _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
+                        val shaUrl = cachedRelease.sha256SumsUrl
+                        val expectedSha = if (shaUrl != null) {
+                            checker.fetchSha256Sums(shaUrl)?.let { content ->
+                                UpdateReleaseParser.parseSha256Sums(content, cachedRelease.apkFileName)
+                            }
+                        } else {
+                            null
+                        }
+                        val verified = (shaUrl == null || expectedSha != null) &&
+                            verifier.verify(file, expectedSha, cachedRelease.apkSizeBytes) is ApkVerifyResult.Valid
+                        if (verified) {
+                            _hasPendingUpdate.value = true
+                            _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
+                        } else {
+                            file.delete()
+                            if (cache.skippedVersion != cachedRelease.versionName) {
+                                _hasPendingUpdate.value = true
+                            }
+                        }
                     } else if (cache.skippedVersion != cachedRelease.versionName) {
                         _hasPendingUpdate.value = true
                     }
@@ -145,7 +162,7 @@ class AppUpdaterManager(
         if (manual) {
             _state.value = UpdateState.Checking
         }
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             try {
                 val channel = settingsStore.state.value.updaterChannel
                 when (val outcome = checker.check(channel = channel, manual = manual)) {
@@ -225,7 +242,7 @@ class AppUpdaterManager(
         onRequestNotificationPermission()
         _state.value = UpdateState.Downloading(release, 0L, release.apkSizeBytes)
 
-        BgExecutors.io.execute {
+        BgExecutors.network.execute {
             try {
                 var lastNotifPercent = -1
                 val outcome = downloader.download(release, cancelDownloadFlag) { done, total ->
@@ -265,10 +282,21 @@ class AppUpdaterManager(
 
     private fun verifyDownloadedFile(release: UpdateRelease, file: File) {
         _state.value = UpdateState.Verifying(release)
-        val expectedSha = release.sha256SumsUrl?.let { shaUrl ->
-            checker.fetchSha256Sums(shaUrl)?.let { content ->
+        val shaUrl = release.sha256SumsUrl
+        val expectedSha = shaUrl?.let { url ->
+            checker.fetchSha256Sums(url)?.let { content ->
                 UpdateReleaseParser.parseSha256Sums(content, release.apkFileName)
             }
+        }
+        if (shaUrl != null && expectedSha == null) {
+            notifications?.cancel()
+            file.delete()
+            _state.value = UpdateState.Error(
+                message = "Could not verify release checksum",
+                release = release,
+                releasePageUrl = release.htmlUrl,
+            )
+            return
         }
         when (val result = verifier.verify(file, expectedSha, release.apkSizeBytes)) {
             is ApkVerifyResult.Valid -> {
@@ -324,5 +352,11 @@ class AppUpdaterManager(
             waitingForUnknownSources = false
             installReadyApk()
         }
+    }
+
+    fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        cancelDownloadFlag.set(true)
+        UpdateInstaller.clearCallback()
     }
 }

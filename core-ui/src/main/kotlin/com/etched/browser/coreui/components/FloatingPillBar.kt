@@ -571,6 +571,15 @@ fun FloatingPillBar(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
+                if (!isStartPage && !isSecure && !compactDisplay.isExtensionPage && !url.startsWith("about:", ignoreCase = true)) {
+                    SolarIcon(
+                        icon = SolarIcons.BROKEN_SHIELD,
+                        contentDescription = "Not secure",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (compactDisplay.isExtensionPage) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -627,7 +636,14 @@ fun FloatingPillBar(
                                 icon = SolarIcons.LINEAR_FORWARD,
                                 onClick = {
                                     showPillContextMenu = false
-                                    onPasteAndGo(clip)
+                                    val classified = UrlParser.classify(
+                                        clip,
+                                        com.etched.browser.engineapi.SearchEngine.BUILT_IN.first(),
+                                        com.etched.browser.engineapi.InputSource.PASTE_AND_GO,
+                                    )
+                                    if (classified !is com.etched.browser.engineapi.UrlClassification.Blocked) {
+                                        onPasteAndGo(clip)
+                                    }
                                 },
                             ),
                         )

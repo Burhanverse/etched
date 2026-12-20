@@ -82,6 +82,7 @@ class FaviconStore(
 
     @Volatile
     private var legacyCleaned = false
+    private val privateGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun get(
         url: String,
@@ -110,11 +111,13 @@ class FaviconStore(
 
         val originHttps = FaviconUrlPolicy.fetchOriginHttps(url) ?: return FaviconLoadState.None
         val fallbackUrl = "$originHttps/favicon.ico"
+        val privGen = if (isPrivate) privateGeneration.get() else 0L
         val inFlight = if (isPrivate) privateInFlight else regularInFlight
         if (inFlight.add(originKey)) {
             publishState(originKey, FaviconLoadState.Loading, isPrivate)
             ioExecutor.execute {
                 try {
+                    if (isPrivate && privateGeneration.get() != privGen) return@execute
                     if (!isPrivate) {
                         readFromDisk(originKey)?.let { diskReady ->
                             putMemory(originKey, diskReady, isPrivate = false)
@@ -126,6 +129,7 @@ class FaviconStore(
                         originUrl = originHttps,
                         isPrivate = isPrivate,
                     )
+                    if (isPrivate && privateGeneration.get() != privGen) return@execute
                     if (loaded != null) {
                         putMemory(originKey, loaded, isPrivate)
                         if (!isPrivate) {
@@ -136,7 +140,9 @@ class FaviconStore(
                         publishState(originKey, FaviconLoadState.None, isPrivate)
                     }
                 } catch (_: Throwable) {
-                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                    if (!isPrivate || privateGeneration.get() == privGen) {
+                        publishState(originKey, FaviconLoadState.None, isPrivate)
+                    }
                 } finally {
                     inFlight.remove(originKey)
                 }
@@ -179,8 +185,12 @@ class FaviconStore(
             return
         }
 
+        val privGen = if (isPrivate) privateGeneration.get() else 0L
         val inFlight = if (isPrivate) privateInFlight else regularInFlight
         if (!inFlight.add(originKey)) return
+        if (topHashes.size >= MAX_AUX_ENTRIES && !topHashes.containsKey(originKey)) {
+            topHashes.clear()
+        }
         topHashes[originKey] = topHash
 
         if (mem == null) {
@@ -188,6 +198,7 @@ class FaviconStore(
         }
         ioExecutor.execute {
             try {
+                if (isPrivate && privateGeneration.get() != privGen) return@execute
                 if (!isPrivate && mem == null) {
                     val disk = readFromDisk(originKey)
                     if (disk != null && disk.rawWidth >= 32) {
@@ -200,6 +211,7 @@ class FaviconStore(
                     originUrl = originHttps,
                     isPrivate = isPrivate,
                 )
+                if (isPrivate && privateGeneration.get() != privGen) return@execute
                 if (loaded != null) {
                     clearNegative(originKey, isPrivate)
                     putMemory(originKey, loaded, isPrivate)
@@ -211,7 +223,9 @@ class FaviconStore(
                     publishState(originKey, FaviconLoadState.None, isPrivate)
                 }
             } catch (_: Throwable) {
-                if (mem == null) publishState(originKey, FaviconLoadState.None, isPrivate)
+                if (mem == null && (!isPrivate || privateGeneration.get() == privGen)) {
+                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                }
             } finally {
                 inFlight.remove(originKey)
             }
@@ -223,7 +237,22 @@ class FaviconStore(
         get(originUrl, targetSizePx = targetSizePx, isPrivate = false, allowNetwork = true)
     }
 
+    fun trimMemory(aggressive: Boolean) {
+        synchronized(regularLru) {
+            if (aggressive) regularLru.evictAll() else regularLru.trimToSize(regularLru.maxSize() / 2)
+        }
+        synchronized(privateLru) {
+            if (aggressive) privateLru.evictAll() else privateLru.trimToSize(privateLru.maxSize() / 2)
+        }
+        val regSnap = synchronized(regularLru) { regularLru.snapshot() } ?: emptyMap()
+        _states.value = regSnap
+        _legacyIcons.value = regSnap.mapValues { (_, ready) -> ready.bitmap }
+        val privSnap = synchronized(privateLru) { privateLru.snapshot() } ?: emptyMap()
+        _privateStates.value = privSnap
+    }
+
     fun clearPrivate() {
+        privateGeneration.incrementAndGet()
         synchronized(privateLru) { privateLru.evictAll() }
         privateNegativeCache.clear()
         privateInFlight.clear()
@@ -295,14 +324,16 @@ class FaviconStore(
         var redirects = 0
         while (true) {
             if (!FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) return null
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
-                instanceFollowRedirects = false
+            val conn = com.etched.browser.engineapi.PublicNetworkPolicy.openPinnedConnection(
+                rawUrl = currentUrl,
+                requireHttps = false,
+                connectTimeoutMs = 5_000,
+                readTimeoutMs = 5_000,
+            )?.apply {
                 useCaches = !isPrivate
                 setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.5")
                 setRequestProperty("User-Agent", userAgent)
-            }
+            } ?: return null
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {
@@ -338,17 +369,31 @@ class FaviconStore(
     private fun putMemory(originKey: String, ready: FaviconLoadState.Ready, isPrivate: Boolean) {
         val lru = if (isPrivate) privateLru else regularLru
         synchronized(lru) { lru.put(originKey, ready) }
-        publishState(originKey, ready, isPrivate)
-        if (!isPrivate) {
-            _legacyIcons.value = _legacyIcons.value + (originKey to ready.bitmap)
-        }
+        syncStatesFromLru(isPrivate, extraKey = originKey, extraState = ready)
     }
 
     private fun publishState(originKey: String, state: FaviconLoadState, isPrivate: Boolean) {
-        if (isPrivate) {
-            _privateStates.value = _privateStates.value + (originKey to state)
+        syncStatesFromLru(isPrivate, extraKey = originKey, extraState = state)
+    }
+
+    private fun syncStatesFromLru(isPrivate: Boolean, extraKey: String, extraState: FaviconLoadState) {
+        val lru = if (isPrivate) privateLru else regularLru
+        val snap = synchronized(lru) { lru.snapshot() } ?: emptyMap()
+        val next = LinkedHashMap<String, FaviconLoadState>(snap.size + 1)
+        next.putAll(snap)
+        if (extraState is FaviconLoadState.Loading || extraState is FaviconLoadState.Ready) {
+            next[extraKey] = extraState
         } else {
-            _states.value = _states.value + (originKey to state)
+            next.remove(extraKey)
+        }
+        if (isPrivate) {
+            _privateStates.value = next
+        } else {
+            _states.value = next
+            val legacy = LinkedHashMap<String, Bitmap>(snap.size + 1)
+            snap.forEach { (k, v) -> legacy[k] = v.bitmap }
+            if (extraState is FaviconLoadState.Ready) legacy[extraKey] = extraState.bitmap
+            _legacyIcons.value = legacy
         }
     }
 
@@ -376,8 +421,14 @@ class FaviconStore(
     private fun markNegative(originKey: String, isPrivate: Boolean) {
         val now = clock()
         if (isPrivate) {
+            if (privateNegativeCache.size >= MAX_AUX_ENTRIES && !privateNegativeCache.containsKey(originKey)) {
+                privateNegativeCache.clear()
+            }
             privateNegativeCache[originKey] = now
             return
+        }
+        if (regularNegativeCache.size >= MAX_AUX_ENTRIES && !regularNegativeCache.containsKey(originKey)) {
+            regularNegativeCache.clear()
         }
         regularNegativeCache[originKey] = now
         runCatching {
@@ -409,7 +460,10 @@ class FaviconStore(
             return null
         }
         val bmp = BitmapFactory.decodeFile(pngFile.absolutePath) ?: return null
-        if (bmp.width < 8 || bmp.height < 8) return null
+        if (bmp.width < 8 || bmp.height < 8) {
+            if (!bmp.isRecycled) bmp.recycle()
+            return null
+        }
         val metaFile = File(dir, "$hash.meta")
         var rawW = bmp.width
         var rawH = bmp.height
@@ -475,6 +529,7 @@ class FaviconStore(
     companion object {
         const val CACHE_DIR_NAME = "favicons_v2"
         const val MAX_REGULAR_MEM_ENTRIES = 64
+        const val MAX_AUX_ENTRIES = 256
         const val MAX_PRIVATE_MEM_ENTRIES = 32
         const val MAX_DECODE_DIM = 128
         const val NEGATIVE_TTL_MS = 24L * 60 * 60 * 1000

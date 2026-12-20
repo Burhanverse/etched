@@ -155,14 +155,14 @@ class MediaStoreDownloadStorage(context: Context) {
             val out = appContext.contentResolver.openOutputStream(uri, "w") ?: run {
                 delete(uri); return null
             }
-            FileInputStream(part).use { input ->
-                out.use {
+            out.use { output ->
+                FileInputStream(part).use { input ->
                     val buffer = ByteArray(64 * 1024)
                     var copied = 0L
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
-                        it.write(buffer, 0, read)
+                        output.write(buffer, 0, read)
                         copied += read
                         if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
                     }

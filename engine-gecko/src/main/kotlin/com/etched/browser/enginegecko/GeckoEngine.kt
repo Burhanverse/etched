@@ -180,6 +180,64 @@ class GeckoEngine(
     override fun hasActiveInlineDrain(tabId: String): Boolean = tabId in activeInlineDrains
 
     /** Attachment PDFs must surface as external responses, not inline renders (javap-verified pref name). */
+    override fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        pipRestoreTimeoutRunnable = null
+        activeListener = null
+        onOpenExtensionOptionsPage = null
+        onExternalUriRequested = null
+        onViewportTouchUp = null
+        onViewportTap = null
+        onActiveScrollChanged = null
+        pullGestureHandler = null
+        onBackdropSurfaceChanged = null
+        onMainViewReadyListener = null
+
+        watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
+        watchedSurfaceView = null
+
+        runCatching { shieldPort?.setDelegate(null) }
+        runCatching { shieldPort?.disconnect() }
+        shieldPort = null
+        runCatching { mediaPort?.setDelegate(null) }
+        runCatching { mediaPort?.disconnect() }
+        mediaPort = null
+        runCatching { themePort?.setDelegate(null) }
+        runCatching { themePort?.disconnect() }
+        themePort = null
+
+        runCatching { geckoView?.releaseSession() }
+        geckoView = null
+        runCatching { mainGeckoView?.releaseSession() }
+        mainGeckoView = null
+        runCatching { popupGeckoView?.releaseSession() }
+        popupGeckoView = null
+        runCatching { peekGeckoView?.releaseSession() }
+        peekGeckoView = null
+
+        runCatching {
+            peekSession?.let { ps ->
+                ps.progressDelegate = null
+                ps.navigationDelegate = null
+                ps.contentDelegate = null
+                ps.close()
+            }
+        }
+        peekSession = null
+        runCatching { pendingPopupSession?.close() }
+        pendingPopupSession = null
+
+        val sessionsSnapshot = liveSessions.toList()
+        liveSessions.clear()
+        sessionsSnapshot.forEach { wrapper ->
+            runCatching { wrapper.close() }
+        }
+        activeSession = null
+
+        extensionsManager.detachRuntime(runtime)
+        runCatching { downloadDrainExecutor.shutdownNow() }
+    }
+
     private fun applyDownloadPrefs() {
         runCatching {
             GeckoPreferenceController.setGeckoPref(
@@ -259,6 +317,9 @@ class GeckoEngine(
             if (!com.etched.browser.engineapi.FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) {
                 return null
             }
+            if (com.etched.browser.engineapi.PublicNetworkPolicy.resolvePublicAddress(currentUrl, requireHttps = false) == null) {
+                return null
+            }
             val stepResult = fetchSingleFaviconHop(exec, currentUrl, userAgent, isPrivate) ?: return null
             if (stepResult.redirectLocation != null) {
                 if (redirects >= 2) return null
@@ -292,6 +353,7 @@ class GeckoEngine(
         isPrivate: Boolean,
     ): FaviconHopResult? {
         val future = java.util.concurrent.CompletableFuture<FaviconHopResult?>()
+        val geckoResultRef = java.util.concurrent.atomic.AtomicReference<org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.WebResponse>?>(null)
         mainHandler.post {
             runCatching {
                 val req = org.mozilla.geckoview.WebRequest.Builder(url)
@@ -307,8 +369,9 @@ class GeckoEngine(
                 val flags = org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS or
                     org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NO_REDIRECTS or
                     (if (isPrivate) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else 0)
-                exec.fetch(req, flags)
-                    .withHandler(mainHandler)
+                val res = exec.fetch(req, flags)
+                geckoResultRef.set(res)
+                res.withHandler(mainHandler)
                     .accept(
                         { resp ->
                             if (resp == null) {
@@ -365,10 +428,13 @@ class GeckoEngine(
                     )
             }.onFailure { future.complete(null) }
         }
-        return runCatching { future.get(5_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()
+        return runCatching { future.get(5_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            .onFailure { runCatching { geckoResultRef.get()?.cancel() } }
+            .getOrNull()
     }
 
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
+    private val privateSessionPermissions = ConcurrentHashMap<String, Boolean>()
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
     private val _blockedRequests = MutableStateFlow<Map<String, List<BlockedRequestEvent>>>(emptyMap())
@@ -1228,9 +1294,24 @@ class GeckoEngine(
             .useTrackingProtection(true)
             .build()
         val session = GeckoSession(settings)
+        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+            ): GeckoResult<AllowOrDeny> {
+                val lower = request.uri.trim().lowercase()
+                val allowed = lower.startsWith("http://") || lower.startsWith("https://")
+                return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+            }
+        }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, pageUrl: String) {
-                _peekState.value = _peekState.value.copy(url = pageUrl, isLoading = true, progress = 10)
+                _peekState.value = _peekState.value.copy(
+                    url = pageUrl,
+                    isLoading = true,
+                    progress = 10,
+                    isSecure = false,
+                )
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
@@ -1498,6 +1579,10 @@ class GeckoEngine(
             },
             onTabClosed = { wrapper ->
                 liveSessions.remove(wrapper)
+                _blockedRequests.value = _blockedRequests.value - wrapper.tabId
+                if (wrapper.isPrivateTab && liveSessions.none { it.isPrivateTab }) {
+                    privateSessionPermissions.clear()
+                }
                 mediaStatesByTab.remove(tabId)
                 inlineVideoMetaByTab.remove(tabId)
                 if (pipOwnerTabId == tabId && pipOwnerSessionToken == wrapper.sessionToken) {
@@ -1508,18 +1593,39 @@ class GeckoEngine(
                 publishResolvedMediaState()
             },
             permissionHandler = { origin, types, onDecision ->
-                val host = UrlParser.displayHost(origin).ifBlank { origin }
-                val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
-                if (cached.size == types.size) {
-                    val granted = cached.all { it.second }
-                    recordPermissionRadar(host, types, granted)
-                    onDecision(granted)
+                val originKey = com.etched.browser.engineapi.SitePermissionPolicy.originKey(origin)
+                if (originKey == null ||
+                    !com.etched.browser.engineapi.SitePermissionPolicy.isSecureOriginForSensitivePermission(originKey)
+                ) {
+                    onDecision(false)
                 } else {
-                    _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
-                        _pendingPermPrompt.value = null
-                        types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
-                        recordPermissionRadar(host, types, allow)
-                        onDecision(allow)
+                    val displayOrigin = UrlParser.displayHost(originKey).ifBlank { originKey }
+                    val cached = types.mapNotNull { t ->
+                        val v = if (isPrivate) {
+                            privateSessionPermissions["$originKey|${t.name}"]
+                        } else {
+                            lookupSavedPermission(originKey, t)
+                        }
+                        v?.let { t to it }
+                    }
+                    if (cached.size == types.size) {
+                        val granted = cached.all { it.second }
+                        if (!isPrivate) recordPermissionRadar(displayOrigin, types, granted)
+                        onDecision(granted)
+                    } else {
+                        val prevPrompt = _pendingPermPrompt.value
+                        val prompt = SitePermissionPrompt(displayOrigin, types) { allow ->
+                            _pendingPermPrompt.value = null
+                            if (isPrivate) {
+                                types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
+                            } else {
+                                types.forEach { t -> sitePermissions.setPermission(originKey, t, allow) }
+                                recordPermissionRadar(displayOrigin, types, allow)
+                            }
+                            onDecision(allow)
+                        }
+                        _pendingPermPrompt.value = prompt
+                        prevPrompt?.onResult?.invoke(false)
                     }
                 }
             },
@@ -1994,7 +2100,7 @@ class GeckoEngine(
                                 val target = liveSessions.firstOrNull { wrapper ->
                                     wrapper.isPrivateTab == incognito &&
                                         (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession ?: return
+                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                                 val report = com.etched.browser.engineapi.BottomBarReport(
                                     url = probeUrl.ifBlank { target.currentThemeUrl() },
                                     conflict = obj.optBoolean("conflict", false),
@@ -2029,7 +2135,7 @@ class GeckoEngine(
                                 val target = liveSessions.firstOrNull { wrapper ->
                                     wrapper.isPrivateTab == incognito &&
                                         (wrapper.matchesThemeUrl(pageUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession ?: return
+                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                                 val arr = obj.optJSONArray("candidates") ?: return
                                 val candidates = ArrayList<com.etched.browser.engineapi.FaviconCandidate>(arr.length())
                                 for (i in 0 until arr.length()) {
@@ -2058,7 +2164,7 @@ class GeckoEngine(
                             val target = liveSessions.firstOrNull { wrapper ->
                                 wrapper.isPrivateTab == incognito &&
                                     (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                            } ?: activeSession ?: return
+                            } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                             val report = com.etched.browser.engineapi.DomThemeReport(
                                 url = probeUrl.ifBlank { target.currentThemeUrl() },
                                 metaThemeColor = com.etched.browser.engineapi.CssColorNames.parse(
@@ -2470,7 +2576,14 @@ private class GeckoSessionWrapper(
                     onPageHostChanged(tabId, newHost)
                 }
                 listener.onStateChanged(tabId) {
-                    it.copy(url = url, isLoading = true, progress = 5, errorMessage = null, isFullscreen = false)
+                    it.copy(
+                        url = url,
+                        isLoading = true,
+                        progress = 5,
+                        errorMessage = null,
+                        isFullscreen = false,
+                        isSecure = false,
+                    )
                 }
                 listener.onPageNavigationStarted(tabId, url)
             }
@@ -2978,18 +3091,16 @@ private class GeckoSessionWrapper(
                 } else {
                     UrlParser.displayHost(uri ?: "")
                 }
-                val msg = "Unable to load $targetLabel (code ${error.code})"
-                listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg) }
-                val html = """
-                    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                    <style>body{font-family:sans-serif;background:#16151a;color:#f3eff4;padding:32px;text-align:center}
-                    h2{margin-top:48px;font-size:20px}p{opacity:.78;font-size:14px}
-                    button{margin-top:18px;padding:12px 24px;border:none;border-radius:24px;background:#efb8c8;color:#492532;font-weight:600;font-size:14px}</style></head>
-                    <body><h2>Page didn't load</h2><p id="s">$msg</p>
-                    <button onclick="location.reload()">Try again</button>
-                    <script>if(!navigator.onLine){document.getElementById('s').textContent="You appear to be offline. "+document.getElementById('s').textContent;}</script>
-                    </body></html>
-                """.trimIndent()
+                val kind = when (error.category) {
+                    WebRequestError.ERROR_CATEGORY_SECURITY ->
+                        com.etched.browser.engineapi.LoadErrorKind.SECURITY
+                    WebRequestError.ERROR_CATEGORY_SAFEBROWSING ->
+                        com.etched.browser.engineapi.LoadErrorKind.SAFE_BROWSING
+                    else -> com.etched.browser.engineapi.LoadErrorKind.GENERAL
+                }
+                val msg = com.etched.browser.engineapi.ErrorPageHtml.buildMessage(targetLabel, error.code, kind)
+                listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg, isSecure = false) }
+                val html = com.etched.browser.engineapi.ErrorPageHtml.render(targetLabel, error.code, kind)
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return GeckoResult.fromValue(dataUri)
@@ -3289,10 +3400,20 @@ private class GeckoSessionWrapper(
                 session: GeckoSession,
                 perm: GeckoSession.PermissionDelegate.ContentPermission,
             ): GeckoResult<Int> {
-                val type = when (perm.permission) {
-                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> SitePermissionType.LOCATION
-                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> SitePermissionType.NOTIFICATIONS
-                    else -> return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                val decision = com.etched.browser.engineapi.SitePermissionPolicy.classifyContentPermission(
+                    isGeolocation = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION,
+                    isNotification = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION,
+                    isAutoplayInaudible = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
+                )
+                val type = when (decision) {
+                    com.etched.browser.engineapi.ContentPermissionDecision.ALLOW_SILENT ->
+                        return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                    com.etched.browser.engineapi.ContentPermissionDecision.DENY ->
+                        return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    com.etched.browser.engineapi.ContentPermissionDecision.PROMPT_LOCATION ->
+                        SitePermissionType.LOCATION
+                    com.etched.browser.engineapi.ContentPermissionDecision.PROMPT_NOTIFICATIONS ->
+                        SitePermissionType.NOTIFICATIONS
                 }
                 val result = GeckoResult<Int>()
                 permissionHandler(perm.uri, listOf(type)) { allow ->
@@ -3519,7 +3640,9 @@ private class GeckoSessionWrapper(
         when (DownloadRouting.route(baseRequest(-1L, null))) {
             DownloadRoute.EXTENSION_INSTALL -> {
                 runCatching { response.body?.close() }
-                onAmoXpiRequested(response.uri)
+                if (AmoOriginPolicy.isAmoOrigin(response.uri)) {
+                    onAmoXpiRequested(response.uri)
+                }
                 return
             }
             DownloadRoute.IGNORE -> {
@@ -3590,9 +3713,22 @@ private class GeckoSessionWrapper(
 
     override fun close() {
         isClosed = true
+        wrapperMainHandler.removeCallbacksAndMessages(null)
         promptQueue.cancelForTab(tabId)
         invalidateMediaForNavigationOrReset()
         runCatching { session.sessionPictureInPicture.setKeepActive(false) }
+        runCatching {
+            session.progressDelegate = null
+            session.contentDelegate = null
+            session.scrollDelegate = null
+            session.promptDelegate = null
+            session.navigationDelegate = null
+            session.contentBlockingDelegate = null
+            session.mediaSessionDelegate = null
+            session.autofillDelegate = null
+            session.permissionDelegate = null
+            session.translationsSessionDelegate = null
+        }
         onTabClosed(this)
         session.close()
     }

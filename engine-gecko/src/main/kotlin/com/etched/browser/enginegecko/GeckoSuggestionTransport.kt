@@ -42,6 +42,10 @@ class GeckoSuggestionTransport(
         timeoutMs: Long,
         isPrivateContext: Boolean,
     ): ByteArray? {
+        val allowed = withContext(Dispatchers.IO) {
+            com.etched.browser.engineapi.PublicNetworkPolicy.resolvePublicAddress(url, requireHttps = true) != null
+        }
+        if (!allowed) return null
         val builder = WebRequest.Builder(url)
             .method("GET")
             .header("Accept", "application/json, text/plain, */*")
@@ -63,6 +67,8 @@ class GeckoSuggestionTransport(
                         if (cont.isActive) {
                             if (value != null) cont.resume(value)
                             else cont.resumeWithException(IllegalStateException("empty Gecko response"))
+                        } else {
+                            runCatching { value?.body?.close() }
                         }
                     },
                     { error ->
@@ -75,7 +81,10 @@ class GeckoSuggestionTransport(
         return withContext(Dispatchers.IO) {
             runCatching {
                 runCatching { webResponse.setReadTimeoutMillis(timeoutMs) }
-                if (webResponse.statusCode !in 200..299) return@runCatching null
+                if (webResponse.statusCode !in 200..299) {
+                    runCatching { webResponse.body?.close() }
+                    return@runCatching null
+                }
                 val input = webResponse.body ?: return@runCatching null
                 input.use { stream ->
                     val out = ByteArrayOutputStream()

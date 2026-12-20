@@ -115,6 +115,12 @@ class DownloadPureLogicTest {
         assertEquals("download.mp4", DownloadFilenameResolver.resolve("https://x.org/download", null, "video/mp4"))
         assertEquals("a (1).txt", DownloadFilenameResolver.deduplicate("a.txt", setOf("a.txt")))
         assertEquals("a.txt", DownloadFilenameResolver.deduplicate("a.txt", setOf("b.txt")))
+        assertEquals("report_gpj.exe", DownloadFilenameResolver.sanitize("report_\u202Egpj.exe"))
+        assertEquals("_CON.txt", DownloadFilenameResolver.sanitize("CON.txt"))
+        assertEquals("_nul", DownloadFilenameResolver.sanitize("nul"))
+        assertTrue(DownloadFilenameResolver.isApkDownload("app.APK", null))
+        assertTrue(DownloadFilenameResolver.isApkDownload("file.bin", "application/vnd.android.package-archive"))
+        assertFalse(DownloadFilenameResolver.isApkDownload("notes.txt", "text/plain"))
     }
 
     // ---- Metering / ETA ----

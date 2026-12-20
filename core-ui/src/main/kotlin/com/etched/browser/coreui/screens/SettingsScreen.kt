@@ -1470,15 +1470,22 @@ private fun SearchPage(
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { showCustomEngineEditor = false }) { Text("Cancel") }
+                    val trimmedTemplate = customTemplate.trim()
+                    val validSearchUrl = (trimmedTemplate.startsWith("https://", ignoreCase = true) ||
+                        trimmedTemplate.startsWith("http://", ignoreCase = true)) &&
+                        trimmedTemplate.contains("{q}")
+                    val trimmedSuggest = customSuggestTemplate.trim()
+                    val validSuggestUrl = trimmedSuggest.isEmpty() ||
+                        (trimmedSuggest.startsWith("https://", ignoreCase = true) && trimmedSuggest.contains("{searchTerms}"))
                     Button(
-                        enabled = customTemplate.contains("{q}"),
+                        enabled = validSearchUrl && validSuggestUrl,
                         onClick = {
                             onUpdateSettings {
                                 it.copy(
                                     searchEngineId = "custom",
                                     customSearchName = customName.trim().ifBlank { "Custom" },
-                                    customSearchUrlTemplate = customTemplate.trim(),
-                                    customSuggestUrlTemplate = customSuggestTemplate.trim()
+                                    customSearchUrlTemplate = trimmedTemplate,
+                                    customSuggestUrlTemplate = trimmedSuggest
                                         .takeIf { t -> t.contains("{searchTerms}") } ?: "",
                                 )
                             }

@@ -22,6 +22,7 @@ import com.etched.browser.engineapi.TranslationProvider
 import com.etched.browser.engineapi.UrlParser
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -843,6 +844,10 @@ class TranslationController(
             engine.deleteAllModels()
             refreshModels()
         }
+    }
+
+    fun destroy() {
+        scope.cancel()
     }
 
     private inline fun updateTabState(tabId: String, transform: (TranslationSession) -> TranslationSession) {
