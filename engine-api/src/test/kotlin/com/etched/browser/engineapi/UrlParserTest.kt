@@ -40,4 +40,130 @@ class UrlParserTest {
         val res = UrlParser.parseOrSearch("etched gecko browser")
         assertEquals("https://duckduckgo.com/?q=etched+gecko+browser", res)
     }
+
+    @Test
+    fun classifierTableCoversSchemesHostsQueriesAndSecurity() {
+        val extUrl = "moz-extension://12345678-1234-1234-1234-123456789abc/dashboard.html?tab=1#top"
+
+        // Allowlisted URLs
+        val urlCases = listOf(
+            extUrl to extUrl,
+            "  MOZ-EXTENSION://12345678-1234-1234-1234-123456789abc/options.html  " to
+                "moz-extension://12345678-1234-1234-1234-123456789abc/options.html",
+            "HTTPS://EXAMPLE.COM/Path?A=1#Hash" to "https://EXAMPLE.COM/Path?A=1#Hash",
+            "ABOUT:BLANK" to "about:blank",
+            "about:addons" to "about:addons",
+            "about:config" to "about:config",
+            "view-source:https://example.com/page" to "view-source:https://example.com/page",
+            "view-source:$extUrl" to "view-source:$extUrl",
+            "file:///sdcard/Download/test.html" to "file:///sdcard/Download/test.html",
+            "data:text/html,<h1>hi</h1>" to "data:text/html,<h1>hi</h1>",
+            "blob:https://example.com/550e8400-e29b-41d4-a716-446655440000" to
+                "blob:https://example.com/550e8400-e29b-41d4-a716-446655440000",
+            "localhost" to "http://localhost",
+            "localhost:3000" to "http://localhost:3000",
+            "127.0.0.1" to "http://127.0.0.1",
+            "192.168.1.1:8080/admin" to "http://192.168.1.1:8080/admin",
+            "[::1]:8080/test" to "http://[::1]:8080/test",
+            "example.com:8443/path" to "https://example.com:8443/path",
+        )
+        urlCases.forEach { (input, expected) ->
+            val res = UrlParser.classify(input)
+            assertTrue("Expected Url for '$input' but got $res", res is UrlClassification.Url)
+            assertEquals(expected, (res as UrlClassification.Url).url)
+        }
+
+        // External / intent schemes -> ExternalIntent, never Search
+        listOf(
+            "mailto:user@example.com",
+            "MAILTO:user@example.com",
+            "tel:+15551234567",
+            "sms:12345",
+            "geo:37.7749,-122.4194",
+            "market://details?id=org.example",
+            "intent://scan/#Intent;scheme=zxing;end",
+        ).forEach { input ->
+            val res = UrlParser.classify(input)
+            assertTrue("Expected ExternalIntent for '$input' but got $res", res is UrlClassification.ExternalIntent)
+        }
+
+        // Dangerous or unsupported schemes -> Blocked, never Search
+        listOf(
+            "javascript:alert(1)",
+            "JAVASCRIPT:void(0)",
+            "vbscript:msgbox(1)",
+            "view-source:javascript:alert(1)",
+            "chrome://settings",
+            "resource://gre/modules/Foo.jsm",
+        ).forEach { input ->
+            val res = UrlParser.classify(input)
+            assertTrue("Expected Blocked for '$input' but got $res", res is UrlClassification.Blocked)
+        }
+
+        // data: and blob: are only allowed when TYPED
+        assertTrue(UrlParser.classify("data:text/html,hi", source = InputSource.SUGGESTION) is UrlClassification.Blocked)
+        assertTrue(UrlParser.classify("blob:https://example.com/1", source = InputSource.EXTERNAL_INTENT) is UrlClassification.Blocked)
+
+        // External VIEW / SHARE intents must never open moz-extension:// or file://
+        assertTrue(UrlParser.classify(extUrl, source = InputSource.EXTERNAL_INTENT) is UrlClassification.Blocked)
+        assertTrue(UrlParser.classify(extUrl, source = InputSource.SHARE_IN) is UrlClassification.Blocked)
+        assertTrue(UrlParser.classify("file:///sdcard/a.html", source = InputSource.EXTERNAL_INTENT) is UrlClassification.Blocked)
+
+        // Unknown schemes -> UnknownScheme, never Search
+        listOf(
+            "unknown://x",
+            "ftp://files.example.com/a.zip",
+            "custom+app://open/item",
+        ).forEach { input ->
+            val res = UrlParser.classify(input)
+            assertTrue("Expected UnknownScheme for '$input' but got $res", res is UrlClassification.UnknownScheme)
+        }
+
+        // Plain words, file paths without scheme, dotted code/file tokens, queries with colons -> Search
+        listOf(
+            "etched browser",
+            "/sdcard/Download/test.html",
+            "node.js",
+            "index.html",
+            "v2.0",
+            "c++: tutorial",
+            "note: meeting at 3pm",
+        ).forEach { input ->
+            val res = UrlParser.classify(input)
+            assertTrue("Expected Search for '$input' but got $res", res is UrlClassification.Search)
+        }
+    }
+
+    @Test
+    fun extensionDisplayNeverExposesRawUuidAndHistoryExcludesSpecialUrls() {
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val url = "moz-extension://$uuid/dashboard.html"
+        assertEquals("Extension page", UrlParser.displayHost(url))
+        assertFalse(UrlParser.displayHost(url).contains(uuid))
+
+        val ext = ExtensionInfo(
+            id = "uBlock0@raymondhill.net",
+            name = "uBlock Origin",
+            version = "1.60.0",
+            baseUrl = "moz-extension://$uuid/",
+            optionsPageUrl = url,
+        )
+        val matched = UrlParser.formatCompactDisplay(url, listOf(ext))
+        assertTrue(matched.isExtensionPage)
+        assertEquals("uBlock Origin", matched.primaryText)
+        assertEquals("Extension page", matched.secondaryIndicator)
+        assertEquals("uBlock0@raymondhill.net", matched.extensionId)
+
+        val unmatched = UrlParser.formatCompactDisplay("moz-extension://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/opt.html", emptyList())
+        assertTrue(unmatched.isExtensionPage)
+        assertEquals("Extension", unmatched.primaryText)
+        assertEquals("Extension page", unmatched.secondaryIndicator)
+
+        assertTrue(UrlParser.isExcludedFromHistory(url))
+        assertTrue(UrlParser.isExcludedFromHistory("about:blank"))
+        assertTrue(UrlParser.isExcludedFromHistory("about:addons"))
+        assertTrue(UrlParser.isExcludedFromHistory("data:text/html,hi"))
+        assertTrue(UrlParser.isExcludedFromHistory("blob:https://example.com/1"))
+        assertFalse(UrlParser.isExcludedFromHistory("https://example.com/"))
+    }
 }

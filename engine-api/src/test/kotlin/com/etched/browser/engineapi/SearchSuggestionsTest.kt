@@ -255,4 +255,40 @@ class SearchSuggestionsTest {
         assertFalse(isSearchResultUrl("https://example.com/search?q=etched"))
         assertFalse(isSearchResultUrl("https://etched.example/"))
     }
+
+    @Test
+    fun `extension and scheme urls never trigger remote suggestions or appear in autocomplete`() {
+        val extUrl = "moz-extension://12345678-1234-1234-1234-123456789abc/dashboard.html"
+        listOf(
+            extUrl,
+            "about:addons",
+            "view-source:https://example.com",
+            "mailto:user@example.com",
+            "unknown://foo/bar",
+            "file:///sdcard/test.html",
+            "example.com",
+        ).forEach { input ->
+            assertTrue("Expected blocksRemote for $input", SuggestionPrivacy.blocksRemote(input))
+            assertFalse("Expected allowsRemote=false for $input", SuggestionPrivacy.allowsRemote(input, false, settings))
+        }
+
+        val rows = SuggestionMerger.build(
+            input = extUrl,
+            remote = listOf("should never appear"),
+            history = listOf(HistoryRecord(extUrl, "uBlock Dashboard", 100L)),
+            bookmarks = listOf(BookmarkRecord(extUrl, "uBlock Bookmark", 100L)),
+            openTabs = listOf(TabRecord("t2", extUrl, "uBlock Tab", 100L)),
+            currentTabId = "t1",
+            searchEngineName = "DuckDuckGo",
+            settings = settings,
+            nowMs = 1_000L,
+        )
+        assertEquals(SuggestionKind.PRIMARY_GOTO, rows.first().kind)
+        assertEquals("Extension page", rows.first().detail)
+        assertTrue(rows.none { it.kind == SuggestionKind.REMOTE_SEARCH })
+        assertTrue(rows.none { it.kind == SuggestionKind.HISTORY || it.kind == SuggestionKind.BOOKMARK || it.kind == SuggestionKind.OPEN_TAB })
+
+        val hosts = InlineAutocomplete.hostsOf(listOf(extUrl, "about:config", "https://example.com/docs"))
+        assertEquals(listOf("example.com"), hosts)
+    }
 }
