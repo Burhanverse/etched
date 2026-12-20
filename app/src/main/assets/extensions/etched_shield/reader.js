@@ -36,7 +36,17 @@
 
   const content = best.cloneNode(true);
   content.querySelectorAll(DROP).forEach((n) => n.remove());
-  // Unwrap layout tags, keep text-bearing ones; strip attributes except src/href/alt.
+  function isSafeReaderUrl(raw) {
+    if (!raw || typeof raw !== "string") return false;
+    const cleaned = raw.replace(/[\u0000-\u0020\u007F]/g, "").trim();
+    if (!cleaned) return false;
+    if (cleaned.startsWith("#") || cleaned.startsWith("/")) return true;
+    const lower = cleaned.toLowerCase();
+    if (/^(javascript|vbscript|data|file|blob|about):/.test(lower)) return false;
+    return /^https?:/.test(lower) || !/^[a-z][a-z0-9+.-]*:/.test(lower);
+  }
+
+  // Unwrap layout tags, keep text-bearing ones; strip attributes except sanitized src/href/alt.
   content.querySelectorAll("*").forEach((n) => {
     if (!KEEP.has(n.tagName)) {
       n.replaceWith(...n.childNodes);
@@ -44,6 +54,22 @@
     }
     for (const attr of Array.from(n.attributes)) {
       if (!["src", "srcset", "href", "alt"].includes(attr.name)) n.removeAttribute(attr.name);
+    }
+    const href = n.getAttribute("href");
+    if (href !== null && !isSafeReaderUrl(href)) n.removeAttribute("href");
+    const src = n.getAttribute("src");
+    if (src !== null && !isSafeReaderUrl(src)) n.removeAttribute("src");
+    const srcset = n.getAttribute("srcset");
+    if (srcset !== null) {
+      const safeEntries = srcset
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => {
+          const urlPart = entry.split(/\s+/)[0] || "";
+          return isSafeReaderUrl(urlPart);
+        });
+      if (safeEntries.length) n.setAttribute("srcset", safeEntries.join(", "));
+      else n.removeAttribute("srcset");
     }
     if (n.tagName === "IMG" && !n.getAttribute("src")) {
       const lazy = n.getAttribute("srcset");

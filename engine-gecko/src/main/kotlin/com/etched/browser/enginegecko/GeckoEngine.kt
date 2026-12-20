@@ -2100,7 +2100,7 @@ class GeckoEngine(
                                 val target = liveSessions.firstOrNull { wrapper ->
                                     wrapper.isPrivateTab == incognito &&
                                         (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession ?: return
+                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                                 val report = com.etched.browser.engineapi.BottomBarReport(
                                     url = probeUrl.ifBlank { target.currentThemeUrl() },
                                     conflict = obj.optBoolean("conflict", false),
@@ -2135,7 +2135,7 @@ class GeckoEngine(
                                 val target = liveSessions.firstOrNull { wrapper ->
                                     wrapper.isPrivateTab == incognito &&
                                         (wrapper.matchesThemeUrl(pageUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession ?: return
+                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                                 val arr = obj.optJSONArray("candidates") ?: return
                                 val candidates = ArrayList<com.etched.browser.engineapi.FaviconCandidate>(arr.length())
                                 for (i in 0 until arr.length()) {
@@ -2164,7 +2164,7 @@ class GeckoEngine(
                             val target = liveSessions.firstOrNull { wrapper ->
                                 wrapper.isPrivateTab == incognito &&
                                     (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                            } ?: activeSession ?: return
+                            } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
                             val report = com.etched.browser.engineapi.DomThemeReport(
                                 url = probeUrl.ifBlank { target.currentThemeUrl() },
                                 metaThemeColor = com.etched.browser.engineapi.CssColorNames.parse(
