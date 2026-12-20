@@ -281,7 +281,7 @@ class DownloadManager(
                 }
         }
         if (!tokenAllowed) {
-            android.util.Log.d(TAG, "duplicate intercept delivery ignored url=${request.url} tab=${request.tabId}")
+            android.util.Log.d(TAG, "duplicate intercept delivery ignored tab=${request.tabId}")
             deleteDrained(request)
             return
         }
@@ -570,7 +570,7 @@ class DownloadManager(
             request.url, request.isPrivate,
         )
         if (active != null) {
-            android.util.Log.d(TAG, "already downloading (same source) id=${active.id} url=${request.url}")
+            android.util.Log.d(TAG, "already downloading (same source) id=${active.id}")
             deleteDrained(request)
             onAlreadyDownloading(filename)
             return
