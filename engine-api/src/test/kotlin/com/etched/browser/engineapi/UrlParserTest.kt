@@ -166,4 +166,23 @@ class UrlParserTest {
         assertTrue(UrlParser.isExcludedFromHistory("blob:https://example.com/1"))
         assertFalse(UrlParser.isExcludedFromHistory("https://example.com/"))
     }
+
+    @Test
+    fun `web navigation, share in, and paste-and-go block sensitive schemes`() {
+        for (source in listOf(
+            InputSource.WEB_NAVIGATION,
+            InputSource.SHARE_IN,
+            InputSource.EXTERNAL_INTENT,
+            InputSource.PASTE_AND_GO,
+        )) {
+            assertTrue(UrlParser.classify("file:///etc/passwd", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("data:text/html,<script>", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("blob:https://example.com/1", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("moz-extension://id/page.html", source = source) is UrlClassification.Blocked)
+            assertTrue(UrlParser.classify("https://example.com", source = source) is UrlClassification.Url)
+        }
+        assertFalse(UrlParser.isSafeNavigationUrl("java\tscript:alert(1)", fromUserGesture = true, isDirectNavigation = true))
+        assertFalse(UrlParser.isSafeNavigationUrl("content://com.example/secret", fromUserGesture = true, isDirectNavigation = false))
+        assertFalse(UrlParser.isSafeNavigationUrl("chrome://settings", fromUserGesture = true, isDirectNavigation = true))
+    }
 }

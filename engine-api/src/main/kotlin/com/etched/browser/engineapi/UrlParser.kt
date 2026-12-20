@@ -11,6 +11,8 @@ enum class InputSource {
     SUGGESTION,
     SHARE_IN,
     EXTERNAL_INTENT,
+    WEB_NAVIGATION,
+    PASTE_AND_GO,
 }
 
 sealed interface UrlClassification {
@@ -100,8 +102,12 @@ object UrlParser {
                 }
 
                 "moz-extension" -> {
-                    // Security: external VIEW/SHARE intents must never open moz-extension:// pages.
-                    if (source == InputSource.EXTERNAL_INTENT || source == InputSource.SHARE_IN) {
+                    // Security: external, share, paste, and web-triggered navigations must never open moz-extension:// pages.
+                    if (source == InputSource.EXTERNAL_INTENT ||
+                        source == InputSource.SHARE_IN ||
+                        source == InputSource.WEB_NAVIGATION ||
+                        source == InputSource.PASTE_AND_GO
+                    ) {
                         return UrlClassification.Blocked(trimmed, scheme)
                     }
                     if (!rest.startsWith("//") || trimmed.any { it.isWhitespace() }) {
@@ -124,13 +130,29 @@ object UrlParser {
                         } else {
                             page.lowercase()
                         }
+                        if (source == InputSource.EXTERNAL_INTENT ||
+                            source == InputSource.SHARE_IN ||
+                            source == InputSource.PASTE_AND_GO
+                        ) {
+                            return UrlClassification.Blocked(trimmed, "about")
+                        }
+                        if (source == InputSource.WEB_NAVIGATION &&
+                            lowerPage != "blank" &&
+                            lowerPage != "empty"
+                        ) {
+                            return UrlClassification.Blocked(trimmed, "about")
+                        }
                         return UrlClassification.Url("about:$lowerPage", "about")
                     }
                     return UrlClassification.UnknownScheme(trimmed, "about")
                 }
 
                 "file" -> {
-                    if (source == InputSource.EXTERNAL_INTENT) {
+                    if (source == InputSource.EXTERNAL_INTENT ||
+                        source == InputSource.SHARE_IN ||
+                        source == InputSource.WEB_NAVIGATION ||
+                        source == InputSource.PASTE_AND_GO
+                    ) {
                         return UrlClassification.Blocked(trimmed, "file")
                     }
                     return if (rest.startsWith("//") && !trimmed.any { it.isWhitespace() }) {
@@ -249,15 +271,21 @@ object UrlParser {
         fromUserGesture: Boolean = false,
         isDirectNavigation: Boolean = false,
     ): Boolean {
-        val lower = url.trim().lowercase()
-        if (lower.startsWith("javascript:") || lower.startsWith("vbscript:")) return false
-        if (lower.startsWith("file:") || lower.startsWith("data:") || lower.startsWith("blob:")) {
+        val compact = url.filterNot { it <= ' ' || it == '\u007F' }.lowercase()
+        if (compact.isEmpty()) return false
+        if (compact.startsWith("http://") || compact.startsWith("https://")) return true
+        if (compact == "about:blank" || compact == "about:empty") return true
+        if (compact.startsWith("moz-extension://") ||
+            compact.startsWith("file:") ||
+            compact.startsWith("data:") ||
+            compact.startsWith("blob:")
+        ) {
             return isDirectNavigation
         }
-        if (EXTERNAL_SCHEMES.any { lower.startsWith("$it:") }) {
+        if (EXTERNAL_SCHEMES.any { compact.startsWith("$it:") }) {
             return fromUserGesture
         }
-        return true
+        return false
     }
 
     fun isExtensionPage(url: String): Boolean =

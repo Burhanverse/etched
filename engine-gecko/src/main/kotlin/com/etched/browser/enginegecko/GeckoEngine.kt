@@ -1291,6 +1291,16 @@ class GeckoEngine(
             .useTrackingProtection(true)
             .build()
         val session = GeckoSession(settings)
+        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+            ): GeckoResult<AllowOrDeny> {
+                val lower = request.uri.trim().lowercase()
+                val allowed = lower.startsWith("http://") || lower.startsWith("https://")
+                return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+            }
+        }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, pageUrl: String) {
                 _peekState.value = _peekState.value.copy(url = pageUrl, isLoading = true, progress = 10)

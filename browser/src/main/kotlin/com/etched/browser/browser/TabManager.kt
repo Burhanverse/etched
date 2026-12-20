@@ -693,7 +693,7 @@ class TabManager(
     }
 
     override fun onOpenNewTab(url: String, isPrivate: Boolean) {
-        openNewTab(url, isPrivate)
+        openNewTab(url, isPrivate, source = InputSource.WEB_NAVIGATION)
     }
 
     override fun onDownloadRequested(url: String, fileName: String, totalBytes: Long) {

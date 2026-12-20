@@ -1369,9 +1369,12 @@ class MainActivity : ComponentActivity() {
             val extUri = pendingExternalUri
             if (extUri != null) {
                 val scheme = extUri.substringBefore(':').lowercase()
+                val safePreview = extUri
+                    .filter { it >= ' ' && Character.getType(it) != Character.FORMAT.toInt() }
+                    .take(120)
                 com.etched.browser.coreui.overlays.EtchedDialog(
                     title = "Open in another app?",
-                    message = "Open $scheme link outside Etched?\n\n$extUri",
+                    message = "Open $scheme link outside Etched?\n\n$safePreview",
                     confirmLabel = "Open",
                     dismissLabel = "Cancel",
                     onConfirm = {
@@ -1854,12 +1857,20 @@ class MainActivity : ComponentActivity() {
         onOpenPeekInTab = { url ->
             activeLinkPeek = null
             engine.closeLinkPeek()
-            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+            tabManager.openNewTab(
+                url,
+                isPrivate = currentState.isPrivate,
+                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
+            )
         },
         onOpenPeekInBackground = { url ->
             activeLinkPeek = null
             engine.closeLinkPeek()
-            tabManager.openNewTab(url, isPrivate = currentState.isPrivate)
+            tabManager.openNewTab(
+                url,
+                isPrivate = currentState.isPrivate,
+                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
+            )
             if (selectedId != null) tabManager.selectTab(selectedId)
         },
         onDismissLinkPeek = {
@@ -2079,9 +2090,23 @@ class MainActivity : ComponentActivity() {
         try {
             val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
                 Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
+                    if (action != null && action != Intent.ACTION_VIEW) {
+                        throw SecurityException("Unsupported external action")
+                    }
+                    if (`package` == packageName) {
+                        throw SecurityException("Self-targeting intent rejected")
+                    }
+                    action = Intent.ACTION_VIEW
                     addCategory(Intent.CATEGORY_BROWSABLE)
                     component = null
                     selector = null
+                    clipData = null
+                    flags = flags and (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        ).inv()
                 }
             } else {
                 Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
