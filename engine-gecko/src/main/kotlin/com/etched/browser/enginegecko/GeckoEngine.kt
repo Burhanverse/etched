@@ -431,6 +431,7 @@ class GeckoEngine(
     }
 
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
+    private val privateSessionPermissions = ConcurrentHashMap<String, Boolean>()
     private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
     private val _blockedRequests = MutableStateFlow<Map<String, List<BlockedRequestEvent>>>(emptyMap())
@@ -1561,6 +1562,9 @@ class GeckoEngine(
             onTabClosed = { wrapper ->
                 liveSessions.remove(wrapper)
                 _blockedRequests.value = _blockedRequests.value - wrapper.tabId
+                if (wrapper.isPrivateTab && liveSessions.none { it.isPrivateTab }) {
+                    privateSessionPermissions.clear()
+                }
                 mediaStatesByTab.remove(tabId)
                 inlineVideoMetaByTab.remove(tabId)
                 if (pipOwnerTabId == tabId && pipOwnerSessionToken == wrapper.sessionToken) {
@@ -1571,18 +1575,39 @@ class GeckoEngine(
                 publishResolvedMediaState()
             },
             permissionHandler = { origin, types, onDecision ->
-                val host = UrlParser.displayHost(origin).ifBlank { origin }
-                val cached = types.mapNotNull { t -> lookupSavedPermission(host, t)?.let { t to it } }
-                if (cached.size == types.size) {
-                    val granted = cached.all { it.second }
-                    recordPermissionRadar(host, types, granted)
-                    onDecision(granted)
+                val originKey = com.etched.browser.engineapi.SitePermissionPolicy.originKey(origin)
+                if (originKey == null ||
+                    !com.etched.browser.engineapi.SitePermissionPolicy.isSecureOriginForSensitivePermission(originKey)
+                ) {
+                    onDecision(false)
                 } else {
-                    _pendingPermPrompt.value = SitePermissionPrompt(host, types) { allow ->
-                        _pendingPermPrompt.value = null
-                        types.forEach { t -> sitePermissions.setPermission(host, t, allow) }
-                        recordPermissionRadar(host, types, allow)
-                        onDecision(allow)
+                    val displayOrigin = UrlParser.displayHost(originKey).ifBlank { originKey }
+                    val cached = types.mapNotNull { t ->
+                        val v = if (isPrivate) {
+                            privateSessionPermissions["$originKey|${t.name}"]
+                        } else {
+                            lookupSavedPermission(originKey, t)
+                        }
+                        v?.let { t to it }
+                    }
+                    if (cached.size == types.size) {
+                        val granted = cached.all { it.second }
+                        if (!isPrivate) recordPermissionRadar(displayOrigin, types, granted)
+                        onDecision(granted)
+                    } else {
+                        val prevPrompt = _pendingPermPrompt.value
+                        val prompt = SitePermissionPrompt(displayOrigin, types) { allow ->
+                            _pendingPermPrompt.value = null
+                            if (isPrivate) {
+                                types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
+                            } else {
+                                types.forEach { t -> sitePermissions.setPermission(originKey, t, allow) }
+                                recordPermissionRadar(displayOrigin, types, allow)
+                            }
+                            onDecision(allow)
+                        }
+                        _pendingPermPrompt.value = prompt
+                        prevPrompt?.onResult?.invoke(false)
                     }
                 }
             },
@@ -3352,10 +3377,20 @@ private class GeckoSessionWrapper(
                 session: GeckoSession,
                 perm: GeckoSession.PermissionDelegate.ContentPermission,
             ): GeckoResult<Int> {
-                val type = when (perm.permission) {
-                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> SitePermissionType.LOCATION
-                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> SitePermissionType.NOTIFICATIONS
-                    else -> return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                val decision = com.etched.browser.engineapi.SitePermissionPolicy.classifyContentPermission(
+                    isGeolocation = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION,
+                    isNotification = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION,
+                    isAutoplayInaudible = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
+                )
+                val type = when (decision) {
+                    com.etched.browser.engineapi.ContentPermissionDecision.ALLOW_SILENT ->
+                        return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                    com.etched.browser.engineapi.ContentPermissionDecision.DENY ->
+                        return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    com.etched.browser.engineapi.ContentPermissionDecision.PROMPT_LOCATION ->
+                        SitePermissionType.LOCATION
+                    com.etched.browser.engineapi.ContentPermissionDecision.PROMPT_NOTIFICATIONS ->
+                        SitePermissionType.NOTIFICATIONS
                 }
                 val result = GeckoResult<Int>()
                 permissionHandler(perm.uri, listOf(type)) { allow ->
