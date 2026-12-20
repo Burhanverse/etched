@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface EngineTabSession {
     val tabId: String
 
-    fun load(url: String)
+    fun load(url: String, allowDataUri: Boolean = false)
 
     fun restoreState(serializedState: String)
 

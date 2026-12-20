@@ -76,7 +76,7 @@ class DownloadCharacterizationTest {
 
     private class StubSession(override val tabId: String) : EngineTabSession {
         var closed = false
-        override fun load(url: String) {}
+        override fun load(url: String, allowDataUri: Boolean) {}
         override fun restoreState(serializedState: String) {}
         override fun goBack() {}
         override fun goForward() {}

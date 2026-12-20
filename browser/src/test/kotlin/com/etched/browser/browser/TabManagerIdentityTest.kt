@@ -41,7 +41,7 @@ class TabManagerIdentityTest {
     ) : EngineTabSession {
         val loadedUrls = mutableListOf<String>()
         val restoredStates = mutableListOf<String>()
-        override fun load(url: String) { loadedUrls += url }
+        override fun load(url: String, allowDataUri: Boolean) { loadedUrls += url }
         override fun restoreState(serializedState: String) { restoredStates += serializedState }
         override fun goBack() {}
         override fun goForward() {}

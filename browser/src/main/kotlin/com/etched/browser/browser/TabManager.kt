@@ -12,10 +12,13 @@ import com.etched.browser.engineapi.BrowserEngine
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineTabSession
+import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.InputSource
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.SearchEngine
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.UrlClassification
 import com.etched.browser.engineapi.UrlParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,9 +157,31 @@ class TabManager(
         }
     }
 
-    fun openNewTab(url: String = defaultNewTabUrl(), isPrivate: Boolean = false): String {
-        val parsed = if (url == "about:blank" || url == "about:empty") url else UrlParser.parseOrSearch(url, currentSearchEngine())
-        val rec = newRecord(parsed, if (parsed.startsWith("about:")) "New Tab" else UrlParser.displayHost(parsed), isPrivate)
+    sealed interface NavigationOutcome {
+        data class Navigated(val url: String) : NavigationOutcome
+        data class ExternalIntent(val uri: String, val scheme: String) : NavigationOutcome
+        data class Rejected(val message: String) : NavigationOutcome
+    }
+
+    fun openNewTab(
+        url: String = defaultNewTabUrl(),
+        isPrivate: Boolean = false,
+        source: InputSource = InputSource.TYPED,
+    ): String {
+        val parsed = if (url == "about:blank" || url == "about:empty") {
+            url
+        } else {
+            when (val c = UrlParser.classify(url, currentSearchEngine(), source)) {
+                is UrlClassification.Url -> c.url
+                is UrlClassification.Search -> c.searchUrl
+                is UrlClassification.ExternalIntent,
+                is UrlClassification.Blocked,
+                is UrlClassification.UnknownScheme,
+                -> defaultNewTabUrl()
+            }
+        }
+        val title = if (parsed == "about:blank" || parsed == "about:empty") "New Tab" else UrlParser.displayHost(parsed)
+        val rec = newRecord(parsed, title, isPrivate)
         freshTabIds.add(rec.id)
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
@@ -172,26 +197,89 @@ class TabManager(
         return rec.id
     }
 
-    fun navigateCurrent(rawInput: String) {
+    /**
+     * Opens an already-validated internal/extension URL directly without search fallback,
+     * optionally reusing the selected tab when it is a blank start/new tab of matching privacy.
+     */
+    fun openDirectUrl(
+        url: String,
+        isPrivate: Boolean,
+        reuseBlankCurrent: Boolean = false,
+    ): String {
+        if (reuseBlankCurrent) {
+            val currentId = _selectedTabId.value
+            val current = _tabs.value.firstOrNull { it.id == currentId }
+            if (current != null &&
+                current.isPrivate == isPrivate &&
+                (current.url == "about:blank" || current.url == "about:empty")
+            ) {
+                loadUrlInTab(current.id, url)
+                return current.id
+            }
+        }
+        val title = if (url == "about:blank" || url == "about:empty") "New Tab" else UrlParser.displayHost(url)
+        val rec = newRecord(url, title, isPrivate)
+        freshTabIds.add(rec.id)
+        _tabs.value = _tabs.value + rec
+        _runtimeStates.value = _runtimeStates.value + (
+            rec.id to TabRuntimeState(
+                tabId = rec.id,
+                url = rec.url,
+                title = rec.title,
+                isPrivate = isPrivate,
+            )
+        )
+        selectTab(rec.id)
+        schedulePersistTabs()
+        return rec.id
+    }
+
+    fun navigateCurrent(
+        rawInput: String,
+        source: InputSource = InputSource.TYPED,
+        extensions: List<ExtensionInfo> = emptyList(),
+    ): NavigationOutcome {
         val id = _selectedTabId.value ?: openNewTab("about:blank", false)
-        val url = UrlParser.parseOrSearch(rawInput, currentSearchEngine())
-        _tabs.value.firstOrNull { it.id == id }?.let {
+        val currentRec = _tabs.value.firstOrNull { it.id == id }
+        val isPrivate = currentRec?.isPrivate == true
+        val classification = UrlParser.classify(rawInput, currentSearchEngine(), source)
+        val targetUrl = when (classification) {
+            is UrlClassification.Blocked,
+            is UrlClassification.UnknownScheme,
+            -> return NavigationOutcome.Rejected("Can't open this address")
+            is UrlClassification.ExternalIntent ->
+                return NavigationOutcome.ExternalIntent(classification.uri, classification.scheme)
+            is UrlClassification.Url -> classification.url
+            is UrlClassification.Search -> classification.searchUrl
+        }
+        if (UrlParser.isExtensionPage(targetUrl) && isPrivate) {
+            val ext = UrlParser.findExtensionForUrl(targetUrl, extensions)
+            if (ext != null && ext.enabled && !ext.allowedInPrivate) {
+                return NavigationOutcome.Rejected("${ext.name} isn't allowed in private browsing")
+            }
+        }
+        loadUrlInTab(id, targetUrl)
+        return NavigationOutcome.Navigated(targetUrl)
+    }
+
+    private fun loadUrlInTab(tabId: String, url: String) {
+        _tabs.value.firstOrNull { it.id == tabId }?.let {
             it.url = url
             it.lastActiveEpochMs = System.currentTimeMillis()
         }
-        onStateChanged(id) { it.copy(url = url) }
-        val session = liveSessions[id]
+        onStateChanged(tabId) { it.copy(url = url) }
+        val session = liveSessions[tabId]
         if (session != null) {
-            loadGenerations[id] = (loadGenerations[id] ?: 0L) + 1L
-            freshTabIds.remove(id)
+            loadGenerations[tabId] = (loadGenerations[tabId] ?: 0L) + 1L
+            freshTabIds.remove(tabId)
             engine.attachSession(session)
             session.setActive(true)
             engine.setTabActiveForExtensions(session, true)
-            session.load(url)
+            session.load(url, allowDataUri = url.startsWith("data:", ignoreCase = true))
         } else if (engine.isStarted) {
-            loadGenerations[id] = (loadGenerations[id] ?: 0L) + 1L
-            freshTabIds.add(id)
-            selectTab(id)
+            loadGenerations[tabId] = (loadGenerations[tabId] ?: 0L) + 1L
+            freshTabIds.add(tabId)
+            selectTab(tabId)
         }
         schedulePersistTabs()
     }
@@ -438,7 +526,7 @@ class TabManager(
 
     fun saveThumbnail(tabId: String, bitmap: Bitmap) {
         val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (rec.isPrivate) return
+        if (rec.isPrivate || UrlParser.isExtensionPage(rec.url)) return
         thumbnails.writeAsync(tabId, bitmap)
     }
 
@@ -449,6 +537,7 @@ class TabManager(
      */
     fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean {
         val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        if (UrlParser.isExtensionPage(rec.url)) return false
         rec.desktopMode = enabled
         if (!rec.isPrivate) {
             BgExecutors.io.execute { store.writeTabs(_tabs.value, _selectedTabId.value) }
@@ -471,7 +560,8 @@ class TabManager(
 
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
         val session = engine.createSession(rec.id, rec.isPrivate, this)
-        val wantDesktop = rec.desktopMode || settings.state.value.desktopByDefault
+        val wantDesktop = !UrlParser.isExtensionPage(rec.url) &&
+            (rec.desktopMode || settings.state.value.desktopByDefault)
         if (wantDesktop) {
             // Apply before restore/load; no reload needed on a fresh session.
             session.setDesktopMode(true, reloadPage = false)
@@ -483,11 +573,13 @@ class TabManager(
         loadGenerations[rec.id] = expectedGen
         val isFresh = freshTabIds.remove(rec.id)
         val cached = if (isFresh) null else latestStates[rec.id]
+        val isBlankStart = rec.url == "about:blank" || rec.url == "about:empty"
+        val allowData = rec.url.startsWith("data:", ignoreCase = true)
         if (cached != null) {
             session.restoreState(cached)
         } else if (isFresh || rec.isPrivate) {
-            if (!rec.url.startsWith("about:")) {
-                session.load(rec.url)
+            if (!isBlankStart) {
+                session.load(rec.url, allowDataUri = allowData)
             }
         } else {
             BgExecutors.io.execute {
@@ -497,8 +589,8 @@ class TabManager(
                     if (diskState != null) {
                         latestStates[rec.id] = diskState
                         session.restoreState(diskState)
-                    } else if (!rec.url.startsWith("about:")) {
-                        session.load(rec.url)
+                    } else if (!isBlankStart) {
+                        session.load(rec.url, allowDataUri = allowData)
                     }
                 }
             }
@@ -517,7 +609,7 @@ class TabManager(
             rec.url = next.url
             rec.title = next.title
             if (changed) schedulePersistTabs()
-            if (!rec.isPrivate && !next.isLoading && next.url != "about:blank") {
+            if (!rec.isPrivate && !next.isLoading && !UrlParser.isExcludedFromHistory(next.url)) {
                 BgExecutors.io.execute { onVisitRecorded(next.url, next.title) }
             }
         }

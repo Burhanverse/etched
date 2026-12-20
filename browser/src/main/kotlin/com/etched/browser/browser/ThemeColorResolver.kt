@@ -524,7 +524,7 @@ class ThemeColorResolver(
     }
 
     private fun persistStableHostColorsLocked(state: TabSignalState, resolved: ResolvedTabTheme) {
-        if (state.isPrivate || isSpecialOrInternalPage(state.url)) return
+        if (!shouldPersistHostColor(state.url, state.isPrivate) || isSpecialOrInternalPage(state.url)) return
         val host = HostThemeColorCache.normalizeHost(state.host) ?: return
         val statusToSave = resolved.statusBarColor.takeIf {
             resolved.statusBarSource in persistentStatusSources
@@ -549,13 +549,15 @@ class ThemeColorResolver(
         private val persistentAccentSources = setOf("META", "MANIFEST", "CHROME", "FAVICON")
 
         fun normalizeHost(url: String): String =
-            UrlParser.displayHost(url).lowercase().removePrefix("www.")
+            if (UrlParser.isExtensionPage(url)) "" else UrlParser.displayHost(url).lowercase().removePrefix("www.")
+
+        fun shouldPersistHostColor(url: String, isPrivate: Boolean): Boolean =
+            !isPrivate && !UrlParser.isExtensionPage(url)
 
         fun isSpecialOrInternalPage(url: String): Boolean {
             val clean = url.trim().lowercase()
             if (clean.isEmpty()) return true
             if (clean.startsWith("about:") ||
-                clean.startsWith("moz-extension:") ||
                 clean.startsWith("etched:") ||
                 clean.startsWith("file:") ||
                 clean.startsWith("data:")

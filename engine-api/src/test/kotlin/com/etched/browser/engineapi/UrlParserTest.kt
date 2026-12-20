@@ -26,11 +26,9 @@ class UrlParserTest {
     }
 
     @Test
-    fun blocksJavascriptAndIntentSchemes() {
-        val js = UrlParser.parseOrSearch("javascript:alert(1)")
-        assertTrue(js.startsWith("https://duckduckgo.com/?q="))
-        val intent = UrlParser.parseOrSearch("intent://scan/#Intent;end")
-        assertTrue(intent.startsWith("https://duckduckgo.com/?q="))
+    fun blocksJavascriptAndRoutesIntentSchemes() {
+        assertTrue(UrlParser.classify("javascript:alert(1)") is UrlClassification.Blocked)
+        assertTrue(UrlParser.classify("intent://scan/#Intent;end") is UrlClassification.ExternalIntent)
 
         assertFalse(UrlParser.isSafeNavigationUrl("javascript:alert(1)", fromUserGesture = true))
         assertFalse(UrlParser.isSafeNavigationUrl("intent://foo", fromUserGesture = false))

@@ -523,6 +523,7 @@ fun EtchedBrowserShell(
                         animationsEnabled = animationsEnabled,
                         pillHiddenFraction = pillHiddenFraction,
                         bottomDockFraction = bottomDockFraction,
+                        securityState = securityState,
                         resolvedSearchEngine = resolvedSearchEngine,
                         navCallbacks = navCallbacks,
                         viewportCallbacks = viewportCallbacks,
@@ -1832,6 +1833,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
     animationsEnabled: Boolean,
     pillHiddenFraction: Float,
     bottomDockFraction: Float,
+    securityState: ShellSecurityState,
     resolvedSearchEngine: SearchEngine,
     navCallbacks: ShellNavigationCallbacks,
     viewportCallbacks: ShellViewportCallbacks,
@@ -1933,6 +1935,8 @@ private fun BoxScope.ShellChromeAndFindLayer(
                 },
                 isPrivate = currentState.isPrivate,
                 searchEngineName = resolvedSearchEngine.name,
+                extensions = securityState.extensions,
+                extensionIcons = securityState.extensionIcons,
                 hazeState = if (isStartPage) pillHaze else null,
                 hasHazeSource = isStartPage,
                 backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
@@ -1956,6 +1960,8 @@ private fun BoxScope.ShellChromeAndFindLayer(
                     ui.overlay = EtchedOverlay.MENU
                 },
                 onNewTab = { navCallbacks.onNewTab(currentState.isPrivate) },
+                onPasteAndGo = navCallbacks.onNavigate,
+                onCopyLink = navCallbacks.onCopyLink,
                 isTopToolbar = isTopToolbar,
                 dockedFraction = if (isTopToolbar) 0f else bottomDockFraction,
                 onDragActiveChanged = { ui.pillDragging = it },
@@ -2356,7 +2362,12 @@ private fun ShellOverlayScreensLayer(
             onSetAllowedInPrivate = securityCallbacks.onSetExtensionPrivate,
             onSetPinned = securityCallbacks.onSetExtensionPinned,
             onUpdate = securityCallbacks.onUpdateExtension,
-            onOpenOptions = securityCallbacks.onOpenExtensionOptions,
+            onOpenOptions = { id ->
+                if (securityCallbacks.onOpenExtensionOptions(id)) {
+                    ui.initialExtensionDetailId = null
+                    ui.overlay = EtchedOverlay.NONE
+                }
+            },
             onTriggerAction = securityCallbacks.onTriggerExtensionAction,
             onRemove = securityCallbacks.onRemoveExtension,
             onOpenEtchedXt = {
@@ -2447,7 +2458,7 @@ private fun ShellMenuOverlay(
         isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(tabState.shortcuts, currentState.url),
         onToggleShortcut = { navCallbacks.onToggleShortcutForCurrent(currentState.title, currentState.url) },
         onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
-        onOpenExtensionOptions = securityCallbacks.onOpenExtensionOptions,
+        onOpenExtensionOptions = { id -> securityCallbacks.onOpenExtensionOptions(id) },
         onRemoveExtension = securityCallbacks.onRemoveExtension,
         onDeleteBookmark = navCallbacks.onDeleteBookmark,
         onRenameBookmark = navCallbacks.onRenameBookmark,
@@ -2533,7 +2544,7 @@ private fun ShellSettingsOverlay(
         onRefreshExtensions = securityCallbacks.onRefreshExtensions,
         onSetExtensionEnabled = securityCallbacks.onSetExtensionEnabled,
         onSetExtensionPrivate = securityCallbacks.onSetExtensionPrivate,
-        onOpenExtensionOptions = securityCallbacks.onOpenExtensionOptions,
+        onOpenExtensionOptions = { id -> securityCallbacks.onOpenExtensionOptions(id) },
         onInstallUBlock = securityCallbacks.onInstallUBlock,
         onSetSitePermission = securityCallbacks.onSetSitePermission,
         onClearData = navCallbacks.onClearData,
@@ -2567,6 +2578,7 @@ private fun ShellSitePanelOverlay(
     }
     SitePanelSheet(
         state = currentState,
+        extensions = securityState.extensions,
         sitePermissions = securityState.sitePermissions,
         blockedEvents = securityState.blockedRequests[currentState.tabId].orEmpty(),
         permissionRadarLog = securityState.permissionRadarLog,

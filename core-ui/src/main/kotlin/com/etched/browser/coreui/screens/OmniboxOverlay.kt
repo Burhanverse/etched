@@ -3,6 +3,8 @@
 
 package com.etched.browser.coreui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +48,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,6 +90,7 @@ import com.etched.browser.engineapi.SuggestionRequestGate
 import com.etched.browser.engineapi.SuggestionRow
 import com.etched.browser.engineapi.SuggestionSettings
 import com.etched.browser.engineapi.TabRecord
+import com.etched.browser.engineapi.UrlClassification
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -167,18 +171,30 @@ fun OmniboxOverlay(
     var showEngineMenu by remember { mutableStateOf(false) }
     val chipTappable = availableEngines.size > 1
 
+    val context = LocalContext.current
+    val clipboardText = remember {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+            ?.takeIf { it.isNotBlank() && it != initialUrl }
+    }
+
     fun submitText(raw: String) {
         if (engineOverride.override == null) {
             onSubmit(raw)
         } else {
-            val target = UrlParser.parseOrSearch(raw, effectiveEngine)
-            if (com.etched.browser.coreui.BuildConfig.DEBUG) {
-                android.util.Log.d(
-                    "etched.omnibox",
-                    "submit engine=${effectiveEngine.id} host=${UrlParser.displayHost(target)}",
-                )
+            val classified = UrlParser.classify(raw, effectiveEngine)
+            if (classified is UrlClassification.Search) {
+                if (com.etched.browser.coreui.BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "etched.omnibox",
+                        "submit engine=${effectiveEngine.id} host=${UrlParser.displayHost(classified.searchUrl)}",
+                    )
+                }
+                onSubmit(classified.searchUrl)
+            } else {
+                onSubmit(raw)
             }
-            onSubmit(target)
         }
     }
     val effectiveSettings = remember(suggestionSettings, suggestionsEnabled) {
@@ -501,6 +517,49 @@ fun OmniboxOverlay(
             }
 
             Spacer(Modifier.height(OmniboxLayout.GAP_FIELD_LIST))
+
+            if (clipboardText != null && (field.text.isEmpty() || field.text == initialText)) {
+                val preview = UrlParser.displayHost(clipboardText)
+                EtchedFrostedCard(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    position = segmentPositionFor(0, 1),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    onClick = null,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Paste and go") {
+                                submitText(clipboardText)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SolarIcon(
+                            SolarIcons.LINEAR_FORWARD,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Paste and go",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = preview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
 
             if (rows.isNotEmpty()) {
                 LazyColumn(

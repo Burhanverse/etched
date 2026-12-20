@@ -897,6 +897,7 @@ private fun ShortcutPickerRow(label: String, entries: List<Pair<String, String>>
 @Composable
 fun SitePanelSheet(
     state: TabRuntimeState,
+    extensions: List<com.etched.browser.engineapi.ExtensionInfo> = emptyList(),
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     blockedEvents: List<BlockedRequestEvent> = emptyList(),
     permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
@@ -914,7 +915,12 @@ fun SitePanelSheet(
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val host = UrlParser.displayHost(state.url).ifBlank { "Current page" }
+    val compactDisplay = UrlParser.formatCompactDisplay(state.url, extensions)
+    val host = if (compactDisplay.isExtensionPage) {
+        compactDisplay.primaryText
+    } else {
+        UrlParser.displayHost(state.url).ifBlank { "Current page" }
+    }
     var section by remember(state.url) { mutableStateOf("shield") }
     EtchedPage(
         title = "Etched Shield",
@@ -931,6 +937,7 @@ fun SitePanelSheet(
             EtchedShieldCard(
                 host = host,
                 isSecure = state.isSecure,
+                isExtensionPage = compactDisplay.isExtensionPage,
                 events = blockedEvents,
                 customRules = customRules,
                 isAllowlisted = isAllowlisted,
@@ -978,7 +985,11 @@ fun SitePanelSheet(
 
             EtchedCard(glassEnabled = glassEnabled, onClick = onClearSiteData, onClickLabel = "Clear Site Data") {
                 Text(
-                    text = if (state.isSecure) "Connection is secure (HTTPS)" else "Connection is not secure",
+                    text = when {
+                        compactDisplay.isExtensionPage -> "Extension page"
+                        state.isSecure -> "Connection is secure (HTTPS)"
+                        else -> "Connection is not secure"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

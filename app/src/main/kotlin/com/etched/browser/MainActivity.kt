@@ -346,6 +346,7 @@ class MainActivity : ComponentActivity() {
     private var pillCaptureRunnable: Runnable? = null
     private var clearInAppPipRunnable: Runnable? = null
     private var themeRefreshTick by mutableStateOf(0)
+    private var pendingExternalUri by mutableStateOf<String?>(null)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
     private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
@@ -589,6 +590,13 @@ class MainActivity : ComponentActivity() {
             engine.media.stop()
             mediaCommandGateway.clearOnTeardown()
         }
+        engine.onOpenExtensionOptionsPage = { extId, url ->
+            runOnUiThread { openExtensionOptions(extId, url) }
+        }
+        engine.onExternalUriRequested = { uri ->
+            runOnUiThread { pendingExternalUri = uri }
+        }
+
         val pipFilter = IntentFilter().apply {
             addAction(ACTION_PIP_TOGGLE_PLAY)
             addAction(ACTION_PIP_NEXT)
@@ -792,6 +800,7 @@ class MainActivity : ComponentActivity() {
             val archivedTabs by tabManager.archivedTabs.collectAsState()
             val undoTab by tabManager.undoBannerTab.collectAsState()
             val extensions by engine.extensions.extensions.collectAsState()
+            val extensionIcons by engine.extensionIcons.collectAsState()
             val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
             val extensionInstallEvent by engine.extensions.installEvents.collectAsState()
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
@@ -1043,6 +1052,7 @@ class MainActivity : ComponentActivity() {
                     filterConfig = filterConfig,
                     syncingRemoteIds = syncingRemoteIds,
                     activePopupTitle = popupTitle,
+                    extensionIcons = extensionIcons,
                 ),
                 visualState = ShellVisualState(
                     paletteOverride = displayedPalette,
@@ -1104,6 +1114,22 @@ class MainActivity : ComponentActivity() {
                     )
                 },
             )
+
+            val extUri = pendingExternalUri
+            if (extUri != null) {
+                val scheme = extUri.substringBefore(':').lowercase()
+                com.etched.browser.coreui.overlays.EtchedDialog(
+                    title = "Open in another app?",
+                    message = "Open $scheme link outside Etched?\n\n$extUri",
+                    confirmLabel = "Open",
+                    dismissLabel = "Cancel",
+                    onConfirm = {
+                        pendingExternalUri = null
+                        launchExternalUri(extUri)
+                    },
+                    onDismiss = { pendingExternalUri = null },
+                )
+            }
         }
         Trace.endSection()
 
@@ -1183,7 +1209,7 @@ class MainActivity : ComponentActivity() {
             tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
         },
         onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
-        onNavigate = { tabManager.navigateCurrent(it) },
+        onNavigate = { navigateFromInput(it, com.etched.browser.engineapi.InputSource.TYPED) },
         onBack = { tabManager.currentSession()?.goBack() },
         onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
         onForward = { tabManager.currentSession()?.goForward() },
@@ -1193,7 +1219,15 @@ class MainActivity : ComponentActivity() {
         },
         onCopyLink = {
             val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("URL", currentState.url))
+            val clip = ClipData.newPlainText("URL", currentState.url)
+            if (com.etched.browser.engineapi.UrlParser.isExtensionPage(currentState.url) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ) {
+                clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            cm?.setPrimaryClip(clip)
         },
         onShare = {
             val send = Intent(Intent.ACTION_SEND).apply {
@@ -1491,7 +1525,7 @@ class MainActivity : ComponentActivity() {
         onSetExtensionPrivate = { id, priv -> engine.extensions.setAllowedInPrivate(id, priv) },
         onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
         onUpdateExtension = { id -> engine.extensions.update(id) },
-        onOpenExtensionOptions = { id -> engine.extensions.openOptions(id) },
+        onOpenExtensionOptions = { id -> openExtensionOptions(id) },
         onRefreshExtensions = { engine.extensions.refresh() },
         onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
         onRemoveExtension = { id -> engine.extensions.uninstall(id) },
@@ -1697,10 +1731,137 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
+    private fun navigateFromInput(
+        rawInput: String,
+        source: com.etched.browser.engineapi.InputSource = com.etched.browser.engineapi.InputSource.TYPED,
+    ) {
+        when (val outcome = tabManager.navigateCurrent(rawInput, source, engine.extensions.extensions.value)) {
+            is TabManager.NavigationOutcome.Navigated -> Unit
+            is TabManager.NavigationOutcome.ExternalIntent -> {
+                pendingExternalUri = outcome.uri
+            }
+            is TabManager.NavigationOutcome.Rejected -> {
+                toastController.show(
+                    message = outcome.message,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            }
+        }
+    }
+
+    private fun openExtensionOptions(extensionId: String, explicitUrl: String? = null): Boolean {
+        val ext = engine.extensions.extensions.value.firstOrNull { it.id == extensionId }
+        if (ext == null) {
+            toastController.show(
+                message = "Extension not found",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+            return false
+        }
+        if (!ext.enabled) {
+            toastController.show(
+                message = "Enable ${ext.name} to open its options",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+            return false
+        }
+        val url = (explicitUrl?.takeIf { it.isNotBlank() } ?: ext.optionsPageUrl)?.trim()
+        if (url.isNullOrBlank()) {
+            toastController.show(
+                message = "${ext.name} has no options page",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+            return false
+        }
+        val isPrivate = tabManager.currentState()?.isPrivate == true
+        if (isPrivate && !ext.allowedInPrivate) {
+            toastController.show(
+                message = "${ext.name} isn't allowed in private tabs",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+            return false
+        }
+        tabManager.openDirectUrl(url, isPrivate = isPrivate, reuseBlankCurrent = true)
+        return true
+    }
+
+    private fun launchExternalUri(rawUri: String) {
+        try {
+            val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
+                Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                }
+            }
+            startActivity(viewIntent)
+        } catch (_: Throwable) {
+            toastController.show(
+                message = "No app available to open this link",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+        }
+    }
+
     private fun handleViewIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            val url = intent.dataString ?: return
-            tabManager.openNewTab(url, isPrivate = false)
+        // Security: external VIEW / SEND intents must never open internal moz-extension:// or file:// pages.
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> {
+                val raw = intent.dataString ?: return
+                when (
+                    val classified = com.etched.browser.engineapi.UrlParser.classify(
+                        raw,
+                        source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
+                    )
+                ) {
+                    is com.etched.browser.engineapi.UrlClassification.Url ->
+                        tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
+                    is com.etched.browser.engineapi.UrlClassification.Search ->
+                        tabManager.openNewTab(raw, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
+                    is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
+                        pendingExternalUri = classified.uri
+                    is com.etched.browser.engineapi.UrlClassification.Blocked,
+                    is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
+                    -> toastController.show(
+                        message = "Can't open this address",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                        isError = true,
+                    )
+                }
+            }
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() } ?: return
+                when (
+                    val classified = com.etched.browser.engineapi.UrlParser.classify(
+                        shared,
+                        source = com.etched.browser.engineapi.InputSource.SHARE_IN,
+                    )
+                ) {
+                    is com.etched.browser.engineapi.UrlClassification.Url ->
+                        tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                    is com.etched.browser.engineapi.UrlClassification.Search ->
+                        tabManager.openNewTab(shared, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                    is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
+                        pendingExternalUri = classified.uri
+                    is com.etched.browser.engineapi.UrlClassification.Blocked,
+                    is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
+                    -> toastController.show(
+                        message = "Can't open this address",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                        isError = true,
+                    )
+                }
+            }
         }
     }
 

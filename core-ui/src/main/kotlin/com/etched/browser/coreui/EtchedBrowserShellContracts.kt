@@ -70,6 +70,7 @@ data class ShellSecurityState(
     val filterConfig: FilterRuleConfig = FilterRuleConfig(),
     val syncingRemoteIds: Set<String> = emptySet(),
     val activePopupTitle: String?,
+    val extensionIcons: Map<String, Bitmap> = emptyMap(),
 )
 
 /** Dynamic theming, backdrop snapshots, and startup safe-mode banner state for the shell. */
@@ -214,7 +215,7 @@ data class ShellSecurityCallbacks(
     val onSetExtensionPrivate: (String, Boolean) -> Unit,
     val onSetExtensionPinned: (String, Boolean) -> Unit,
     val onUpdateExtension: (String) -> Unit,
-    val onOpenExtensionOptions: (String) -> Unit,
+    val onOpenExtensionOptions: (String) -> Boolean,
     val onRefreshExtensions: () -> Unit = {},
     val onTriggerExtensionAction: (String) -> Unit,
     val onRemoveExtension: (String) -> Unit,

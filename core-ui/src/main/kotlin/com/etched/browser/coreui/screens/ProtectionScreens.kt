@@ -635,6 +635,7 @@ fun EtchedShieldPage(
 fun EtchedShieldCard(
     host: String,
     isSecure: Boolean = true,
+    isExtensionPage: Boolean = false,
     events: List<BlockedRequestEvent>,
     customRules: List<String> = emptyList(),
     isAllowlisted: Boolean,
@@ -687,7 +688,11 @@ fun EtchedShieldCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${if (isSecure) "Secure (HTTPS)" else "Not secure"} · $host",
+                    text = if (isExtensionPage) {
+                        "Extension page · $host"
+                    } else {
+                        "${if (isSecure) "Secure (HTTPS)" else "Not secure"} · $host"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,

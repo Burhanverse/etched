@@ -48,7 +48,7 @@ class GoldenCharacterizationTest {
         var closed = false
         var isSessionActive = false
 
-        override fun load(url: String) {
+        override fun load(url: String, allowDataUri: Boolean) {
             loadedUrls.add(url)
             listener.onStateChanged(tabId) { it.copy(url = url, isLoading = false, progress = 100) }
         }

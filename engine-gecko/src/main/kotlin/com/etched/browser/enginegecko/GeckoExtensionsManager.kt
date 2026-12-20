@@ -4,6 +4,7 @@
 package com.etched.browser.enginegecko
 
 import android.content.Context
+import android.graphics.Bitmap
 import com.etched.browser.engineapi.BuiltInExtensionSpec
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
@@ -26,6 +27,9 @@ class GeckoExtensionsManager(
     context: Context,
     private val runtimeProvider: () -> GeckoRuntime?,
     private val onOpenTab: (String) -> Unit,
+    private val onOpenOptions: (extensionId: String, url: String) -> Unit = { _, url ->
+        if (url.isNotBlank()) onOpenTab(url)
+    },
     private val onAttachPopup: (GeckoSession?) -> Unit,
     private val onExtensionWired: (WebExtension) -> Unit = {},
 ) : ExtensionsController {
@@ -42,6 +46,9 @@ class GeckoExtensionsManager(
 
     private val _installEvents = MutableStateFlow<ExtensionInstallEvent?>(null)
     override val installEvents: StateFlow<ExtensionInstallEvent?> = _installEvents.asStateFlow()
+
+    private val _extensionIcons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val extensionIcons: StateFlow<Map<String, Bitmap>> = _extensionIcons.asStateFlow()
 
     override fun clearInstallEvent() {
         _installEvents.value = null
@@ -193,6 +200,7 @@ class GeckoExtensionsManager(
             override fun onUninstalled(extension: WebExtension) {
                 rawExtensions.remove(extension.id)
                 latestActions.remove(extension.id)
+                _extensionIcons.value = _extensionIcons.value - extension.id
                 publishSnapshot()
             }
 
@@ -256,6 +264,18 @@ class GeckoExtensionsManager(
     private fun wireExtension(ext: WebExtension) {
         rawExtensions[ext.id] = ext
         onExtensionWired(ext)
+        if (!_extensionIcons.value.containsKey(ext.id)) {
+            runCatching {
+                ext.metaData.icon?.getBitmap(64)?.accept(
+                    { bmp ->
+                        if (bmp != null && !bmp.isRecycled) {
+                            _extensionIcons.value = _extensionIcons.value + (ext.id to bmp)
+                        }
+                    },
+                    { },
+                )
+            }
+        }
         ext.setActionDelegate(object : WebExtension.ActionDelegate {
             override fun onBrowserAction(
                 extension: WebExtension,
@@ -297,8 +317,7 @@ class GeckoExtensionsManager(
             }
 
             override fun onOpenOptionsPage(source: WebExtension) {
-                val url = source.metaData.optionsPageUrl
-                if (!url.isNullOrBlank()) onOpenTab(url)
+                onOpenOptions(source.id, source.metaData.optionsPageUrl.orEmpty())
             }
         }
     }
@@ -380,6 +399,8 @@ class GeckoExtensionsManager(
                 hasAction = action != null,
                 isBuiltIn = ext.isBuiltIn || BuiltInExtensions.isBuiltInId(ext.id),
                 installError = builtInErrors[ext.id],
+                baseUrl = meta.baseUrl,
+                openOptionsPageInTab = meta.openOptionsPageInTab,
             )
         }
         val errorFallbacks = BuiltInExtensions.ALL.mapNotNull { spec ->
@@ -486,9 +507,8 @@ class GeckoExtensionsManager(
     }
 
     override fun openOptions(id: String) {
-        val ext = rawExtensions[id] ?: return
-        val url = ext.metaData.optionsPageUrl
-        if (!url.isNullOrBlank()) onOpenTab(url)
+        val url = rawExtensions[id]?.metaData?.optionsPageUrl.orEmpty()
+        onOpenOptions(id, url)
     }
 
     override fun triggerAction(id: String) {

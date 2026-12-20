@@ -110,6 +110,14 @@ class GeckoEngine(
         context = appContext,
         runtimeProvider = { runtime },
         onOpenTab = { url -> activeListener?.onOpenNewTab(url, false) },
+        onOpenOptions = { extId, url ->
+            val handler = onOpenExtensionOptionsPage
+            if (handler != null) {
+                handler(extId, url)
+            } else if (url.isNotBlank()) {
+                activeListener?.onOpenNewTab(url, false)
+            }
+        },
         onAttachPopup = { session ->
             pendingPopupSession = session
             val pv = popupGeckoView
@@ -134,6 +142,12 @@ class GeckoEngine(
     )
 
     private var activeListener: EngineSessionListener? = null
+
+    var onOpenExtensionOptionsPage: ((extensionId: String, url: String) -> Unit)? = null
+    var onExternalUriRequested: ((String) -> Unit)? = null
+
+    val extensionIcons: StateFlow<Map<String, Bitmap>>
+        get() = extensionsManager.extensionIcons
 
     override val isStarted: Boolean
         get() = runtime != null
@@ -1331,6 +1345,9 @@ class GeckoEngine(
             onAmoXpiRequested = { xpiUri ->
                 extensionsManager.installFromUrl(xpiUri) { }
             },
+            onExternalUriRequested = { uri ->
+                onExternalUriRequested?.invoke(uri)
+            },
             requestThemeProbeCallback = {
                 requestThemeProbe()
             },
@@ -1439,6 +1456,8 @@ class GeckoEngine(
     }
 
     override fun toggleReaderMode() {
+        val currentUrl = activeSession?.currentUrl.orEmpty()
+        if (UrlParser.isExtensionPage(currentUrl)) return
         runCatching { shieldPort?.postMessage(JSONObject().put("type", "reader")) }
     }
 
@@ -2176,6 +2195,7 @@ private class GeckoSessionWrapper(
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onAmoXpiRequested: (String) -> Unit = {},
+    private val onExternalUriRequested: (String) -> Unit = {},
     private val requestThemeProbeCallback: () -> Unit = {},
     private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
@@ -2190,6 +2210,7 @@ private class GeckoSessionWrapper(
     val session: GeckoSession
     val isPrivateTab: Boolean get() = isPrivate
     private var lastUrl: String = "about:blank"
+    val currentUrl: String get() = lastUrl
 
     fun themeHost(): String = UrlParser.displayHost(lastUrl)
 
@@ -2783,7 +2804,17 @@ private class GeckoSessionWrapper(
                     onAmoXpiRequested(request.uri)
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
-                val allowed = UrlParser.isSafeNavigationUrl(request.uri, request.hasUserGesture)
+                if (UrlParser.classify(request.uri) is com.etched.browser.engineapi.UrlClassification.ExternalIntent) {
+                    if (request.hasUserGesture) {
+                        onExternalUriRequested(request.uri)
+                    }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                val allowed = UrlParser.isSafeNavigationUrl(
+                    url = request.uri,
+                    fromUserGesture = request.hasUserGesture,
+                    isDirectNavigation = request.isDirectNavigation,
+                )
                 return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
 
@@ -2800,7 +2831,12 @@ private class GeckoSessionWrapper(
                 uri: String?,
                 error: WebRequestError,
             ): GeckoResult<String> {
-                val msg = "Unable to load ${UrlParser.displayHost(uri ?: "")} (code ${error.code})"
+                val targetLabel = if (UrlParser.isExtensionPage(uri ?: "")) {
+                    "extension page"
+                } else {
+                    UrlParser.displayHost(uri ?: "")
+                }
+                val msg = "Unable to load $targetLabel (code ${error.code})"
                 listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg) }
                 val html = """
                     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -3170,7 +3206,7 @@ private class GeckoSessionWrapper(
         if (saved != null) session.restoreState(saved) else session.loadUri(lastUrl)
     }
 
-    override fun load(url: String) {
+    override fun load(url: String, allowDataUri: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (com.etched.browser.engineapi.EngineIdentityRules.shouldSkipDuplicateLoad(
                 lastLoadedUrl = lastDispatchedLoadUrl,
@@ -3186,7 +3222,15 @@ private class GeckoSessionWrapper(
         lastDispatchedLoadAtMs = now
         isPageLoading = true
         lastUrl = url
-        session.loadUri(url)
+        if (allowDataUri || url.startsWith("data:", ignoreCase = true)) {
+            session.load(
+                GeckoSession.Loader()
+                    .uri(url)
+                    .flags(GeckoSession.LOAD_FLAGS_FORCE_ALLOW_DATA_URI),
+            )
+        } else {
+            session.loadUri(url)
+        }
     }
 
     override fun restoreState(serializedState: String) {
@@ -3217,14 +3261,16 @@ private class GeckoSessionWrapper(
     }
 
     override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
+        if (UrlParser.isExtensionPage(lastUrl)) return false
         // Identity goes through UserAgentPolicy: no manual UA string is ever
         // set; desktop mode is GeckoView's own UA + viewport mode pair
         // (stock Firefox "Request desktop site" sets both). The override
         // stays pinned to the policy value (null = no override).
         if (isDebug) {
+            val safeUrl = if (UrlParser.isExtensionPage(lastUrl)) "moz-extension://<redacted>" else lastUrl
             android.util.Log.d(
                 "etched.desktop",
-                "tab=${tabId.take(8)} enabled=$enabled reloadPage=$reloadPage url=$lastUrl",
+                "tab=${tabId.take(8)} enabled=$enabled reloadPage=$reloadPage url=$safeUrl",
             )
         }
         return try {

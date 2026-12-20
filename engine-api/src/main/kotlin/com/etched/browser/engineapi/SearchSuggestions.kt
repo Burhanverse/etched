@@ -142,6 +142,7 @@ object SuggestionPrivacy {
         if (lower.any { it.code < 0x20 || it.code == 0x7F }) return true
         if (lower.contains("://")) return true
         if (BLOCKED_PREFIXES.any { lower.startsWith(it) }) return true
+        if (UrlParser.classify(q) !is UrlClassification.Search) return true
         // user:pass@ or a bare user@host authority
         if (Regex("^[^\\s/@:]+(/[^\\s/@]*)?@").containsMatchIn(q) && q.contains('@')) return true
         if (q.contains('@') && !q.contains(' ')) return true
@@ -169,16 +170,10 @@ object SuggestionPrivacy {
     fun looksLikeUrl(input: String): Boolean {
         val q = input.trim()
         if (q.isEmpty() || q.contains(' ') || q.contains('\n')) return false
-        val lower = q.lowercase()
-        if (BLOCKED_PREFIXES.any { lower.startsWith(it) }) return false
-        val host = q.substringBefore('/').substringBefore('?').substringBefore('#')
-        val hostNoPort = host.substringBefore(':')
-        if (hostNoPort.equals("localhost", ignoreCase = true)) return true
-        if (isIpLiteral(hostNoPort)) return true
-        if (host.startsWith("[")) return true
-        // dot-domain optionally followed by path/query
-        if (Regex("^[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+(:\\d{1,5})?([/?#].*)?$").matches(q)) return true
-        return false
+        return when (UrlParser.classify(q)) {
+            is UrlClassification.Url, is UrlClassification.ExternalIntent -> true
+            else -> false
+        }
     }
 
     /**
@@ -271,11 +266,12 @@ object InlineAutocomplete {
 
     /** Hosts of [urls], www-stripped, de-duplicated, preserving input (frecency) order. */
     fun hostsOf(urls: List<String>): List<String> =
-        urls.mapNotNull { url ->
-            val withoutScheme = url.substringAfter("://", url)
-            val hostPort = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-            hostPort.removePrefix("www.").takeIf { it.isNotBlank() }
-        }.distinct()
+        urls.filterNot { UrlParser.isExcludedFromHistory(it) }
+            .mapNotNull { url ->
+                val withoutScheme = url.substringAfter("://", url)
+                val hostPort = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+                hostPort.removePrefix("www.").takeIf { it.isNotBlank() }
+            }.distinct()
 }
 
 /**
@@ -305,7 +301,12 @@ object SuggestionMerger {
         val rows = mutableListOf<SuggestionRow>()
         if (q.isEmpty()) {
             if (settings.historyEnabled) {
-                Frecency.rank(history, { it.visitCount }, { it.visitedAtEpochMs }, nowMs)
+                Frecency.rank(
+                    history.filterNot { UrlParser.isExcludedFromHistory(it.url) },
+                    { it.visitCount },
+                    { it.visitedAtEpochMs },
+                    nowMs,
+                )
                     .take(3)
                     .forEach { h ->
                         rows += SuggestionRow(
@@ -320,16 +321,28 @@ object SuggestionMerger {
             return rows.take(MAX_ROWS)
         }
 
-        val isUrl = SuggestionPrivacy.looksLikeUrl(q)
-        val primary = if (isUrl) {
-            SuggestionRow(
+        val classification = UrlParser.classify(q)
+        val isNonSearch = classification !is UrlClassification.Search
+        val primary = when (classification) {
+            is UrlClassification.Url -> SuggestionRow(
                 kind = SuggestionKind.PRIMARY_GOTO,
                 text = q,
-                detail = UrlParser.displayHost(UrlParser.parseOrSearch(q)),
-                url = UrlParser.parseOrSearch(q),
+                detail = UrlParser.displayHost(classification.url),
+                url = classification.url,
             )
-        } else {
-            SuggestionRow(
+            is UrlClassification.ExternalIntent -> SuggestionRow(
+                kind = SuggestionKind.PRIMARY_GOTO,
+                text = q,
+                detail = "Open external link",
+                url = classification.uri,
+            )
+            is UrlClassification.Blocked, is UrlClassification.UnknownScheme -> SuggestionRow(
+                kind = SuggestionKind.PRIMARY_GOTO,
+                text = q,
+                detail = "Unsupported address",
+                url = q,
+            )
+            is UrlClassification.Search -> SuggestionRow(
                 kind = SuggestionKind.PRIMARY_SEARCH,
                 text = q,
                 detail = "Search $searchEngineName",
@@ -340,9 +353,9 @@ object SuggestionMerger {
 
         val seenText = mutableSetOf(normalize(q))
         val seenUrl = mutableSetOf<String>()
-        if (isUrl) seenUrl += normalizeUrl(primary.url.orEmpty())
+        if (isNonSearch) seenUrl += normalizeUrl(primary.url.orEmpty())
 
-        if (!isUrl) {
+        if (!isNonSearch) {
             remote.take(MAX_REMOTE).forEach { text ->
                 val key = normalize(text)
                 if (key.isBlank() || !seenText.add(key)) return@forEach
@@ -359,7 +372,7 @@ object SuggestionMerger {
         val local = mutableListOf<SuggestionRow>()
 
         if (settings.openTabEnabled) {
-            openTabs.filter { it.id != currentTabId }
+            openTabs.filter { it.id != currentTabId && !UrlParser.isExtensionPage(it.url) }
                 .filter { matches(it.title, it.url, q) }
                 .take(2)
                 .forEach { tab ->
@@ -373,7 +386,7 @@ object SuggestionMerger {
                 }
         }
         if (settings.bookmarkEnabled) {
-            bookmarks.filter { matches(it.title, it.url, q) }
+            bookmarks.filter { !UrlParser.isExtensionPage(it.url) && matches(it.title, it.url, q) }
                 .take(3)
                 .forEach { b ->
                     local += SuggestionRow(
@@ -386,7 +399,7 @@ object SuggestionMerger {
         }
         if (settings.historyEnabled) {
             Frecency.rank(
-                history.filter { matches(it.title, it.url, q) },
+                history.filter { !UrlParser.isExcludedFromHistory(it.url) && matches(it.title, it.url, q) },
                 { it.visitCount },
                 { it.visitedAtEpochMs },
                 nowMs,

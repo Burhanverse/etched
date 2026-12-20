@@ -63,6 +63,8 @@ data class ExtensionInfo(
     val hasAction: Boolean = false,
     val isBuiltIn: Boolean = false,
     val installError: String? = null,
+    val baseUrl: String? = null,
+    val openOptionsPageInTab: Boolean = true,
 )
 
 data class ExtensionInstallPrompt(

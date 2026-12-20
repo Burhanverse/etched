@@ -119,7 +119,7 @@ class HistoryBookmarkDb(context: Context) :
     }
 
     fun recordVisit(url: String, title: String) {
-        if (url.isBlank() || url == "about:blank") return
+        if (com.etched.browser.engineapi.UrlParser.isExcludedFromHistory(url)) return
         writableDatabase.execSQL(
             "INSERT INTO history (url, title, visited_at, visit_count) VALUES (?, ?, ?, 1) " +
                 "ON CONFLICT(url) DO UPDATE SET title = excluded.title, " +
@@ -153,7 +153,7 @@ class HistoryBookmarkDb(context: Context) :
     }
 
     fun restoreHistory(record: HistoryRecord) {
-        if (record.url.isBlank() || record.url == "about:blank") return
+        if (com.etched.browser.engineapi.UrlParser.isExcludedFromHistory(record.url)) return
         val cv = ContentValues().apply {
             put("url", record.url)
             put("title", record.title.ifBlank { record.url })

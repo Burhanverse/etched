@@ -821,7 +821,12 @@ fun CommandSheet(
                 }
 
                 // Header (52dp, horizontal margin 20dp): whole row is one button = copy link
-                val host = UrlParser.displayHost(state.url).ifBlank { state.title }
+                val compactDisplay = UrlParser.formatCompactDisplay(state.url, extensions)
+                val host = if (compactDisplay.isExtensionPage) {
+                    compactDisplay.primaryText
+                } else {
+                    UrlParser.displayHost(state.url).ifBlank { state.title }
+                }
                 val initial = host.firstOrNull { it.isLetterOrDigit() }?.lowercaseChar()?.toString() ?: "e"
                 val extBlocked = extensions
                     .filter { it.enabled }
@@ -856,11 +861,20 @@ fun CommandSheet(
                             .background(scheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = initial,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onPrimaryContainer,
-                        )
+                        if (compactDisplay.isExtensionPage) {
+                            SolarIcon(
+                                icon = SolarIcons.EXTENSIONS,
+                                contentDescription = "Extension page",
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onPrimaryContainer,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -873,10 +887,10 @@ fun CommandSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (state.isSecure) {
-                                "Secure connection, tap to copy link"
-                            } else {
-                                "Not secure, tap to copy link"
+                            text = when {
+                                compactDisplay.isExtensionPage -> "Extension page, tap to copy link"
+                                state.isSecure -> "Secure connection, tap to copy link"
+                                else -> "Not secure, tap to copy link"
                             },
                             fontSize = 12.sp,
                             color = scheme.onSurfaceVariant,
@@ -1037,6 +1051,7 @@ fun CommandSheet(
                             icon = SolarIcons.DESKTOP,
                             label = "Desktop",
                             checked = state.desktopMode,
+                            enabled = !compactDisplay.isExtensionPage,
                             modifier = Modifier.weight(1f),
                             onToggle = { onToggleDesktop(!state.desktopMode) },
                         )
@@ -1186,6 +1201,7 @@ private fun SheetToggleTile(
     icon: SolarIcons,
     label: String,
     checked: Boolean,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
@@ -1213,6 +1229,7 @@ private fun SheetToggleTile(
     Column(
         modifier = modifier
             .height(80.dp)
+            .alpha(if (enabled) 1f else 0.38f)
             .semantics {
                 toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
                 stateDescription = if (checked) "On" else "Off"
@@ -1220,6 +1237,7 @@ private fun SheetToggleTile(
             }
             .etchedClickable(
                 shape = shape,
+                enabled = enabled,
                 onClickLabel = label,
                 onClick = onToggle,
             )

@@ -13,8 +13,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
+import com.etched.browser.engineapi.ExtensionInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +98,8 @@ fun FloatingPillBar(
     downloadProgress: Float? = null,
     isPrivate: Boolean,
     searchEngineName: String = "DuckDuckGo",
+    extensions: List<ExtensionInfo> = emptyList(),
+    extensionIcons: Map<String, Bitmap> = emptyMap(),
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
     backdropSnapshot: android.graphics.Bitmap? = null,
@@ -100,6 +113,8 @@ fun FloatingPillBar(
     onOpenMenu: () -> Unit,
     onNewTab: () -> Unit,
     onSwipeTab: (Int) -> Unit,
+    onPasteAndGo: (String) -> Unit = {},
+    onCopyLink: () -> Unit = {},
     isTopToolbar: Boolean = false,
     /** 0 = floating pill, 1 = docked edge-to-edge bar; contents stay composed. */
     dockedFraction: Float = 0f,
@@ -296,9 +311,14 @@ fun FloatingPillBar(
             Modifier
         }
 
+        val context = LocalContext.current
+        var showPillContextMenu by remember { mutableStateOf(false) }
+        var clipboardText by remember { mutableStateOf<String?>(null) }
         val isStartPage = url == "about:blank"
-        val host = if (isStartPage) "" else UrlParser.displayHost(url)
-        val badgeLetter = remember(url, searchEngineName) {
+        val compactDisplay = remember(url, extensions) { UrlParser.formatCompactDisplay(url, extensions) }
+        val host = if (isStartPage) "" else compactDisplay.primaryText
+        val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
+        val badgeLetter = remember(url, searchEngineName, host) {
             val source = if (isStartPage) searchEngineName else host
             source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
         }
@@ -388,7 +408,18 @@ fun FloatingPillBar(
                     .etchedCombinedClickable(
                         shape = CircleShape,
                         onClick = onOpenOmnibox,
+                        onLongClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                            clipboardText = clip
+                            if (clip != null || !isStartPage) {
+                                showPillContextMenu = true
+                            }
+                        },
                         onClickLabel = "Search or enter URL",
+                        onLongClickLabel = "Address bar actions",
                     )
                     .then(cometModifier)
                     .padding(start = 6.dp, end = 14.dp)
@@ -418,6 +449,22 @@ fun FloatingPillBar(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
+                        } else if (compactDisplay.isExtensionPage) {
+                            if (extIcon != null && !extIcon.isRecycled) {
+                                Image(
+                                    bitmap = extIcon.asImageBitmap(),
+                                    contentDescription = compactDisplay.primaryText,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(22.dp).clip(CircleShape),
+                                )
+                            } else {
+                                SolarIcon(
+                                    icon = SolarIcons.EXTENSIONS,
+                                    contentDescription = "Extension page",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         } else {
                             Text(
                                 text = badgeLetter,
@@ -432,15 +479,72 @@ fun FloatingPillBar(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = if (isStartPage) "Search $searchEngineName" else host,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (isStartPage) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                if (compactDisplay.isExtensionPage) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = compactDisplay.primaryText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = compactDisplay.secondaryIndicator ?: "Extension page",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (isStartPage) "Search $searchEngineName" else host,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (isStartPage) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (showPillContextMenu) {
+                val menuItems = buildList {
+                    clipboardText?.let { clip ->
+                        add(
+                            EtchedMenuOption(
+                                id = "paste_and_go",
+                                label = "Paste and go",
+                                icon = SolarIcons.LINEAR_FORWARD,
+                                onClick = {
+                                    showPillContextMenu = false
+                                    onPasteAndGo(clip)
+                                },
+                            ),
+                        )
+                    }
+                    if (!isStartPage) {
+                        add(
+                            EtchedMenuOption(
+                                id = "copy_link",
+                                label = "Copy link",
+                                icon = SolarIcons.COPY,
+                                onClick = {
+                                    showPillContextMenu = false
+                                    onCopyLink()
+                                },
+                            ),
+                        )
+                    }
+                }
+                if (menuItems.isNotEmpty()) {
+                    EtchedAnchoredMenu(
+                        expanded = true,
+                        items = menuItems,
+                        alignment = Alignment.BottomCenter,
+                        onDismiss = { showPillContextMenu = false },
+                    )
+                }
             }
         // Thin download progress hugging the pill bottom (transform only; no relayout,
         // no haze/tint disturbance). Null when no transfer is active.

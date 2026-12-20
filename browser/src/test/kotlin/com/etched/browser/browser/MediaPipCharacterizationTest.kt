@@ -50,7 +50,7 @@ class MediaPipCharacterizationTest {
         var closed = false
         var sessionActive = false
 
-        override fun load(url: String) {
+        override fun load(url: String, allowDataUri: Boolean) {
             listener.onStateChanged(tabId) { it.copy(url = url) }
         }
 

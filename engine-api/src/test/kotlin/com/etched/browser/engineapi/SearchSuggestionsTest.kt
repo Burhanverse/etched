@@ -62,7 +62,7 @@ class SearchSuggestionsTest {
         assertTrue(SuggestionPrivacy.looksLikeUrl("localhost:3000"))
         assertFalse(SuggestionPrivacy.looksLikeUrl("example com"))
         assertFalse(SuggestionPrivacy.looksLikeUrl("etched browser"))
-        assertFalse(SuggestionPrivacy.looksLikeUrl("about:config"))
+        assertTrue(SuggestionPrivacy.looksLikeUrl("about:config"))
     }
 
     @Test
