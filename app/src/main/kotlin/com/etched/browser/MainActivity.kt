@@ -358,6 +358,7 @@ class MainActivity : ComponentActivity() {
     private var downloadNetworkMonitor: DownloadNetworkMonitor? = null
     private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
     private var duplicateDownloadPrompt by mutableStateOf<DuplicatePrompt?>(null)
+    private var pendingApkOpen by mutableStateOf<Pair<DownloadItem, Uri>?>(null)
     private var openDownloadsNonce by mutableIntStateOf(0)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
@@ -905,7 +906,8 @@ class MainActivity : ComponentActivity() {
                 extensionInstallEvent != null ||
                 activeWebPrompt != null ||
                 pendingDownloadConfirm != null ||
-                duplicateDownloadPrompt != null
+                duplicateDownloadPrompt != null ||
+                pendingApkOpen != null
             androidx.compose.runtime.SideEffect {
                 securityPromptActive = isPromptActiveNow
             }
@@ -1398,6 +1400,19 @@ class MainActivity : ComponentActivity() {
                 },
             )
 
+            pendingApkOpen?.let { (apkItem, apkUri) ->
+                com.etched.browser.coreui.overlays.EtchedDialog(
+                    title = "Install app from download?",
+                    message = "\"${apkItem.filename}\" is an Android package (APK). Only install apps from sources you trust.",
+                    confirmLabel = "Continue",
+                    dismissLabel = "Cancel",
+                    onConfirm = {
+                        pendingApkOpen = null
+                        launchDownloadOpenIntent(apkUri, "application/vnd.android.package-archive")
+                    },
+                    onDismiss = { pendingApkOpen = null },
+                )
+            }
             val extUri = pendingExternalUri
             if (extUri != null) {
                 val scheme = extUri.substringBefore(':').lowercase()
@@ -2034,7 +2049,7 @@ class MainActivity : ComponentActivity() {
         if (item.status != DownloadStatus.COMPLETE) return
         val uriStr = item.contentUri
         if (uriStr.isNullOrBlank()) {
-            if (item.url.startsWith("http", ignoreCase = true)) {
+            if (item.url.startsWith("https://", ignoreCase = true) || item.url.startsWith("http://", ignoreCase = true)) {
                 runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
                 }
@@ -2042,19 +2057,22 @@ class MainActivity : ComponentActivity() {
             return
         }
         val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
+        if (!uri.scheme.equals("content", ignoreCase = true)) return
         val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+        if (com.etched.browser.browser.download.DownloadFilenameResolver.isApkDownload(item.filename, mime)) {
+            pendingApkOpen = item to uri
+            return
+        }
+        launchDownloadOpenIntent(uri, mime)
+    }
+
+    private fun launchDownloadOpenIntent(uri: Uri, mime: String) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_ACTIVITY_NEW_TASK
             )
-            // APKs open via the package installer (REQUEST_INSTALL_PACKAGES is declared).
-            if (mime == "application/vnd.android.package-archive" ||
-                item.filename.endsWith(".apk", ignoreCase = true)
-            ) {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-            }
         }
         runCatching { startActivity(intent) }
     }

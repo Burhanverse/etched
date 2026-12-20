@@ -225,26 +225,43 @@ object DownloadFilenameResolver {
         }
     }
 
+    private val RESERVED_BASE_NAMES = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    )
+
+    fun isApkDownload(filename: String, mimeType: String?): Boolean {
+        val normMime = normalizeMime(mimeType)
+        return normMime == "application/vnd.android.package-archive" ||
+            filename.endsWith(".apk", ignoreCase = true)
+    }
+
     private fun sanitizeOrNull(raw: String): String? {
         val basename = raw.substringAfterLast('/').substringAfterLast('\\')
         val stripped = buildString(basename.length) {
             for (ch in basename) {
-                if (ch.code !in 0x00..0x1F && ch.code != 0x7F) append(ch)
+                val type = Character.getType(ch)
+                val isControlOrFormat = type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt()
+                if (!isControlOrFormat) append(ch)
             }
         }
         val replaced = ILLEGAL_CHARS.replace(stripped, "_")
         val noTraversal = MULTI_DOTS.replace(replaced, ".")
         val trimmed = noTraversal.trim { it.isWhitespace() || it == '.' }
         if (trimmed.isEmpty()) return null
-        if (trimmed.length <= MAX_FILENAME_LENGTH) return trimmed
+        val dotIdx = trimmed.indexOf('.')
+        val basePart = if (dotIdx > 0) trimmed.substring(0, dotIdx) else trimmed
+        val safeName = if (basePart.uppercase(Locale.ROOT) in RESERVED_BASE_NAMES) "_$trimmed" else trimmed
+        if (safeName.length <= MAX_FILENAME_LENGTH) return safeName
 
-        val dot = trimmed.lastIndexOf('.')
-        val ext = if (dot > 0 && dot < trimmed.lastIndex) trimmed.substring(dot) else ""
+        val dot = safeName.lastIndexOf('.')
+        val ext = if (dot > 0 && dot < safeName.lastIndex) safeName.substring(dot) else ""
         val truncated = if (ext.length in 2..MAX_PRESERVED_EXT_LENGTH) {
             val maxBase = MAX_FILENAME_LENGTH - ext.length
-            trimmed.substring(0, maxBase).trimEnd('.', ' ') + ext
+            safeName.substring(0, maxBase).trimEnd('.', ' ') + ext
         } else {
-            trimmed.take(MAX_FILENAME_LENGTH).trimEnd('.', ' ')
+            safeName.take(MAX_FILENAME_LENGTH).trimEnd('.', ' ')
         }
         return truncated.trim { it.isWhitespace() || it == '.' }.ifEmpty { null }
     }
