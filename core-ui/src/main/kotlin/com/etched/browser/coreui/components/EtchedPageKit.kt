@@ -226,6 +226,7 @@ fun EtchedCard(
     glassEnabled: Boolean,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    verticalPadding: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -252,7 +253,7 @@ fun EtchedCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = verticalPadding),
             content = content,
         )
     }

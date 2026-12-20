@@ -9,9 +9,12 @@ import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.screens.AboutDebugInfoFormatter
 import com.etched.browser.coreui.screens.AboutDiagnosticsInfo
+import com.etched.browser.coreui.screens.AboutMainRowId
+import com.etched.browser.coreui.screens.AboutMainSectionId
 import com.etched.browser.coreui.screens.AboutNavigator
 import com.etched.browser.coreui.screens.AboutSubPage
 import com.etched.browser.coreui.screens.AboutUiModel
+import com.etched.browser.coreui.screens.AboutUpdatePillTone
 import com.etched.browser.coreui.screens.AboutUpdatePrimaryAction
 import com.etched.browser.coreui.screens.AboutUpdateStatusKind
 import org.junit.Assert.assertEquals
@@ -63,23 +66,27 @@ class AboutScreenModelTest {
         assertTrue(idle.showChangelogRow)
         assertEquals(AboutUpdateStatusKind.UP_TO_DATE, idle.statusKind)
         assertEquals(AboutUpdatePrimaryAction.CHECK_FOR_UPDATES, idle.primaryAction)
+        assertEquals(AboutUpdatePillTone.TONAL, idle.pillTone)
         assertTrue(idle.showCheckIcon)
         assertFalse(idle.showAccentDot)
 
         val upToDate = AboutUiModel.resolveUpdateCard(true, UpdateState.UpToDate(123456L))
         assertEquals(AboutUpdateStatusKind.UP_TO_DATE, upToDate.statusKind)
         assertEquals(AboutUpdatePrimaryAction.CHECK_FOR_UPDATES, upToDate.primaryAction)
+        assertEquals(AboutUpdatePillTone.TONAL, upToDate.pillTone)
         assertTrue(upToDate.showCheckIcon)
 
         val checking = AboutUiModel.resolveUpdateCard(true, UpdateState.Checking)
         assertEquals(AboutUpdateStatusKind.CHECKING, checking.statusKind)
         assertEquals(AboutUpdatePrimaryAction.CHECKING, checking.primaryAction)
+        assertEquals(AboutUpdatePillTone.TONAL, checking.pillTone)
         assertFalse(checking.showCheckIcon)
         assertFalse(checking.showAccentDot)
 
         val available = AboutUiModel.resolveUpdateCard(true, UpdateState.Available(sampleRelease("0.5.0")))
         assertEquals(AboutUpdateStatusKind.AVAILABLE, available.statusKind)
         assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, available.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, available.pillTone)
         assertEquals("0.5.0", available.availableVersionName)
         assertTrue(available.showAccentDot)
         assertFalse(available.showCheckIcon)
@@ -87,23 +94,47 @@ class AboutScreenModelTest {
         val ready = AboutUiModel.resolveUpdateCard(true, UpdateState.ReadyToInstall(sampleRelease("0.5.0"), "/tmp/a.apk"))
         assertEquals(AboutUpdateStatusKind.READY_TO_INSTALL, ready.statusKind)
         assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, ready.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, ready.pillTone)
         assertTrue(ready.showAccentDot)
 
         val downloading = AboutUiModel.resolveUpdateCard(true, UpdateState.Downloading(sampleRelease("0.5.0"), 50L, 100L))
-        assertEquals(AboutUpdateStatusKind.IN_PROGRESS, downloading.statusKind)
+        assertEquals(AboutUpdateStatusKind.DOWNLOADING, downloading.statusKind)
         assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, downloading.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, downloading.pillTone)
+        assertEquals(50, downloading.downloadProgressPercent)
+        assertEquals(0.5f, downloading.downloadProgressFraction!!, 0.001f)
         assertTrue(downloading.showAccentDot)
+
+        val downloadingIndeterminate = AboutUiModel.resolveUpdateCard(
+            true,
+            UpdateState.Downloading(sampleRelease("0.5.0"), 50L, 0L),
+        )
+        assertEquals(AboutUpdateStatusKind.DOWNLOADING, downloadingIndeterminate.statusKind)
+        assertNull(downloadingIndeterminate.downloadProgressPercent)
+        assertNull(downloadingIndeterminate.downloadProgressFraction)
+
+        val verifying = AboutUiModel.resolveUpdateCard(true, UpdateState.Verifying(sampleRelease("0.5.0")))
+        assertEquals(AboutUpdateStatusKind.VERIFYING, verifying.statusKind)
+        assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, verifying.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, verifying.pillTone)
+
+        val installing = AboutUiModel.resolveUpdateCard(true, UpdateState.Installing(sampleRelease("0.5.0")))
+        assertEquals(AboutUpdateStatusKind.INSTALLING, installing.statusKind)
+        assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, installing.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, installing.pillTone)
 
         val checkErr = AboutUiModel.resolveUpdateCard(true, UpdateState.Error("Network unavailable"))
         assertEquals(AboutUpdateStatusKind.ERROR, checkErr.statusKind)
         assertEquals(AboutUpdatePrimaryAction.RETRY, checkErr.primaryAction)
+        assertEquals(AboutUpdatePillTone.TONAL, checkErr.pillTone)
         assertEquals("Network unavailable", checkErr.errorMessage)
         assertNull(checkErr.availableVersionName)
         assertFalse(checkErr.showAccentDot)
 
         val dlErr = AboutUiModel.resolveUpdateCard(true, UpdateState.Error("Download failed", sampleRelease("0.5.0")))
-        assertEquals(AboutUpdateStatusKind.AVAILABLE, dlErr.statusKind)
+        assertEquals(AboutUpdateStatusKind.ERROR, dlErr.statusKind)
         assertEquals(AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET, dlErr.primaryAction)
+        assertEquals(AboutUpdatePillTone.PRIMARY, dlErr.pillTone)
         assertEquals("Download failed", dlErr.errorMessage)
         assertEquals("0.5.0", dlErr.availableVersionName)
         assertTrue(dlErr.showAccentDot)
@@ -177,6 +208,7 @@ class AboutScreenModelTest {
         for (sub in listOf(
             AboutSubPage.UPDATE_SETTINGS,
             AboutSubPage.ADVANCED,
+            AboutSubPage.PRIVACY_AND_LICENSES,
             AboutSubPage.PRIVACY,
             AboutSubPage.CHANGELOG,
             AboutSubPage.LICENSES,
@@ -189,6 +221,24 @@ class AboutScreenModelTest {
             assertEquals(1, settingsBackCount)
         }
 
+        // Nested Privacy & licenses flow returns to PRIVACY_AND_LICENSES before MAIN.
+        nav.open(AboutSubPage.PRIVACY_AND_LICENSES)
+        assertEquals(2, nav.depth)
+        nav.open(AboutSubPage.LICENSES)
+        assertEquals(AboutSubPage.LICENSES, nav.currentPage)
+        assertEquals(3, nav.depth)
+        assertTrue(stack.dispatch())
+        assertEquals(AboutSubPage.PRIVACY_AND_LICENSES, nav.currentPage)
+        assertEquals(2, nav.depth)
+        nav.open(AboutSubPage.PRIVACY)
+        assertEquals(AboutSubPage.PRIVACY, nav.currentPage)
+        assertTrue(stack.dispatch())
+        assertEquals(AboutSubPage.PRIVACY_AND_LICENSES, nav.currentPage)
+        assertTrue(stack.dispatch())
+        assertEquals(AboutSubPage.MAIN, nav.currentPage)
+        assertEquals(1, nav.depth)
+        assertEquals(1, settingsBackCount)
+
         // POPUP (UpdateSheet) wins over sub-page.
         nav.open(AboutSubPage.UPDATE_SETTINGS)
         sheetOpen = true
@@ -199,5 +249,23 @@ class AboutScreenModelTest {
         // Next back closes sub-page.
         assertTrue(stack.dispatch())
         assertEquals(AboutSubPage.MAIN, nav.currentPage)
+    }
+
+    @Test
+    fun `main sections and rows are unique with at most five rows`() {
+        val sections = AboutUiModel.mainSections()
+        assertEquals(AboutMainSectionId.entries.size, sections.size)
+        assertEquals(sections.size, sections.distinct().size)
+        assertEquals(AboutMainSectionId.entries.toSet(), sections.toSet())
+
+        val enabledRows = AboutUiModel.allMainCardRows(updaterEnabled = true)
+        assertEquals(5, enabledRows.size)
+        assertEquals(enabledRows.size, enabledRows.distinct().size)
+        assertTrue(AboutMainRowId.UPDATE_SETTINGS in enabledRows)
+
+        val disabledRows = AboutUiModel.allMainCardRows(updaterEnabled = false)
+        assertEquals(4, disabledRows.size)
+        assertEquals(disabledRows.size, disabledRows.distinct().size)
+        assertFalse(AboutMainRowId.UPDATE_SETTINGS in disabledRows)
     }
 }

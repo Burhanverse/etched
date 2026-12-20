@@ -7,9 +7,8 @@ import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,10 +17,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +52,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
@@ -73,6 +73,7 @@ import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.components.EtchedSegmented
 import com.etched.browser.coreui.components.EtchedSwitchRow
+import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
@@ -92,6 +93,23 @@ data class EtchedAboutInfo(
 )
 
 private val ABOUT_MAX_CONTENT_WIDTH = 600.dp
+
+private data class AboutNavSnapshot(
+    val page: AboutSubPage,
+    val depth: Int,
+)
+
+private fun copyDebugInfoToClipboard(
+    context: Context,
+    diagnostics: AboutDiagnosticsInfo,
+    copiedToastText: String,
+    onShowToast: (String) -> Unit,
+) {
+    val report = AboutDebugInfoFormatter.format(diagnostics)
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText("Etched debug info", report))
+    onShowToast(copiedToastText)
+}
 
 @Composable
 fun AboutScreen(
@@ -120,16 +138,16 @@ fun AboutScreen(
     val animationsEnabled = rememberAnimationsEnabled()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val navigator = remember(updaterEnabled) { AboutNavigator(updaterEnabled = updaterEnabled) }
-    var subPage by remember { mutableStateOf(navigator.currentPage) }
+    var navSnapshot by remember { mutableStateOf(AboutNavSnapshot(navigator.currentPage, navigator.depth)) }
 
     fun navigateTo(page: AboutSubPage) {
         navigator.open(page)
-        subPage = navigator.currentPage
+        navSnapshot = AboutNavSnapshot(navigator.currentPage, navigator.depth)
     }
 
     fun navigateBack() {
         if (navigator.handleBack()) {
-            subPage = navigator.currentPage
+            navSnapshot = AboutNavSnapshot(navigator.currentPage, navigator.depth)
         }
     }
 
@@ -141,7 +159,7 @@ fun AboutScreen(
 
     RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
-        enabled = subPage != AboutSubPage.MAIN,
+        enabled = navSnapshot.page != AboutSubPage.MAIN,
     ) {
         navigateBack()
     }
@@ -166,17 +184,18 @@ fun AboutScreen(
             webExtensionsStatus = aboutInfo.extensionsApiStatus,
         )
     }
+    val copiedToastText = stringResource(R.string.about_copied_toast)
 
     val transitionDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
     val dirSign = if (isRtl) -1 else 1
 
     AnimatedContent(
-        targetState = subPage,
+        targetState = navSnapshot,
         transitionSpec = {
             if (!animationsEnabled || transitionDuration == 0) {
                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             } else {
-                val forward = targetState != AboutSubPage.MAIN
+                val forward = targetState.depth >= initialState.depth && targetState.page != AboutSubPage.MAIN
                 val enterOffset: (Int) -> Int = { w ->
                     if (forward) dirSign * (w / 5) else -dirSign * (w / 6)
                 }
@@ -190,8 +209,8 @@ fun AboutScreen(
             }
         },
         label = "aboutSubPageTransition",
-    ) { page ->
-        when (page) {
+    ) { snapshot ->
+        when (snapshot.page) {
             AboutSubPage.MAIN -> AboutMainPage(
                 glassEnabled = glassEnabled,
                 aboutInfo = aboutInfo,
@@ -203,8 +222,10 @@ fun AboutScreen(
                 onOpenUpdateSheet = onOpenUpdateSheet,
                 onOpenChangelog = { navigateTo(AboutSubPage.CHANGELOG) },
                 onOpenUpdateSettings = { navigateTo(AboutSubPage.UPDATE_SETTINGS) },
-                onOpenLicenses = { navigateTo(AboutSubPage.LICENSES) },
-                onOpenPrivacy = { navigateTo(AboutSubPage.PRIVACY) },
+                onOpenPrivacyAndLicenses = { navigateTo(AboutSubPage.PRIVACY_AND_LICENSES) },
+                onCopyDebugInfo = {
+                    copyDebugInfoToClipboard(context, diagnostics, copiedToastText, onShowToast)
+                },
                 onOpenAdvanced = { navigateTo(AboutSubPage.ADVANCED) },
                 onOpenUrlInNewTab = onOpenUrlInNewTab,
                 onBack = onBack,
@@ -224,7 +245,17 @@ fun AboutScreen(
             AboutSubPage.ADVANCED -> AboutAdvancedPage(
                 glassEnabled = glassEnabled,
                 diagnostics = diagnostics,
-                onShowToast = onShowToast,
+                onCopyDebugInfo = {
+                    copyDebugInfoToClipboard(context, diagnostics, copiedToastText, onShowToast)
+                },
+                onBack = { navigateBack() },
+            )
+
+            AboutSubPage.PRIVACY_AND_LICENSES -> AboutPrivacyAndLicensesPage(
+                glassEnabled = glassEnabled,
+                onOpenLicenses = { navigateTo(AboutSubPage.LICENSES) },
+                onOpenPrivacy = { navigateTo(AboutSubPage.PRIVACY) },
+                onOpenGplLicense = { onOpenUrlInNewTab(AboutUiModel.LICENSE_URL) },
                 onBack = { navigateBack() },
             )
 
@@ -265,8 +296,8 @@ private fun AboutMainPage(
     onOpenUpdateSheet: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenUpdateSettings: () -> Unit,
-    onOpenLicenses: () -> Unit,
-    onOpenPrivacy: () -> Unit,
+    onOpenPrivacyAndLicenses: () -> Unit,
+    onCopyDebugInfo: () -> Unit,
     onOpenAdvanced: () -> Unit,
     onOpenUrlInNewTab: (String) -> Unit,
     onBack: () -> Unit,
@@ -276,13 +307,18 @@ private fun AboutMainPage(
     val updateCard = remember(updaterEnabled, updateState) {
         AboutUiModel.resolveUpdateCard(updaterEnabled = updaterEnabled, updateState = updateState)
     }
-    val lastCheckedLabel = remember(lastCheckedAtMs) {
-        if (lastCheckedAtMs <= 0L) {
-            context.getString(R.string.updater_last_checked_never)
+    val effectiveCheckedAtMs = maxOf(
+        lastCheckedAtMs,
+        (updateState as? UpdateState.UpToDate)?.checkedAtMs ?: 0L,
+    )
+    val checkedTimeText = remember(effectiveCheckedAtMs) {
+        if (effectiveCheckedAtMs <= 0L) {
+            null
+        } else if (DateUtils.isToday(effectiveCheckedAtMs)) {
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(effectiveCheckedAtMs))
         } else {
-            val formatted = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                .format(Date(lastCheckedAtMs))
-            context.getString(R.string.updater_last_checked_format, formatted)
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                .format(Date(effectiveCheckedAtMs))
         }
     }
     val shortGecko = remember(aboutInfo.geckoViewVersion) {
@@ -291,6 +327,9 @@ private fun AboutMainPage(
     val shortCompat = remember(aboutInfo.firefoxCompatVersion) {
         AboutUiModel.shortGeckoVersion(aboutInfo.firefoxCompatVersion)
     }
+    val sections = remember { AboutUiModel.mainSections() }
+    val updatesRows = remember(updaterEnabled) { AboutUiModel.updatesCardRows(updaterEnabled) }
+    val linksRows = remember { AboutUiModel.linksCardRows() }
 
     EtchedPage(
         title = stringResource(R.string.about_title),
@@ -298,21 +337,192 @@ private fun AboutMainPage(
         maxContentWidth = ABOUT_MAX_CONTENT_WIDTH,
         onBack = onBack,
     ) {
-        // Hero: app icon, name, and clean version line only
+        sections.forEach { section ->
+            when (section) {
+                AboutMainSectionId.HERO -> AboutHeroBlock(
+                    versionName = aboutInfo.versionName,
+                    updateCard = updateCard,
+                    checkedTimeText = checkedTimeText,
+                    animationsEnabled = animationsEnabled,
+                    onCheckUpdates = onCheckUpdates,
+                    onOpenUpdateSheet = onOpenUpdateSheet,
+                )
+
+                AboutMainSectionId.UPDATES_CARD -> EtchedCard(
+                    glassEnabled = glassEnabled,
+                    verticalPadding = 8.dp,
+                    modifier = Modifier.semantics { isTraversalGroup = true },
+                ) {
+                    updatesRows.forEach { row ->
+                        when (row) {
+                            AboutMainRowId.WHATS_NEW -> EtchedRow(
+                                icon = SolarIcons.SUN,
+                                title = stringResource(R.string.about_row_whats_new),
+                                summary = stringResource(R.string.about_row_whats_new_sub, aboutInfo.versionName),
+                                showChevron = true,
+                                titleMaxLines = 2,
+                                summaryMaxLines = 1,
+                                onClick = onOpenChangelog,
+                            )
+
+                            AboutMainRowId.UPDATE_SETTINGS -> EtchedRow(
+                                icon = SolarIcons.SETTINGS,
+                                title = stringResource(R.string.about_row_update_settings),
+                                summary = stringResource(R.string.about_row_update_settings_sub),
+                                showChevron = true,
+                                titleMaxLines = 2,
+                                summaryMaxLines = 1,
+                                onClick = onOpenUpdateSettings,
+                            )
+
+                            else -> Unit
+                        }
+                    }
+                }
+
+                AboutMainSectionId.LINKS_CARD -> EtchedCard(
+                    glassEnabled = glassEnabled,
+                    verticalPadding = 8.dp,
+                    modifier = Modifier.semantics { isTraversalGroup = true },
+                ) {
+                    linksRows.forEach { row ->
+                        when (row) {
+                            AboutMainRowId.SOURCE_CODE -> EtchedRow(
+                                icon = SolarIcons.GLOBE,
+                                title = stringResource(R.string.about_row_source_code),
+                                summary = stringResource(R.string.about_row_source_code_sub),
+                                showChevron = true,
+                                titleMaxLines = 2,
+                                summaryMaxLines = 1,
+                                onClick = { onOpenUrlInNewTab(AboutUiModel.REPO_URL) },
+                            )
+
+                            AboutMainRowId.REPORT_ISSUE -> EtchedRow(
+                                icon = SolarIcons.BROKEN_SHIELD,
+                                title = stringResource(R.string.about_row_report_issue),
+                                summary = stringResource(R.string.about_row_report_issue_short_sub),
+                                showChevron = true,
+                                titleMaxLines = 2,
+                                summaryMaxLines = 1,
+                                onClick = { onOpenUrlInNewTab(AboutUiModel.ISSUES_URL) },
+                            )
+
+                            AboutMainRowId.PRIVACY_AND_LICENSES -> EtchedRow(
+                                icon = SolarIcons.SHIELD,
+                                title = stringResource(R.string.about_row_privacy_licenses),
+                                summary = stringResource(R.string.about_row_privacy_licenses_sub),
+                                showChevron = true,
+                                titleMaxLines = 2,
+                                summaryMaxLines = 1,
+                                onClick = onOpenPrivacyAndLicenses,
+                            )
+
+                            else -> Unit
+                        }
+                    }
+                }
+
+                AboutMainSectionId.FOOTER -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { isTraversalGroup = true },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val engineText = stringResource(
+                        R.string.about_footer_engine_format,
+                        shortGecko,
+                        shortCompat,
+                    )
+                    val copyDebugA11y = stringResource(R.string.about_footer_copy_debug_a11y)
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .etchedClickable(
+                                shape = RoundedCornerShape(16.dp),
+                                onClickLabel = "$engineText, $copyDebugA11y",
+                                role = Role.Button,
+                                onClick = onCopyDebugInfo,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = engineText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    val advancedTitle = stringResource(R.string.about_row_advanced)
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .etchedClickable(
+                                shape = RoundedCornerShape(16.dp),
+                                onClickLabel = advancedTitle,
+                                role = Role.Button,
+                                onClick = onOpenAdvanced,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = advancedTitle,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurfaceVariant,
+                        )
+                        SolarIcon(
+                            icon = SolarIcons.CHEVRON_RIGHT,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.about_trademark_footer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutHeroBlock(
+    versionName: String,
+    updateCard: AboutUpdateCardState,
+    checkedTimeText: String?,
+    animationsEnabled: Boolean,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .semantics { isTraversalGroup = true },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-                .semantics(mergeDescendants = true) { isTraversalGroup = true },
+            modifier = Modifier.semantics(mergeDescendants = true) {},
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_etched_logo),
                 contentDescription = stringResource(R.string.about_app_name),
                 colorFilter = ColorFilter.tint(scheme.primary),
-                modifier = Modifier.size(68.dp),
+                modifier = Modifier.size(52.dp),
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.about_app_name),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -321,123 +531,305 @@ private fun AboutMainPage(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = stringResource(R.string.about_version_format, aboutInfo.versionName),
+                text = stringResource(R.string.about_version_format, versionName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
 
-        // Card 1: What's new
-        EtchedSection(
-            title = stringResource(R.string.about_card_whats_new),
-            glassEnabled = glassEnabled,
-        ) {
-            if (updateCard.showUpdaterControls) {
-                AboutUpdateStatusBlock(
-                    updateCard = updateCard,
-                    lastCheckedLabel = lastCheckedLabel,
-                )
-                Spacer(Modifier.height(12.dp))
-                val actionLabel = when (updateCard.primaryAction) {
-                    AboutUpdatePrimaryAction.CHECK_FOR_UPDATES -> stringResource(R.string.updater_check_now)
-                    AboutUpdatePrimaryAction.CHECKING -> stringResource(R.string.updater_checking)
-                    AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET -> stringResource(R.string.updater_action_update)
-                    AboutUpdatePrimaryAction.RETRY -> stringResource(R.string.updater_action_retry)
-                }
-                val isChecking = updateCard.primaryAction == AboutUpdatePrimaryAction.CHECKING
-                Button(
-                    onClick = {
-                        when (updateCard.primaryAction) {
-                            AboutUpdatePrimaryAction.CHECK_FOR_UPDATES,
-                            AboutUpdatePrimaryAction.RETRY,
-                            -> onCheckUpdates()
-                            AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET -> onOpenUpdateSheet()
-                            AboutUpdatePrimaryAction.CHECKING -> Unit
-                        }
-                    },
-                    enabled = !isChecking,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = scheme.primary,
-                        contentColor = scheme.onPrimary,
-                        disabledContainerColor = scheme.primary.copy(alpha = 0.72f),
-                        disabledContentColor = scheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    if (isChecking) {
-                        if (animationsEnabled) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = scheme.onPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        } else {
-                            SolarIcon(
-                                icon = SolarIcons.RELOAD,
-                                contentDescription = null,
-                                tint = scheme.onPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        textAlign = TextAlign.Center,
+        if (updateCard.showUpdaterControls) {
+            Spacer(Modifier.height(10.dp))
+            AboutHeroStatusLine(
+                updateCard = updateCard,
+                checkedTimeText = checkedTimeText,
+                animationsEnabled = animationsEnabled,
+            )
+            Spacer(Modifier.height(10.dp))
+            AboutHeroActionPill(
+                updateCard = updateCard,
+                animationsEnabled = animationsEnabled,
+                onCheckUpdates = onCheckUpdates,
+                onOpenUpdateSheet = onOpenUpdateSheet,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutHeroStatusLine(
+    updateCard: AboutUpdateCardState,
+    checkedTimeText: String?,
+    animationsEnabled: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val version = updateCard.availableVersionName.orEmpty()
+    val statusText = when (updateCard.statusKind) {
+        AboutUpdateStatusKind.UP_TO_DATE -> if (checkedTimeText != null) {
+            stringResource(R.string.about_status_up_to_date_checked, checkedTimeText)
+        } else {
+            stringResource(R.string.about_status_up_to_date)
+        }
+
+        AboutUpdateStatusKind.CHECKING -> stringResource(R.string.about_status_checking_short)
+
+        AboutUpdateStatusKind.AVAILABLE -> stringResource(R.string.about_status_available_short_format, version)
+
+        AboutUpdateStatusKind.DOWNLOADING -> {
+            val pct = updateCard.downloadProgressPercent
+            if (pct != null) {
+                stringResource(R.string.about_status_downloading_percent_format, version, pct)
+            } else {
+                stringResource(R.string.about_status_downloading_format, version)
+            }
+        }
+
+        AboutUpdateStatusKind.VERIFYING -> stringResource(R.string.about_status_verifying_format, version)
+
+        AboutUpdateStatusKind.READY_TO_INSTALL -> stringResource(R.string.about_status_ready_short_format, version)
+
+        AboutUpdateStatusKind.INSTALLING -> stringResource(R.string.about_status_installing_format, version)
+
+        AboutUpdateStatusKind.ERROR -> {
+            val reason = updateCard.errorMessage.orEmpty()
+            if (updateCard.availableVersionName != null) {
+                stringResource(R.string.about_status_update_error_format, reason)
+            } else {
+                stringResource(R.string.about_status_error_format, reason)
+            }
+        }
+    }
+
+    val statusColor = when (updateCard.statusKind) {
+        AboutUpdateStatusKind.AVAILABLE,
+        AboutUpdateStatusKind.DOWNLOADING,
+        AboutUpdateStatusKind.VERIFYING,
+        AboutUpdateStatusKind.READY_TO_INSTALL,
+        AboutUpdateStatusKind.INSTALLING,
+        -> scheme.primary
+
+        AboutUpdateStatusKind.ERROR -> scheme.error
+        AboutUpdateStatusKind.UP_TO_DATE,
+        AboutUpdateStatusKind.CHECKING,
+        -> scheme.onSurfaceVariant
+    }
+
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 8.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        when (updateCard.statusKind) {
+            AboutUpdateStatusKind.UP_TO_DATE -> SolarIcon(
+                icon = SolarIcons.CHECK,
+                contentDescription = null,
+                tint = scheme.tertiary,
+                modifier = Modifier.size(16.dp),
+            )
+
+            AboutUpdateStatusKind.CHECKING,
+            AboutUpdateStatusKind.DOWNLOADING,
+            AboutUpdateStatusKind.VERIFYING,
+            AboutUpdateStatusKind.INSTALLING,
+            -> if (animationsEnabled) {
+                val fraction = updateCard.downloadProgressFraction
+                if (updateCard.statusKind == AboutUpdateStatusKind.DOWNLOADING && fraction != null) {
+                    CircularProgressIndicator(
+                        progress = { fraction },
+                        strokeWidth = 2.dp,
+                        color = statusColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = statusColor,
+                        modifier = Modifier.size(14.dp),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
-            }
-
-            if (updateCard.showChangelogRow) {
-                EtchedRow(
-                    icon = SolarIcons.SUN,
-                    title = stringResource(R.string.about_row_changelog),
-                    summary = stringResource(R.string.about_row_changelog_sub, aboutInfo.versionName),
-                    showChevron = true,
-                    titleMaxLines = 2,
-                    summaryMaxLines = 2,
-                    onClick = onOpenChangelog,
+            } else {
+                SolarIcon(
+                    icon = if (updateCard.statusKind == AboutUpdateStatusKind.DOWNLOADING) {
+                        SolarIcons.DOWNLOAD
+                    } else {
+                        SolarIcons.RELOAD
+                    },
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(15.dp),
                 )
             }
 
-            if (updateCard.showUpdateSettingsRow) {
-                EtchedRow(
-                    icon = SolarIcons.SETTINGS,
-                    title = stringResource(R.string.about_row_update_settings),
-                    summary = stringResource(R.string.about_row_update_settings_sub),
-                    showChevron = true,
-                    titleMaxLines = 2,
-                    summaryMaxLines = 2,
-                    onClick = onOpenUpdateSettings,
-                )
+            AboutUpdateStatusKind.AVAILABLE,
+            AboutUpdateStatusKind.READY_TO_INSTALL,
+            -> SolarIcon(
+                icon = SolarIcons.DOWNLOAD,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+
+            AboutUpdateStatusKind.ERROR -> SolarIcon(
+                icon = SolarIcons.INFO,
+                contentDescription = null,
+                tint = scheme.error,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontWeight = if (updateCard.showAccentDot) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = statusColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+private fun AboutHeroActionPill(
+    updateCard: AboutUpdateCardState,
+    animationsEnabled: Boolean,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val version = updateCard.availableVersionName.orEmpty()
+    val isChecking = updateCard.primaryAction == AboutUpdatePrimaryAction.CHECKING
+    val label = when (updateCard.statusKind) {
+        AboutUpdateStatusKind.UP_TO_DATE -> stringResource(R.string.updater_check_now)
+        AboutUpdateStatusKind.CHECKING -> stringResource(R.string.about_status_checking_short)
+        AboutUpdateStatusKind.AVAILABLE -> stringResource(R.string.about_action_update_to_format, version)
+        AboutUpdateStatusKind.DOWNLOADING -> {
+            val pct = updateCard.downloadProgressPercent
+            if (pct != null) {
+                stringResource(R.string.about_action_downloading_percent_format, pct)
+            } else {
+                stringResource(R.string.about_action_downloading)
             }
         }
+        AboutUpdateStatusKind.VERIFYING -> stringResource(R.string.about_action_verifying)
+        AboutUpdateStatusKind.READY_TO_INSTALL -> stringResource(R.string.about_action_install_format, version)
+        AboutUpdateStatusKind.INSTALLING -> stringResource(R.string.updater_action_installing)
+        AboutUpdateStatusKind.ERROR -> {
+            if (updateCard.primaryAction == AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET) {
+                stringResource(R.string.about_action_update_to_format, version)
+            } else {
+                stringResource(R.string.updater_action_retry)
+            }
+        }
+    }
 
-        // Card 2: Engine
-        EtchedSection(
-            title = stringResource(R.string.about_card_engine),
-            glassEnabled = glassEnabled,
+    val onClick = {
+        when (updateCard.primaryAction) {
+            AboutUpdatePrimaryAction.CHECK_FOR_UPDATES,
+            AboutUpdatePrimaryAction.RETRY,
+            -> onCheckUpdates()
+            AboutUpdatePrimaryAction.OPEN_UPDATE_SHEET -> onOpenUpdateSheet()
+            AboutUpdatePrimaryAction.CHECKING -> Unit
+        }
+    }
+
+    val pillContent: @Composable (androidx.compose.ui.graphics.Color) -> Unit = { contentColor ->
+        val showInlineProgress = updateCard.statusKind == AboutUpdateStatusKind.CHECKING ||
+            updateCard.statusKind == AboutUpdateStatusKind.DOWNLOADING ||
+            updateCard.statusKind == AboutUpdateStatusKind.VERIFYING ||
+            updateCard.statusKind == AboutUpdateStatusKind.INSTALLING
+        if (showInlineProgress) {
+            if (animationsEnabled) {
+                val fraction = updateCard.downloadProgressFraction
+                if (updateCard.statusKind == AboutUpdateStatusKind.DOWNLOADING && fraction != null) {
+                    CircularProgressIndicator(
+                        progress = { fraction },
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                SolarIcon(
+                    icon = if (updateCard.statusKind == AboutUpdateStatusKind.DOWNLOADING) {
+                        SolarIcons.DOWNLOAD
+                    } else {
+                        SolarIcons.RELOAD
+                    },
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+
+    val pillPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+    if (updateCard.pillTone == AboutUpdatePillTone.PRIMARY) {
+        Button(
+            onClick = onClick,
+            shape = CircleShape,
+            contentPadding = pillPadding,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = scheme.primary,
+                contentColor = scheme.onPrimary,
+            ),
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            AboutKeyValueRow(
-                label = stringResource(R.string.about_engine_label),
-                value = stringResource(R.string.about_engine_value_format, shortGecko),
-            )
-            AboutKeyValueRow(
-                label = stringResource(R.string.about_compat_label),
-                value = stringResource(R.string.about_compat_value_format, shortCompat),
-            )
+            pillContent(scheme.onPrimary)
         }
+    } else {
+        FilledTonalButton(
+            onClick = onClick,
+            enabled = !isChecking,
+            shape = CircleShape,
+            contentPadding = pillPadding,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = scheme.secondaryContainer,
+                contentColor = scheme.onSecondaryContainer,
+                disabledContainerColor = scheme.secondaryContainer.copy(alpha = 0.72f),
+                disabledContentColor = scheme.onSecondaryContainer,
+            ),
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            pillContent(scheme.onSecondaryContainer)
+        }
+    }
+}
 
-        // Card 3: Privacy & legal
-        EtchedSection(
-            title = stringResource(R.string.about_card_privacy_legal),
+@Composable
+private fun AboutPrivacyAndLicensesPage(
+    glassEnabled: Boolean,
+    onOpenLicenses: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenGplLicense: () -> Unit,
+    onBack: () -> Unit,
+) {
+    EtchedPage(
+        title = stringResource(R.string.about_privacy_licenses_title),
+        glassEnabled = glassEnabled,
+        maxContentWidth = ABOUT_MAX_CONTENT_WIDTH,
+        onBack = onBack,
+    ) {
+        EtchedCard(
             glassEnabled = glassEnabled,
+            verticalPadding = 8.dp,
+            modifier = Modifier.semantics { isTraversalGroup = true },
         ) {
             EtchedRow(
                 icon = SolarIcons.INFO,
@@ -451,29 +843,11 @@ private fun AboutMainPage(
             EtchedRow(
                 icon = SolarIcons.SHIELD,
                 title = stringResource(R.string.about_row_privacy),
-                summary = stringResource(R.string.about_row_privacy_sub),
+                summary = stringResource(R.string.about_row_privacy_short_sub),
                 showChevron = true,
                 titleMaxLines = 2,
                 summaryMaxLines = 2,
                 onClick = onOpenPrivacy,
-            )
-            EtchedRow(
-                icon = SolarIcons.GLOBE,
-                title = stringResource(R.string.about_row_source_code),
-                summary = stringResource(R.string.about_row_source_code_sub),
-                showChevron = true,
-                titleMaxLines = 2,
-                summaryMaxLines = 2,
-                onClick = { onOpenUrlInNewTab(AboutUiModel.REPO_URL) },
-            )
-            EtchedRow(
-                icon = SolarIcons.BROKEN_SHIELD,
-                title = stringResource(R.string.about_row_report_issue),
-                summary = stringResource(R.string.about_row_report_issue_sub),
-                showChevron = true,
-                titleMaxLines = 2,
-                summaryMaxLines = 2,
-                onClick = { onOpenUrlInNewTab(AboutUiModel.ISSUES_URL) },
             )
             EtchedRow(
                 icon = SolarIcons.COPY,
@@ -482,131 +856,7 @@ private fun AboutMainPage(
                 showChevron = true,
                 titleMaxLines = 2,
                 summaryMaxLines = 2,
-                onClick = { onOpenUrlInNewTab(AboutUiModel.LICENSE_URL) },
-            )
-        }
-
-        // Default browser entry (moved from Settings main)
-        EtchedCard(
-            glassEnabled = glassEnabled,
-            modifier = Modifier.semantics { isTraversalGroup = true },
-        ) {
-            EtchedRow(
-                icon = SolarIcons.PHONE,
-                title = stringResource(R.string.about_row_default_browser),
-                summary = stringResource(R.string.about_row_default_browser_sub),
-                showChevron = true,
-                titleMaxLines = 2,
-                summaryMaxLines = 2,
-                onClick = {
-                    val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { context.startActivity(intent) }
-                },
-            )
-        }
-
-        // Low-emphasis Advanced entry
-        EtchedCard(
-            glassEnabled = glassEnabled,
-            modifier = Modifier.semantics { isTraversalGroup = true },
-        ) {
-            EtchedRow(
-                icon = SolarIcons.TUNING,
-                iconTint = scheme.onSurfaceVariant,
-                title = stringResource(R.string.about_row_advanced),
-                summary = stringResource(R.string.about_row_advanced_sub),
-                showChevron = true,
-                titleMaxLines = 2,
-                summaryMaxLines = 2,
-                onClick = onOpenAdvanced,
-            )
-        }
-
-        EtchedFooterNote(text = stringResource(R.string.about_trademark_footer))
-    }
-}
-
-@Composable
-private fun AboutUpdateStatusBlock(
-    updateCard: AboutUpdateCardState,
-    lastCheckedLabel: String,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val statusText = when (updateCard.statusKind) {
-        AboutUpdateStatusKind.UP_TO_DATE -> stringResource(R.string.about_status_up_to_date)
-        AboutUpdateStatusKind.CHECKING -> stringResource(R.string.updater_checking)
-        AboutUpdateStatusKind.AVAILABLE -> stringResource(
-            R.string.about_status_available_format,
-            updateCard.availableVersionName.orEmpty(),
-        )
-        AboutUpdateStatusKind.READY_TO_INSTALL -> stringResource(
-            R.string.about_status_ready_format,
-            updateCard.availableVersionName.orEmpty(),
-        )
-        AboutUpdateStatusKind.IN_PROGRESS -> stringResource(
-            R.string.about_status_in_progress_format,
-            updateCard.availableVersionName.orEmpty(),
-        )
-        AboutUpdateStatusKind.ERROR -> updateCard.errorMessage.orEmpty()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (updateCard.showCheckIcon) {
-                SolarIcon(
-                    icon = SolarIcons.CHECK,
-                    contentDescription = null,
-                    tint = scheme.tertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-            } else if (updateCard.showAccentDot) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary),
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (updateCard.showAccentDot) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = when {
-                    updateCard.statusKind == AboutUpdateStatusKind.ERROR -> scheme.error
-                    updateCard.showAccentDot -> scheme.primary
-                    else -> scheme.onSurface
-                },
-                maxLines = 2,
-            )
-        }
-        if (updateCard.statusKind != AboutUpdateStatusKind.ERROR && !updateCard.errorMessage.isNullOrBlank()) {
-            Text(
-                text = updateCard.errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.error,
-                maxLines = 2,
-            )
-        }
-        if (updateCard.statusKind != AboutUpdateStatusKind.CHECKING) {
-            Text(
-                text = lastCheckedLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 2,
+                onClick = onOpenGplLicense,
             )
         }
     }
@@ -684,12 +934,10 @@ private fun AboutUpdateSettingsPage(
 private fun AboutAdvancedPage(
     glassEnabled: Boolean,
     diagnostics: AboutDiagnosticsInfo,
-    onShowToast: (String) -> Unit,
+    onCopyDebugInfo: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val copiedToastText = stringResource(R.string.about_copied_toast)
 
     EtchedPage(
         title = stringResource(R.string.about_advanced_title),
@@ -749,12 +997,7 @@ private fun AboutAdvancedPage(
             Spacer(Modifier.height(14.dp))
 
             Button(
-                onClick = {
-                    val report = AboutDebugInfoFormatter.format(diagnostics)
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Etched debug info", report))
-                    onShowToast(copiedToastText)
-                },
+                onClick = onCopyDebugInfo,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.primary,
