@@ -1,3 +1,6 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
 let mediaPort = null;
 let connectRetryTimer = null;
 let retryAttempt = 0;

@@ -1,3 +1,6 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
 let themePort = null;
 let retryAttempt = 0;
 let retryTimer = null;

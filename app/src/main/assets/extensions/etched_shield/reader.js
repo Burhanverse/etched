@@ -1,3 +1,6 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Etched reader view: injected into the active tab by background.js on request.
 // Running it again (or on a page already in reader view) restores the original page.
 (() => {

@@ -1,3 +1,6 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
 (function () {
   if (window !== window.top) return;
   if (window.__etchedPipBridgeInstalled) return;
