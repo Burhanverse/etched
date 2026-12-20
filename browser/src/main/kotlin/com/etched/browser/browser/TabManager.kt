@@ -48,6 +48,7 @@ class TabManager(
     private val themeResolver: ThemeColorResolver? = null,
     private val blurredThumbnails: BlurredThumbnailCache? = null,
     private val bottomBarStore: BottomBarProbeStore? = null,
+    private val faviconStore: FaviconStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
 
@@ -321,6 +322,7 @@ class TabManager(
             blurredThumbnails?.evict(tabId)
             if (_tabs.value.none { it.isPrivate }) {
                 blurredThumbnails?.clearPrivate()
+                faviconStore?.clearPrivate()
             }
             live?.close()
             _runtimeStates.value = _runtimeStates.value - tabId
@@ -344,6 +346,7 @@ class TabManager(
         }
         if (isPrivate) {
             blurredThumbnails?.clearPrivate()
+            faviconStore?.clearPrivate()
         }
     }
 
@@ -646,6 +649,20 @@ class TabManager(
 
     override fun onLinkLongPress(request: LinkPeekRequest) {
         mainHandler.post { onLinkLongPressCallback(request) }
+    }
+
+    override fun onFaviconCandidates(
+        tabId: String,
+        pageUrl: String,
+        isPrivate: Boolean,
+        candidates: List<com.etched.browser.engineapi.FaviconCandidate>,
+    ) {
+        val rec = _tabs.value.firstOrNull { it.id == tabId }
+        faviconStore?.onCandidatesDiscovered(
+            pageUrl = pageUrl,
+            candidates = candidates,
+            isPrivate = rec?.isPrivate ?: isPrivate,
+        )
     }
 
     private fun currentSearchEngine(): SearchEngine {

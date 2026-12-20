@@ -5,7 +5,13 @@ package com.etched.browser.browser
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.etched.browser.engineapi.UrlParser
+import android.util.LruCache
+import com.etched.browser.engineapi.FaviconCandidate
+import com.etched.browser.engineapi.FaviconCandidateSelector
+import com.etched.browser.engineapi.FaviconContrastAnalyzer
+import com.etched.browser.engineapi.FaviconFetchResult
+import com.etched.browser.engineapi.FaviconUrlPolicy
+import com.etched.browser.engineapi.SearchEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,99 +19,572 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+sealed interface FaviconLoadState {
+    data object Loading : FaviconLoadState
+    data class Ready(
+        val bitmap: Bitmap,
+        val rawWidth: Int,
+        val rawHeight: Int,
+        val pixelStats: FaviconContrastAnalyzer.PixelStats,
+    ) : FaviconLoadState
+    data object None : FaviconLoadState
+}
 
 /**
- * Site icons for shortcuts, bookmarks and tab rows.
+ * Single shared privacy-safe favicon store for the entire app (pill, overview, bookmarks,
+ * history, shortcuts, search engines, and cached-only omnibox suggestions).
  *
- * Privacy: fetches only `https://<host>/favicon.ico` from the site itself (no third-party
- * icon service), only for hosts already in history/bookmarks/open tabs, never for private tabs.
- * Icons are cached as 64px PNG in cacheDir; a failed host is remembered (empty marker file)
- * for [RETRY_AFTER_MS] so we don't refetch on every frame.
+ * Privacy:
+ * - Fetches only from the site's own HTTPS origin (or same-site redirects, max 2 hops).
+ * - Never sends cookies, Authorization, or Referer when backed by [GeckoEngine.fetchFavicon].
+ * - Private tabs use in-memory caches only, never write to disk, and wipe on [clearPrivate].
+ * - Disk cache uses SHA-256 hashed filenames (zero raw hostnames on disk).
  */
 class FaviconStore(
     cacheDir: File,
     private val canFetch: () -> Boolean = { true },
-    private val fetcher: ((String) -> ByteArray?)? = null,
+    private val fetcher: ((url: String, originUrl: String, isPrivate: Boolean) -> FaviconFetchResult?)? = null,
     private val userAgentProvider: () -> String? = { null },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val ioExecutor: Executor = BgExecutors.io,
 ) {
-    private val dir = File(cacheDir, "favicons").apply { mkdirs() }
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
-    private val _icons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
-    val icons: StateFlow<Map<String, Bitmap>> = _icons.asStateFlow()
+    private val dir = File(cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+    private val legacyDir = File(cacheDir, "favicons")
 
-    /** Cached icon for [url]'s host, or null; schedules a background load when missing. */
-    fun iconFor(url: String): Bitmap? {
-        val host = hostKey(url) ?: return null
-        _icons.value[host]?.let { return it }
-        if (!canFetch()) return null
-        request(host)
-        return null
+    private val regularLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_REGULAR_MEM_ENTRIES) {}
+    private val privateLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_PRIVATE_MEM_ENTRIES) {}
+
+    private val regularNegativeCache = ConcurrentHashMap<String, Long>()
+    private val privateNegativeCache = ConcurrentHashMap<String, Long>()
+
+    private val regularInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val privateInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    private val regularTopCandidateHash = ConcurrentHashMap<String, String>()
+    private val privateTopCandidateHash = ConcurrentHashMap<String, String>()
+
+    private val _states = MutableStateFlow<Map<String, FaviconLoadState>>(emptyMap())
+    val states: StateFlow<Map<String, FaviconLoadState>> = _states.asStateFlow()
+
+    private val _privateStates = MutableStateFlow<Map<String, FaviconLoadState>>(emptyMap())
+    val privateStates: StateFlow<Map<String, FaviconLoadState>> = _privateStates.asStateFlow()
+
+    /** Legacy compatibility alias for callers observing regular icons. */
+    val icons: StateFlow<Map<String, Bitmap>>
+        get() = _legacyIcons.asStateFlow()
+    private val _legacyIcons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+
+    @Volatile
+    private var legacyCleaned = false
+
+    fun get(
+        url: String,
+        targetSizePx: Int = 72,
+        isPrivate: Boolean = false,
+        allowNetwork: Boolean = true,
+    ): FaviconLoadState {
+        val originKey = FaviconUrlPolicy.originKey(url) ?: return FaviconLoadState.None
+        val lru = if (isPrivate) privateLru else regularLru
+        synchronized(lru) { lru.get(originKey) }?.let { return it }
+
+        val stateMap = if (isPrivate) _privateStates.value else _states.value
+        val existing = stateMap[originKey]
+        if (existing is FaviconLoadState.Ready) return existing
+
+        if (!allowNetwork) {
+            // Cache-only mode (e.g. suggestions): check disk cache if regular, never hit network.
+            if (!isPrivate && existing == null) {
+                scheduleDiskOnlyLoad(originKey)
+            }
+            return existing ?: FaviconLoadState.None
+        }
+
+        if (isNegativelyCached(originKey, isPrivate)) return FaviconLoadState.None
+        if (!canFetch()) return existing ?: FaviconLoadState.None
+
+        val originHttps = FaviconUrlPolicy.fetchOriginHttps(url) ?: return FaviconLoadState.None
+        val fallbackUrl = "$originHttps/favicon.ico"
+        val inFlight = if (isPrivate) privateInFlight else regularInFlight
+        if (inFlight.add(originKey)) {
+            publishState(originKey, FaviconLoadState.Loading, isPrivate)
+            ioExecutor.execute {
+                try {
+                    if (!isPrivate) {
+                        readFromDisk(originKey)?.let { diskReady ->
+                            putMemory(originKey, diskReady, isPrivate = false)
+                            return@execute
+                        }
+                    }
+                    val loaded = fetchFirstValid(
+                        candidates = listOf(fallbackUrl),
+                        originUrl = originHttps,
+                        isPrivate = isPrivate,
+                    )
+                    if (loaded != null) {
+                        putMemory(originKey, loaded, isPrivate)
+                        if (!isPrivate) {
+                            writeToDisk(originKey, loaded, sha256(fallbackUrl))
+                        }
+                    } else {
+                        markNegative(originKey, isPrivate)
+                        publishState(originKey, FaviconLoadState.None, isPrivate)
+                    }
+                } catch (_: Throwable) {
+                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                } finally {
+                    inFlight.remove(originKey)
+                }
+            }
+        }
+        return stateMap[originKey] ?: FaviconLoadState.Loading
     }
 
-    private fun request(host: String) {
-        if (!inFlight.add(host)) return
-        BgExecutors.io.execute {
+    /** Strictly cache-only lookup for omnibox suggestions (never triggers a network fetch). */
+    fun cachedOnly(url: String, isPrivate: Boolean = false): FaviconLoadState =
+        get(url = url, isPrivate = isPrivate, allowNetwork = false)
+
+    fun iconFor(
+        url: String,
+        isPrivate: Boolean = false,
+        allowNetwork: Boolean = true,
+    ): Bitmap? = (get(url = url, isPrivate = isPrivate, allowNetwork = allowNetwork) as? FaviconLoadState.Ready)?.bitmap
+
+    fun onCandidatesDiscovered(
+        pageUrl: String,
+        candidates: List<FaviconCandidate>,
+        isPrivate: Boolean,
+        targetSizePx: Int = 72,
+    ) {
+        val originKey = FaviconUrlPolicy.originKey(pageUrl) ?: return
+        val originHttps = FaviconUrlPolicy.fetchOriginHttps(pageUrl) ?: return
+        val ranked = FaviconCandidateSelector.selectOrdered(candidates, pageUrl, targetSizePx)
+        if (ranked.isEmpty() || !canFetch()) return
+
+        val topHash = sha256(ranked.first())
+        val topHashes = if (isPrivate) privateTopCandidateHash else regularTopCandidateHash
+        val prevTopHash = topHashes[originKey]
+
+        val lru = if (isPrivate) privateLru else regularLru
+        val mem = synchronized(lru) { lru.get(originKey) }
+        if (mem != null && prevTopHash == topHash && mem.rawWidth >= 32) {
+            return
+        }
+        if (mem != null && prevTopHash == null && mem.rawWidth >= 64) {
+            return
+        }
+
+        val inFlight = if (isPrivate) privateInFlight else regularInFlight
+        if (!inFlight.add(originKey)) return
+        topHashes[originKey] = topHash
+
+        if (mem == null) {
+            publishState(originKey, FaviconLoadState.Loading, isPrivate)
+        }
+        ioExecutor.execute {
             try {
-                val file = File(dir, "$host.png")
-                val fresh = file.isFile && (file.length() > 0 || System.currentTimeMillis() - file.lastModified() < RETRY_AFTER_MS)
-                val bmp = if (fresh) {
-                    if (file.length() > 0) BitmapFactory.decodeFile(file.absolutePath) else null
-                } else {
-                    download(host).also { saved -> writeCache(file, saved) }
+                if (!isPrivate && mem == null) {
+                    val disk = readFromDisk(originKey)
+                    if (disk != null && disk.rawWidth >= 32) {
+                        putMemory(originKey, disk, isPrivate = false)
+                        return@execute
+                    }
                 }
-                if (bmp != null) _icons.value = _icons.value + (host to bmp)
+                val loaded = fetchFirstValid(
+                    candidates = ranked,
+                    originUrl = originHttps,
+                    isPrivate = isPrivate,
+                )
+                if (loaded != null) {
+                    clearNegative(originKey, isPrivate)
+                    putMemory(originKey, loaded, isPrivate)
+                    if (!isPrivate) {
+                        writeToDisk(originKey, loaded, topHash)
+                    }
+                } else if (mem == null) {
+                    markNegative(originKey, isPrivate)
+                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                }
             } catch (_: Throwable) {
-                // Best effort: letter badge stays.
+                if (mem == null) publishState(originKey, FaviconLoadState.None, isPrivate)
             } finally {
-                // Keep failed hosts marked in-flight for this process; marker file covers restarts.
-                if (_icons.value.containsKey(host)) inFlight.remove(host)
+                inFlight.remove(originKey)
             }
         }
     }
 
-    private fun download(host: String): Bitmap? {
-        val url = "https://$host/favicon.ico"
-        val bytes = if (fetcher != null) {
-            fetcher.invoke(url) ?: return null
-        } else {
-            // Fallback transport presents the live stock Firefox UA (see
-            // UserAgentPolicy) and fails closed without one.
-            val userAgent = userAgentProvider()
-                ?.takeIf { com.etched.browser.engineapi.UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
-                ?: return null
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 5_000
-            conn.readTimeout = 5_000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("Accept", "image/*")
-            conn.setRequestProperty("User-Agent", userAgent)
+    fun prefetchSearchEngine(engine: SearchEngine, targetSizePx: Int = 72) {
+        val originUrl = FaviconUrlPolicy.searchEngineIconUrl(engine) ?: return
+        get(originUrl, targetSizePx = targetSizePx, isPrivate = false, allowNetwork = true)
+    }
+
+    fun clearPrivate() {
+        synchronized(privateLru) { privateLru.evictAll() }
+        privateNegativeCache.clear()
+        privateInFlight.clear()
+        privateTopCandidateHash.clear()
+        _privateStates.value = emptyMap()
+    }
+
+    fun clearAll() {
+        synchronized(regularLru) { regularLru.evictAll() }
+        synchronized(privateLru) { privateLru.evictAll() }
+        regularNegativeCache.clear()
+        privateNegativeCache.clear()
+        regularInFlight.clear()
+        privateInFlight.clear()
+        regularTopCandidateHash.clear()
+        privateTopCandidateHash.clear()
+        _states.value = emptyMap()
+        _privateStates.value = emptyMap()
+        _legacyIcons.value = emptyMap()
+        ioExecutor.execute {
+            runCatching { dir.listFiles()?.forEach { it.delete() } }
+            runCatching {
+                if (legacyDir.exists()) legacyDir.deleteRecursively()
+            }
+        }
+    }
+
+    private fun scheduleDiskOnlyLoad(originKey: String) {
+        if (!regularInFlight.add(originKey)) return
+        ioExecutor.execute {
             try {
-                if (conn.responseCode !in 200..299) return null
-                conn.inputStream.use { it.readBytes() }
+                val disk = readFromDisk(originKey)
+                if (disk != null) {
+                    putMemory(originKey, disk, isPrivate = false)
+                }
+            } finally {
+                regularInFlight.remove(originKey)
+            }
+        }
+    }
+
+    private fun fetchFirstValid(
+        candidates: List<String>,
+        originUrl: String,
+        isPrivate: Boolean,
+    ): FaviconLoadState.Ready? {
+        for (candidateUrl in candidates) {
+            val fetched = fetchSingle(candidateUrl, originUrl, isPrivate) ?: continue
+            if (!FaviconCandidateSelector.isAllowedContentType(fetched.contentType, fetched.finalUrl)) continue
+            val decoded = decodeFaviconBytes(fetched.bytes) ?: continue
+            return decoded
+        }
+        return null
+    }
+
+    private fun fetchSingle(
+        url: String,
+        originUrl: String,
+        isPrivate: Boolean,
+    ): FaviconFetchResult? {
+        if (!FaviconUrlPolicy.isSameSiteRedirect(originUrl, url)) return null
+        if (fetcher != null) {
+            return fetcher.invoke(url, originUrl, isPrivate)
+        }
+        val userAgent = userAgentProvider()
+            ?.takeIf { com.etched.browser.engineapi.UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
+            ?: return null
+        var currentUrl = url
+        var redirects = 0
+        while (true) {
+            if (!FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) return null
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                instanceFollowRedirects = false
+                useCaches = !isPrivate
+                setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.5")
+                setRequestProperty("User-Agent", userAgent)
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    if (redirects >= 2) return null
+                    val loc = conn.getHeaderField("Location")?.trim() ?: return null
+                    currentUrl = FaviconUrlPolicy.resolveCandidateUrl(loc, currentUrl) ?: return null
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) return null
+                val contentType = conn.contentType
+                if (!FaviconCandidateSelector.isAllowedContentType(contentType, currentUrl)) return null
+                val bytes = conn.inputStream.use { stream ->
+                    val buf = ByteArray(8 * 1024)
+                    val out = java.io.ByteArrayOutputStream()
+                    var total = 0
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > FaviconCandidateSelector.MAX_ICON_BYTES) return null
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                return FaviconFetchResult(bytes = bytes, contentType = contentType, finalUrl = currentUrl)
             } finally {
                 conn.disconnect()
             }
         }
-        if (bytes.isEmpty() || bytes.size > 512 * 1024) return null
-        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        if (raw.width < 8 || raw.height < 8) return null
-        return if (raw.width == SIZE && raw.height == SIZE) raw else Bitmap.createScaledBitmap(raw, SIZE, SIZE, true)
     }
 
-    private fun writeCache(file: File, bmp: Bitmap?) {
-        FileOutputStream(file).use { out -> bmp?.compress(Bitmap.CompressFormat.PNG, 100, out) }
-    }
-
-    private fun hostKey(url: String): String? {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-        return UrlParser.displayHost(url).substringBefore(':').lowercase().takeIf {
-            it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '-' }
+    private fun putMemory(originKey: String, ready: FaviconLoadState.Ready, isPrivate: Boolean) {
+        val lru = if (isPrivate) privateLru else regularLru
+        synchronized(lru) { lru.put(originKey, ready) }
+        publishState(originKey, ready, isPrivate)
+        if (!isPrivate) {
+            _legacyIcons.value = _legacyIcons.value + (originKey to ready.bitmap)
         }
     }
 
-    private companion object {
-        const val SIZE = 64
-        const val RETRY_AFTER_MS = 7L * 24 * 60 * 60 * 1000
+    private fun publishState(originKey: String, state: FaviconLoadState, isPrivate: Boolean) {
+        if (isPrivate) {
+            _privateStates.value = _privateStates.value + (originKey to state)
+        } else {
+            _states.value = _states.value + (originKey to state)
+        }
+    }
+
+    private fun isNegativelyCached(originKey: String, isPrivate: Boolean): Boolean {
+        val now = clock()
+        val map = if (isPrivate) privateNegativeCache else regularNegativeCache
+        val ts = map[originKey]
+        if (ts != null) {
+            if (now - ts < NEGATIVE_TTL_MS) return true
+            map.remove(originKey)
+        }
+        if (!isPrivate) {
+            val negFile = File(dir, "${sha256(originKey)}.neg")
+            if (negFile.isFile) {
+                if (now - negFile.lastModified() < NEGATIVE_TTL_MS) {
+                    map[originKey] = negFile.lastModified()
+                    return true
+                }
+                runCatching { negFile.delete() }
+            }
+        }
+        return false
+    }
+
+    private fun markNegative(originKey: String, isPrivate: Boolean) {
+        val now = clock()
+        if (isPrivate) {
+            privateNegativeCache[originKey] = now
+            return
+        }
+        regularNegativeCache[originKey] = now
+        runCatching {
+            val negFile = File(dir, "${sha256(originKey)}.neg")
+            FileOutputStream(negFile).use { }
+            negFile.setLastModified(now)
+        }
+    }
+
+    private fun clearNegative(originKey: String, isPrivate: Boolean) {
+        if (isPrivate) {
+            privateNegativeCache.remove(originKey)
+        } else {
+            regularNegativeCache.remove(originKey)
+            runCatching { File(dir, "${sha256(originKey)}.neg").delete() }
+        }
+    }
+
+    private fun readFromDisk(originKey: String): FaviconLoadState.Ready? {
+        cleanupLegacyOnce()
+        val hash = sha256(originKey)
+        val pngFile = File(dir, "$hash.png")
+        if (!pngFile.isFile || pngFile.length() <= 0L) return null
+        if (clock() - pngFile.lastModified() > DISK_MAX_AGE_MS) {
+            runCatching {
+                pngFile.delete()
+                File(dir, "$hash.meta").delete()
+            }
+            return null
+        }
+        val bmp = BitmapFactory.decodeFile(pngFile.absolutePath) ?: return null
+        if (bmp.width < 8 || bmp.height < 8) return null
+        val metaFile = File(dir, "$hash.meta")
+        var rawW = bmp.width
+        var rawH = bmp.height
+        if (metaFile.isFile) {
+            runCatching {
+                val lines = metaFile.readLines()
+                rawW = lines.getOrNull(0)?.toIntOrNull() ?: bmp.width
+                rawH = lines.getOrNull(1)?.toIntOrNull() ?: bmp.height
+            }
+        }
+        val stats = analyzeBitmap(bmp)
+        return FaviconLoadState.Ready(bmp, rawW, rawH, stats)
+    }
+
+    private fun writeToDisk(originKey: String, ready: FaviconLoadState.Ready, sourceUrlHash: String) {
+        cleanupLegacyOnce()
+        val hash = sha256(originKey)
+        val pngFile = File(dir, "$hash.png")
+        val metaFile = File(dir, "$hash.meta")
+        runCatching {
+            FileOutputStream(pngFile).use { out ->
+                ready.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            metaFile.writeText("${ready.rawWidth}\n${ready.rawHeight}\n$sourceUrlHash")
+            pruneDiskCache()
+        }
+    }
+
+    private fun cleanupLegacyOnce() {
+        if (legacyCleaned) return
+        legacyCleaned = true
+        runCatching {
+            if (legacyDir.exists()) legacyDir.deleteRecursively()
+        }
+    }
+
+    private fun pruneDiskCache() {
+        val files = dir.listFiles()?.toList().orEmpty()
+        val now = clock()
+        var totalBytes = 0L
+        val valid = mutableListOf<File>()
+        for (f in files) {
+            if (now - f.lastModified() > DISK_MAX_AGE_MS) {
+                f.delete()
+            } else {
+                totalBytes += f.length()
+                valid += f
+            }
+        }
+        if (valid.size <= DISK_MAX_FILES && totalBytes <= DISK_MAX_BYTES) return
+        val sorted = valid.sortedBy { it.lastModified() }
+        var count = sorted.size
+        for (f in sorted) {
+            if (count <= DISK_MAX_FILES && totalBytes <= DISK_MAX_BYTES) break
+            val len = f.length()
+            if (f.delete()) {
+                totalBytes -= len
+                count--
+            }
+        }
+    }
+
+    companion object {
+        const val CACHE_DIR_NAME = "favicons_v2"
+        const val MAX_REGULAR_MEM_ENTRIES = 64
+        const val MAX_PRIVATE_MEM_ENTRIES = 32
+        const val MAX_DECODE_DIM = 128
+        const val NEGATIVE_TTL_MS = 24L * 60 * 60 * 1000
+        const val DISK_MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
+        const val DISK_MAX_BYTES = 16L * 1024 * 1024
+        const val DISK_MAX_FILES = 200
+
+        internal fun sha256(input: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        internal fun decodeFaviconBytes(
+            bytes: ByteArray,
+            maxDim: Int = MAX_DECODE_DIM,
+        ): FaviconLoadState.Ready? {
+            if (bytes.isEmpty() || bytes.size > FaviconCandidateSelector.MAX_ICON_BYTES) return null
+            val payload = extractBestIcoFrame(bytes) ?: bytes
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(payload, 0, payload.size, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW < 8 || rawH < 8) return null
+            if (rawW > FaviconCandidateSelector.MAX_ICON_DIMENSION ||
+                rawH > FaviconCandidateSelector.MAX_ICON_DIMENSION
+            ) {
+                return null
+            }
+
+            var sampleSize = 1
+            while (max(rawW / sampleSize, rawH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeByteArray(payload, 0, payload.size, decodeOpts) ?: return null
+            val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+                val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
+                val targetW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+                val targetH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+            val stats = analyzeBitmap(scaled)
+            return FaviconLoadState.Ready(
+                bitmap = scaled,
+                rawWidth = rawW,
+                rawHeight = rawH,
+                pixelStats = stats,
+            )
+        }
+
+        private fun analyzeBitmap(bmp: Bitmap): FaviconContrastAnalyzer.PixelStats {
+            val w = bmp.width
+            val h = bmp.height
+            if (w <= 0 || h <= 0) {
+                return FaviconContrastAnalyzer.PixelStats(0f, 0.5f, 0f, false)
+            }
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            return FaviconContrastAnalyzer.analyzePixels(pixels)
+        }
+
+        /**
+         * Inspects ICO containers (`00 00 01 00`) and extracts the largest valid embedded PNG frame
+         * (preferred), falling back to raw bytes when no PNG frame is present.
+         */
+        internal fun extractBestIcoFrame(bytes: ByteArray): ByteArray? {
+            if (bytes.size < 6) return null
+            if (bytes[0].toInt() != 0 || bytes[1].toInt() != 0 ||
+                bytes[2].toInt() != 1 || bytes[3].toInt() != 0
+            ) {
+                return null
+            }
+            val count = ((bytes[5].toInt() and 0xFF) shl 8) or (bytes[4].toInt() and 0xFF)
+            if (count <= 0 || bytes.size < 6 + count * 16) return null
+
+            var bestPngSlice: ByteArray? = null
+            var bestDim = -1
+            for (i in 0 until count) {
+                val entryOff = 6 + i * 16
+                val wRaw = bytes[entryOff].toInt() and 0xFF
+                val hRaw = bytes[entryOff + 1].toInt() and 0xFF
+                val w = if (wRaw == 0) 256 else wRaw
+                val h = if (hRaw == 0) 256 else hRaw
+                val size = readLeInt(bytes, entryOff + 8)
+                val offset = readLeInt(bytes, entryOff + 12)
+                if (size <= 8 || offset < 6 || offset.toLong() + size > bytes.size) continue
+                val isPng = bytes[offset] == 0x89.toByte() &&
+                    bytes[offset + 1] == 0x50.toByte() &&
+                    bytes[offset + 2] == 0x4E.toByte() &&
+                    bytes[offset + 3] == 0x47.toByte()
+                if (isPng && max(w, h) > bestDim) {
+                    bestDim = max(w, h)
+                    bestPngSlice = bytes.copyOfRange(offset, offset + size)
+                }
+            }
+            return bestPngSlice
+        }
+
+        private fun readLeInt(b: ByteArray, off: Int): Int =
+            (b[off].toInt() and 0xFF) or
+                ((b[off + 1].toInt() and 0xFF) shl 8) or
+                ((b[off + 2].toInt() and 0xFF) shl 16) or
+                ((b[off + 3].toInt() and 0xFF) shl 24)
     }
 }

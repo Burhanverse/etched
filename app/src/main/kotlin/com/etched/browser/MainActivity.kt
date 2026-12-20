@@ -613,7 +613,7 @@ class MainActivity : ComponentActivity() {
         faviconStore = FaviconStore(
             cacheDir = cacheDir,
             canFetch = { engine.isStarted },
-            fetcher = { url -> engine.fetchFaviconBytes(url) },
+            fetcher = { url, origin, isPrivate -> engine.fetchFavicon(url, origin, isPrivate) },
             userAgentProvider = { engine.currentUserAgent() },
         )
         downloadStore = DownloadStore(filesDir)
@@ -637,6 +637,7 @@ class MainActivity : ComponentActivity() {
             themeResolver = themeColorResolver,
             blurredThumbnails = blurredThumbnailCache,
             bottomBarStore = bottomBarProbeStore,
+            faviconStore = faviconStore,
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 scheduleThemeSettleSampling(
                     tabId = settledTabId,

@@ -539,11 +539,83 @@
     }
   } catch (_) {}
 
+  let lastFaviconKey = "";
+  let faviconTimer = null;
+
+  function collectFaviconCandidates() {
+    const out = [];
+    try {
+      const links = document.querySelectorAll("link[rel]");
+      for (const link of links) {
+        if (out.length >= 16) break;
+        const rel = (link.getAttribute("rel") || "").trim().toLowerCase();
+        if (!rel) continue;
+        const tokens = rel.split(/\s+/);
+        if (tokens.includes("mask-icon")) continue;
+        const isIcon =
+          tokens.includes("icon") ||
+          tokens.includes("apple-touch-icon") ||
+          tokens.includes("apple-touch-icon-precomposed");
+        if (!isIcon) continue;
+        const rawHref = (link.getAttribute("href") || "").trim();
+        if (!rawHref) continue;
+        let absUrl = rawHref;
+        try {
+          absUrl = new URL(rawHref, document.baseURI || location.href).href;
+        } catch (_) {}
+        out.push({
+          url: absUrl,
+          rel,
+          sizes: (link.getAttribute("sizes") || "").trim() || null,
+          type: (link.getAttribute("type") || "").trim() || null,
+        });
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function emitFaviconCandidates(force) {
+    try {
+      const candidates = collectFaviconCandidates();
+      const key = `${location.href}|${JSON.stringify(candidates)}`;
+      if (!force && key === lastFaviconKey) return;
+      lastFaviconKey = key;
+      if (typeof browser !== "undefined" && browser.runtime && browser.runtime.sendMessage) {
+        browser.runtime.sendMessage({
+          type: "favicon_candidates",
+          url: location.href,
+          candidates,
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function queueFaviconEmit() {
+    if (faviconTimer !== null) return;
+    faviconTimer = setTimeout(() => {
+      faviconTimer = null;
+      emitFaviconCandidates(false);
+    }, 500);
+  }
+
+  if (typeof MutationObserver === "function" && document.head) {
+    try {
+      const headObserver = new MutationObserver(() => queueFaviconEmit());
+      headObserver.observe(document.head, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["rel", "href", "sizes", "type"],
+      });
+    } catch (_) {}
+  }
+
   window.addEventListener("popstate", () => {
     lastPayloadKey = "";
     lastBottomKey = "";
     emitProbe("popstate", true);
     emitBottomProbe("popstate", true);
+    emitFaviconCandidates(false);
     scheduleSettleSeries("popstate");
   }, { passive: true });
 
@@ -558,12 +630,14 @@
   window.addEventListener("pageshow", () => {
     emitProbe("pageshow", true);
     emitBottomProbe("pageshow", true);
+    emitFaviconCandidates(false);
     scheduleSettleSeries("pageshow");
   }, { passive: true });
 
   window.addEventListener("load", () => {
     emitProbe("window_load", false);
     queueBottomProbe("window_load", false);
+    emitFaviconCandidates(false);
     scheduleSettleSeries("load");
   }, { passive: true });
 
@@ -583,6 +657,7 @@
         lastBottomKey = "";
         emitProbe(msg.reason || "native_request", true);
         emitBottomProbe(msg.reason || "native_request", true);
+        emitFaviconCandidates(true);
         scheduleSettleSeries("native_probe");
       }
     });
@@ -590,5 +665,6 @@
 
   emitProbe("initial", true);
   emitBottomProbe("initial", true);
+  emitFaviconCandidates(true);
   scheduleSettleSeries("initial");
 })();

@@ -97,6 +97,17 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     });
     return;
   }
+  if (msg && msg.type === "favicon_candidates") {
+    const tab = sender && sender.tab ? sender.tab : null;
+    sendProbePayload({
+      type: "favicon_candidates",
+      url: (tab && tab.url) || msg.url || "",
+      incognito: !!(tab && tab.incognito),
+      tabActive: !!(tab && tab.active),
+      candidates: Array.isArray(msg.candidates) ? msg.candidates.slice(0, 16) : [],
+    });
+    return;
+  }
   if (!msg || msg.type !== "theme_probe") return;
   const tab = sender && sender.tab ? sender.tab : null;
   sendProbePayload({

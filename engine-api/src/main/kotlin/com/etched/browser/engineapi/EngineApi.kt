@@ -89,6 +89,13 @@ interface EngineSessionListener {
     fun onPageNavigationCommitted(tabId: String, url: String) {}
 
     fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {}
+
+    fun onFaviconCandidates(
+        tabId: String,
+        pageUrl: String,
+        isPrivate: Boolean,
+        candidates: List<FaviconCandidate>,
+    ) {}
 }
 
 interface ExtensionsController {
@@ -269,8 +276,11 @@ interface BrowserEngine {
     /** Sample a small top strip directly from the rendered web surface (exact ARGB or null if non-uniform/unavailable). */
     suspend fun sampleTopStripColor(topOffsetPx: Int = 0): Int? = null
 
-    /** Fetches raw favicon bytes through the engine's network stack (cookies/HTTP2/TLS/DoH parity). */
-    fun fetchFaviconBytes(url: String): ByteArray? = null
+    /** Fetches a favicon over HTTPS through the engine's anonymous executor with same-site redirect checks. */
+    fun fetchFavicon(url: String, originUrl: String, isPrivate: Boolean): FaviconFetchResult? = null
+
+    /** Legacy convenience wrapper; prefer [fetchFavicon]. */
+    fun fetchFaviconBytes(url: String): ByteArray? = fetchFavicon(url, url, isPrivate = false)?.bytes
 
     /**
      * The live User-Agent non-session clients must present so downloads,
