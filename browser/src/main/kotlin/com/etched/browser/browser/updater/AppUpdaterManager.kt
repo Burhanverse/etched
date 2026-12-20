@@ -104,8 +104,25 @@ class AppUpdaterManager(
                 if (cachedRelease != null && keepVer != null) {
                     val file = downloader.targetFileFor(cachedRelease)
                     if (file.isFile && file.length() == cachedRelease.apkSizeBytes) {
-                        _hasPendingUpdate.value = true
-                        _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
+                        val shaUrl = cachedRelease.sha256SumsUrl
+                        val expectedSha = if (shaUrl != null) {
+                            checker.fetchSha256Sums(shaUrl)?.let { content ->
+                                UpdateReleaseParser.parseSha256Sums(content, cachedRelease.apkFileName)
+                            }
+                        } else {
+                            null
+                        }
+                        val verified = (shaUrl == null || expectedSha != null) &&
+                            verifier.verify(file, expectedSha, cachedRelease.apkSizeBytes) is ApkVerifyResult.Valid
+                        if (verified) {
+                            _hasPendingUpdate.value = true
+                            _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
+                        } else {
+                            file.delete()
+                            if (cache.skippedVersion != cachedRelease.versionName) {
+                                _hasPendingUpdate.value = true
+                            }
+                        }
                     } else if (cache.skippedVersion != cachedRelease.versionName) {
                         _hasPendingUpdate.value = true
                     }
@@ -265,10 +282,21 @@ class AppUpdaterManager(
 
     private fun verifyDownloadedFile(release: UpdateRelease, file: File) {
         _state.value = UpdateState.Verifying(release)
-        val expectedSha = release.sha256SumsUrl?.let { shaUrl ->
-            checker.fetchSha256Sums(shaUrl)?.let { content ->
+        val shaUrl = release.sha256SumsUrl
+        val expectedSha = shaUrl?.let { url ->
+            checker.fetchSha256Sums(url)?.let { content ->
                 UpdateReleaseParser.parseSha256Sums(content, release.apkFileName)
             }
+        }
+        if (shaUrl != null && expectedSha == null) {
+            notifications?.cancel()
+            file.delete()
+            _state.value = UpdateState.Error(
+                message = "Could not verify release checksum",
+                release = release,
+                releasePageUrl = release.htmlUrl,
+            )
+            return
         }
         when (val result = verifier.verify(file, expectedSha, release.apkSizeBytes)) {
             is ApkVerifyResult.Valid -> {

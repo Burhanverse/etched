@@ -244,6 +244,12 @@ class UpdaterTest {
         assertTrue(UpdateUrlPolicy.isValidApkSize(1024L))
         assertFalse(UpdateUrlPolicy.isValidApkSize(0L))
         assertFalse(UpdateUrlPolicy.isValidApkSize(UpdaterConfig.MAX_APK_BYTES + 1L))
+
+        assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("https://user@github.com/Burhanverse/etched/releases/download/v0.4.2/a.apk"))
+        assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("https://github.com/Burhanverse/etched/releases/download/v0.4.2/../../other/repo/a.apk"))
+        assertFalse(UpdateUrlPolicy.isAllowedDownloadUrl("https://github.com/Burhanverse/etched/releases/download/v0.4.2/%2e%2e/a.apk"))
+        assertFalse(UpdateUrlPolicy.isAllowedRedirectTarget("https://objects.githubusercontent.com:8443/123"))
+        assertFalse(UpdateUrlPolicy.isAllowedHtmlUrl("https://github.com/Burhanverse/etched/../../evil"))
     }
 
     @Test
