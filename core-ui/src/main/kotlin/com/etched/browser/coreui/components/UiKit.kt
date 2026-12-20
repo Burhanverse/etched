@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,7 @@ fun Modifier.etchedClickable(
     shape: Shape,
     enabled: Boolean = true,
     onClickLabel: String? = null,
+    role: Role? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
@@ -120,6 +122,7 @@ fun Modifier.etchedClickable(
             indication = ripple(bounded = true, color = rippleColor),
             enabled = enabled,
             onClickLabel = onClickLabel,
+            role = role,
             onClick = onClick,
         )
 }

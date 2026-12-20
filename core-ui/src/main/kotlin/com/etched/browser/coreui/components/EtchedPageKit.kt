@@ -17,17 +17,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -59,12 +66,16 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -96,6 +107,7 @@ fun EtchedPage(
     onClose: (() -> Unit)? = null,
     showHeader: Boolean = true,
     scrollEnabled: Boolean = true,
+    maxContentWidth: Dp = Dp.Unspecified,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
     content: @Composable ColumnScope.() -> Unit,
@@ -107,24 +119,35 @@ fun EtchedPage(
             } else {
                 Modifier.fillMaxSize()
             }
-            Column(
+            Box(
                 modifier = baseMod
                     .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                if (showHeader) {
-                    EtchedHeader(
-                        title = title,
-                        glassEnabled = glassEnabled,
-                        hazeState = hazeState,
-                        onBack = onBack,
-                        onClose = onClose,
-                    )
+                val widthMod = if (maxContentWidth != Dp.Unspecified) {
+                    Modifier.fillMaxWidth().widthIn(max = maxContentWidth)
+                } else {
+                    Modifier.fillMaxWidth()
                 }
-                content()
+                Column(
+                    modifier = widthMod,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (showHeader) {
+                        EtchedHeader(
+                            title = title,
+                            glassEnabled = glassEnabled,
+                            hazeState = hazeState,
+                            onBack = onBack,
+                            onClose = onClose,
+                        )
+                    }
+                    content()
+                }
             }
         }
     }
@@ -170,7 +193,7 @@ fun EtchedHeader(
             text = title,
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = scheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -245,7 +268,7 @@ fun EtchedSection(
 ) {
     EtchedCard(
         glassEnabled = glassEnabled,
-        modifier = modifier,
+        modifier = modifier.semantics { isTraversalGroup = true },
         highlighted = highlighted,
     ) {
         if (!title.isNullOrBlank()) {
@@ -253,7 +276,9 @@ fun EtchedSection(
                 text = title,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .semantics { heading() },
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -300,6 +325,9 @@ fun EtchedRow(
     valueText: String? = null,
     statusChip: Pair<String, EtchedChipTone>? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
+    titleMaxLines: Int = 1,
+    summaryMaxLines: Int = 2,
+    role: Role? = null,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -310,6 +338,7 @@ fun EtchedRow(
             shape = RoundedCornerShape(16.dp),
             enabled = enabled,
             onClickLabel = onClickLabel ?: listOfNotNull(title, summary).joinToString(", "),
+            role = role ?: Role.Button,
             onClick = onClick,
         )
     } else {
@@ -339,7 +368,7 @@ fun EtchedRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!summary.isNullOrBlank()) {
@@ -347,7 +376,7 @@ fun EtchedRow(
                     text = summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = summaryMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -388,6 +417,8 @@ fun EtchedSwitchRow(
     summary: String,
     checked: Boolean,
     enabled: Boolean = true,
+    titleMaxLines: Int = 1,
+    summaryMaxLines: Int = 2,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -400,9 +431,10 @@ fun EtchedSwitchRow(
                 shape = RoundedCornerShape(16.dp),
                 enabled = enabled,
                 onClickLabel = title,
+                role = Role.Switch,
                 onClick = { onCheckedChange(!checked) },
             )
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 stateDescription = if (!enabled) "Disabled" else if (checked) "On" else "Off"
             }
             .padding(vertical = 6.dp),
@@ -420,14 +452,14 @@ fun EtchedSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = summaryMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -435,7 +467,7 @@ fun EtchedSwitchRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = scheme.onPrimary,
                 checkedTrackColor = scheme.primary,
@@ -543,6 +575,7 @@ fun <T> EtchedSegmented(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.52f)
             .clip(containerShape)
+            .selectableGroup()
             // No tonal track fill: the selected chip alone carries the surface,
             // so no track outline/edge shows against glass sheets.
             .padding(4.dp),
@@ -572,6 +605,7 @@ fun <T> EtchedSegmented(
                         shape = RoundedCornerShape(16.dp),
                         enabled = enabled,
                         onClickLabel = label,
+                        role = Role.RadioButton,
                         onClick = { onSelect(value) },
                     )
                     .background(chipBg)
@@ -584,7 +618,8 @@ fun <T> EtchedSegmented(
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                     color = chipFg,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
