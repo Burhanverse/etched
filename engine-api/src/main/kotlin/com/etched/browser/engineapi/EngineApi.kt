@@ -308,4 +308,7 @@ interface BrowserEngine {
 
     /** True while an inline (blob:/data:) response body is being drained for [tabId]; such sessions must not be evicted. */
     fun hasActiveInlineDrain(tabId: String): Boolean = false
+
+    /** Releases attached views, sessions, delegates, and executors when the host Activity is destroyed. */
+    fun destroy() {}
 }

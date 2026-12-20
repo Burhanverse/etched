@@ -2387,6 +2387,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         clearInAppPipState()
         engine.cancelAllPrompts()
+        engine.destroy()
         mediaScope.cancel()
         mediaCommandGateway.clearOnTeardown()
         MediaPlaybackService.clearCommandSinks()

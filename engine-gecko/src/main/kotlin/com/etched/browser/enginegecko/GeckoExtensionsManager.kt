@@ -81,6 +81,26 @@ class GeckoExtensionsManager(
             .apply()
     }
 
+    fun detachRuntime(runtime: GeckoRuntime?) {
+        runCatching {
+            val ctrl = runtime?.webExtensionController
+            ctrl?.promptDelegate = null
+            ctrl?.setAddonManagerDelegate(null)
+        }
+        rawExtensions.values.forEach { ext ->
+            runCatching { ext.setActionDelegate(null) }
+            runCatching { ext.tabDelegate = null }
+            runCatching { ext.setMessageDelegate(null, "etched_shield") }
+            runCatching { ext.setMessageDelegate(null, "etched_media") }
+            runCatching { ext.setMessageDelegate(null, "etched_theme") }
+        }
+        rawExtensions.clear()
+        runCatching { popupSession?.close() }
+        popupSession = null
+        onAttachPopup(null)
+        _pendingPrompt.value = null
+    }
+
     fun attachRuntime(runtime: GeckoRuntime) {
         val ctrl = runtime.webExtensionController
         ctrl.promptDelegate = object : WebExtensionController.PromptDelegate {

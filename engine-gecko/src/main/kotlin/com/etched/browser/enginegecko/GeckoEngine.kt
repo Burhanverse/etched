@@ -180,6 +180,64 @@ class GeckoEngine(
     override fun hasActiveInlineDrain(tabId: String): Boolean = tabId in activeInlineDrains
 
     /** Attachment PDFs must surface as external responses, not inline renders (javap-verified pref name). */
+    override fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        pipRestoreTimeoutRunnable = null
+        activeListener = null
+        onOpenExtensionOptionsPage = null
+        onExternalUriRequested = null
+        onViewportTouchUp = null
+        onViewportTap = null
+        onActiveScrollChanged = null
+        pullGestureHandler = null
+        onBackdropSurfaceChanged = null
+        onMainViewReadyListener = null
+
+        watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
+        watchedSurfaceView = null
+
+        runCatching { shieldPort?.setDelegate(null) }
+        runCatching { shieldPort?.disconnect() }
+        shieldPort = null
+        runCatching { mediaPort?.setDelegate(null) }
+        runCatching { mediaPort?.disconnect() }
+        mediaPort = null
+        runCatching { themePort?.setDelegate(null) }
+        runCatching { themePort?.disconnect() }
+        themePort = null
+
+        runCatching { geckoView?.releaseSession() }
+        geckoView = null
+        runCatching { mainGeckoView?.releaseSession() }
+        mainGeckoView = null
+        runCatching { popupGeckoView?.releaseSession() }
+        popupGeckoView = null
+        runCatching { peekGeckoView?.releaseSession() }
+        peekGeckoView = null
+
+        runCatching {
+            peekSession?.let { ps ->
+                ps.progressDelegate = null
+                ps.navigationDelegate = null
+                ps.contentDelegate = null
+                ps.close()
+            }
+        }
+        peekSession = null
+        runCatching { pendingPopupSession?.close() }
+        pendingPopupSession = null
+
+        val sessionsSnapshot = liveSessions.toList()
+        liveSessions.clear()
+        sessionsSnapshot.forEach { wrapper ->
+            runCatching { wrapper.close() }
+        }
+        activeSession = null
+
+        extensionsManager.detachRuntime(runtime)
+        runCatching { downloadDrainExecutor.shutdownNow() }
+    }
+
     private fun applyDownloadPrefs() {
         runCatching {
             GeckoPreferenceController.setGeckoPref(
@@ -3590,9 +3648,22 @@ private class GeckoSessionWrapper(
 
     override fun close() {
         isClosed = true
+        wrapperMainHandler.removeCallbacksAndMessages(null)
         promptQueue.cancelForTab(tabId)
         invalidateMediaForNavigationOrReset()
         runCatching { session.sessionPictureInPicture.setKeepActive(false) }
+        runCatching {
+            session.progressDelegate = null
+            session.contentDelegate = null
+            session.scrollDelegate = null
+            session.promptDelegate = null
+            session.navigationDelegate = null
+            session.contentBlockingDelegate = null
+            session.mediaSessionDelegate = null
+            session.autofillDelegate = null
+            session.permissionDelegate = null
+            session.translationsSessionDelegate = null
+        }
         onTabClosed(this)
         session.close()
     }
