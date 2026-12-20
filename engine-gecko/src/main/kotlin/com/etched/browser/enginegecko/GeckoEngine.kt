@@ -247,7 +247,9 @@ class GeckoEngine(
         val exec = faviconExecutor ?: org.mozilla.geckoview.GeckoWebExecutor(rt).also {
             faviconExecutor = it
         }
-        val userAgent = UserAgentPolicy.wireUserAgent(false, GeckoSession.getDefaultUserAgent())
+        val isDesktop = activeSession?.session?.settings?.userAgentMode ==
+            GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+        val userAgent = UserAgentPolicy.wireUserAgent(isDesktop, GeckoSession.getDefaultUserAgent())
             ?.takeIf { UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
             ?: return null
 

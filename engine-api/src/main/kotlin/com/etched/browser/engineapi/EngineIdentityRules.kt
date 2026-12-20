@@ -26,6 +26,13 @@ object EngineIdentityRules {
         "extensions.webcompat.enable_shims" to false,
     )
 
+    val ALLOWED_GECKO_USER_PREFS: Set<String> = STOCK_IDENTITY_BOOL_PREFS.keys + setOf(
+        "browser.download.open_pdf_attachments_inline",
+        "media.geckoview.suspend_when_inactive",
+        "browser.translations.enable",
+        "browser.translations.automaticallyPopup",
+    )
+
     const val DUPLICATE_LOAD_WINDOW_MS = 350L
 
     fun normalizeLocaleTags(rawTags: List<String>): List<String> {
@@ -36,7 +43,23 @@ object EngineIdentityRules {
                 out.add(clean)
             }
         }
-        if (out.isEmpty()) out.add("en-US")
+        if (out.isEmpty()) {
+            return listOf("en-US", "en")
+        }
+        // Append missing bare base-language fallbacks (e.g. "en-GB" -> "en-GB", "en")
+        // so Gecko's Accept-Language matches stock Firefox ("en-GB,en;q=0.5").
+        val existingLower = out.mapTo(HashSet()) { it.lowercase() }
+        val basesToAdd = ArrayList<String>()
+        for (tag in out) {
+            val dash = tag.indexOf('-')
+            if (dash > 0) {
+                val base = tag.substring(0, dash)
+                if (base.isNotEmpty() && existingLower.add(base.lowercase())) {
+                    basesToAdd.add(base)
+                }
+            }
+        }
+        out.addAll(basesToAdd)
         return out.toList()
     }
 
