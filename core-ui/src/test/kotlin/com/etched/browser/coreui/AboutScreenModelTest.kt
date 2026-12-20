@@ -111,7 +111,7 @@ class AboutScreenModelTest {
 
     @Test
     fun `shortGeckoVersion extracts major version only`() {
-        assertEquals("162", AboutUiModel.shortGeckoVersion("162.0.20261204170453"))
+        assertEquals("162", AboutUiModel.shortGeckoVersion("162.0.20261214154921"))
         assertEquals("162", AboutUiModel.shortGeckoVersion("162"))
         assertEquals("163", AboutUiModel.shortGeckoVersion(" 163.0.1 "))
     }
@@ -128,7 +128,7 @@ class AboutScreenModelTest {
             abi = "arm64-v8a",
             runtime = "GeckoView",
             memoryClassMb = 256,
-            geckoViewFullVersion = "162.0.20261204170453",
+            geckoViewFullVersion = "162.0.20261214154921",
             webExtensionsStatus = "Enabled (GeckoView WebExtensions)",
         )
         val formatted = AboutDebugInfoFormatter.format(info)
@@ -142,7 +142,7 @@ class AboutScreenModelTest {
                 "ABI: arm64-v8a",
                 "Runtime: GeckoView",
                 "Memory class: 256 MB",
-                "GeckoView: 162.0.20261204170453",
+                "GeckoView: 162.0.20261214154921",
                 "WebExtensions: Enabled (GeckoView WebExtensions)",
             ),
             lines,

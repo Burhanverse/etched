@@ -86,7 +86,7 @@ data class EtchedAboutInfo(
     val versionCode: Int = 6,
     val buildType: String = "release",
     val commitHash: String = "unknown",
-    val geckoViewVersion: String = "162.0.20261204170453",
+    val geckoViewVersion: String = "162.0.20261214154921",
     val firefoxCompatVersion: String = "162",
     val extensionsApiStatus: String = "Enabled (GeckoView WebExtensions)",
 )

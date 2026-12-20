@@ -28,7 +28,7 @@ android {
             isIgnoreExitValue = true
         }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }.getOrElse("unknown")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
-        buildConfigField("String", "GECKO_VERSION", "\"162.0.20261204170453\"")
+        buildConfigField("String", "GECKO_VERSION", "\"${libs.versions.geckoview.get()}\"")
         buildConfigField("boolean", "UPDATER_ENABLED", updaterEnabled.toString())
 
         ndk {

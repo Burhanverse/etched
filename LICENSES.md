@@ -5,7 +5,7 @@
 - **Source:** https://github.com/Burhanverse/etched
 
 ## Mozilla GeckoView
-- **Artifact:** `org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261204170453` (Lite / Stable, `https://maven.mozilla.org/maven2/`)
+- **Artifact:** `org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261214154921` (Lite / Stable, `https://maven.mozilla.org/maven2/`)
 - **License:** Mozilla Public License 2.0 (`MPL-2.0`)
 - **Attribution:** "Built on GeckoView" in About. Mozilla/Firefox names and logos are trademarks of the Mozilla Foundation and are not used for Etched's own branding.
 
