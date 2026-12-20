@@ -124,6 +124,8 @@ fun FloatingPillBar(
     isTopToolbar: Boolean = false,
     /** 0 = floating pill, 1 = docked edge-to-edge bar; contents stay composed. */
     dockedFraction: Float = 0f,
+    isTranslated: Boolean = false,
+    translatedOriginalUrl: String? = null,
     onDragActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -320,19 +322,20 @@ fun FloatingPillBar(
         val context = LocalContext.current
         var showPillContextMenu by remember { mutableStateOf(false) }
         var clipboardText by remember { mutableStateOf<String?>(null) }
-        val isStartPage = url == "about:blank"
-        val compactDisplay = remember(url, extensions) { UrlParser.formatCompactDisplay(url, extensions) }
+        val effectiveUrl = translatedOriginalUrl?.takeIf { it.isNotBlank() } ?: url
+        val isStartPage = effectiveUrl == "about:blank"
+        val compactDisplay = remember(effectiveUrl, extensions) { UrlParser.formatCompactDisplay(effectiveUrl, extensions) }
         val host = if (isStartPage) "" else compactDisplay.primaryText
         val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
-        val badgeLetter = remember(url, searchEngineName, host) {
+        val badgeLetter = remember(effectiveUrl, searchEngineName, host) {
             val source = if (isStartPage) searchEngineName else host
             source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
         }
-        val surfaceKind = remember(url) { FaviconUrlPolicy.classifySurface(url) }
-        val currentOriginKey = remember(url, isStartPage, searchEngine.id) {
+        val surfaceKind = remember(effectiveUrl) { FaviconUrlPolicy.classifySurface(effectiveUrl) }
+        val currentOriginKey = remember(effectiveUrl, isStartPage, searchEngine.id) {
             when {
                 isStartPage -> FaviconUrlPolicy.searchEngineIconUrl(searchEngine)?.let { FaviconUrlPolicy.originKey(it) }
-                surfaceKind == FaviconSurfaceKind.WEB -> FaviconUrlPolicy.originKey(url)
+                surfaceKind == FaviconSurfaceKind.WEB -> FaviconUrlPolicy.originKey(effectiveUrl)
                 else -> null
             }
         }
@@ -343,7 +346,7 @@ fun FloatingPillBar(
                 val engineUrl = FaviconUrlPolicy.searchEngineIconUrl(searchEngine)
                 if (engineUrl != null) faviconStateFor(engineUrl, false) else FaviconLoadState.None
             }
-            surfaceKind == FaviconSurfaceKind.WEB -> faviconStateFor(url, isPrivate)
+            surfaceKind == FaviconSurfaceKind.WEB -> faviconStateFor(effectiveUrl, isPrivate)
             else -> FaviconLoadState.None
         }
         val effectiveFaviconState = if (liveFaviconState is FaviconLoadState.Ready) {
@@ -581,6 +584,23 @@ fun FloatingPillBar(
                             text = compactDisplay.secondaryIndicator ?: "Extension page",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else if (!isStartPage && isTranslated) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = host,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Translated",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

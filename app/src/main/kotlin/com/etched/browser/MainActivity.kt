@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var downloadStore: DownloadStore
     private lateinit var filterRuleStore: FilterRuleStore
     private lateinit var tabManager: TabManager
+    private lateinit var translationController: com.etched.browser.browser.TranslationController
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
 
     /** Bounded host LRU color cache + unified per-tab theme color resolver. */
@@ -689,6 +690,17 @@ class MainActivity : ComponentActivity() {
                 engine.openLinkPeek(req.url, isPrivate = tabManager.currentState()?.isPrivate == true)
             },
         )
+        translationController = com.etched.browser.browser.TranslationController(
+            engine = engine.translations,
+            settingsStore = settingsStore,
+            sessionPageTranslation = tabManager::sessionPageTranslation,
+            navigateReplacingHistory = tabManager::navigateReplacingHistory,
+            isNetworkMetered = {
+                getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+            },
+            onToast = { msg -> toastController.show(msg) },
+        )
+        tabManager.translationController = translationController
 
         mediaScope.launch {
             combine(
@@ -1046,6 +1058,18 @@ class MainActivity : ComponentActivity() {
                 emptyList()
             }
 
+            val translationTabStates by translationController.tabStates.collectAsState()
+            val translationSupported by translationController.isOnDeviceSupported.collectAsState()
+            val translationLanguages by translationController.onDeviceLanguages.collectAsState()
+            val translationModels by translationController.models.collectAsState()
+            val translationLangSettings by translationController.languageSettings.collectAsState()
+            val translationNeverSites by translationController.neverTranslateSites.collectAsState()
+            val activeTranslationTabState = selectedId?.let { translationTabStates[it] }
+                ?: com.etched.browser.browser.TabTranslationUiState(
+                    isPrivate = currentState.isPrivate,
+                    pageUrl = currentState.url,
+                )
+
             EtchedBrowserShell(
                 settings = settings,
                 tabState = ShellTabState(
@@ -1116,6 +1140,90 @@ class MainActivity : ComponentActivity() {
                     extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
                 ),
                 toastController = toastController,
+                translationState = com.etched.browser.coreui.ShellTranslationState(
+                    tabState = activeTranslationTabState,
+                    isOnDeviceSupported = translationSupported,
+                    defaultProvider = translationController.defaultProvider(),
+                    defaultTargetLang = translationController.defaultTargetLanguage(),
+                    onDeviceLanguages = translationLanguages,
+                    models = translationModels,
+                    languageSettings = translationLangSettings,
+                    neverTranslateSites = translationNeverSites,
+                ),
+                translationCallbacks = com.etched.browser.coreui.ShellTranslationCallbacks(
+                    providerAvailability = { p ->
+                        translationController.providerAvailability(
+                            provider = p,
+                            isPrivate = currentState.isPrivate,
+                            pageUrl = activeTranslationTabState.originalUrl ?: currentState.url,
+                        )
+                    },
+                    onTranslate = { provider, from, to ->
+                        selectedId?.let { id -> translationController.translate(id, provider, from, to) }
+                    },
+                    onShowOriginal = {
+                        selectedId?.let { id -> translationController.restoreOriginal(id) }
+                    },
+                    onDismissOffer = {
+                        selectedId?.let { id -> translationController.dismissOffer(id) }
+                    },
+                    onConfirmConsent = { allowAlways ->
+                        selectedId?.let { id -> translationController.confirmConsent(id, allowAlways) }
+                    },
+                    onCancelConsent = {
+                        selectedId?.let { id -> translationController.cancelConsent(id) }
+                    },
+                    onConfirmMeteredDownload = {
+                        selectedId?.let { id -> translationController.confirmMeteredDownload(id) }
+                    },
+                    onCancelMeteredDownload = {
+                        selectedId?.let { id -> translationController.cancelMeteredDownload(id) }
+                    },
+                    onSetOfferEnabled = translationController::setOfferEnabled,
+                    onSetDefaultProvider = { p ->
+                        settingsStore.update { it.copy(translationDefaultProvider = p.id) }
+                    },
+                    onSetTargetLanguage = { code ->
+                        settingsStore.update { it.copy(translationTargetLanguage = code) }
+                    },
+                    onSetWifiOnly = { wifiOnly ->
+                        settingsStore.update { it.copy(translationWifiOnlyModels = wifiOnly) }
+                    },
+                    onSetYandexConsent = { allowed ->
+                        translationController.setProviderConsent(com.etched.browser.engineapi.TranslationProvider.YANDEX, allowed)
+                    },
+                    onDownloadModel = translationController::downloadModel,
+                    onDeleteModel = translationController::deleteModel,
+                    onDeleteAllModels = translationController::deleteAllModels,
+                    onSetAlwaysLanguage = { code, always ->
+                        translationController.setLanguageSetting(
+                            code,
+                            if (always) com.etched.browser.engineapi.TranslationLanguageSetting.ALWAYS
+                            else com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
+                        )
+                    },
+                    onSetNeverLanguage = { code, never ->
+                        translationController.setLanguageSetting(
+                            code,
+                            if (never) com.etched.browser.engineapi.TranslationLanguageSetting.NEVER
+                            else com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
+                        )
+                    },
+                    onClearLanguageSetting = { code ->
+                        translationController.setLanguageSetting(
+                            code,
+                            com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
+                        )
+                    },
+                    onSetNeverSite = { never ->
+                        selectedId?.let { id -> translationController.setNeverTranslateSite(id, never) }
+                    },
+                    onRemoveNeverSite = translationController::removeNeverTranslateSite,
+                    onRefreshSettings = {
+                        translationController.refreshModels()
+                        translationController.refreshSettingsLists()
+                    },
+                ),
                 peekContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
@@ -1163,6 +1271,7 @@ class MainActivity : ComponentActivity() {
                     engine.start {
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
+                        translationController.refreshRuntimeSupport()
                     }
                 }
                 return true

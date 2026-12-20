@@ -5,6 +5,7 @@ package com.etched.browser.coreui
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
@@ -250,4 +251,43 @@ data class ShellMediaAndPromptsCallbacks(
     val onOpenPeekInBackground: (String) -> Unit = {},
     val onDismissLinkPeek: () -> Unit = {},
     val onCompleteWebPrompt: (String, WebPromptOutcome) -> Unit = { _, _ -> },
+)
+
+@Immutable
+data class ShellTranslationState(
+    val tabState: com.etched.browser.browser.TabTranslationUiState = com.etched.browser.browser.TabTranslationUiState(),
+    val isOnDeviceSupported: Boolean = false,
+    val defaultProvider: com.etched.browser.engineapi.TranslationProvider = com.etched.browser.engineapi.TranslationProvider.ON_DEVICE,
+    val defaultTargetLang: String = "en",
+    val onDeviceLanguages: com.etched.browser.engineapi.TranslationLanguageSupport = com.etched.browser.engineapi.TranslationLanguageSupport(),
+    val models: List<com.etched.browser.engineapi.TranslationModel> = emptyList(),
+    val languageSettings: Map<String, com.etched.browser.engineapi.TranslationLanguageSetting> = emptyMap(),
+    val neverTranslateSites: List<String> = emptyList(),
+)
+
+@Stable
+data class ShellTranslationCallbacks(
+    val providerAvailability: (com.etched.browser.engineapi.TranslationProvider) -> com.etched.browser.browser.ProviderAvailability =
+        { com.etched.browser.browser.ProviderAvailability(false) },
+    val onTranslate: (provider: com.etched.browser.engineapi.TranslationProvider, fromLang: String, toLang: String) -> Unit = { _, _, _ -> },
+    val onShowOriginal: () -> Unit = {},
+    val onDismissOffer: () -> Unit = {},
+    val onConfirmConsent: (allowAlways: Boolean) -> Unit = {},
+    val onCancelConsent: () -> Unit = {},
+    val onConfirmMeteredDownload: () -> Unit = {},
+    val onCancelMeteredDownload: () -> Unit = {},
+    val onSetOfferEnabled: (Boolean) -> Unit = {},
+    val onSetDefaultProvider: (com.etched.browser.engineapi.TranslationProvider) -> Unit = {},
+    val onSetTargetLanguage: (String) -> Unit = {},
+    val onSetWifiOnly: (Boolean) -> Unit = {},
+    val onSetYandexConsent: (Boolean) -> Unit = {},
+    val onDownloadModel: (String) -> Unit = {},
+    val onDeleteModel: (String) -> Unit = {},
+    val onDeleteAllModels: () -> Unit = {},
+    val onSetAlwaysLanguage: (String, Boolean) -> Unit = { _, _ -> },
+    val onSetNeverLanguage: (String, Boolean) -> Unit = { _, _ -> },
+    val onClearLanguageSetting: (String) -> Unit = {},
+    val onSetNeverSite: (Boolean) -> Unit = {},
+    val onRemoveNeverSite: (String) -> Unit = {},
+    val onRefreshSettings: () -> Unit = {},
 )

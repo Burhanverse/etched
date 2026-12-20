@@ -138,6 +138,11 @@ class BrowserSettingsStoreTest {
             onboardingCompleted = true,
             pinnedShortcuts = listOf("https://mozilla.org", "https://example.org"),
             hiddenShortcutHosts = setOf("ads.example.com", "tracker.test"),
+            translationOfferEnabled = false,
+            translationDefaultProvider = "yandex",
+            translationTargetLanguage = "fr",
+            translationWifiOnlyModels = false,
+            translationYandexConsent = true,
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
@@ -242,5 +247,21 @@ class BrowserSettingsStoreTest {
         BrowserSettingsStore(freshPrefs)
         assertEquals(null, freshPrefs.getString("custom_user_agent", null))
         assertEquals(true, freshPrefs.getBoolean("ua_policy_migrated_v1", false))
+    }
+
+    @Test
+    fun legacyTranslationProviderMigratesToOnDeviceAndDeletesOldConsentKey() {
+        val legacyPrefs = FakeSharedPreferences().apply {
+            edit()
+                .putString("translation_default_provider", "legacy_web_provider")
+                .putBoolean("translation_legacy_consent", true)
+                .putBoolean("translation_yandex_consent", true)
+                .apply()
+        }
+        val store = BrowserSettingsStore(legacyPrefs)
+        assertEquals("on_device", store.state.value.translationDefaultProvider)
+        assertEquals(true, store.state.value.translationYandexConsent)
+        assertEquals(false, legacyPrefs.contains("translation_legacy_consent"))
+        assertEquals(true, legacyPrefs.getBoolean("translation_provider_migrated_v1", false))
     }
 }

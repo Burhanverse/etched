@@ -38,7 +38,7 @@ class FeatureRegistryTest {
 
     @Test
     fun allCommandSheetTilesHaveUniqueIdsLabelsAndContentDescriptions() {
-        assertEquals(8, COMMAND_SHEET_TILES.size)
+        assertEquals(9, COMMAND_SHEET_TILES.size)
         val ids = COMMAND_SHEET_TILES.map { it.id }
         assertEquals("COMMAND_SHEET_TILES ids must be unique", ids.size, ids.distinct().size)
         COMMAND_SHEET_TILES.forEach { tile ->

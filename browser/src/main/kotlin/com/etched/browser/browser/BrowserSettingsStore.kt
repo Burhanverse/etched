@@ -135,6 +135,11 @@ data class BrowserSettings(
     val pinnedShortcuts: List<String> = emptyList(),
     /** Start page: hosts the user removed from Shortcuts. */
     val hiddenShortcutHosts: Set<String> = emptySet(),
+    val translationOfferEnabled: Boolean = true,
+    val translationDefaultProvider: String = "on_device",
+    val translationTargetLanguage: String = "",
+    val translationWifiOnlyModels: Boolean = true,
+    val translationYandexConsent: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -159,6 +164,23 @@ class BrowserSettingsStore internal constructor(
         migrateDefaultsV04Once()
         migrateUserAgentPolicyOnce()
         migrateTabLayoutDefaultOnce()
+        migrateTranslationProviderOnce()
+    }
+
+    private fun migrateTranslationProviderOnce() {
+        if (prefs.getBoolean(KEY_TRANSLATION_PROVIDER_MIGRATED_V1, false)) return
+        val edit = prefs.edit()
+        val savedProvider = prefs.getString("translation_default_provider", "on_device")
+        if (savedProvider != "on_device" && savedProvider != "yandex") {
+            edit.putString("translation_default_provider", "on_device")
+            if (_state.value.translationDefaultProvider != "on_device") {
+                _state.value = _state.value.copy(translationDefaultProvider = "on_device")
+            }
+        }
+        prefs.all.keys
+            .filter { it.startsWith("translation_") && it.endsWith("_consent") && it != "translation_yandex_consent" }
+            .forEach { edit.remove(it) }
+        edit.putBoolean(KEY_TRANSLATION_PROVIDER_MIGRATED_V1, true).apply()
     }
 
     /**
@@ -221,6 +243,7 @@ class BrowserSettingsStore internal constructor(
         const val KEY_DEFAULTS_MIGRATED_V4 = "defaults_migrated_v4"
         const val KEY_UA_POLICY_MIGRATED_V1 = "ua_policy_migrated_v1"
         const val KEY_TAB_LAYOUT_COVER_MIGRATED = "tab_layout_cover_migrated_v1"
+        const val KEY_TRANSLATION_PROVIDER_MIGRATED_V1 = "translation_provider_migrated_v1"
     }
 
     private fun readInitial(): BrowserSettings = BrowserSettings(
@@ -322,6 +345,11 @@ class BrowserSettingsStore internal constructor(
         // Newline-joined string keeps pin order (string sets are unordered).
         pinnedShortcuts = prefs.getString("pinned_shortcuts", "").orEmpty().split('\n').filter { it.isNotBlank() },
         hiddenShortcutHosts = prefs.getStringSet("hidden_shortcut_hosts", emptySet()).orEmpty().toSet(),
+        translationOfferEnabled = prefs.getBoolean("translation_offer_enabled", true),
+        translationDefaultProvider = prefs.getString("translation_default_provider", "on_device") ?: "on_device",
+        translationTargetLanguage = prefs.getString("translation_target_language", "") ?: "",
+        translationWifiOnlyModels = prefs.getBoolean("translation_wifi_only_models", true),
+        translationYandexConsent = prefs.getBoolean("translation_yandex_consent", false),
     )
 
     /**
@@ -405,6 +433,11 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("onboarding_done", next.onboardingCompleted)
             .putString("pinned_shortcuts", next.pinnedShortcuts.joinToString("\n"))
             .putStringSet("hidden_shortcut_hosts", next.hiddenShortcutHosts)
+            .putBoolean("translation_offer_enabled", next.translationOfferEnabled)
+            .putString("translation_default_provider", next.translationDefaultProvider)
+            .putString("translation_target_language", next.translationTargetLanguage)
+            .putBoolean("translation_wifi_only_models", next.translationWifiOnlyModels)
+            .putBoolean("translation_yandex_consent", next.translationYandexConsent)
             .apply()
     }
 }

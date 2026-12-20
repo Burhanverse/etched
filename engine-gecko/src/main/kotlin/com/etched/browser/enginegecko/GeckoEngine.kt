@@ -664,6 +664,10 @@ class GeckoEngine(
     override val extensions: ExtensionsController
         get() = extensionsManager
 
+    private val translationEngine = GeckoTranslationEngine(isRuntimeStarted = { runtime != null })
+    override val translations: com.etched.browser.engineapi.TranslationEngine
+        get() = translationEngine
+
     override val storage: StorageClearController = object : StorageClearController {
         override fun clear(options: Set<ClearDataOption>, onComplete: () -> Unit) {
             val rt = runtime
@@ -1352,6 +1356,7 @@ class GeckoEngine(
             val installedBuiltIns = AtomicBoolean(false)
             val triggerLazyBuiltIns = {
                 if (installedBuiltIns.compareAndSet(false, true)) {
+                    translationEngine.applyLazyRuntimePrefs()
                     installBuiltInExtensionsLazy(created)
                 }
             }
@@ -2315,6 +2320,15 @@ private class GeckoSessionWrapper(
 
     val session: GeckoSession
     val isPrivateTab: Boolean get() = isPrivate
+
+    private val translationController = GeckoSessionPageTranslationController(
+        tabId = tabId,
+        isPrivate = isPrivate,
+        sessionProvider = { session },
+        listener = listener,
+    )
+    override val pageTranslation: com.etched.browser.engineapi.PageTranslationController
+        get() = translationController
     private var lastUrl: String = "about:blank"
     val currentUrl: String get() = lastUrl
 
@@ -2441,6 +2455,7 @@ private class GeckoSessionWrapper(
     }
 
     private fun wireDelegates() {
+        translationController.attachDelegate(session)
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
@@ -2900,6 +2915,7 @@ private class GeckoSessionWrapper(
                 if (changed) {
                     promptQueue.cancelForTab(tabId)
                     invalidateMediaForNavigationOrReset()
+                    translationController.reset()
                 }
                 lastUrl = cleanUrl
                 listener.onStateChanged(tabId) { it.copy(url = cleanUrl) }
@@ -3355,6 +3371,19 @@ private class GeckoSessionWrapper(
         } else {
             session.loadUri(url)
         }
+    }
+
+    override fun loadReplacingHistory(url: String) {
+        val now = SystemClock.elapsedRealtime()
+        lastDispatchedLoadUrl = url
+        lastDispatchedLoadAtMs = now
+        isPageLoading = true
+        lastUrl = url
+        session.load(
+            GeckoSession.Loader()
+                .uri(url)
+                .flags(GeckoSession.LOAD_FLAGS_REPLACE_HISTORY),
+        )
     }
 
     override fun restoreState(serializedState: String) {

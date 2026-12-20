@@ -120,6 +120,7 @@ class HistoryBookmarkDb(context: Context) :
 
     fun recordVisit(url: String, title: String) {
         if (com.etched.browser.engineapi.UrlParser.isExcludedFromHistory(url)) return
+        if (TranslationUrlPolicy.isWebProxyUrl(url)) return
         writableDatabase.execSQL(
             "INSERT INTO history (url, title, visited_at, visit_count) VALUES (?, ?, ?, 1) " +
                 "ON CONFLICT(url) DO UPDATE SET title = excluded.title, " +

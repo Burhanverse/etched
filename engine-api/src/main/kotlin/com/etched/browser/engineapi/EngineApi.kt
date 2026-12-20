@@ -11,6 +11,11 @@ interface EngineTabSession {
 
     fun load(url: String, allowDataUri: Boolean = false)
 
+    fun loadReplacingHistory(url: String) = load(url)
+
+    val pageTranslation: PageTranslationController
+        get() = NoOpPageTranslationController
+
     fun restoreState(serializedState: String)
 
     fun goBack()
@@ -89,6 +94,10 @@ interface EngineSessionListener {
     fun onPageNavigationCommitted(tabId: String, url: String) {}
 
     fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {}
+
+    fun onTranslationOffer(tabId: String) {}
+
+    fun onPageTranslationStateChanged(tabId: String, state: PageTranslationState) {}
 
     fun onFaviconCandidates(
         tabId: String,
@@ -198,6 +207,9 @@ interface BrowserEngine {
     val media: MediaPlaybackController
     val activeWebPrompt: StateFlow<WebPromptRequest?>
         get() = MutableStateFlow(null)
+
+    val translations: TranslationEngine
+        get() = NoOpTranslationEngine
 
     /**
      * Anonymous transport for search suggestions (GeckoWebExecutor-backed on Gecko).

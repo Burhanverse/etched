@@ -84,6 +84,20 @@ class TabManager(
     private val _undoBannerTab = MutableStateFlow<TabRecord?>(null)
     val undoBannerTab: StateFlow<TabRecord?> = _undoBannerTab.asStateFlow()
 
+    var translationController: TranslationController? = null
+
+    fun sessionPageTranslation(tabId: String): com.etched.browser.engineapi.PageTranslationController? =
+        liveSessions[tabId]?.pageTranslation
+
+    fun navigateReplacingHistory(tabId: String, url: String) {
+        val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val session = liveSessions[tabId] ?: openLiveSession(rec)
+        if (_selectedTabId.value == tabId) {
+            engine.attachSession(session)
+        }
+        session.loadReplacingHistory(url)
+    }
+
     private var persistRunnable: Runnable? = null
 
     fun loadInitialSnapshotAsync(onSnapshotReady: (TabRecord?) -> Unit) {
@@ -326,6 +340,7 @@ class TabManager(
             }
             live?.close()
             _runtimeStates.value = _runtimeStates.value - tabId
+            translationController?.onTabClosed(tabId)
             return
         }
         blurredThumbnails?.evict(tabId)
@@ -456,9 +471,21 @@ class TabManager(
     override fun onPageNavigationCommitted(tabId: String, url: String) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
         themeResolver?.onNavigationCommitted(tabId, url, isPrivate)
+        translationController?.onTabNavigated(tabId, url, isPrivate)
         if (tabId == _selectedTabId.value) {
             onNavigationSettledTrigger(tabId, url)
         }
+    }
+
+    override fun onTranslationOffer(tabId: String) {
+        translationController?.onTabEngineOffer(tabId)
+    }
+
+    override fun onPageTranslationStateChanged(
+        tabId: String,
+        state: com.etched.browser.engineapi.PageTranslationState,
+    ) {
+        translationController?.onTabEngineStateChanged(tabId, state)
     }
 
     override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
@@ -474,6 +501,7 @@ class TabManager(
         themeResolver?.onTabClosed(tabId)
         bottomBarStore?.onTabClosed(tabId)
         val pending = pendingCloses.remove(tabId) ?: return
+        translationController?.onTabClosed(tabId)
         mainHandler.removeCallbacks(pending.timerRunnable)
         if (_undoBannerTab.value?.id == tabId) _undoBannerTab.value = null
 

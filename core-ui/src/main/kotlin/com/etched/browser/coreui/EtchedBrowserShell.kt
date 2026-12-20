@@ -3,6 +3,9 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.screens.TranslateOfferBanner
+import com.etched.browser.coreui.screens.TranslateSheet
+
 import android.app.Activity
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -312,6 +315,8 @@ fun EtchedBrowserShell(
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
     mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+    translationState: ShellTranslationState = ShellTranslationState(),
+    translationCallbacks: ShellTranslationCallbacks = ShellTranslationCallbacks(),
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
@@ -347,6 +352,14 @@ fun EtchedBrowserShell(
     val findOpen = ui.findUi.isOpen
     val findEnabled = !isStartPage && !hideChrome &&
         !ThemeColorResolver.isSpecialOrInternalPage(currentState.url)
+
+    var showTranslateSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(tabState.selectedTabId, ui.overlay) {
+        if (ui.overlay != EtchedOverlay.NONE) showTranslateSheet = false
+    }
+    LaunchedEffect(tabState.selectedTabId) {
+        showTranslateSheet = false
+    }
 
     ShellAutoHideAndMediaEffects(
         settings = settings,
@@ -525,6 +538,13 @@ fun EtchedBrowserShell(
                         bottomDockFraction = bottomDockFraction,
                         securityState = securityState,
                         resolvedSearchEngine = resolvedSearchEngine,
+                        translationState = translationState,
+                        translationCallbacks = translationCallbacks,
+                        showTranslateSheet = showTranslateSheet,
+                        onOpenTranslate = {
+                            navCallbacks.onCaptureOverlaySnapshot()
+                            showTranslateSheet = true
+                        },
                         navCallbacks = navCallbacks,
                         viewportCallbacks = viewportCallbacks,
                     )
@@ -555,6 +575,14 @@ fun EtchedBrowserShell(
                         isStartPage = isStartPage,
                         findEnabled = findEnabled,
                         aboutInfo = aboutInfo,
+                        translationState = translationState,
+                        translationCallbacks = translationCallbacks,
+                        showTranslateSheet = showTranslateSheet,
+                        onOpenTranslate = {
+                            navCallbacks.onCaptureOverlaySnapshot()
+                            showTranslateSheet = true
+                        },
+                        onDismissTranslateSheet = { showTranslateSheet = false },
                         navCallbacks = navCallbacks,
                         downloadCallbacks = downloadCallbacks,
                         securityCallbacks = securityCallbacks,
@@ -1835,6 +1863,10 @@ private fun BoxScope.ShellChromeAndFindLayer(
     bottomDockFraction: Float,
     securityState: ShellSecurityState,
     resolvedSearchEngine: SearchEngine,
+    translationState: ShellTranslationState,
+    translationCallbacks: ShellTranslationCallbacks,
+    showTranslateSheet: Boolean,
+    onOpenTranslate: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     viewportCallbacks: ShellViewportCallbacks,
 ) {
@@ -1844,6 +1876,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
     val currentState = tabState.currentState
     val activeTabs = tabState.tabs.filter { it.isPrivate == currentState.isPrivate }
     val findOpen = ui.findUi.isOpen
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
     if (!hideChrome && ui.overlay == EtchedOverlay.NONE && (pullVisual.pullVisible || pullVisual.offsetPx > 1f)) {
         val indicatorScale = (0.6f + 0.4f * pullVisual.pullUiState.progress.coerceIn(0f, 1f))
@@ -1936,6 +1969,8 @@ private fun BoxScope.ShellChromeAndFindLayer(
                 isPrivate = currentState.isPrivate,
                 searchEngineName = resolvedSearchEngine.name,
                 searchEngine = resolvedSearchEngine,
+                isTranslated = translationState.tabState.isTranslated,
+                translatedOriginalUrl = translationState.tabState.originalUrl,
                 extensions = securityState.extensions,
                 extensionIcons = securityState.extensionIcons,
                 faviconStateFor = navCallbacks.faviconStateFor,
@@ -2065,6 +2100,32 @@ private fun BoxScope.ShellChromeAndFindLayer(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+
+    val showOfferBanner = translationState.tabState.offerVisible &&
+        !hideChrome &&
+        ui.overlay == EtchedOverlay.NONE &&
+        !showTranslateSheet &&
+        !findOpen &&
+        !imeVisible &&
+        !ui.showCastSheet
+    TranslateOfferBanner(
+        visible = showOfferBanner,
+        detectedLangCode = translationState.tabState.detectedLang,
+        pageUrl = translationState.tabState.pageUrl,
+        glassEnabled = settings.glassEnabled,
+        glassIntensity = settings.glassIntensity,
+        snapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+        hazeState = if (isStartPage) pillHaze else null,
+        onTranslateClick = {
+            translationCallbacks.onDismissOffer()
+            onOpenTranslate()
+        },
+        onDismiss = translationCallbacks.onDismissOffer,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(bottom = if (isTopToolbar) 16.dp else 88.dp),
+    )
 
     visualState.safeModeNotice?.let { safeNotice ->
         if (!hideChrome && ui.overlay == EtchedOverlay.NONE) {
@@ -2326,6 +2387,11 @@ private fun ShellOverlayScreensLayer(
     isStartPage: Boolean,
     findEnabled: Boolean,
     aboutInfo: EtchedAboutInfo,
+    translationState: ShellTranslationState,
+    translationCallbacks: ShellTranslationCallbacks,
+    showTranslateSheet: Boolean,
+    onOpenTranslate: () -> Unit,
+    onDismissTranslateSheet: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
@@ -2344,6 +2410,9 @@ private fun ShellOverlayScreensLayer(
             pillHaze = pillHaze,
             isStartPage = isStartPage,
             findEnabled = findEnabled,
+            translationState = translationState,
+            translationCallbacks = translationCallbacks,
+            onOpenTranslate = onOpenTranslate,
             navCallbacks = navCallbacks,
             downloadCallbacks = downloadCallbacks,
             securityCallbacks = securityCallbacks,
@@ -2354,6 +2423,8 @@ private fun ShellOverlayScreensLayer(
             securityState = securityState,
             ui = ui,
             aboutInfo = aboutInfo,
+            translationState = translationState,
+            translationCallbacks = translationCallbacks,
             navCallbacks = navCallbacks,
             securityCallbacks = securityCallbacks,
         )
@@ -2397,6 +2468,8 @@ private fun ShellOverlayScreensLayer(
             tabState = tabState,
             securityState = securityState,
             ui = ui,
+            translationState = translationState,
+            translationCallbacks = translationCallbacks,
             navCallbacks = navCallbacks,
             securityCallbacks = securityCallbacks,
         )
@@ -2417,6 +2490,33 @@ private fun ShellOverlayScreensLayer(
             },
         )
     }
+
+    if (showTranslateSheet) {
+        TranslateSheet(
+            tabState = translationState.tabState,
+            isOnDeviceSupported = translationState.isOnDeviceSupported,
+            defaultProvider = translationState.defaultProvider,
+            defaultTargetLang = translationState.defaultTargetLang,
+            onDeviceLanguages = translationState.onDeviceLanguages,
+            languageSettings = translationState.languageSettings,
+            providerAvailability = translationCallbacks.providerAvailability,
+            onTranslate = translationCallbacks.onTranslate,
+            onShowOriginal = translationCallbacks.onShowOriginal,
+            onConfirmConsent = translationCallbacks.onConfirmConsent,
+            onCancelConsent = translationCallbacks.onCancelConsent,
+            onConfirmMeteredDownload = translationCallbacks.onConfirmMeteredDownload,
+            onCancelMeteredDownload = translationCallbacks.onCancelMeteredDownload,
+            onSetAlwaysLanguage = translationCallbacks.onSetAlwaysLanguage,
+            onSetNeverLanguage = translationCallbacks.onSetNeverLanguage,
+            onSetNeverSite = translationCallbacks.onSetNeverSite,
+            onDismiss = onDismissTranslateSheet,
+            glassEnabled = settings.glassEnabled,
+            glassIntensity = settings.glassIntensity,
+            snapshot = visualState.overlaySnapshot,
+            backdropArgb = visualState.overlayBackdropArgb,
+            startPageHaze = if (isStartPage) pillHaze else null,
+        )
+    }
 }
 
 @Composable
@@ -2429,11 +2529,24 @@ private fun ShellMenuOverlay(
     pillHaze: HazeState,
     isStartPage: Boolean,
     findEnabled: Boolean,
+    translationState: ShellTranslationState,
+    translationCallbacks: ShellTranslationCallbacks,
+    onOpenTranslate: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
     val currentState = tabState.currentState
+    val anyProviderAvailable = com.etched.browser.engineapi.TranslationProvider.entries.any {
+        translationCallbacks.providerAvailability(it).available
+    }
+    val translateSubtitle = when {
+        translationState.tabState.isTranslated && !translationState.tabState.toLang.isNullOrBlank() ->
+            "Translated to ${com.etched.browser.engineapi.TranslationLanguages.displayName(translationState.tabState.toLang!!)}"
+        !anyProviderAvailable && currentState.isPrivate -> "Unavailable in private tabs"
+        !anyProviderAvailable -> "Page cannot be translated"
+        else -> null
+    }
     CommandSheet(
         state = currentState,
         initialShowDownloads = ui.menuInitialDownloads,
@@ -2505,6 +2618,10 @@ private fun ShellMenuOverlay(
             ui.openFind(tabState.selectedTabId)
         },
         findEnabled = findEnabled,
+        isTranslated = translationState.tabState.isTranslated,
+        translateEnabled = anyProviderAvailable,
+        translateSubtitle = translateSubtitle,
+        onOpenTranslate = onOpenTranslate,
         onToggleDesktop = navCallbacks.onToggleDesktop,
         onReopenClosed = { navCallbacks.onReopenClosed(null) },
         onOpenSitePanel = { ui.overlay = EtchedOverlay.SITE_PANEL },
@@ -2522,9 +2639,14 @@ private fun ShellSettingsOverlay(
     securityState: ShellSecurityState,
     ui: ShellUiState,
     aboutInfo: EtchedAboutInfo,
+    translationState: ShellTranslationState,
+    translationCallbacks: ShellTranslationCallbacks,
     navCallbacks: ShellNavigationCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
+    LaunchedEffect(Unit) {
+        translationCallbacks.onRefreshSettings()
+    }
     SettingsScreen(
         settings = settings,
         currentState = tabState.currentState,
@@ -2575,6 +2697,21 @@ private fun ShellSettingsOverlay(
             ui.overlay = EtchedOverlay.NONE
             navCallbacks.onNavigate(it)
         },
+        translationOnDeviceSupported = translationState.isOnDeviceSupported,
+        translationLanguages = translationState.onDeviceLanguages,
+        translationModels = translationState.models,
+        translationLanguageSettings = translationState.languageSettings,
+        translationNeverSites = translationState.neverTranslateSites,
+        onSetTranslationOffer = translationCallbacks.onSetOfferEnabled,
+        onSetTranslationProvider = translationCallbacks.onSetDefaultProvider,
+        onSetTranslationTarget = translationCallbacks.onSetTargetLanguage,
+        onSetTranslationWifiOnly = translationCallbacks.onSetWifiOnly,
+        onSetTranslationYandexConsent = translationCallbacks.onSetYandexConsent,
+        onDownloadTranslationModel = translationCallbacks.onDownloadModel,
+        onDeleteTranslationModel = translationCallbacks.onDeleteModel,
+        onDeleteAllTranslationModels = translationCallbacks.onDeleteAllModels,
+        onClearTranslationLanguageSetting = translationCallbacks.onClearLanguageSetting,
+        onRemoveTranslationNeverSite = translationCallbacks.onRemoveNeverSite,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )
 }
@@ -2585,6 +2722,8 @@ private fun ShellSitePanelOverlay(
     tabState: ShellTabState,
     securityState: ShellSecurityState,
     ui: ShellUiState,
+    translationState: ShellTranslationState,
+    translationCallbacks: ShellTranslationCallbacks,
     navCallbacks: ShellNavigationCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
@@ -2628,6 +2767,8 @@ private fun ShellSitePanelOverlay(
             ui.overlay = EtchedOverlay.SETTINGS
         },
         edgeToEdgeOverride = settings.edgeToEdgeOverrideFor(normalizeSiteHost(host)),
+        translationState = translationState.tabState,
+        onShowOriginalTranslation = translationCallbacks.onShowOriginal,
         onSetEdgeToEdgeOverride = { override ->
             val cleanHost = normalizeSiteHost(host)
             if (cleanHost.isNotEmpty()) {

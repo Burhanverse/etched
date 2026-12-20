@@ -912,14 +912,17 @@ fun SitePanelSheet(
     /** Null = follow the global "Edge-to-edge websites" setting. */
     edgeToEdgeOverride: Boolean? = null,
     onSetEdgeToEdgeOverride: (Boolean?) -> Unit = {},
+    translationState: com.etched.browser.browser.TabTranslationUiState? = null,
+    onShowOriginalTranslation: () -> Unit = {},
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val compactDisplay = UrlParser.formatCompactDisplay(state.url, extensions)
+    val displayUrl = translationState?.originalUrl?.takeIf { it.isNotBlank() } ?: state.url
+    val compactDisplay = UrlParser.formatCompactDisplay(displayUrl, extensions)
     val host = if (compactDisplay.isExtensionPage) {
         compactDisplay.primaryText
     } else {
-        UrlParser.displayHost(state.url).ifBlank { "Current page" }
+        UrlParser.displayHost(displayUrl).ifBlank { "Current page" }
     }
     var section by remember(state.url) { mutableStateOf("shield") }
     EtchedPage(
@@ -947,6 +950,38 @@ fun SitePanelSheet(
                 onAllowHostRule = onAllowHostRule,
                 onOpenEtchedShield = onOpenEtchedShield,
             )
+
+            if (translationState?.isTranslated == true) {
+                EtchedSection(title = "Translation", glassEnabled = glassEnabled) {
+                    val provider = translationState.activeProvider ?: com.etched.browser.engineapi.TranslationProvider.ON_DEVICE
+                    val targetName = translationState.toLang?.let {
+                        com.etched.browser.engineapi.TranslationLanguages.displayName(it)
+                    }.orEmpty()
+                    val statusMsg = if (provider == com.etched.browser.engineapi.TranslationProvider.ON_DEVICE) {
+                        "Translated on-device ($targetName)"
+                    } else {
+                        "Translated by ${provider.displayName} — loaded through provider"
+                    }
+                    Text(
+                        text = statusMsg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Button(
+                        onClick = {
+                            onShowOriginalTranslation()
+                            onBack()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Show original")
+                    }
+                }
+            }
 
             EtchedSection(title = "Edge-to-Edge Display", glassEnabled = glassEnabled) {
                 val edgeSelection = when (edgeToEdgeOverride) {

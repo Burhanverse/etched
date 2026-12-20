@@ -36,5 +36,7 @@ object OverlayRegistry {
         RegisteredOverlay("find_bar", "FindInPageBar", "BottomBar", "Shell", "components/FindInPageBar.kt"),
         RegisteredOverlay("tab_search_cluster", "TabSwitcherSearchCluster", "BottomBar", "Tabs", "screens/TabSwitcherScreen.kt"),
         RegisteredOverlay("tab_style_switcher", "TabStyleSwitcherButton", "HeaderControl", "Tabs", "screens/TabSwitcherScreen.kt"),
+        RegisteredOverlay("translate_sheet", "TranslateSheet", "BottomSheet", "Browser", "screens/TranslateSheet.kt"),
+        RegisteredOverlay("translate_offer_banner", "TranslateOfferBanner", "Banner", "Browser", "screens/TranslateOfferBanner.kt"),
     )
 }
