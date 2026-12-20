@@ -196,7 +196,7 @@ class RemoteSuggestionProvider(
         if (BuildConfig.DEBUG) {
             android.util.Log.d("etched.suggestions", "result engine=${engine.id} bytes=${body.size} parsed=${parsed.size}")
         }
-        if (parsed.isNotEmpty()) {
+        if (parsed.isNotEmpty() && !isPrivateTab) {
             synchronized(cache) { cache[key] = CacheEntry(parsed, clock()) }
         }
         return parsed

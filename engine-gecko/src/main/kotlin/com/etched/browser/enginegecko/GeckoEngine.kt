@@ -1556,6 +1556,7 @@ class GeckoEngine(
             },
             onTabClosed = { wrapper ->
                 liveSessions.remove(wrapper)
+                _blockedRequests.value = _blockedRequests.value - wrapper.tabId
                 mediaStatesByTab.remove(tabId)
                 inlineVideoMetaByTab.remove(tabId)
                 if (pipOwnerTabId == tabId && pipOwnerSessionToken == wrapper.sessionToken) {

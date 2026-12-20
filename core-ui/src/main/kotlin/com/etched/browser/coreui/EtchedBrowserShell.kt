@@ -377,6 +377,10 @@ fun EtchedBrowserShell(
     LaunchedEffect(tabState.selectedTabId) {
         showTranslateSheet = false
     }
+    LaunchedEffect(tabState.tabs) {
+        val liveIds = tabState.tabs.map { it.id }.toSet()
+        ui.findControllers.keys.retainAll(liveIds)
+    }
 
     ShellAutoHideAndMediaEffects(
         settings = settings,
@@ -2886,12 +2890,14 @@ private fun ShellSitePanelOverlay(
         translationState = translationState.tabState,
         onShowOriginalTranslation = translationCallbacks.onShowOriginal,
         onSetEdgeToEdgeOverride = { override ->
-            val cleanHost = normalizeSiteHost(host)
-            if (cleanHost.isNotEmpty()) {
-                navCallbacks.onUpdateSettings { s ->
-                    val next = s.edgeToEdgeSiteOverrides.toMutableMap()
-                    if (override == null) next.remove(cleanHost) else next[cleanHost] = override
-                    s.copy(edgeToEdgeSiteOverrides = next)
+            if (!currentState.isPrivate) {
+                val cleanHost = normalizeSiteHost(host)
+                if (cleanHost.isNotEmpty()) {
+                    navCallbacks.onUpdateSettings { s ->
+                        val next = s.edgeToEdgeSiteOverrides.toMutableMap()
+                        if (override == null) next.remove(cleanHost) else next[cleanHost] = override
+                        s.copy(edgeToEdgeSiteOverrides = next)
+                    }
                 }
             }
         },

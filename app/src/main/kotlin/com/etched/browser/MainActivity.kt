@@ -1484,7 +1484,10 @@ class MainActivity : ComponentActivity() {
             pillBackdropState = pillGlassController.state
             tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
         },
-        onCloseAllTabs = { priv -> tabManager.closeAllTabs(priv) },
+        onCloseAllTabs = { priv ->
+            if (priv) suggestionProvider?.clearCache()
+            tabManager.closeAllTabs(priv)
+        },
         onNavigate = { navigateFromInput(it, com.etched.browser.engineapi.InputSource.TYPED) },
         onBack = { tabManager.currentSession()?.goBack() },
         onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
