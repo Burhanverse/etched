@@ -817,6 +817,20 @@ class MainActivity : ComponentActivity() {
             val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
             val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
             val faviconsMap by faviconStore.icons.collectAsState()
+            val faviconStates by faviconStore.states.collectAsState()
+            val privateFaviconStates by faviconStore.privateStates.collectAsState()
+
+            LaunchedEffect(settings.searchEngineId, settings.customSearchUrlTemplate, engine.isStarted) {
+                if (engine.isStarted) {
+                    val activeEngine = com.etched.browser.engineapi.SearchEngine.resolve(
+                        settings.searchEngineId,
+                        settings.customSearchName,
+                        settings.customSearchUrlTemplate,
+                        settings.customSuggestUrlTemplate,
+                    )
+                    faviconStore.prefetchSearchEngine(activeEngine)
+                }
+            }
 
             // Live backdrop frames from the shared source feed the existing
             // snapshot slots consumed by GlassSurface (pill + overlays).
@@ -920,12 +934,16 @@ class MainActivity : ComponentActivity() {
             }
 
             // Favicon-derived brand accent candidates (off-main).
-            LaunchedEffect(faviconsMap, tabs) {
+            LaunchedEffect(faviconStates, privateFaviconStates, tabs) {
                 tabs.forEach { tab ->
-                    val host = com.etched.browser.engineapi.UrlParser.displayHost(tab.url)
-                        .substringBefore(':').lowercase()
-                    faviconStore.iconFor(tab.url)
-                    val bmp = faviconsMap[host] ?: return@forEach
+                    val originKey = com.etched.browser.engineapi.FaviconUrlPolicy.originKey(tab.url)
+                        ?: return@forEach
+                    val stateMap = if (tab.isPrivate) privateFaviconStates else faviconStates
+                    val ready = (stateMap[originKey]
+                        ?: faviconStore.get(tab.url, isPrivate = tab.isPrivate))
+                        as? com.etched.browser.browser.FaviconLoadState.Ready
+                        ?: return@forEach
+                    val bmp = ready.bitmap
                     BgExecutors.io.execute {
                         val candidates = com.etched.browser.browser.FaviconDominantColor.extractSeedCandidates(bmp)
                         if (candidates.isNotEmpty()) {
@@ -1009,6 +1027,8 @@ class MainActivity : ComponentActivity() {
                 thumbnailsMap = thumbnailsMap,
                 blurredThumbsMap = blurredThumbsMap,
                 faviconsMap = faviconsMap,
+                faviconStates = faviconStates,
+                privateFaviconStates = privateFaviconStates,
                 resolvedThemes = resolvedThemes,
             )
             val mediaAndPromptsCallbacks = buildMediaPromptsCallbacks(
@@ -1161,6 +1181,8 @@ class MainActivity : ComponentActivity() {
         thumbnailsMap: Map<String, Bitmap>,
         blurredThumbsMap: Map<String, Bitmap>,
         faviconsMap: Map<String, Bitmap>,
+        faviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
+        privateFaviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
         resolvedThemes: Map<String, com.etched.browser.browser.ResolvedTabTheme>,
     ): ShellNavigationCallbacks = ShellNavigationCallbacks(
         thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
@@ -1182,8 +1204,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         },
-        // Reading faviconsMap subscribes the caller, so icons appear once loaded.
+        // Reading faviconStates/privateFaviconStates subscribes the caller, so icons appear once loaded.
         faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
+        faviconForTab = { url, isPrivate ->
+            if (isPrivate) {
+                privateFaviconStates.let { faviconStore.iconFor(url, isPrivate = true) }
+            } else {
+                faviconStates.let { faviconStore.iconFor(url, isPrivate = false) }
+            }
+        },
+        faviconStateFor = { url, isPrivate ->
+            if (isPrivate) {
+                privateFaviconStates.let { faviconStore.get(url, isPrivate = true) }
+            } else {
+                faviconStates.let { faviconStore.get(url, isPrivate = false) }
+            }
+        },
+        cachedFaviconStateFor = { url, isPrivate ->
+            if (isPrivate) {
+                privateFaviconStates.let { faviconStore.cachedOnly(url, isPrivate = true) }
+            } else {
+                faviconStates.let { faviconStore.cachedOnly(url, isPrivate = false) }
+            }
+        },
         pageColorFor = { id -> resolvedThemes[id]?.statusBarColor },
         onCaptureOverlaySnapshot = {
             captureOverlayAndThumbnail()
@@ -1309,6 +1352,12 @@ class MainActivity : ComponentActivity() {
         onClearData = { opts, range ->
             if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
                 themeColorResolver.clearPersistedHostCache()
+            }
+            if (com.etched.browser.engineapi.ClearDataOption.CACHE in opts ||
+                com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts ||
+                com.etched.browser.engineapi.ClearDataOption.HISTORY in opts
+            ) {
+                faviconStore.clearAll()
             }
             suggestionProvider?.clearCache()
             engine.storage.clear(opts) {

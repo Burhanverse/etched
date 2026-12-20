@@ -153,6 +153,9 @@ fun TabSwitcherScreen(
     blurredThumbnailProvider: (String) -> Bitmap? = { null },
     onPrefetchBlurredThumbnails: (List<String>) -> Unit = {},
     faviconFor: (String) -> Bitmap? = { null },
+    faviconForTab: (String, Boolean) -> Bitmap? = { url, isPrivate ->
+        if (isPrivate) null else faviconFor(url)
+    },
     pageColorFor: (String) -> Int? = { null },
     snapshot: Bitmap?,
     glassEnabled: Boolean,
@@ -810,7 +813,7 @@ fun TabSwitcherScreen(
                                             dismissThresholdPx = dismissThresholdPx,
                                             thumbnail = thumbnailProvider(tab.id),
                                             blurredThumbnail = blurredThumbnailProvider(tab.id),
-                                            icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                            icon = faviconForTab(tab.url, tab.isPrivate),
                                             pageColorArgb = pageColorFor(tab.id),
                                             onOpen = {
                                                 if (isFocused) {
@@ -849,7 +852,7 @@ fun TabSwitcherScreen(
                                         tab = tab,
                                         isSelected = tab.id == selectedTabId,
                                         thumbnail = thumbnailProvider(tab.id),
-                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                        icon = faviconForTab(tab.url, tab.isPrivate),
                                         pageColorArgb = pageColorFor(tab.id),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,
@@ -874,7 +877,7 @@ fun TabSwitcherScreen(
                                     tab = tab,
                                     isSelected = tab.id == selectedTabId,
                                     thumbnail = thumbnailProvider(tab.id),
-                                    icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                    icon = faviconForTab(tab.url, tab.isPrivate),
                                     pageColorArgb = pageColorFor(tab.id),
                                     hazeState = hazeState,
                                     glassEnabled = glassEnabled,
@@ -907,7 +910,7 @@ fun TabSwitcherScreen(
                                         isSelected = tab.id == selectedTabId,
                                         isGrid = false,
                                         thumbnail = thumbnailProvider(tab.id),
-                                        icon = if (tab.isPrivate) null else faviconFor(tab.url),
+                                        icon = faviconForTab(tab.url, tab.isPrivate),
                                         pageColorArgb = pageColorFor(tab.id),
                                         hazeState = hazeState,
                                         glassEnabled = glassEnabled,

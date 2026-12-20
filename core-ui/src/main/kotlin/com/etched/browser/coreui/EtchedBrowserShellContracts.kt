@@ -115,6 +115,15 @@ data class ShellNavigationCallbacks(
     val blurredThumbnailProvider: (String) -> Bitmap? = { null },
     val onPrefetchBlurredThumbnails: (List<String>) -> Unit = {},
     val faviconFor: (String) -> Bitmap? = { null },
+    val faviconForTab: (String, Boolean) -> Bitmap? = { url, isPrivate ->
+        if (isPrivate) null else faviconFor(url)
+    },
+    val faviconStateFor: (String, Boolean) -> com.etched.browser.browser.FaviconLoadState = { _, _ ->
+        com.etched.browser.browser.FaviconLoadState.None
+    },
+    val cachedFaviconStateFor: (String, Boolean) -> com.etched.browser.browser.FaviconLoadState = { _, _ ->
+        com.etched.browser.browser.FaviconLoadState.None
+    },
     val pageColorFor: (String) -> Int? = { null },
     val onCaptureOverlaySnapshot: () -> Unit,
     val onSelectTab: (String) -> Unit,

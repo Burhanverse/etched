@@ -62,7 +62,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.FaviconImage
 import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
@@ -76,6 +78,7 @@ import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.EngineOverrideState
+import com.etched.browser.engineapi.FaviconUrlPolicy
 import com.etched.browser.engineapi.Frecency
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.InlineAutocomplete
@@ -146,6 +149,8 @@ fun OmniboxOverlay(
     /** Persists [engine] as the default (Settings > Search > Default Search Engine). */
     onSetAsDefaultEngine: (SearchEngine) -> Unit = {},
     onManageEngines: () -> Unit = {},
+    faviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
+    cachedFaviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
 ) {
     val ownHazeState = rememberHazeState()
     val hazeState = startPageHaze ?: ownHazeState
@@ -386,12 +391,25 @@ fun OmniboxOverlay(
                             modifier = Modifier.size(OmniboxLayout.ICON_BOX),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SolarIcon(
-                                SolarIcons.SEARCH,
-                                null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
-                            )
+                            val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(effectiveEngine)
+                            val engineIconState = if (engineIconUrl != null) {
+                                faviconStateFor(engineIconUrl, false)
+                            } else {
+                                FaviconLoadState.None
+                            }
+                            FaviconImage(
+                                state = engineIconState,
+                                size = OmniboxLayout.ICON_SIZE,
+                                chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                animationsEnabled = animationsEnabled,
+                            ) {
+                                SolarIcon(
+                                    SolarIcons.SEARCH,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                                )
+                            }
                         }
                         Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
                         Text(
@@ -584,6 +602,9 @@ fun OmniboxOverlay(
                             hazeState = hazeState,
                             glassEnabled = glassEnabled,
                             itemModifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                            cachedFaviconState = row.url?.let { cachedFaviconStateFor(it, isPrivateTab) }
+                                ?: FaviconLoadState.None,
+                            animationsEnabled = animationsEnabled,
                             onTap = {
                                 when (row.kind) {
                                     SuggestionKind.OPEN_TAB -> row.tabId?.let(onSwitchTab)
@@ -731,6 +752,8 @@ private fun SuggestionRowItem(
     hazeState: dev.chrisbanes.haze.HazeState,
     glassEnabled: Boolean,
     itemModifier: Modifier,
+    cachedFaviconState: FaviconLoadState = FaviconLoadState.None,
+    animationsEnabled: Boolean = true,
     onTap: () -> Unit,
     onFill: () -> Unit,
     onRemoveHistory: (() -> Unit)?,
@@ -765,12 +788,34 @@ private fun SuggestionRowItem(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SolarIcon(
-                iconFor(row.kind),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
+            if (row.url != null &&
+                (row.kind == SuggestionKind.HISTORY ||
+                    row.kind == SuggestionKind.BOOKMARK ||
+                    row.kind == SuggestionKind.OPEN_TAB ||
+                    row.kind == SuggestionKind.RECENT_SEARCH)
+            ) {
+                FaviconImage(
+                    state = cachedFaviconState,
+                    size = 18.dp,
+                    cornerRadius = 4.dp,
+                    chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationsEnabled = animationsEnabled,
+                ) {
+                    SolarIcon(
+                        iconFor(row.kind),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                SolarIcon(
+                    iconFor(row.kind),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 SuggestionRowText(

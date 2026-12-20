@@ -71,7 +71,9 @@ import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.components.EtchedBadgeRole
 import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
+import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.FaviconImage
 import com.etched.browser.coreui.components.EtchedFrostedSection
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
@@ -159,6 +161,8 @@ fun CommandSheet(
     onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
     onToggleReader: () -> Unit = {},
     faviconFor: (String) -> Bitmap? = { null },
+    faviconStateFor: (String, Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
+    extensionIcons: Map<String, Bitmap> = emptyMap(),
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
     onOpenDownload: (DownloadItem) -> Unit = {},
@@ -598,7 +602,14 @@ fun CommandSheet(
                                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                FaviconImage(
+                                                    state = faviconStateFor(h.url, state.isPrivate),
+                                                    size = 20.dp,
+                                                    cornerRadius = 5.dp,
+                                                    chipBackgroundColor = scheme.surfaceContainerHigh,
+                                                ) {
+                                                    SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                }
                                                 Spacer(Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(h.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -721,14 +732,23 @@ fun CommandSheet(
                                                         .background(tileColor),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Text(
-                                                        ext.name.firstOrNull()?.uppercase() ?: "?",
-                                                        style = MaterialTheme.typography.titleSmall.copy(
-                                                            fontWeight = FontWeight.Bold,
-                                                        ),
-                                                        color = scheme.onSurface,
-                                                        maxLines = 1,
-                                                    )
+                                                    val extIcon = extensionIcons[ext.id]
+                                                    if (extIcon != null && !extIcon.isRecycled) {
+                                                        Image(
+                                                            bitmap = extIcon.asImageBitmap(),
+                                                            contentDescription = ext.name,
+                                                            modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)),
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            ext.name.firstOrNull()?.uppercase() ?: "?",
+                                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                            ),
+                                                            color = scheme.onSurface,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
                                                 }
                                                 Spacer(Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
@@ -884,18 +904,33 @@ fun CommandSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (compactDisplay.isExtensionPage) {
-                            SolarIcon(
-                                icon = SolarIcons.EXTENSIONS,
-                                contentDescription = "Extension page",
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
+                            if (extIcon != null && !extIcon.isRecycled) {
+                                Image(
+                                    bitmap = extIcon.asImageBitmap(),
+                                    contentDescription = compactDisplay.primaryText,
+                                    modifier = Modifier.size(22.dp).clip(CircleShape),
+                                )
+                            } else {
+                                SolarIcon(
+                                    icon = SolarIcons.EXTENSIONS,
+                                    contentDescription = "Extension page",
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         } else {
-                            Text(
-                                text = initial,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onPrimaryContainer,
-                            )
+                            FaviconImage(
+                                state = faviconStateFor(state.url, state.isPrivate),
+                                size = 22.dp,
+                                chipBackgroundColor = scheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = initial,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onPrimaryContainer,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(12.dp))

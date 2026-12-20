@@ -25,7 +25,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
+import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.engineapi.ExtensionInfo
+import com.etched.browser.engineapi.FaviconSurfaceKind
+import com.etched.browser.engineapi.FaviconUrlPolicy
+import com.etched.browser.engineapi.SearchEngine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,8 +102,10 @@ fun FloatingPillBar(
     downloadProgress: Float? = null,
     isPrivate: Boolean,
     searchEngineName: String = "DuckDuckGo",
+    searchEngine: SearchEngine = SearchEngine.BUILT_IN.first(),
     extensions: List<ExtensionInfo> = emptyList(),
     extensionIcons: Map<String, Bitmap> = emptyMap(),
+    faviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     hazeState: HazeState?,
     hasHazeSource: Boolean = true,
     backdropSnapshot: android.graphics.Bitmap? = null,
@@ -322,6 +328,38 @@ fun FloatingPillBar(
             val source = if (isStartPage) searchEngineName else host
             source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "E"
         }
+        val surfaceKind = remember(url) { FaviconUrlPolicy.classifySurface(url) }
+        val currentOriginKey = remember(url, isStartPage, searchEngine.id) {
+            when {
+                isStartPage -> FaviconUrlPolicy.searchEngineIconUrl(searchEngine)?.let { FaviconUrlPolicy.originKey(it) }
+                surfaceKind == FaviconSurfaceKind.WEB -> FaviconUrlPolicy.originKey(url)
+                else -> null
+            }
+        }
+        var lastOriginKey by remember { mutableStateOf<String?>(null) }
+        var lastReadyState by remember { mutableStateOf<FaviconLoadState.Ready?>(null) }
+        val liveFaviconState = when {
+            isStartPage && !isPrivate -> {
+                val engineUrl = FaviconUrlPolicy.searchEngineIconUrl(searchEngine)
+                if (engineUrl != null) faviconStateFor(engineUrl, false) else FaviconLoadState.None
+            }
+            surfaceKind == FaviconSurfaceKind.WEB -> faviconStateFor(url, isPrivate)
+            else -> FaviconLoadState.None
+        }
+        val effectiveFaviconState = if (liveFaviconState is FaviconLoadState.Ready) {
+            lastOriginKey = currentOriginKey
+            lastReadyState = liveFaviconState
+            liveFaviconState
+        } else if (currentOriginKey != null && currentOriginKey == lastOriginKey && lastReadyState != null) {
+            lastReadyState!!
+        } else {
+            if (currentOriginKey != lastOriginKey) {
+                lastOriginKey = currentOriginKey
+                lastReadyState = null
+            }
+            liveFaviconState
+        }
+        val chipBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
 
         Box(
             modifier = Modifier
@@ -442,13 +480,27 @@ fun FloatingPillBar(
                                 modifier = Modifier.size(18.dp),
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                        } else if (isPrivate) {
+                        } else if (isStartPage && isPrivate) {
                             SolarIcon(
                                 icon = SolarIcons.PRIVATE,
                                 contentDescription = "Private tab",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
+                        } else if (isStartPage) {
+                            FaviconImage(
+                                state = effectiveFaviconState,
+                                size = 22.dp,
+                                chipBackgroundColor = chipBg,
+                                animationsEnabled = animationsEnabled,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.SEARCH,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         } else if (compactDisplay.isExtensionPage) {
                             if (extIcon != null && !extIcon.isRecycled) {
                                 Image(
@@ -465,16 +517,53 @@ fun FloatingPillBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        } else {
-                            Text(
-                                text = badgeLetter,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                ),
-                                color = if (isSecure || isStartPage) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.error,
+                        } else if (surfaceKind == FaviconSurfaceKind.DOCUMENT) {
+                            SolarIcon(
+                                icon = SolarIcons.COPY,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
                             )
+                        } else if (surfaceKind == FaviconSurfaceKind.IP_OR_LOCALHOST) {
+                            SolarIcon(
+                                icon = SolarIcons.GLOBE,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else if (surfaceKind == FaviconSurfaceKind.INTERNAL) {
+                            SolarIcon(
+                                icon = SolarIcons.INFO,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            FaviconImage(
+                                state = effectiveFaviconState,
+                                size = 22.dp,
+                                chipBackgroundColor = chipBg,
+                                animationsEnabled = animationsEnabled,
+                            ) {
+                                if (isPrivate) {
+                                    SolarIcon(
+                                        icon = SolarIcons.PRIVATE,
+                                        contentDescription = "Private tab",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        text = badgeLetter,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                        ),
+                                        color = if (isSecure) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

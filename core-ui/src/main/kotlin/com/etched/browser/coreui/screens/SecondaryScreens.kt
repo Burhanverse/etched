@@ -1044,7 +1044,7 @@ fun ClearDataScreen(
             ClearDataOption.entries.forEach { opt ->
                 val label = when (opt) {
                     ClearDataOption.HISTORY -> "History"
-                    ClearDataOption.CACHE -> "Cache"
+                    ClearDataOption.CACHE -> "Cache & site icons"
                     ClearDataOption.COOKIES -> "Cookies"
                     ClearDataOption.SITE_DATA -> "Site Data"
                     ClearDataOption.SITE_SETTINGS -> "Site Permissions"

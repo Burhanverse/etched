@@ -1935,8 +1935,10 @@ private fun BoxScope.ShellChromeAndFindLayer(
                 },
                 isPrivate = currentState.isPrivate,
                 searchEngineName = resolvedSearchEngine.name,
+                searchEngine = resolvedSearchEngine,
                 extensions = securityState.extensions,
                 extensionIcons = securityState.extensionIcons,
+                faviconStateFor = navCallbacks.faviconStateFor,
                 hazeState = if (isStartPage) pillHaze else null,
                 hasHazeSource = isStartPage,
                 backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
@@ -2247,6 +2249,8 @@ private fun ShellOmniboxAndTabSwitcherLayer(
                 ui.settingsPageOverride = SettingsDestination.SEARCH
                 ui.overlay = EtchedOverlay.SETTINGS
             },
+            faviconStateFor = navCallbacks.faviconStateFor,
+            cachedFaviconStateFor = navCallbacks.cachedFaviconStateFor,
         )
     }
 
@@ -2269,6 +2273,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             blurredThumbnailProvider = navCallbacks.blurredThumbnailProvider,
             onPrefetchBlurredThumbnails = navCallbacks.onPrefetchBlurredThumbnails,
             faviconFor = navCallbacks.faviconFor,
+            faviconForTab = navCallbacks.faviconForTab,
             pageColorFor = navCallbacks.pageColorFor,
             snapshot = visualState.overlaySnapshot,
             glassEnabled = settings.glassEnabled,
@@ -2470,6 +2475,8 @@ private fun ShellMenuOverlay(
         onSetBookmarkFolder = navCallbacks.onSetBookmarkFolder,
         onToggleReader = navCallbacks.onToggleReader,
         faviconFor = navCallbacks.faviconFor,
+        faviconStateFor = navCallbacks.faviconStateFor,
+        extensionIcons = securityState.extensionIcons,
         onDeleteHistory = navCallbacks.onDeleteHistory,
         onOpenSystemDownloads = downloadCallbacks.onOpenSystemDownloads,
         onOpenDownload = downloadCallbacks.onOpenCompletedDownload,
