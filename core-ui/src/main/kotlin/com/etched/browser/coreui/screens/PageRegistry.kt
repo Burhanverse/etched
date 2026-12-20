@@ -35,6 +35,7 @@ object PageRegistry {
         RegisteredPage("settings_about_updates", "Update settings", SolarIcons.DOWNLOAD, "AboutScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_about_advanced", "Advanced", SolarIcons.TUNING, "AboutScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("settings_about_privacy", "Privacy", SolarIcons.SHIELD, "AboutScreen.kt", migratedToEtchedPage = true),
+        RegisteredPage("settings_about_privacy_licenses", "Privacy & licenses", SolarIcons.SHIELD, "AboutScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("extensions_manager", "Extensions Manager", SolarIcons.EXTENSIONS, "ExtensionsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("extension_detail", "Extension Detail", SolarIcons.EXTENSIONS, "ExtensionsScreen.kt", migratedToEtchedPage = true),
         RegisteredPage("clear_data", "Clear Browsing Data", SolarIcons.TRASH, "SecondaryScreens.kt", migratedToEtchedPage = true),
