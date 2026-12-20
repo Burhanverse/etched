@@ -80,7 +80,7 @@ browser.webRequest.onBeforeRequest.addListener(
       const hit = domainMatches(reqHost, blockedDomains);
       if (hit) matchedRule = "||" + hit + "^";
     }
-    if (!matchedRule) {
+    if (!matchedRule && reqHost && reqHost !== pageHost) {
       const lower = (details.url || "").toLowerCase();
       for (let i = 0; i < blockedPatterns.length; i++) {
         if (lower.includes(blockedPatterns[i])) {
