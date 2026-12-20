@@ -145,7 +145,13 @@ object DownloadRouting {
         val mime = request.mimeType?.lowercase()
         val isXpi = uri.substringBefore('?').endsWith(".xpi", ignoreCase = true) ||
             mime == "application/x-xpinstall" || mime == "application/x-mozilla-xpinstall"
-        if (isXpi) return DownloadRoute.EXTENSION_INSTALL
+        if (isXpi) {
+            return if (AmoOriginPolicy.isAmoOrigin(uri)) {
+                DownloadRoute.EXTENSION_INSTALL
+            } else {
+                DownloadRoute.IGNORE
+            }
+        }
         if (uri.startsWith("blob:", ignoreCase = true) || uri.startsWith("data:", ignoreCase = true)) {
             return DownloadRoute.DRAIN_INLINE
         }

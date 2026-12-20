@@ -3637,7 +3637,9 @@ private class GeckoSessionWrapper(
         when (DownloadRouting.route(baseRequest(-1L, null))) {
             DownloadRoute.EXTENSION_INSTALL -> {
                 runCatching { response.body?.close() }
-                onAmoXpiRequested(response.uri)
+                if (AmoOriginPolicy.isAmoOrigin(response.uri)) {
+                    onAmoXpiRequested(response.uri)
+                }
                 return
             }
             DownloadRoute.IGNORE -> {

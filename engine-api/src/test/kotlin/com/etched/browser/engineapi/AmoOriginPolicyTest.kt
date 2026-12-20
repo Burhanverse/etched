@@ -29,4 +29,25 @@ class AmoOriginPolicyTest {
         assertFalse(AmoOriginPolicy.isAmoXpiUrl("https://evil.example.com/addon.xpi"))
         assertFalse(AmoOriginPolicy.isAmoXpiUrl("https://addons.mozilla.org/android/addon/ublock-origin/"))
     }
+
+    @Test
+    fun downloadRoutingEnforcesAmoOriginForExtensionInstalls() {
+        val amoReq = ExternalDownloadRequest(
+            requestId = "1",
+            tabId = "tab-1",
+            url = "https://addons.mozilla.org/android/downloads/file/12345/ublock.xpi",
+            filename = "ublock.xpi",
+            mimeType = "application/x-xpinstall",
+        )
+        assertTrue(DownloadRouting.route(amoReq) == DownloadRoute.EXTENSION_INSTALL)
+
+        val thirdPartyReq = ExternalDownloadRequest(
+            requestId = "2",
+            tabId = "tab-1",
+            url = "https://evil.example.com/addon.xpi",
+            filename = "addon.xpi",
+            mimeType = "application/x-xpinstall",
+        )
+        assertTrue(DownloadRouting.route(thirdPartyReq) == DownloadRoute.IGNORE)
+    }
 }
