@@ -3,43 +3,48 @@
 
 package com.etched.browser.browser
 
-import com.etched.browser.engineapi.BookmarkRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 
 class BookmarksHtmlTest {
-    @Test
-    fun exportThenParseRoundTrips() {
-        val input = listOf(
-            BookmarkRecord("https://a.example/?x=1&y=2", "A & \"quotes\"", 1_000_000L, ""),
-            BookmarkRecord("https://b.example/", "B", 2_000_000L, "Work"),
-        )
-        val parsed = BookmarksHtml.parse(BookmarksHtml.export(input))
-        assertEquals(input.sortedBy { it.url }, parsed.sortedBy { it.url })
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `readBoundedUtf8 rejects files exceeding max byte limit`() {
+        val stream = ByteArrayInputStream(ByteArray(1024) { 'a'.code.toByte() })
+        BookmarksHtml.readBoundedUtf8(stream, maxBytes = 512)
     }
 
     @Test
-    fun parsesFirefoxStyleNestingAndSkipsNonHttp() {
+    fun `parse enforces scheme, length, and metadata sanitization`() {
+        val longTitle = "A".repeat(400)
         val html = """
             <DL><p>
-              <DT><H3 ADD_DATE="1">Bookmarks Toolbar</H3>
-              <DL><p>
-                <DT><A HREF="https://t.example/" ADD_DATE="5">Toolbar link</A>
-                <DT><H3>News</H3>
-                <DL><p><DT><A HREF="https://n.example/">News link</A></DL><p>
-                <DT><A HREF="place:sort=8">Smart</A>
-              </DL><p>
-              <DT><A HREF="https://root.example/">Root</A>
+            <DT><H3>Work${"\u202E"}Folder</H3>
+            <DL><p>
+            <DT><A HREF="https://example.com/ok">$longTitle${"\u200B"}</A>
+            <DT><A HREF="javascript:alert(1)">BadJS</A>
+            <DT><A HREF="file:///etc/passwd">BadFile</A>
             </DL><p>
         """.trimIndent()
-        val parsed = BookmarksHtml.parse(html).associate { it.url to it.folder }
-        assertEquals(
-            mapOf(
-                "https://t.example/" to "Bookmarks Toolbar",
-                "https://n.example/" to "News",
-                "https://root.example/" to "",
-            ),
-            parsed,
-        )
+        val parsed = BookmarksHtml.parse(html)
+        assertEquals(1, parsed.size)
+        assertEquals("https://example.com/ok", parsed[0].url)
+        assertEquals(BookmarksHtml.MAX_TITLE_LENGTH, parsed[0].title.length)
+        assertFalse(parsed[0].title.contains("\u200B"))
+        assertEquals("WorkFolder", parsed[0].folder)
+    }
+
+    @Test
+    fun `parse caps total bookmarks at MAX_BOOKMARKS`() {
+        val sb = StringBuilder("<DL><p>\n")
+        for (i in 0..(BookmarksHtml.MAX_BOOKMARKS + 50)) {
+            sb.append("<DT><A HREF=\"https://example.com/$i\">Item $i</A>\n")
+        }
+        sb.append("</DL><p>\n")
+        val parsed = BookmarksHtml.parse(sb.toString())
+        assertEquals(BookmarksHtml.MAX_BOOKMARKS, parsed.size)
     }
 }

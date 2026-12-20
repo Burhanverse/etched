@@ -486,7 +486,7 @@ class MainActivity : ComponentActivity() {
     private fun importBookmarksFrom(uri: Uri) {
         BgExecutors.io.execute {
             val added = runCatching {
-                val html = contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                val html = contentResolver.openInputStream(uri)!!.use { BookmarksHtml.readBoundedUtf8(it) }
                 placesDb.importBookmarks(BookmarksHtml.parse(html))
             }.getOrNull()
             val updated = placesDb.listBookmarks()
