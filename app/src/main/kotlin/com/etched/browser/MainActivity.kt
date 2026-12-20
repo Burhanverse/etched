@@ -2402,6 +2402,13 @@ class MainActivity : ComponentActivity() {
             wallpaperColorsListener = null
         }
         super.onDestroy()
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                Class.forName("com.etched.browser.debug.DebugObjectWatcher")
+                    .getMethod("watch", Any::class.java, String::class.java)
+                    .invoke(null, this, "MainActivity")
+            }
+        }
     }
 
     private fun maybeRequestNotificationPermission() {
