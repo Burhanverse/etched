@@ -27,6 +27,8 @@ android {
         }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }.getOrElse("unknown")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "GECKO_VERSION", "\"162.0.20261204170453\"")
+        val updaterEnabled = (findProperty("etched.updaterEnabled")?.toString()?.toBooleanStrictOrNull()) ?: true
+        buildConfigField("boolean", "UPDATER_ENABLED", updaterEnabled.toString())
 
         ndk {
             abiFilters += "arm64-v8a"

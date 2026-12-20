@@ -143,6 +143,9 @@ class BrowserSettingsStoreTest {
             translationTargetLanguage = "fr",
             translationWifiOnlyModels = false,
             translationYandexConsent = true,
+            updaterAutoCheckEnabled = false,
+            updaterChannel = com.etched.browser.browser.updater.UpdateChannel.BETA,
+            updaterAllowMetered = true,
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.

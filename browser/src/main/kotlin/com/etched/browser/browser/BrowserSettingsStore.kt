@@ -140,6 +140,10 @@ data class BrowserSettings(
     val translationTargetLanguage: String = "",
     val translationWifiOnlyModels: Boolean = true,
     val translationYandexConsent: Boolean = false,
+    val updaterAutoCheckEnabled: Boolean = true,
+    val updaterChannel: com.etched.browser.browser.updater.UpdateChannel =
+        com.etched.browser.browser.updater.UpdateChannel.STABLE,
+    val updaterAllowMetered: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -350,6 +354,16 @@ class BrowserSettingsStore internal constructor(
         translationTargetLanguage = prefs.getString("translation_target_language", "") ?: "",
         translationWifiOnlyModels = prefs.getBoolean("translation_wifi_only_models", true),
         translationYandexConsent = prefs.getBoolean("translation_yandex_consent", false),
+        updaterAutoCheckEnabled = prefs.getBoolean("updater_auto_check", true),
+        updaterChannel = runCatching {
+            com.etched.browser.browser.updater.UpdateChannel.valueOf(
+                prefs.getString(
+                    "updater_channel",
+                    com.etched.browser.browser.updater.UpdateChannel.STABLE.name,
+                ) ?: com.etched.browser.browser.updater.UpdateChannel.STABLE.name,
+            )
+        }.getOrDefault(com.etched.browser.browser.updater.UpdateChannel.STABLE),
+        updaterAllowMetered = prefs.getBoolean("updater_allow_metered", false),
     )
 
     /**
@@ -448,6 +462,9 @@ class BrowserSettingsStore internal constructor(
             .putString("translation_target_language", next.translationTargetLanguage)
             .putBoolean("translation_wifi_only_models", next.translationWifiOnlyModels)
             .putBoolean("translation_yandex_consent", next.translationYandexConsent)
+            .putBoolean("updater_auto_check", next.updaterAutoCheckEnabled)
+            .putString("updater_channel", next.updaterChannel.name)
+            .putBoolean("updater_allow_metered", next.updaterAllowMetered)
             .apply()
     }
 }
