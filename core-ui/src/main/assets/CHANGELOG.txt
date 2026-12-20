@@ -1,5 +1,26 @@
 # Etched Changelog
 
+## 0.5.0 (2026-12-20)
+
+### New
+- Translate pages on your device or with Yandex Translate.
+- Search inside pages with a bar above the keyboard.
+- Show site icons right inside the address bar.
+- Check for and install updates directly inside Etched.
+
+### Improved
+- Smoother Cover tab swipes with swipe up to close.
+- Simpler tab overview with a single layout button.
+- Redesigned About page with update and default browser controls.
+
+### Fixed
+- Fewer false blocks and rate limits on mobile sites.
+- Desktop site mode now loads full desktop page layouts.
+- Extension pages and settings now open reliably in tabs.
+- Pages no longer shift upward when the keyboard opens.
+- Tab previews no longer appear cropped on the sides.
+- Prevented startup crashes when opening the app.
+
 ## 0.4.1 (2026-12-18)
 
 ### New
@@ -58,17 +79,5 @@
 - Swipe between tabs without unexpected wrapping.
 - Keep built-in extensions active in private tabs.
 - Prevent blur backgrounds from flashing stale pages.
-
-## 0.2.0 (2026-12-14)
-
-### New
-- Live appearance preview and searchable settings pages.
-- Command sheet grid with six quick actions.
-- Offline changelog and open-source licenses viewer.
-
-### Improved
-- Adaptive dynamic colors for light and dark themes.
-- Smoother frosted glass menus and sheet animations.
-- Privacy-safe device info copy in settings.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

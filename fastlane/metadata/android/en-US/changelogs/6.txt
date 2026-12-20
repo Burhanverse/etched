@@ -1,0 +1,7 @@
+- Translate pages on your device or with Yandex Translate.
+- Search inside pages with a bar above the keyboard.
+- Show site icons right inside the address bar.
+- Check for and install updates directly inside Etched.
+- Smoother Cover tab swipes and simpler tab overview.
+- Redesigned About page with update and default browser controls.
+- Fixed mobile site blocks, desktop mode, extension pages, and startup crashes.
