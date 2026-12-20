@@ -205,6 +205,11 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
         }
     }
 
+    @Synchronized
+    override fun close() {
+        runCatching { helper.close() }
+    }
+
     companion object {
         const val DB_NAME = "etched_downloads.db"
         const val DB_VERSION = 1

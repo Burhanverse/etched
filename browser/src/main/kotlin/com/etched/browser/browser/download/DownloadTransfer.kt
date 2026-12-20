@@ -119,25 +119,29 @@ class DownloadTransferEngine(
         try {
         val response = executeBounded(request, timeoutMs)
         control?.register(response)
-        response.use { resp ->
-            val body = resp.body
-            body?.skipBytesCapped(1L)
-            val contentRange = ContentRangeInfo.parse(resp.header("Content-Range"))
-            val total = contentRange?.total
-                ?: resp.header("Content-Length")?.toLongOrNull()
-                ?: -1L
-            ProbeResult(
-                statusCode = resp.statusCode,
-                totalBytes = if (resp.statusCode == 206) total else -1L,
-                etag = resp.header("ETag"),
-                lastModified = resp.header("Last-Modified"),
-                acceptsRanges = resp.statusCode == 206 &&
-                    resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
-                contentEncoding = resp.header("Content-Encoding"),
-                finalUri = resp.finalUri,
-                contentDisposition = resp.header("Content-Disposition"),
-                contentType = resp.header("Content-Type")?.substringBefore(';')?.trim(),
-            )
+        try {
+            response.use { resp ->
+                val body = resp.body
+                body?.skipBytesCapped(1L)
+                val contentRange = ContentRangeInfo.parse(resp.header("Content-Range"))
+                val total = contentRange?.total
+                    ?: resp.header("Content-Length")?.toLongOrNull()
+                    ?: -1L
+                ProbeResult(
+                    statusCode = resp.statusCode,
+                    totalBytes = if (resp.statusCode == 206) total else -1L,
+                    etag = resp.header("ETag"),
+                    lastModified = resp.header("Last-Modified"),
+                    acceptsRanges = resp.statusCode == 206 &&
+                        resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
+                    contentEncoding = resp.header("Content-Encoding"),
+                    finalUri = resp.finalUri,
+                    contentDisposition = resp.header("Content-Disposition"),
+                    contentType = resp.header("Content-Type")?.substringBefore(';')?.trim(),
+                )
+            }
+        } finally {
+            control?.unregister(response)
         }
         } finally {
             release()
@@ -245,7 +249,8 @@ class DownloadTransferEngine(
         val downloaded = AtomicLong(parts.sumOf { it.done.get() })
         val failures = Collections.synchronizedList(mutableListOf<Throwable>())
         val partsLock = Any()
-        val scope = CoroutineScope(currentCoroutineContext() + Dispatchers.IO)
+        val groupJob = kotlinx.coroutines.Job(currentCoroutineContext()[kotlinx.coroutines.Job])
+        val scope = CoroutineScope(currentCoroutineContext() + groupJob + Dispatchers.IO)
 
         suspend fun runPart(part: PartRange) {
             part.active = true
@@ -339,18 +344,26 @@ class DownloadTransferEngine(
         }
 
         val initial = synchronized(partsLock) { parts.filter { !it.complete } }
-        if (initial.isEmpty()) return
-        initial.forEach { launchPart(it) }
-        while (true) {
-            control.checkActive()
-            val allComplete = synchronized(partsLock) { parts.all { it.complete } }
-            if (allComplete) break
-            if (failures.isNotEmpty()) break
-            kotlinx.coroutines.delay(CHECK_INTERVAL_MS)
+        if (initial.isEmpty()) {
+            groupJob.cancel()
+            return
         }
-        if (control.isCancelled) throw DownloadCancelledException()
-        failures.firstOrNull()?.let { throw it }
-        sink.flush()
+        try {
+            initial.forEach { launchPart(it) }
+            while (true) {
+                control.checkActive()
+                val allComplete = synchronized(partsLock) { parts.all { it.complete } }
+                if (allComplete) break
+                if (failures.isNotEmpty()) break
+                kotlinx.coroutines.delay(CHECK_INTERVAL_MS)
+            }
+            if (control.isCancelled) throw DownloadCancelledException()
+            failures.firstOrNull()?.let { throw it }
+            sink.flush()
+        } finally {
+            control.cancel()
+            groupJob.cancel()
+        }
     }
 
     class HttpStatusException(

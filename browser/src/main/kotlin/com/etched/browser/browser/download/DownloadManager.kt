@@ -49,6 +49,7 @@ interface DownloadItemStore {
     fun upsert(item: DownloadItem)
     fun delete(id: String)
     fun clearFinished()
+    fun close() {}
 }
 
 class InMemoryDownloadItemStore : DownloadItemStore {
@@ -464,7 +465,7 @@ class DownloadManager(
             runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri -> storage.delete(uri) }
         }
         activeParts.remove(id)
-        pendingUris.remove(id)
+        evictTransferMaps(id)
         synchronized(itemsMutex) { mutableItems.remove(id) }
         checkpointDelete(id)
         notificationSink.remove(id)
@@ -834,6 +835,9 @@ class DownloadManager(
             }
         } finally {
             hostLimiter.release(host)
+            if (jobs[id]?.isActive != true) {
+                jobs.remove(id)
+            }
         }
     }
 
@@ -1127,6 +1131,7 @@ class DownloadManager(
         val current = item(id) ?: return
         if (!generations.isCurrent(id, generation)) return
         cleanupPartial(current, deletePart = true)
+        evictTransferMaps(id)
         val failed = current.copy(
             status = DownloadStatus.FAILED, failure = failure,
             speedBytesPerSec = 0L, generation = generation,
@@ -1211,8 +1216,35 @@ class DownloadManager(
         serviceController.update(activeCount(), hasSegmentedActive())
     }
 
+    private fun evictTransferMaps(id: String) {
+        jobs.remove(id)
+        controls.remove(id)
+        samplers.remove(id)
+        lastCheckpointMs.remove(id)
+        pendingUris.remove(id)
+        validatorRestarted.remove(id)
+        hostWaitAttempts.remove(id)
+        stallMonitor.forget(id)
+        generations.forget(id)
+    }
+
     fun shutdown() {
         scope.cancel()
+        controls.values.forEach { runCatching { it.cancel() } }
+        controls.clear()
+        jobs.clear()
+        samplers.clear()
+        lastCheckpointMs.clear()
+        pendingUris.clear()
+        validatorRestarted.clear()
+        hostWaitAttempts.clear()
+        activeParts.clear()
+        hostGates.clear()
+        runCatching { storeWriter.shutdownNow() }
+        runCatching { store.close() }
+        if (DownloadHub.manager === this) {
+            DownloadHub.manager = null
+        }
     }
 
     companion object {

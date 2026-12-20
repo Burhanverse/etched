@@ -2386,6 +2386,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearInAppPipState()
+        downloadNetworkMonitor?.unregister()
+        downloadNetworkMonitor = null
+        downloadManagerInstance?.shutdown()
+        downloadManagerInstance = null
         engine.cancelAllPrompts()
         engine.destroy()
         mediaScope.cancel()
