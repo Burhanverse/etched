@@ -52,7 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BackPriority
 import com.etched.browser.browser.ProviderAvailability
-import com.etched.browser.browser.TabTranslationUiState
+import com.etched.browser.browser.TranslationSession
+import com.etched.browser.browser.TranslationSessionReducer
 import com.etched.browser.browser.WebTranslationLanguages
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.icons.SolarIcon
@@ -78,7 +79,7 @@ private enum class LanguagePickerTarget {
 
 @Composable
 fun TranslateSheet(
-    tabState: TabTranslationUiState,
+    tabState: TranslationSession,
     isOnDeviceSupported: Boolean,
     defaultProvider: TranslationProvider,
     defaultTargetLang: String,
@@ -86,6 +87,7 @@ fun TranslateSheet(
     languageSettings: Map<String, TranslationLanguageSetting>,
     providerAvailability: (TranslationProvider) -> ProviderAvailability,
     onTranslate: (provider: TranslationProvider, fromLang: String, toLang: String) -> Unit,
+    onCancelTranslation: () -> Unit,
     onShowOriginal: () -> Unit,
     onConfirmConsent: (allowAlways: Boolean) -> Unit,
     onCancelConsent: () -> Unit,
@@ -491,12 +493,22 @@ fun TranslateSheet(
                         )
                     }
 
-                    // Primary actions
+                    // Primary actions driven by TranslationSessionReducer
+                    val actions = remember(tabState, selectedProvider, fromCode, toCode, defaultProvider, currentAvail) {
+                        TranslationSessionReducer.resolveSheetActions(
+                            session = tabState,
+                            selectedProvider = selectedProvider,
+                            selectedFromLang = fromCode,
+                            selectedToLang = toCode,
+                            defaultProvider = defaultProvider,
+                            availability = currentAvail,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (tabState.isTranslated) {
+                        if (actions.showOriginalButton) {
                             Button(
                                 onClick = {
                                     liveAnnouncement = context.getString(R.string.translate_showing_original)
@@ -512,27 +524,32 @@ fun TranslateSheet(
                                 Text(stringResource(R.string.translate_show_original))
                             }
                         }
-                        val canTranslate = currentAvail.available && !tabState.isTranslating &&
-                            (selectedProvider != TranslationProvider.ON_DEVICE || fromCode.isNotBlank())
-                        Button(
-                            onClick = {
-                                val effectiveFrom = if (fromCode.isBlank()) "auto" else fromCode
-                                onTranslate(selectedProvider, effectiveFrom, toCode)
-                            },
-                            enabled = canTranslate,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.primary,
-                                contentColor = scheme.onPrimary,
-                            ),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = when {
-                                    !tabState.error.isNullOrBlank() -> stringResource(R.string.translate_retry)
-                                    tabState.isTranslated -> stringResource(R.string.translate_change_language)
-                                    else -> stringResource(R.string.translate_action)
+                        if (actions.showCancelButton) {
+                            Button(
+                                onClick = onCancelTranslation,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.errorContainer,
+                                    contentColor = scheme.onErrorContainer,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.translate_cancel))
+                            }
+                        } else if (actions.showTranslateButton) {
+                            Button(
+                                onClick = {
+                                    val effectiveFrom = if (fromCode.isBlank()) "auto" else fromCode
+                                    onTranslate(selectedProvider, effectiveFrom, toCode)
                                 },
-                            )
+                                enabled = actions.translateEnabled,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.primary,
+                                    contentColor = scheme.onPrimary,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(text = actions.translateLabel)
+                            }
                         }
                     }
 

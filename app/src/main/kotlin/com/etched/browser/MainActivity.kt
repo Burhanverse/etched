@@ -1065,8 +1065,9 @@ class MainActivity : ComponentActivity() {
             val translationLangSettings by translationController.languageSettings.collectAsState()
             val translationNeverSites by translationController.neverTranslateSites.collectAsState()
             val activeTranslationTabState = selectedId?.let { translationTabStates[it] }
-                ?: com.etched.browser.browser.TabTranslationUiState(
+                ?: com.etched.browser.browser.TranslationSession(
                     isPrivate = currentState.isPrivate,
+                    originalUrl = currentState.url,
                     pageUrl = currentState.url,
                 )
 
@@ -1155,11 +1156,14 @@ class MainActivity : ComponentActivity() {
                         translationController.providerAvailability(
                             provider = p,
                             isPrivate = currentState.isPrivate,
-                            pageUrl = activeTranslationTabState.originalUrl ?: currentState.url,
+                            pageUrl = activeTranslationTabState.originalUrl.ifBlank { currentState.url },
                         )
                     },
                     onTranslate = { provider, from, to ->
                         selectedId?.let { id -> translationController.translate(id, provider, from, to) }
+                    },
+                    onCancelTranslation = {
+                        selectedId?.let { id -> translationController.cancelTranslation(id) }
                     },
                     onShowOriginal = {
                         selectedId?.let { id -> translationController.restoreOriginal(id) }

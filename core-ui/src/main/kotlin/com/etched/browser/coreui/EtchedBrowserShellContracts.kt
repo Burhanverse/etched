@@ -255,7 +255,7 @@ data class ShellMediaAndPromptsCallbacks(
 
 @Immutable
 data class ShellTranslationState(
-    val tabState: com.etched.browser.browser.TabTranslationUiState = com.etched.browser.browser.TabTranslationUiState(),
+    val tabState: com.etched.browser.browser.TranslationSession = com.etched.browser.browser.TranslationSession(),
     val isOnDeviceSupported: Boolean = false,
     val defaultProvider: com.etched.browser.engineapi.TranslationProvider = com.etched.browser.engineapi.TranslationProvider.ON_DEVICE,
     val defaultTargetLang: String = "en",
@@ -270,6 +270,7 @@ data class ShellTranslationCallbacks(
     val providerAvailability: (com.etched.browser.engineapi.TranslationProvider) -> com.etched.browser.browser.ProviderAvailability =
         { com.etched.browser.browser.ProviderAvailability(false) },
     val onTranslate: (provider: com.etched.browser.engineapi.TranslationProvider, fromLang: String, toLang: String) -> Unit = { _, _, _ -> },
+    val onCancelTranslation: () -> Unit = {},
     val onShowOriginal: () -> Unit = {},
     val onDismissOffer: () -> Unit = {},
     val onConfirmConsent: (allowAlways: Boolean) -> Unit = {},

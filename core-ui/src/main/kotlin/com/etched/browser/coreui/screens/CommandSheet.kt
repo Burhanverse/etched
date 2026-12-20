@@ -116,9 +116,8 @@ internal val COMMAND_SHEET_TILES = listOf(
     MenuTileSpec("history", "History", "Open history", SolarIcons.HISTORY),
     MenuTileSpec("downloads", "Downloads", "Open downloads", SolarIcons.DOWNLOAD),
     MenuTileSpec("desktop", "Desktop", "Toggle desktop site", SolarIcons.DESKTOP),
-    MenuTileSpec("this_site", "This site", "Open site security and shield panel", SolarIcons.SHIELD),
-    MenuTileSpec("settings", "Settings", "Open Etched settings", SolarIcons.SETTINGS),
     MenuTileSpec("translate", "Translate", "Translate page", SolarIcons.GLOBE),
+    MenuTileSpec("settings", "Settings", "Open Etched settings", SolarIcons.SETTINGS),
 )
 
 private enum class SheetSubDrawer {
@@ -1117,13 +1116,23 @@ fun CommandSheet(
                             modifier = Modifier.weight(1f),
                             onToggle = { onToggleDesktop(!state.desktopMode) },
                         )
-                        SheetTile(
-                            icon = SolarIcons.SHIELD,
-                            label = "This site",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
+                        SheetToggleTile(
+                            icon = SolarIcons.GLOBE,
+                            label = "Translate",
+                            checked = isTranslated,
+                            enabled = translateEnabled,
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (!translateSubtitle.isNullOrBlank()) {
+                                        Modifier.semantics { contentDescription = "Translate, $translateSubtitle" }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            onToggle = {
                                 onDismiss()
-                                onOpenSitePanel()
+                                onOpenTranslate()
                             },
                         )
                         SheetTile(
@@ -1134,66 +1143,6 @@ fun CommandSheet(
                                 onDismiss()
                                 onOpenSettings()
                             },
-                        )
-                    }
-                    // Translate action row (full-width below 4x2 grid so existing tiles keep their geometry)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                when {
-                                    isTranslated -> scheme.primaryContainer
-                                    else -> scheme.surfaceVariant.copy(alpha = 0.55f)
-                                },
-                            )
-                            .etchedClickable(
-                                RoundedCornerShape(20.dp),
-                                enabled = translateEnabled,
-                                onClickLabel = "Translate page",
-                            ) {
-                                onDismiss()
-                                onOpenTranslate()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.GLOBE,
-                            contentDescription = null,
-                            tint = when {
-                                !translateEnabled -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                isTranslated -> scheme.onPrimaryContainer
-                                else -> scheme.primary
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isTranslated) "Translated" else "Translate",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = when {
-                                    !translateEnabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                    isTranslated -> scheme.onPrimaryContainer
-                                    else -> scheme.onSurface
-                                },
-                            )
-                            if (!translateSubtitle.isNullOrBlank()) {
-                                Text(
-                                    text = translateSubtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isTranslated) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        SolarIcon(
-                            icon = SolarIcons.CHEVRON_RIGHT,
-                            contentDescription = null,
-                            tint = if (isTranslated) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }

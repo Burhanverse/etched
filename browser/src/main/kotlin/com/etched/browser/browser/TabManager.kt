@@ -491,6 +491,7 @@ class TabManager(
     override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
         themeResolver?.onLoadFinished(tabId, url, success, isPrivate)
+        translationController?.onTabLoadFinished(tabId, url, success)
         if (tabId == _selectedTabId.value) {
             onNavigationSettledTrigger(tabId, url)
         }

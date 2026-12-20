@@ -2501,6 +2501,7 @@ private fun ShellOverlayScreensLayer(
             languageSettings = translationState.languageSettings,
             providerAvailability = translationCallbacks.providerAvailability,
             onTranslate = translationCallbacks.onTranslate,
+            onCancelTranslation = translationCallbacks.onCancelTranslation,
             onShowOriginal = translationCallbacks.onShowOriginal,
             onConfirmConsent = translationCallbacks.onConfirmConsent,
             onCancelConsent = translationCallbacks.onCancelConsent,

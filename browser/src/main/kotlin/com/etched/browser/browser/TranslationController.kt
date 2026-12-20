@@ -17,6 +17,7 @@ import com.etched.browser.engineapi.TranslationLanguages
 import com.etched.browser.engineapi.TranslationModel
 import com.etched.browser.engineapi.TranslationProvider
 import com.etched.browser.engineapi.UrlParser
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +28,14 @@ import kotlinx.coroutines.launch
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+enum class TranslationStatus {
+    IDLE,
+    DOWNLOADING,
+    TRANSLATING,
+    TRANSLATED,
+    ERROR,
+}
 
 data class ProviderAvailability(
     val available: Boolean,
@@ -46,26 +55,49 @@ data class PendingModelDownload(
     val fromLang: String,
     val toLang: String,
     val sizeBytes: Long,
+    val requestId: Long,
 )
 
-data class TabTranslationUiState(
+data class PendingOnDeviceTransition(
+    val fromLang: String,
+    val toLang: String,
+    val requestId: Long,
+    val pageLoaded: Boolean = false,
+)
+
+data class TranslateSheetActionState(
+    val showTranslateButton: Boolean,
+    val translateEnabled: Boolean,
+    val translateLabel: String,
+    val showCancelButton: Boolean,
+    val showOriginalButton: Boolean,
+)
+
+data class TranslationSession(
+    val originalUrl: String = "",
+    val pageUrl: String = "",
     val activeProvider: TranslationProvider? = null,
-    val isTranslated: Boolean = false,
-    val isTranslating: Boolean = false,
+    val status: TranslationStatus = TranslationStatus.IDLE,
     val fromLang: String? = null,
     val toLang: String? = null,
     val detectedLang: String? = null,
     val isDocLangSupported: Boolean = false,
-    val originalUrl: String? = null,
     val proxyOriginHost: String? = null,
     val offerVisible: Boolean = false,
     val error: String? = null,
     val isNeverTranslateSite: Boolean = false,
     val pendingConsent: PendingWebConsent? = null,
     val pendingModelDownload: PendingModelDownload? = null,
+    val pendingOnDeviceAfterRestore: PendingOnDeviceTransition? = null,
     val isPrivate: Boolean = false,
-    val pageUrl: String = "",
-)
+    val activeRequestId: Long = 0L,
+) {
+    val isTranslated: Boolean
+        get() = status == TranslationStatus.TRANSLATED
+
+    val isTranslating: Boolean
+        get() = status == TranslationStatus.TRANSLATING || status == TranslationStatus.DOWNLOADING
+}
 
 object TranslationLogic {
     fun resolveProviderAvailability(
@@ -155,6 +187,165 @@ object TranslationLogic {
     }
 }
 
+object TranslationSessionReducer {
+    fun resolveSheetActions(
+        session: TranslationSession,
+        selectedProvider: TranslationProvider,
+        selectedFromLang: String,
+        selectedToLang: String,
+        defaultProvider: TranslationProvider,
+        availability: ProviderAvailability,
+    ): TranslateSheetActionState {
+        val inFlight = session.isTranslating
+        val showCancel = inFlight
+        val showOriginal = session.status == TranslationStatus.TRANSLATED
+        val providerChanged = session.activeProvider != null && selectedProvider != session.activeProvider
+        val fromNorm = TranslationLanguages.normalizeTag(selectedFromLang)
+        val activeFromNorm = TranslationLanguages.normalizeTag(session.fromLang)
+        val toNorm = TranslationLanguages.normalizeTag(selectedToLang)
+        val activeToNorm = TranslationLanguages.normalizeTag(session.toLang)
+        val languageChanged = session.status == TranslationStatus.TRANSLATED && (
+            (toNorm.isNotEmpty() && activeToNorm.isNotEmpty() && toNorm != activeToNorm) ||
+                (fromNorm.isNotEmpty() && activeFromNorm.isNotEmpty() && fromNorm != "auto" && activeFromNorm != "auto" && fromNorm != activeFromNorm)
+            )
+        val showTranslate = !inFlight && (
+            session.status != TranslationStatus.TRANSLATED ||
+                providerChanged ||
+                languageChanged
+            )
+        val hasSourceForOnDevice = selectedFromLang.isNotBlank() && !selectedFromLang.equals("auto", ignoreCase = true) ||
+            !session.detectedLang.isNullOrBlank() ||
+            session.activeProvider == TranslationProvider.YANDEX
+        val translateEnabled = showTranslate &&
+            availability.available &&
+            (selectedProvider != TranslationProvider.ON_DEVICE || hasSourceForOnDevice)
+        val label = when {
+            session.status == TranslationStatus.ERROR -> "Retry"
+            selectedProvider == TranslationProvider.YANDEX && selectedProvider != defaultProvider ->
+                "Translate with Yandex"
+            selectedProvider == TranslationProvider.ON_DEVICE && selectedProvider != defaultProvider ->
+                "Translate on device"
+            else -> "Translate"
+        }
+        return TranslateSheetActionState(
+            showTranslateButton = showTranslate,
+            translateEnabled = translateEnabled,
+            translateLabel = label,
+            showCancelButton = showCancel,
+            showOriginalButton = showOriginal,
+        )
+    }
+
+    fun onNavigated(
+        session: TranslationSession,
+        url: String,
+        isPrivate: Boolean,
+    ): TranslationSession {
+        val isProxy = TranslationUrlPolicy.isWebProxyUrl(url)
+        val pendingRestore = session.pendingOnDeviceAfterRestore
+        if (pendingRestore != null && !isProxy) {
+            return session.copy(
+                originalUrl = url,
+                pageUrl = url,
+                isPrivate = isPrivate,
+                status = TranslationStatus.TRANSLATING,
+                activeProvider = TranslationProvider.ON_DEVICE,
+                proxyOriginHost = null,
+                offerVisible = false,
+            )
+        }
+        if (session.activeProvider == TranslationProvider.YANDEX &&
+            session.status == TranslationStatus.TRANSLATED &&
+            isProxy &&
+            session.originalUrl.isNotBlank()
+        ) {
+            val proxyHost = runCatching { URI(url).host }.getOrNull()
+            return session.copy(
+                pageUrl = url,
+                proxyOriginHost = proxyHost,
+                isPrivate = isPrivate,
+                offerVisible = false,
+            )
+        }
+        return TranslationSession(
+            originalUrl = url,
+            pageUrl = url,
+            isPrivate = isPrivate,
+            activeRequestId = session.activeRequestId + 1L,
+        )
+    }
+
+    fun onPageLoadFinished(
+        session: TranslationSession,
+        success: Boolean,
+    ): TranslationSession {
+        val pending = session.pendingOnDeviceAfterRestore ?: return session
+        if (!success) {
+            return session.copy(
+                status = TranslationStatus.ERROR,
+                error = "Could not reload original page.",
+                pendingOnDeviceAfterRestore = null,
+                activeRequestId = session.activeRequestId + 1L,
+            )
+        }
+        return session.copy(
+            pendingOnDeviceAfterRestore = pending.copy(pageLoaded = true),
+        )
+    }
+
+    fun onEngineStateChanged(
+        session: TranslationSession,
+        engineState: PageTranslationState,
+    ): TranslationSession {
+        if (session.activeProvider == TranslationProvider.YANDEX &&
+            session.status == TranslationStatus.TRANSLATED &&
+            session.pendingOnDeviceAfterRestore == null
+        ) {
+            return session
+        }
+        val nextStatus = when {
+            session.pendingOnDeviceAfterRestore != null -> TranslationStatus.TRANSLATING
+            engineState.isTranslating -> TranslationStatus.TRANSLATING
+            engineState.hasVisibleChange -> TranslationStatus.TRANSLATED
+            engineState.error != null || !engineState.errorMessage.isNullOrBlank() -> TranslationStatus.ERROR
+            else -> TranslationStatus.IDLE
+        }
+        val nextProvider = when {
+            session.pendingOnDeviceAfterRestore != null -> TranslationProvider.ON_DEVICE
+            nextStatus == TranslationStatus.TRANSLATED || nextStatus == TranslationStatus.TRANSLATING ->
+                TranslationProvider.ON_DEVICE
+            nextStatus == TranslationStatus.IDLE -> null
+            else -> session.activeProvider
+        }
+        return session.copy(
+            activeProvider = nextProvider,
+            status = nextStatus,
+            fromLang = engineState.requestedFromLang ?: if (nextStatus == TranslationStatus.IDLE) null else session.fromLang,
+            toLang = engineState.requestedToLang ?: if (nextStatus == TranslationStatus.IDLE) null else session.toLang,
+            detectedLang = engineState.docLangTag ?: session.detectedLang,
+            isDocLangSupported = engineState.isDocLangSupported,
+            isNeverTranslateSite = engineState.isNeverTranslateSite,
+            error = engineState.errorMessage,
+            offerVisible = if (nextStatus == TranslationStatus.TRANSLATED || engineState.isNeverTranslateSite) false else session.offerVisible,
+        )
+    }
+
+    fun onCancelActiveRequest(session: TranslationSession): TranslationSession {
+        return session.copy(
+            status = if (session.activeProvider != null && session.toLang != null && session.pendingOnDeviceAfterRestore == null) {
+                TranslationStatus.TRANSLATED
+            } else {
+                TranslationStatus.IDLE
+            },
+            activeProvider = if (session.pendingOnDeviceAfterRestore != null) null else session.activeProvider,
+            pendingOnDeviceAfterRestore = null,
+            pendingModelDownload = null,
+            error = null,
+            activeRequestId = session.activeRequestId + 1L,
+        )
+    }
+}
+
 class TranslationController(
     private val engine: TranslationEngine,
     private val settingsStore: BrowserSettingsStore,
@@ -162,11 +353,12 @@ class TranslationController(
     private val navigateReplacingHistory: (tabId: String, url: String) -> Unit,
     private val isNetworkMetered: () -> Boolean,
     private val onToast: (String) -> Unit,
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    private val _tabStates = MutableStateFlow<Map<String, TabTranslationUiState>>(emptyMap())
-    val tabStates: StateFlow<Map<String, TabTranslationUiState>> = _tabStates.asStateFlow()
+    private val _tabStates = MutableStateFlow<Map<String, TranslationSession>>(emptyMap())
+    val tabStates: StateFlow<Map<String, TranslationSession>> = _tabStates.asStateFlow()
 
     private val _isOnDeviceSupported = MutableStateFlow(false)
     val isOnDeviceSupported: StateFlow<Boolean> = _isOnDeviceSupported.asStateFlow()
@@ -189,16 +381,12 @@ class TranslationController(
     private val dismissedUrlsPerTab = ConcurrentHashMap<String, MutableSet<String>>()
     private val offeredUrlsPerTab = ConcurrentHashMap<String, MutableSet<String>>()
 
-    @Volatile
-    private var runtimeRefreshed = false
-
     fun refreshRuntimeSupport() {
         scope.launch {
             engine.setOfferAutomatically(settingsStore.state.value.translationOfferEnabled)
             val supported = engine.isSupported()
             _isOnDeviceSupported.value = supported
             if (supported) {
-                runtimeRefreshed = true
                 _preferredLanguages.value = engine.preferredLanguages()
                 _onDeviceLanguages.value = engine.supportedLanguages()
                 _models.value = engine.listModels()
@@ -243,14 +431,17 @@ class TranslationController(
         TranslationProvider.YANDEX -> settingsStore.state.value.translationYandexConsent
     }
 
-    fun providerAvailability(provider: TranslationProvider, isPrivate: Boolean, pageUrl: String): ProviderAvailability =
-        TranslationLogic.resolveProviderAvailability(
-            provider = provider,
-            onDeviceSupported = _isOnDeviceSupported.value,
-            isPrivate = isPrivate,
-            pageUrl = pageUrl,
-            hasConsent = hasConsent(provider),
-        )
+    fun providerAvailability(
+        provider: TranslationProvider,
+        isPrivate: Boolean,
+        pageUrl: String,
+    ): ProviderAvailability = TranslationLogic.resolveProviderAvailability(
+        provider = provider,
+        onDeviceSupported = _isOnDeviceSupported.value,
+        isPrivate = isPrivate,
+        pageUrl = pageUrl,
+        hasConsent = hasConsent(provider),
+    )
 
     fun setOfferEnabled(enabled: Boolean) {
         settingsStore.update { it.copy(translationOfferEnabled = enabled) }
@@ -265,26 +456,18 @@ class TranslationController(
     }
 
     fun onTabNavigated(tabId: String, url: String, isPrivate: Boolean) {
-        val current = _tabStates.value[tabId]
-        val isProxy = TranslationUrlPolicy.isWebProxyUrl(url)
-        val trackedOriginal = current?.originalUrl
-        if (current != null && current.activeProvider == TranslationProvider.YANDEX && isProxy && trackedOriginal != null) {
-            val proxyHost = runCatching { URI(url).host }.getOrNull()
-            updateTabState(tabId) {
-                it.copy(
-                    pageUrl = url,
-                    proxyOriginHost = proxyHost,
-                    isPrivate = isPrivate,
-                    offerVisible = false,
-                )
-            }
-            return
+        updateTabState(tabId) { current ->
+            TranslationSessionReducer.onNavigated(current, url, isPrivate)
         }
-        updateTabState(tabId) {
-            TabTranslationUiState(
-                isPrivate = isPrivate,
-                pageUrl = url,
-            )
+    }
+
+    fun onTabLoadFinished(tabId: String, @Suppress("UNUSED_PARAMETER") url: String, success: Boolean) {
+        val current = _tabStates.value[tabId] ?: return
+        val next = TranslationSessionReducer.onPageLoadFinished(current, success)
+        updateTabState(tabId) { next }
+        val pending = next.pendingOnDeviceAfterRestore ?: return
+        if (success && pending.pageLoaded) {
+            maybeRunPendingOnDevice(tabId)
         }
     }
 
@@ -294,7 +477,8 @@ class TranslationController(
         val provider = defaultProvider()
         val dismissed = dismissedUrlsPerTab[tabId].orEmpty()
         val offered = offeredUrlsPerTab.getOrPut(tabId) { mutableSetOf() }
-        if (tab.pageUrl in offered) return
+        val checkUrl = tab.originalUrl.ifBlank { tab.pageUrl }
+        if (checkUrl in offered) return
         val docLang = tab.detectedLang
         val langSetting = docLang?.let { _languageSettings.value[it] } ?: TranslationLanguageSetting.OFFER
         val show = TranslationLogic.shouldShowOffer(
@@ -303,7 +487,7 @@ class TranslationController(
             onDeviceSupported = _isOnDeviceSupported.value,
             hasDefaultProviderConsent = hasConsent(provider),
             isPrivate = tab.isPrivate,
-            pageUrl = tab.pageUrl,
+            pageUrl = checkUrl,
             docLang = docLang,
             targetLang = defaultTargetLanguage(),
             isDocLangSupported = tab.isDocLangSupported,
@@ -314,30 +498,18 @@ class TranslationController(
             chromeOverlayOpen = false,
         )
         if (show) {
-            offered.add(tab.pageUrl)
+            offered.add(checkUrl)
             updateTabState(tabId) { it.copy(offerVisible = true) }
         }
     }
 
     fun onTabEngineStateChanged(tabId: String, engineState: PageTranslationState) {
-        val existing = _tabStates.value[tabId] ?: TabTranslationUiState()
-        // Keep web translation state intact if a web proxy page is active.
-        if (existing.activeProvider == TranslationProvider.YANDEX && existing.isTranslated) {
-            return
+        updateTabState(tabId) { current ->
+            TranslationSessionReducer.onEngineStateChanged(current, engineState)
         }
-        updateTabState(tabId) { prev ->
-            prev.copy(
-                activeProvider = if (engineState.hasVisibleChange || engineState.isTranslating) TranslationProvider.ON_DEVICE else prev.activeProvider,
-                isTranslated = engineState.isTranslated,
-                isTranslating = engineState.isTranslating,
-                fromLang = engineState.requestedFromLang ?: prev.fromLang,
-                toLang = engineState.requestedToLang ?: prev.toLang,
-                detectedLang = engineState.docLangTag ?: prev.detectedLang,
-                isDocLangSupported = engineState.isDocLangSupported,
-                isNeverTranslateSite = engineState.isNeverTranslateSite,
-                error = engineState.errorMessage,
-                offerVisible = if (engineState.isTranslated || engineState.isNeverTranslateSite) false else prev.offerVisible,
-            )
+        val current = _tabStates.value[tabId] ?: return
+        if (current.pendingOnDeviceAfterRestore?.pageLoaded == true && !current.detectedLang.isNullOrBlank()) {
+            maybeRunPendingOnDevice(tabId)
         }
     }
 
@@ -348,7 +520,8 @@ class TranslationController(
     }
 
     fun dismissOffer(tabId: String) {
-        val url = _tabStates.value[tabId]?.pageUrl.orEmpty()
+        val tab = _tabStates.value[tabId]
+        val url = tab?.originalUrl?.ifBlank { tab.pageUrl }.orEmpty()
         if (url.isNotBlank()) {
             dismissedUrlsPerTab.getOrPut(tabId) { mutableSetOf() }.add(url)
         }
@@ -364,35 +537,43 @@ class TranslationController(
         bypassWifiWarning: Boolean = false,
     ) {
         val tab = _tabStates.value[tabId] ?: return
-        val availability = providerAvailability(provider, tab.isPrivate, tab.pageUrl)
+        if (tab.isTranslating) return
+        val sourceUrl = tab.originalUrl.ifBlank { tab.pageUrl }
+        val availability = providerAvailability(provider, tab.isPrivate, sourceUrl)
         if (!availability.available) {
-            updateTabState(tabId) { it.copy(error = availability.disabledReason ?: "Translation unavailable") }
+            updateTabState(tabId) {
+                it.copy(status = TranslationStatus.ERROR, error = availability.disabledReason ?: "Translation unavailable")
+            }
             return
         }
 
         if (provider == TranslationProvider.ON_DEVICE) {
+            // Switching from Yandex -> On-device: restore original page first, wait for load finish, then translate.
+            if (tab.activeProvider == TranslationProvider.YANDEX && tab.isTranslated && tab.originalUrl.isNotBlank()) {
+                val requestId = tab.activeRequestId + 1L
+                updateTabState(tabId) {
+                    it.copy(
+                        activeProvider = TranslationProvider.ON_DEVICE,
+                        status = TranslationStatus.TRANSLATING,
+                        error = null,
+                        offerVisible = false,
+                        activeRequestId = requestId,
+                        pendingOnDeviceAfterRestore = PendingOnDeviceTransition(
+                            fromLang = fromLang,
+                            toLang = toLang,
+                            requestId = requestId,
+                            pageLoaded = false,
+                        ),
+                    )
+                }
+                navigateReplacingHistory(tabId, tab.originalUrl)
+                return
+            }
+
             val source = fromLang.takeIf { it.isNotBlank() && !it.equals("auto", ignoreCase = true) }
                 ?: tab.detectedLang
                 ?: return
-            scope.launch {
-                if (!bypassWifiWarning && settingsStore.state.value.translationWifiOnlyModels && isNetworkMetered()) {
-                    val size = engine.checkPairDownloadSize(source, toLang) ?: 0L
-                    if (size > 0L) {
-                        updateTabState(tabId) {
-                            it.copy(
-                                pendingModelDownload = PendingModelDownload(
-                                    tabId = tabId,
-                                    fromLang = source,
-                                    toLang = toLang,
-                                    sizeBytes = size,
-                                ),
-                            )
-                        }
-                        return@launch
-                    }
-                }
-                executeOnDeviceTranslate(tabId, source, toLang)
-            }
+            startOnDeviceWithWifiCheck(tabId, source, toLang, bypassWifiWarning)
             return
         }
 
@@ -410,14 +591,83 @@ class TranslationController(
             }
             return
         }
+        if (tab.activeProvider == TranslationProvider.ON_DEVICE && tab.isTranslated) {
+            val reqId = tab.activeRequestId + 1L
+            updateTabState(tabId) { it.copy(activeRequestId = reqId) }
+            sessionPageTranslation(tabId)?.restoreOriginal {
+                if (_tabStates.value[tabId]?.activeRequestId == reqId) {
+                    executeWebTranslate(tabId, provider, fromLang, toLang)
+                }
+            }
+            return
+        }
         executeWebTranslate(tabId, provider, fromLang, toLang)
     }
 
+    fun cancelTranslation(tabId: String) {
+        updateTabState(tabId) { TranslationSessionReducer.onCancelActiveRequest(it) }
+    }
+
+    private fun maybeRunPendingOnDevice(tabId: String) {
+        val tab = _tabStates.value[tabId] ?: return
+        val pending = tab.pendingOnDeviceAfterRestore ?: return
+        if (!pending.pageLoaded || pending.requestId != tab.activeRequestId) return
+        val source = pending.fromLang.takeIf { it.isNotBlank() && !it.equals("auto", ignoreCase = true) }
+            ?: tab.detectedLang
+            ?: return
+        updateTabState(tabId) { it.copy(pendingOnDeviceAfterRestore = null) }
+        startOnDeviceWithWifiCheck(tabId, source, pending.toLang, bypassWifiWarning = false)
+    }
+
+    private fun startOnDeviceWithWifiCheck(
+        tabId: String,
+        source: String,
+        toLang: String,
+        bypassWifiWarning: Boolean,
+    ) {
+        val requestId = (_tabStates.value[tabId]?.activeRequestId ?: 0L) + 1L
+        updateTabState(tabId) { it.copy(activeRequestId = requestId) }
+        scope.launch {
+            if (_tabStates.value[tabId]?.activeRequestId != requestId) return@launch
+            if (!bypassWifiWarning && settingsStore.state.value.translationWifiOnlyModels && isNetworkMetered()) {
+                val size = engine.checkPairDownloadSize(source, toLang) ?: 0L
+                if (_tabStates.value[tabId]?.activeRequestId != requestId) return@launch
+                if (size > 0L) {
+                    updateTabState(tabId) {
+                        it.copy(
+                            status = TranslationStatus.DOWNLOADING,
+                            pendingModelDownload = PendingModelDownload(
+                                tabId = tabId,
+                                fromLang = source,
+                                toLang = toLang,
+                                sizeBytes = size,
+                                requestId = requestId,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+            }
+            executeOnDeviceTranslate(tabId, source, toLang, requestId)
+        }
+    }
+
     fun confirmConsent(tabId: String, allowAlways: Boolean) {
-        val pending = _tabStates.value[tabId]?.pendingConsent ?: return
+        val tab = _tabStates.value[tabId] ?: return
+        val pending = tab.pendingConsent ?: return
         updateTabState(tabId) { it.copy(pendingConsent = null) }
         if (allowAlways) {
             setProviderConsent(pending.provider, true)
+        }
+        if (tab.activeProvider == TranslationProvider.ON_DEVICE && tab.isTranslated) {
+            val reqId = tab.activeRequestId + 1L
+            updateTabState(tabId) { it.copy(activeRequestId = reqId) }
+            sessionPageTranslation(tabId)?.restoreOriginal {
+                if (_tabStates.value[tabId]?.activeRequestId == reqId) {
+                    executeWebTranslate(pending.tabId, pending.provider, pending.fromLang, pending.toLang)
+                }
+            }
+            return
         }
         executeWebTranslate(pending.tabId, pending.provider, pending.fromLang, pending.toLang)
     }
@@ -429,21 +679,46 @@ class TranslationController(
     fun confirmMeteredDownload(tabId: String) {
         val pending = _tabStates.value[tabId]?.pendingModelDownload ?: return
         updateTabState(tabId) { it.copy(pendingModelDownload = null) }
-        executeOnDeviceTranslate(pending.tabId, pending.fromLang, pending.toLang)
+        executeOnDeviceTranslate(pending.tabId, pending.fromLang, pending.toLang, pending.requestId)
     }
 
     fun cancelMeteredDownload(tabId: String) {
-        updateTabState(tabId) { it.copy(pendingModelDownload = null) }
+        updateTabState(tabId) {
+            TranslationSessionReducer.onCancelActiveRequest(it.copy(pendingModelDownload = null))
+        }
     }
 
-    private fun executeOnDeviceTranslate(tabId: String, fromLang: String, toLang: String) {
+    private fun executeOnDeviceTranslate(
+        tabId: String,
+        fromLang: String,
+        toLang: String,
+        requestId: Long,
+    ) {
         val controller = sessionPageTranslation(tabId) ?: run {
             onToast("Translation failed")
+            updateTabState(tabId) { it.copy(status = TranslationStatus.ERROR, error = "Translation unavailable") }
             return
         }
-        updateTabState(tabId) { it.copy(isTranslating = true, error = null, offerVisible = false) }
+        updateTabState(tabId) {
+            it.copy(
+                activeProvider = TranslationProvider.ON_DEVICE,
+                status = TranslationStatus.TRANSLATING,
+                fromLang = fromLang,
+                toLang = toLang,
+                error = null,
+                offerVisible = false,
+                activeRequestId = requestId,
+            )
+        }
         controller.translate(fromLang, toLang, downloadModel = true) { result ->
+            if (_tabStates.value[tabId]?.activeRequestId != requestId) return@translate
             if (result.isFailure) {
+                updateTabState(tabId) {
+                    it.copy(
+                        status = TranslationStatus.ERROR,
+                        error = result.exceptionOrNull()?.message ?: "Translation failed",
+                    )
+                }
                 onToast("Translation failed")
             } else {
                 refreshModels()
@@ -458,28 +733,34 @@ class TranslationController(
         toLang: String,
     ) {
         val tab = _tabStates.value[tabId] ?: return
-        val sourceUrl = tab.originalUrl ?: tab.pageUrl
+        val sourceUrl = tab.originalUrl.ifBlank { tab.pageUrl }
         val proxyUrl = WebTranslationUrlBuilder.buildUrl(
             provider = provider,
             pageUrl = sourceUrl,
             sourceLang = fromLang,
             targetLang = toLang,
         ) ?: run {
-            updateTabState(tabId) { it.copy(error = "Cannot translate this address with ${provider.displayName}") }
+            updateTabState(tabId) {
+                it.copy(
+                    status = TranslationStatus.ERROR,
+                    error = "Cannot translate this address with ${provider.displayName}",
+                )
+            }
             return
         }
         val proxyHost = runCatching { URI(proxyUrl).host }.getOrNull()
         updateTabState(tabId) {
             it.copy(
                 activeProvider = provider,
-                isTranslated = true,
-                isTranslating = false,
+                status = TranslationStatus.TRANSLATED,
                 fromLang = fromLang,
                 toLang = toLang,
                 originalUrl = sourceUrl,
                 proxyOriginHost = proxyHost,
                 offerVisible = false,
                 error = null,
+                pendingOnDeviceAfterRestore = null,
+                activeRequestId = it.activeRequestId + 1L,
             )
         }
         navigateReplacingHistory(tabId, proxyUrl)
@@ -489,16 +770,18 @@ class TranslationController(
         val tab = _tabStates.value[tabId] ?: return
         val provider = tab.activeProvider
         if (provider == TranslationProvider.YANDEX) {
-            val orig = tab.originalUrl ?: return
+            val orig = tab.originalUrl.takeIf { it.isNotBlank() } ?: return
             updateTabState(tabId) {
                 it.copy(
                     activeProvider = null,
-                    isTranslated = false,
+                    status = TranslationStatus.IDLE,
                     fromLang = null,
                     toLang = null,
-                    originalUrl = null,
+                    pageUrl = orig,
                     proxyOriginHost = null,
                     error = null,
+                    pendingOnDeviceAfterRestore = null,
+                    activeRequestId = it.activeRequestId + 1L,
                 )
             }
             navigateReplacingHistory(tabId, orig)
@@ -519,7 +802,9 @@ class TranslationController(
         sessionPageTranslation(tabId)?.setNeverTranslateSite(never) {
             if (!tab.isPrivate) refreshSettingsLists()
         }
-        updateTabState(tabId) { it.copy(isNeverTranslateSite = never, offerVisible = if (never) false else it.offerVisible) }
+        updateTabState(tabId) {
+            it.copy(isNeverTranslateSite = never, offerVisible = if (never) false else it.offerVisible)
+        }
     }
 
     fun setLanguageSetting(code: String, setting: TranslationLanguageSetting) {
@@ -557,9 +842,9 @@ class TranslationController(
         }
     }
 
-    private inline fun updateTabState(tabId: String, transform: (TabTranslationUiState) -> TabTranslationUiState) {
+    private inline fun updateTabState(tabId: String, transform: (TranslationSession) -> TranslationSession) {
         val map = _tabStates.value
-        val updated = transform(map[tabId] ?: TabTranslationUiState())
+        val updated = transform(map[tabId] ?: TranslationSession())
         _tabStates.value = map + (tabId to updated)
     }
 }

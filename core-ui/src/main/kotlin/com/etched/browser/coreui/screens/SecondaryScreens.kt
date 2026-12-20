@@ -912,7 +912,7 @@ fun SitePanelSheet(
     /** Null = follow the global "Edge-to-edge websites" setting. */
     edgeToEdgeOverride: Boolean? = null,
     onSetEdgeToEdgeOverride: (Boolean?) -> Unit = {},
-    translationState: com.etched.browser.browser.TabTranslationUiState? = null,
+    translationState: com.etched.browser.browser.TranslationSession? = null,
     onShowOriginalTranslation: () -> Unit = {},
     onClearSiteData: () -> Unit,
     onBack: () -> Unit,
