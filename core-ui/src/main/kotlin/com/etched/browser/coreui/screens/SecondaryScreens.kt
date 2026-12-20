@@ -1022,6 +1022,9 @@ fun SitePanelSheet(
                 Text(
                     text = when {
                         compactDisplay.isExtensionPage -> "Extension page"
+                        translationState?.isTranslated == true &&
+                            translationState.activeProvider == com.etched.browser.engineapi.TranslationProvider.YANDEX ->
+                            "Translated via Yandex proxy (HTTPS to proxy)"
                         state.isSecure -> "Connection is secure (HTTPS)"
                         else -> "Connection is not secure"
                     },

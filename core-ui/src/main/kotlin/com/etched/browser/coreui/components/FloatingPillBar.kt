@@ -571,6 +571,15 @@ fun FloatingPillBar(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
+                if (!isStartPage && !isSecure && !compactDisplay.isExtensionPage && !url.startsWith("about:", ignoreCase = true)) {
+                    SolarIcon(
+                        icon = SolarIcons.BROKEN_SHIELD,
+                        contentDescription = "Not secure",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (compactDisplay.isExtensionPage) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

@@ -185,4 +185,16 @@ class UrlParserTest {
         assertFalse(UrlParser.isSafeNavigationUrl("content://com.example/secret", fromUserGesture = true, isDirectNavigation = false))
         assertFalse(UrlParser.isSafeNavigationUrl("chrome://settings", fromUserGesture = true, isDirectNavigation = true))
     }
+
+    @Test
+    fun `displayHost strips userinfo, bidi, zero-width, and converts mixed-script idn to punycode`() {
+        assertEquals("evil.com", UrlParser.displayHost("https://google.com@evil.com/login"))
+        assertEquals("example.com", UrlParser.displayHost("https://exa\u200Bmple.com/\u202Egpj.exe"))
+        assertEquals("data: page", UrlParser.displayHost("data:text/html,https://google.com"))
+        assertEquals("file: local document", UrlParser.displayHost("file:///sdcard/Download/bank.html"))
+        // Mixed Latin + Cyrillic 'а' (U+0430) in label -> punycode xn--
+        val spoofed = "https://goog\u0430l.com/test"
+        val displayed = UrlParser.displayHost(spoofed)
+        assertTrue("Expected punycode xn-- for mixed script host, got: $displayed", displayed.startsWith("xn--"))
+    }
 }

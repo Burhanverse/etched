@@ -1303,7 +1303,12 @@ class GeckoEngine(
         }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, pageUrl: String) {
-                _peekState.value = _peekState.value.copy(url = pageUrl, isLoading = true, progress = 10)
+                _peekState.value = _peekState.value.copy(
+                    url = pageUrl,
+                    isLoading = true,
+                    progress = 10,
+                    isSecure = false,
+                )
             }
 
             override fun onPageStop(s: GeckoSession, success: Boolean) {
@@ -2568,7 +2573,14 @@ private class GeckoSessionWrapper(
                     onPageHostChanged(tabId, newHost)
                 }
                 listener.onStateChanged(tabId) {
-                    it.copy(url = url, isLoading = true, progress = 5, errorMessage = null, isFullscreen = false)
+                    it.copy(
+                        url = url,
+                        isLoading = true,
+                        progress = 5,
+                        errorMessage = null,
+                        isFullscreen = false,
+                        isSecure = false,
+                    )
                 }
                 listener.onPageNavigationStarted(tabId, url)
             }
