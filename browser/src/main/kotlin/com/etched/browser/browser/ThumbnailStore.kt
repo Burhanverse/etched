@@ -26,7 +26,10 @@ class ThumbnailStore(cacheDir: File) {
         File(cacheDir, "thumbs_v2"),
         File(cacheDir, "thumbs_v3"),
     )
-    private val cache = object : LruCache<String, Bitmap>(24) {}
+    private val cache = object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
     private val _bitmaps = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val bitmaps: StateFlow<Map<String, Bitmap>> = _bitmaps.asStateFlow()
     private val versions = ConcurrentHashMap<String, Long>()
@@ -39,7 +42,7 @@ class ThumbnailStore(cacheDir: File) {
     fun versionFor(tabId: String): Long = versions[tabId] ?: 0L
 
     private fun publishSnapshot() {
-        _bitmaps.value = cache.snapshot()
+        _bitmaps.value = cache.snapshot() ?: emptyMap()
     }
 
     fun preloadAsync(tabIds: Collection<String>) {
@@ -117,12 +120,21 @@ class ThumbnailStore(cacheDir: File) {
     }
 
     fun deleteAsync(tabId: String) {
-        versions[tabId] = versionSeq.incrementAndGet()
+        versions.remove(tabId)
         cache.remove(tabId)
         publishSnapshot()
         BgExecutors.io.execute {
             File(thumbsDir, "$tabId.webp").delete()
         }
+    }
+
+    fun trimMemory(aggressive: Boolean) {
+        if (aggressive) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(cache.maxSize() / 2)
+        }
+        publishSnapshot()
     }
 
     data class PortraitSpec(
@@ -132,6 +144,7 @@ class ThumbnailStore(cacheDir: File) {
     )
 
     companion object {
+        const val MAX_CACHE_KB = 24 * 1024
         const val MAX_THUMB_WIDTH = 1080
         const val MAX_THUMB_HEIGHT = 2400
         const val WEBP_QUALITY = 92

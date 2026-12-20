@@ -2392,6 +2392,7 @@ class MainActivity : ComponentActivity() {
         downloadManagerInstance = null
         engine.cancelAllPrompts()
         engine.destroy()
+        if (::tabManager.isInitialized) tabManager.destroy()
         mediaScope.cancel()
         mediaCommandGateway.clearOnTeardown()
         MediaPlaybackService.clearCommandSinks()
@@ -2529,6 +2530,10 @@ class MainActivity : ComponentActivity() {
         backdropLifecycle.onStopOrTrimMemory(releaseBitmaps = true)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (backdropSourceCreated) backdropSource.clear()
+        pillBackdropSnapshot = null
+        overlaySnapshot = null
+        if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = false)
+        if (::blurredThumbnailCache.isInitialized) blurredThumbnailCache.trimMemory(aggressive = false)
         pillGlassController.invalidate()
         overlayGlassController.invalidate()
         pillBackdropState = pillGlassController.state
@@ -2543,6 +2548,11 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             if (backdropSourceCreated) backdropSource.clear()
+            pillBackdropSnapshot = null
+            overlaySnapshot = null
+            if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = true)
+            if (::blurredThumbnailCache.isInitialized) blurredThumbnailCache.trimMemory(aggressive = true)
+            if (::faviconStore.isInitialized) faviconStore.trimMemory(aggressive = true)
             pillGlassController.invalidate()
             overlayGlassController.invalidate()
             pillBackdropState = pillGlassController.state
@@ -2557,6 +2567,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (::thumbnailStore.isInitialized) thumbnailStore.trimMemory(aggressive = false)
+            if (::faviconStore.isInitialized) faviconStore.trimMemory(aggressive = false)
             tabManager.finalizeAllPendingCloses()
         }
     }

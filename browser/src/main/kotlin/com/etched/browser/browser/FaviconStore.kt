@@ -223,6 +223,20 @@ class FaviconStore(
         get(originUrl, targetSizePx = targetSizePx, isPrivate = false, allowNetwork = true)
     }
 
+    fun trimMemory(aggressive: Boolean) {
+        synchronized(regularLru) {
+            if (aggressive) regularLru.evictAll() else regularLru.trimToSize(regularLru.maxSize() / 2)
+        }
+        synchronized(privateLru) {
+            if (aggressive) privateLru.evictAll() else privateLru.trimToSize(privateLru.maxSize() / 2)
+        }
+        val regSnap = synchronized(regularLru) { regularLru.snapshot() } ?: emptyMap()
+        _states.value = regSnap
+        _legacyIcons.value = regSnap.mapValues { (_, ready) -> ready.bitmap }
+        val privSnap = synchronized(privateLru) { privateLru.snapshot() } ?: emptyMap()
+        _privateStates.value = privSnap
+    }
+
     fun clearPrivate() {
         synchronized(privateLru) { privateLru.evictAll() }
         privateNegativeCache.clear()

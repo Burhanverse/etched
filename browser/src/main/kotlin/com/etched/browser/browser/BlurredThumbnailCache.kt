@@ -107,6 +107,15 @@ class BlurredThumbnailCache(
 
     fun size(): Int = cache.size()
 
+    fun trimMemory(aggressive: Boolean) {
+        if (aggressive) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(cache.maxSize() / 2)
+        }
+        publishSnapshot()
+    }
+
     private fun publishSnapshot() {
         val snap = cache.snapshot()
         val map = HashMap<String, Bitmap>(snap.size)
