@@ -1,5 +1,21 @@
 # Etched Changelog
 
+## 0.5.1 (2026-12-20)
+
+### Improved
+- Updated the browsing engine for the latest security fixes.
+- Simpler About page with an upfront update card.
+- Restored the default browser option in Settings.
+- Lower memory use across tabs, icons, and downloads.
+
+### Fixed
+- Stricter site permissions and clearer address bar security indicators.
+- Stronger privacy protection for private tabs and windows.
+- Safer handling of downloaded files and app installer prompts.
+- Safer bookmark imports, error pages, and extension downloads.
+- Updates now recheck saved installers before opening them.
+- Prevented duplicate sections on the About page.
+
 ## 0.5.0 (2026-12-20)
 
 ### New
@@ -61,23 +77,5 @@
 - Back button no longer closes the app unexpectedly.
 - Address bar blur no longer shows previous pages.
 - Fixed layout glitches in menus and sheets.
-
-## 0.3.0 (2026-12-15)
-
-### New
-- Install extensions directly from Firefox Add-ons.
-- Pull down on a page to reload.
-- Auto-hide the bottom bar while scrolling.
-
-### Improved
-- Redesigned cover-flow and grid tab switchers.
-- Sharper tab previews across the switcher.
-- Centered onboarding steps with clearer feature highlights.
-- Unified frosted glass dialogs, menus, and sheets.
-
-### Fixed
-- Swipe between tabs without unexpected wrapping.
-- Keep built-in extensions active in private tabs.
-- Prevent blur backgrounds from flashing stale pages.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

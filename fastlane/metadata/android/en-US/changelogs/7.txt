@@ -1,0 +1,7 @@
+- Updated the browsing engine for the latest security fixes.
+- Simpler About page with an upfront update card.
+- Restored the default browser option in Settings.
+- Lower memory use across tabs, icons, and downloads.
+- Stricter site permissions, privacy isolation, and security indicators.
+- Safer downloads, bookmark imports, error pages, and extension installs.
+- Fixed update verification and duplicate sections on the About page.
