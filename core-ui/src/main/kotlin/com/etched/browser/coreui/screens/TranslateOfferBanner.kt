@@ -48,8 +48,6 @@ fun TranslateOfferBanner(
     pageUrl: String,
     glassEnabled: Boolean,
     glassIntensity: Float,
-    snapshot: Bitmap? = null,
-    hazeState: HazeState? = null,
     onTranslateClick: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -62,6 +60,10 @@ fun TranslateOfferBanner(
     }
 
     val scheme = MaterialTheme.colorScheme
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "translate_offer_banner",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.BANNER,
+    )
     val langName = detectedLangCode?.takeIf { it.isNotBlank() }
         ?.let { TranslationLanguages.displayName(it) }
         ?: "this language"
@@ -73,9 +75,10 @@ fun TranslateOfferBanner(
         modifier = modifier,
     ) {
         GlassSurface(
-            hazeState = hazeState,
-            hasHazeSource = hazeState != null,
-            backdropSnapshot = if (hazeState == null) snapshot else null,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = RoundedCornerShape(24.dp),

@@ -37,6 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -55,11 +61,54 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
+import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
+import com.etched.browser.coreui.theme.BackdropLayerKind
+import com.etched.browser.coreui.theme.BackdropLayerSource
 import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.RegisterBackHandler
-import dev.chrisbanes.haze.HazeState
+import com.etched.browser.coreui.theme.rememberBackdropLayer
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
+internal data class ReleaseNoteSection(
+    val heading: String?,
+    val items: List<String>,
+)
+
+internal fun parseReleaseNotes(raw: String): List<ReleaseNoteSection> {
+    if (raw.isBlank()) return emptyList()
+    val sections = mutableListOf<ReleaseNoteSection>()
+    var currentHeading: String? = null
+    val currentItems = mutableListOf<String>()
+
+    fun flush() {
+        if (currentItems.isNotEmpty()) {
+            sections += ReleaseNoteSection(currentHeading, currentItems.toList())
+        }
+        currentItems.clear()
+    }
+
+    raw.lineSequence().forEach { line ->
+        val trimmed = line.trim()
+        when {
+            trimmed.startsWith("## ") -> {
+                flush()
+                currentHeading = trimmed.removePrefix("## ").trim().takeIf { it.isNotEmpty() }
+            }
+            trimmed.startsWith("- ") -> {
+                val body = trimmed.removePrefix("- ").trim()
+                if (body.isNotEmpty()) currentItems += "• $body"
+            }
+            trimmed.isNotEmpty() -> {
+                currentItems += trimmed
+            }
+        }
+    }
+    flush()
+    return sections
+}
 
 @Composable
 fun UpdateSheet(
@@ -68,9 +117,6 @@ fun UpdateSheet(
     showUnknownSourcesDialog: Boolean,
     glassEnabled: Boolean,
     glassIntensity: Float,
-    snapshot: Bitmap? = null,
-    backdropArgb: Int? = null,
-    startPageHaze: HazeState? = null,
     onStartDownload: (UpdateRelease) -> Unit,
     onCancelDownload: () -> Unit,
     onInstallReady: () -> Unit,
@@ -108,13 +154,25 @@ fun UpdateSheet(
     }
 
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val sheetHaze = rememberHazeState()
+    val layerEntry = rememberBackdropLayer(
+        id = "update_sheet",
+        kind = BackdropLayerKind.SHEET,
+        source = BackdropLayerSource.LiveHaze(sheetHaze),
+    )
+    val resolvedBackdrop = resolveOverlayBackdrop(
+        layerId = "update_sheet",
+        kind = BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val sheetFill = if (glassEnabled) {
-        val adaptedAlpha = if (backdropArgb != null) {
+        val adaptedAlpha = if (resolvedBackdrop.averageArgb != null) {
             EtchedContrast.safeGlassAlpha(
                 textArgb = scheme.onSurface.toArgb(),
                 glassBaseArgb = scheme.surfaceContainerHigh.toArgb(),
-                backdropArgb = backdropArgb,
+                backdropArgb = resolvedBackdrop.averageArgb,
                 baseAlpha = tokens.glassTint.alpha,
             )
         } else {
@@ -125,7 +183,7 @@ fun UpdateSheet(
         scheme.surfaceContainerHigh
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().hazeSource(sheetHaze)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -138,9 +196,10 @@ fun UpdateSheet(
         )
 
         GlassSurface(
-            hazeState = startPageHaze,
-            hasHazeSource = startPageHaze != null,
-            backdropSnapshot = if (startPageHaze == null) snapshot else null,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,
@@ -225,37 +284,87 @@ fun UpdateSheet(
                         )
                     }
 
-                    if (release.releaseNotes.isNotBlank()) {
-                        Column(
+                    val sections = remember(release.releaseNotes) { parseReleaseNotes(release.releaseNotes) }
+                    if (sections.isNotEmpty()) {
+                        val notesScroll = rememberScrollState()
+                        val containerTint = scheme.surfaceVariant.copy(alpha = 0.35f)
+                        val thumbColor = scheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        val edgeBg = scheme.surfaceContainerHigh
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 220.dp)
+                                .heightIn(max = 240.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(scheme.surfaceVariant.copy(alpha = 0.35f))
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .background(containerTint)
+                                .drawWithContent {
+                                    drawContent()
+                                    if (notesScroll.canScrollBackward) {
+                                        val fadeH = 16.dp.toPx()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(edgeBg.copy(alpha = 0.72f), Color.Transparent),
+                                                startY = 0f,
+                                                endY = fadeH,
+                                            ),
+                                            size = Size(size.width, fadeH),
+                                        )
+                                    }
+                                    if (notesScroll.canScrollForward) {
+                                        val fadeH = 28.dp.toPx()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(Color.Transparent, edgeBg.copy(alpha = 0.85f)),
+                                                startY = size.height - fadeH,
+                                                endY = size.height,
+                                            ),
+                                            topLeft = Offset(0f, size.height - fadeH),
+                                            size = Size(size.width, fadeH),
+                                        )
+                                    }
+                                    val maxScroll = notesScroll.maxValue
+                                    if (maxScroll > 0) {
+                                        val trackPad = 8.dp.toPx()
+                                        val trackH = (size.height - trackPad * 2f).coerceAtLeast(16f)
+                                        val thumbH = (trackH * (size.height / (size.height + maxScroll))).coerceIn(20.dp.toPx(), trackH)
+                                        val fraction = notesScroll.value.toFloat() / maxScroll.toFloat()
+                                        val thumbTop = trackPad + (trackH - thumbH) * fraction
+                                        val thumbW = 3.dp.toPx()
+                                        drawRoundRect(
+                                            color = thumbColor,
+                                            topLeft = Offset(size.width - thumbW - 5.dp.toPx(), thumbTop),
+                                            size = Size(thumbW, thumbH),
+                                            cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f),
+                                        )
+                                    }
+                                },
                         ) {
-                            release.releaseNotes.lineSequence().forEach { line ->
-                                val trimmed = line.trim()
-                                if (trimmed.startsWith("## ")) {
-                                    Text(
-                                        text = trimmed.removePrefix("## ").trim(),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = scheme.onSurface,
-                                    )
-                                } else if (trimmed.startsWith("- ")) {
-                                    Text(
-                                        text = "• ${trimmed.removePrefix("- ").trim()}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurface,
-                                    )
-                                } else if (trimmed.isNotEmpty()) {
-                                    Text(
-                                        text = trimmed,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(notesScroll)
+                                    .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                sections.forEach { section ->
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        section.heading?.let { heading ->
+                                            Text(
+                                                text = heading,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = scheme.onSurface,
+                                            )
+                                        }
+                                        section.items.forEach { item ->
+                                            Text(
+                                                text = item,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (section.heading != null) scheme.onSurface else scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -218,4 +218,50 @@ class GlassConsistencyTest {
         assertEquals(1, activities)
         assertTrue("MainActivity must use the opaque Etched theme", manifest.contains("Theme.Etched"))
     }
+
+    @Test
+    fun `every registered overlay declares a backdrop layer`() {
+        assertTrue(OverlayRegistry.ALL.isNotEmpty())
+        val validKinds = com.etched.browser.coreui.theme.BackdropLayerKind.entries.toSet()
+        OverlayRegistry.ALL.forEach { entry ->
+            assertTrue("Overlay ${entry.id} has invalid layerKind", entry.layerKind in validKinds)
+        }
+    }
+
+    @Test
+    fun `overlays and non browser screens never sample tab backdrop directly`() {
+        val root = repoRoot()
+        val guardedFiles = listOf(
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/UpdateSheet.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/TranslateSheet.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/CommandSheet.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/LinkPeekSheet.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/components/MediaMiniPlayer.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/overlays/EtchedOverlayKit.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/overlays/GlassToast.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/TranslateOfferBanner.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/UpdateBanner.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/SettingsScreen.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/AboutScreen.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/ExtensionsScreen.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/SecondaryScreens.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/DownloadsScreen.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/OnboardingScreen.kt",
+        )
+        val forbidden = Regex("""\b(overlaySnapshot|pillBackdropSnapshot|startPageHaze)\b""")
+        val violations = mutableListOf<String>()
+        for (rel in guardedFiles) {
+            val file = File(root, rel)
+            if (!file.isFile) continue
+            file.readLines().forEachIndexed { idx, line ->
+                if (forbidden.containsMatchIn(line)) {
+                    violations += "$rel:${idx + 1} ${line.trim()}"
+                }
+            }
+        }
+        assertTrue(
+            "Overlays/non-browser screens must resolve via BackdropLayerStack:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
 }
