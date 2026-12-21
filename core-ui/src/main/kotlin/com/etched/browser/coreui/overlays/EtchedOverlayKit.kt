@@ -45,12 +45,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -114,6 +118,35 @@ data class OverlayBackdropContext(
 val LocalOverlayStackDepth = compositionLocalOf { 0 }
 val LocalOverlayBackdrop = compositionLocalOf { OverlayBackdropContext() }
 
+data class PortalEntry(
+    val id: String,
+    val zOrder: Int,
+    val sequence: Long,
+    val content: @Composable BoxScope.() -> Unit,
+)
+
+class OverlayPortalState {
+    private val entries = mutableStateListOf<PortalEntry>()
+
+    fun upsert(entry: PortalEntry) {
+        val idx = entries.indexOfFirst { it.id == entry.id }
+        if (idx >= 0) {
+            entries[idx] = entry
+        } else {
+            entries.add(entry)
+        }
+    }
+
+    fun remove(id: String) {
+        entries.removeAll { it.id == id }
+    }
+
+    fun sortedEntries(): List<PortalEntry> =
+        entries.sortedWith(compareBy<PortalEntry>({ it.zOrder }, { it.sequence }))
+}
+
+val LocalOverlayPortal = compositionLocalOf<OverlayPortalState?> { null }
+
 @Composable
 fun resolveOverlayBackdrop(
     layerId: String,
@@ -157,12 +190,14 @@ fun EtchedOverlayHost(
     content: @Composable BoxScope.() -> Unit,
     overlays: @Composable BoxScope.() -> Unit,
 ) {
+    val portalState = remember { OverlayPortalState() }
     CompositionLocalProvider(
         LocalBackdropLayerStack provides layerStack,
         LocalBackdropGlassSettings provides BackdropGlassSettings(
             glassEnabled = backdrop.glassEnabled,
             glassIntensity = backdrop.glassIntensity,
         ),
+        LocalOverlayPortal provides portalState,
         LocalOverlayBackdrop provides backdrop,
         LocalOverlayStackDepth provides 0,
     ) {
@@ -174,6 +209,11 @@ fun EtchedOverlayHost(
                 content = content,
             )
             overlays()
+            portalState.sortedEntries().forEach { portalEntry ->
+                key(portalEntry.id) {
+                    portalEntry.content(this)
+                }
+            }
             toast()
         }
     }
@@ -225,11 +265,13 @@ fun EtchedDialog(
         com.etched.browser.browser.BackPriority.POPUP,
     ) { onDismiss() }
 
-    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(dialogHaze)
+    val portal = LocalOverlayPortal.current
+    val overlayBody: @Composable BoxScope.() -> Unit = {
+        CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(dialogHaze)
                 .semantics { paneTitle = title },
             contentAlignment = Alignment.Center,
         ) {
@@ -342,6 +384,16 @@ fun EtchedDialog(
             }
         }
     }
+    }
+    val currentBody by rememberUpdatedState(overlayBody)
+    if (portal != null) {
+        DisposableEffect(portal, layerId, entry.zOrder, entry.sequence) {
+            portal.upsert(PortalEntry(layerId, entry.zOrder, entry.sequence) { currentBody() })
+            onDispose { portal.remove(layerId) }
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) { currentBody() }
+    }
 }
 
 @Composable
@@ -406,11 +458,13 @@ fun EtchedSheet(
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
 
-    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(sheetHaze)
+    val portal = LocalOverlayPortal.current
+    val overlayBody: @Composable BoxScope.() -> Unit = {
+        CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(sheetHaze)
                 .semantics { paneTitle = title },
         ) {
             Box(
@@ -527,6 +581,16 @@ fun EtchedSheet(
             }
         }
     }
+    }
+    val currentBody by rememberUpdatedState(overlayBody)
+    if (portal != null) {
+        DisposableEffect(portal, layerId, entry.zOrder, entry.sequence) {
+            portal.upsert(PortalEntry(layerId, entry.zOrder, entry.sequence) { currentBody() })
+            onDispose { portal.remove(layerId) }
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) { currentBody() }
+    }
 }
 
 data class EtchedMenuOption(
@@ -557,17 +621,24 @@ fun EtchedAnchoredMenu(
     val scheme = MaterialTheme.colorScheme
     val depth = LocalOverlayStackDepth.current
     val layerId = remember { "menu_${UUID.randomUUID()}" }
-    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.POPUP)
+    val entry = rememberBackdropLayer(
+        id = layerId,
+        kind = BackdropLayerKind.POPUP,
+        source = BackdropLayerSource.SolidFallback,
+    )
+    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.POPUP, entry.zOrder, entry.sequence)
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.POPUP,
     ) { onDismiss() }
 
-    CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics { paneTitle = "Menu" },
+    val portal = LocalOverlayPortal.current
+    val overlayBody: @Composable BoxScope.() -> Unit = {
+        CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { paneTitle = "Menu" },
         ) {
             Box(
                 modifier = Modifier
@@ -677,6 +748,16 @@ fun EtchedAnchoredMenu(
                 }
             }
         }
+    }
+    }
+    val currentBody by rememberUpdatedState(overlayBody)
+    if (portal != null) {
+        DisposableEffect(portal, layerId, entry.zOrder, entry.sequence) {
+            portal.upsert(PortalEntry(layerId, entry.zOrder, entry.sequence) { currentBody() })
+            onDispose { portal.remove(layerId) }
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) { currentBody() }
     }
 }
 

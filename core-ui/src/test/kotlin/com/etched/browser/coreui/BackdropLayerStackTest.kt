@@ -123,4 +123,22 @@ class BackdropLayerStackTest {
         assertTrue(overOpaque.isSolidFallback)
         assertNull(overOpaque.hazeState)
     }
+
+    @Test
+    fun `overlay portal orders siblings deterministically by zOrder and sequence`() {
+        val portal = com.etched.browser.coreui.overlays.OverlayPortalState()
+        portal.upsert(com.etched.browser.coreui.overlays.PortalEntry("menu", BackdropLayerKind.POPUP.defaultZOrder, 4L) {})
+        portal.upsert(com.etched.browser.coreui.overlays.PortalEntry("sheet2", BackdropLayerKind.SHEET.defaultZOrder, 2L) {})
+        portal.upsert(com.etched.browser.coreui.overlays.PortalEntry("dialog", BackdropLayerKind.DIALOG.defaultZOrder, 3L) {})
+        portal.upsert(com.etched.browser.coreui.overlays.PortalEntry("sheet1", BackdropLayerKind.SHEET.defaultZOrder, 1L) {})
+
+        assertEquals(listOf("sheet1", "sheet2", "dialog", "menu"), portal.sortedEntries().map { it.id })
+
+        // Upsert updates existing entry in-place without duplicating.
+        portal.upsert(com.etched.browser.coreui.overlays.PortalEntry("sheet1", BackdropLayerKind.SHEET.defaultZOrder, 1L) {})
+        assertEquals(4, portal.sortedEntries().size)
+
+        portal.remove("dialog")
+        assertEquals(listOf("sheet1", "sheet2", "menu"), portal.sortedEntries().map { it.id })
+    }
 }
