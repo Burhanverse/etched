@@ -27,12 +27,47 @@ data class ArchivedTabRecord(
     val archivedAtEpochMs: Long,
 )
 
+enum class LoadProgressPhase {
+    IDLE,
+    PENDING,
+    LOADING,
+    FINISHING,
+}
+
+data class TabLoadProgress(
+    val phase: LoadProgressPhase = LoadProgressPhase.IDLE,
+    val progress: Int = 0,
+    val generation: Long = 0L,
+    val visible: Boolean = false,
+)
+
+enum class PageLoadEventKind {
+    SESSION_RESTORE_START,
+    PAGE_START,
+    PROGRESS_CHANGE,
+    LOCATION_CHANGE,
+    PAGE_STOP,
+    LOAD_ERROR,
+    DOWNLOAD_HANDOFF,
+    CRASH_OR_KILL,
+    STOP_REQUESTED,
+}
+
+data class PageLoadEvent(
+    val kind: PageLoadEventKind,
+    val url: String = "",
+    val progress: Int = 0,
+    val success: Boolean = true,
+    val isSameDocument: Boolean = false,
+)
+
 data class TabRuntimeState(
     val tabId: String,
     val url: String = "about:blank",
     val title: String = "New Tab",
     val isLoading: Boolean = false,
     val progress: Int = 0,
+    val loadProgress: TabLoadProgress = TabLoadProgress(),
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val isSecure: Boolean = true,
