@@ -109,4 +109,22 @@ class GlassToastTest {
         assertEquals("2", failed.retryItemId)
         assertEquals(GlassToastKind.DOWNLOAD_FAILED, failed.kind)
     }
+
+    @Test
+    fun `custom duration and dismiss callback are honored`() {
+        val controller = GlassToastController(clockMs = { 5_000L })
+        var dismissed = false
+        val msg = controller.show(
+            message = "Update available: 0.6.0",
+            actionLabel = "Update",
+            durationMs = 8_000L,
+            onAction = {},
+            onDismiss = { dismissed = true },
+        )
+        assertNotNull(msg)
+        assertEquals(8_000L, msg!!.durationMs)
+        controller.dismiss(msg.id)
+        assertTrue(dismissed)
+        assertNull(controller.current)
+    }
 }

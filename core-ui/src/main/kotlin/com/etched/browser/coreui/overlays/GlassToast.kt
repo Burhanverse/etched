@@ -7,12 +7,14 @@ import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,14 +38,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +63,8 @@ import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.DownloadItem
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 enum class GlassToastKind {
     INFO,
@@ -127,6 +134,7 @@ class GlassToastController(
         kind: GlassToastKind = if (actionLabel != null) GlassToastKind.ACTION else GlassToastKind.INFO,
         isError: Boolean = false,
         leadingDownloadIcon: Boolean = false,
+        durationMs: Long? = null,
         onAction: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null,
     ): GlassToastMessage? {
@@ -141,7 +149,7 @@ class GlassToastController(
         }
 
         val hasAction = !actionLabel.isNullOrBlank() && onAction != null
-        val duration = if (hasAction) GlassToastMessage.ACTION_DURATION_MS else GlassToastMessage.BASE_DURATION_MS
+        val duration = durationMs ?: if (hasAction) GlassToastMessage.ACTION_DURATION_MS else GlassToastMessage.BASE_DURATION_MS
         val spec = GlassToastMessage(
             id = nextId++,
             message = clean,
@@ -322,13 +330,24 @@ fun GlassToast(
 ) {
     val scheme = MaterialTheme.colorScheme
     val backdrop = LocalOverlayBackdrop.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 88.dp.toPx() }
+    val dragOffsetX = remember(spec.id) { Animatable(0f) }
+    val coroutineScope = rememberCoroutineScope()
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val maxWidthDp = ((screenWidthDp - 32).coerceAtLeast(160)).coerceAtMost(420).dp
     val hasAction = !spec.actionLabel.isNullOrBlank() && spec.onAction != null
 
     // Pad slightly around GlassSurface so elevated soft shadow is never clipped.
     Box(
-        modifier = modifier.padding(top = 6.dp, bottom = 10.dp),
+        modifier = modifier
+            .padding(top = 6.dp, bottom = 10.dp)
+            .graphicsLayer {
+                val x = dragOffsetX.value
+                translationX = x
+                alpha = (1f - abs(x) / (dismissThresholdPx * 1.4f)).coerceIn(0.25f, 1f)
+            },
         contentAlignment = Alignment.Center,
     ) {
         GlassSurface(
@@ -357,6 +376,33 @@ fun GlassToast(
                             }
                         }
                     }
+                }
+                .pointerInput(spec.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { onTouchChanged(true) },
+                        onDragCancel = {
+                            onTouchChanged(false)
+                            coroutineScope.launch {
+                                if (animationsEnabled) dragOffsetX.animateTo(0f) else dragOffsetX.snapTo(0f)
+                            }
+                        },
+                        onDragEnd = {
+                            onTouchChanged(false)
+                            if (abs(dragOffsetX.value) >= dismissThresholdPx) {
+                                onDismiss()
+                            } else {
+                                coroutineScope.launch {
+                                    if (animationsEnabled) dragOffsetX.animateTo(0f) else dragOffsetX.snapTo(0f)
+                                }
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            coroutineScope.launch {
+                                dragOffsetX.snapTo(dragOffsetX.value + dragAmount)
+                            }
+                        },
+                    )
                 },
         ) {
             Row(
