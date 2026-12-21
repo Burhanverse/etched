@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -349,12 +351,13 @@ fun FloatingPillBar(
             surfaceKind == FaviconSurfaceKind.WEB -> faviconStateFor(effectiveUrl, isPrivate)
             else -> FaviconLoadState.None
         }
+        val cachedReady = lastReadyState
         val effectiveFaviconState = if (liveFaviconState is FaviconLoadState.Ready) {
             lastOriginKey = currentOriginKey
             lastReadyState = liveFaviconState
             liveFaviconState
-        } else if (currentOriginKey != null && currentOriginKey == lastOriginKey && lastReadyState != null) {
-            lastReadyState!!
+        } else if (currentOriginKey != null && currentOriginKey == lastOriginKey && cachedReady != null) {
+            cachedReady
         } else {
             if (currentOriginKey != lastOriginKey) {
                 lastOriginKey = currentOriginKey
@@ -709,9 +712,13 @@ fun FloatingPillBar(
                         .graphicsLayer { alpha = circleGlassAlpha },
                 ) {}
             }
+            val tabCountLabel = tabCount.coerceAtLeast(1)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$tabCountLabel open tabs"
+                    }
                     .etchedCombinedClickable(
                         shape = CircleShape,
                         onClick = onOpenTabSwitcher,

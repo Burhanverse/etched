@@ -172,8 +172,7 @@ fun TabSwitcherScreen(
     onOpenSettings: () -> Unit,
     onCloseSwitcher: () -> Unit,
 ) {
-    val hazeState = rememberHazeState()
-    val effectiveHazeState = if (layoutMode == TabLayoutMode.COVER_FLOW) null else hazeState
+    val effectiveHazeState: HazeState? = null
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
@@ -312,8 +311,8 @@ fun TabSwitcherScreen(
                             item {
                                 TextButton(onClick = { showRecentlyClosed = false }) { Text("← Back to Tabs") }
                             }
-                            items(closedTabs.reversed(), key = { it.record.id }) { closed ->
-                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp)) {
+                            items(closedTabs.reversed(), key = { it.record.id }, contentType = { "closed" }) { closed ->
+                                GlassSurface(effectiveHazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp), preBlurredBackdrop = true) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -345,8 +344,8 @@ fun TabSwitcherScreen(
                             item {
                                 TextButton(onClick = { showArchive = false }) { Text("← Back to Tabs") }
                             }
-                            items(archivedTabs, key = { it.id }) { item ->
-                                GlassSurface(hazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp)) {
+                            items(archivedTabs, key = { it.id }, contentType = { "archived" }) { item ->
+                                GlassSurface(effectiveHazeState, glassEnabled, glassIntensity, RoundedCornerShape(20.dp), preBlurredBackdrop = true) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -837,7 +836,7 @@ fun TabSwitcherScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(filtered, key = { it.id }) { tab ->
+                            items(filtered, key = { it.id }, contentType = { "tab_list" }) { tab ->
                                 val dismissState = rememberSwipeToDismissBoxState()
                                 LaunchedEffect(dismissState.currentValue) {
                                     if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
@@ -854,7 +853,7 @@ fun TabSwitcherScreen(
                                         thumbnail = thumbnailProvider(tab.id),
                                         icon = faviconForTab(tab.url, tab.isPrivate),
                                         pageColorArgb = pageColorFor(tab.id),
-                                        hazeState = hazeState,
+                                        hazeState = effectiveHazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
@@ -872,14 +871,14 @@ fun TabSwitcherScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(filtered, key = { it.id }) { tab ->
+                            items(filtered, key = { it.id }, contentType = { "tab_grid" }) { tab ->
                                 GridTabCard(
                                     tab = tab,
                                     isSelected = tab.id == selectedTabId,
                                     thumbnail = thumbnailProvider(tab.id),
                                     icon = faviconForTab(tab.url, tab.isPrivate),
                                     pageColorArgb = pageColorFor(tab.id),
-                                    hazeState = hazeState,
+                                    hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
                                     onClose = { onCloseTab(tab.id) },
@@ -894,7 +893,7 @@ fun TabSwitcherScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(filtered, key = { it.id }) { tab ->
+                            items(filtered, key = { it.id }, contentType = { "tab_stack" }) { tab ->
                                 val dismissState = rememberSwipeToDismissBoxState()
                                 LaunchedEffect(dismissState.currentValue) {
                                     if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
@@ -912,7 +911,7 @@ fun TabSwitcherScreen(
                                         thumbnail = thumbnailProvider(tab.id),
                                         icon = faviconForTab(tab.url, tab.isPrivate),
                                         pageColorArgb = pageColorFor(tab.id),
-                                        hazeState = hazeState,
+                                        hazeState = effectiveHazeState,
                                         glassEnabled = glassEnabled,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
@@ -948,7 +947,7 @@ fun TabSwitcherScreen(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
                     onClose = { collapseSearch() },
-                    hazeState = hazeState,
+                    hazeState = effectiveHazeState,
                     glassEnabled = glassEnabled,
                     glassIntensity = glassIntensity,
                 )
@@ -1369,6 +1368,7 @@ private fun GridTabCard(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 shape = CircleShape,
+                preBlurredBackdrop = true,
                 blurRadius = 24.dp,
                 tintOverride = pillTint,
                 modifier = Modifier
@@ -1412,6 +1412,7 @@ private fun GridTabCard(
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
                     shape = CircleShape,
+                    preBlurredBackdrop = true,
                     blurRadius = 24.dp,
                     tintOverride = pillTint,
                     modifier = Modifier.size(34.dp),
@@ -1543,6 +1544,7 @@ private fun TabCard(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         shape = shape,
+        preBlurredBackdrop = true,
         blurRadius = 36.dp,
         elevated = true,
         innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
@@ -1657,20 +1659,27 @@ private fun TabListRow(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         shape = shape,
+        preBlurredBackdrop = true,
         blurRadius = 36.dp,
         elevated = true,
         tintOverride = if (isSelected) scheme.primaryContainer.copy(alpha = 0.55f) else null,
         innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        val thumbImage = remember(thumbnail) {
+            thumbnail?.takeIf { !it.isRecycled }?.asImageBitmap()
+        }
+        val iconImage = remember(icon) {
+            icon?.takeIf { !it.isRecycled }?.asImageBitmap()
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val showThumb = tab.url != "about:blank" && thumbnail != null && !thumbnail.isRecycled
-            if (showThumb && thumbnail != null) {
+            val showThumb = tab.url != "about:blank" && thumbImage != null
+            if (showThumb && thumbImage != null) {
                 Box(
                     modifier = Modifier
                         .size(width = 48.dp, height = 48.dp)
@@ -1678,11 +1687,11 @@ private fun TabListRow(
                         .background(pageColorArgb?.let { Color(it) } ?: scheme.surfaceContainerHigh),
                 ) {
                     Image(
-                        bitmap = thumbnail.asImageBitmap(),
+                        bitmap = thumbImage,
                         contentDescription = null,
                         contentScale = ContentScale.FillWidth,
                         alignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
-                        filterQuality = FilterQuality.High,
+                        filterQuality = FilterQuality.Low,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1694,9 +1703,9 @@ private fun TabListRow(
                         .background(scheme.primaryContainer.copy(alpha = 0.35f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (icon != null && !icon.isRecycled) {
+                    if (iconImage != null) {
                         Image(
-                            bitmap = icon.asImageBitmap(),
+                            bitmap = iconImage,
                             contentDescription = null,
                             modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)),
                         )
@@ -1791,6 +1800,7 @@ private fun TabSearchFieldRow(
         glassEnabled = glassEnabled,
         glassIntensity = glassIntensity,
         shape = RoundedCornerShape(28.dp),
+        preBlurredBackdrop = true,
         blurRadius = 38.dp,
         elevated = true,
         modifier = Modifier

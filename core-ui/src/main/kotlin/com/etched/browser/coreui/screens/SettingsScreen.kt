@@ -1628,9 +1628,9 @@ private fun ExtensionsSettingsPage(
                     }
                 }
             }
-            if (statusText != null) {
+            statusText?.let { msg ->
                 Spacer(Modifier.height(8.dp))
-                Text(statusText!!, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
             }
         }
     }
@@ -2063,5 +2063,5 @@ private fun directorySizeBytes(dir: File?): Long {
 private fun formatBytes(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"
     bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
-    else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }

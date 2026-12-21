@@ -869,8 +869,8 @@ class DownloadManager(
         val sinkUri: Uri
         val sink: DownloadSink
         val effectiveOffset: Long
-        if (useExisting) {
-            sinkUri = existingUri!!
+        if (useExisting && existingUri != null) {
+            sinkUri = existingUri
             sink = checkNotNull(storage.openFdSink(sinkUri)) { "seekable sink vanished" }
             effectiveOffset = startOffset
         } else {

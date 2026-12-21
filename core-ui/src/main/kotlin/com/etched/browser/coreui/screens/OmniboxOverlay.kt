@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -152,7 +152,7 @@ fun OmniboxOverlay(
     faviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     cachedFaviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
 ) {
-    val ownHazeState = rememberHazeState()
+    val ownHazeState: dev.chrisbanes.haze.HazeState? = null
     val hazeState = startPageHaze ?: ownHazeState
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
@@ -366,6 +366,7 @@ fun OmniboxOverlay(
                     hazeState = hazeState,
                     glassEnabled = glassEnabled,
                     shape = CircleShape,
+                    preBlurredBackdrop = true,
                     blurRadius = 36.dp,
                     innerModifier = if (chipTappable) {
                         Modifier.etchedCombinedClickable(
@@ -448,6 +449,7 @@ fun OmniboxOverlay(
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
                 shape = RoundedCornerShape(32.dp),
+                preBlurredBackdrop = true,
                 blurRadius = 40.dp,
                 elevated = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -603,11 +605,15 @@ fun OmniboxOverlay(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    items(rows, key = { it.stableKey }) { row ->
+                    itemsIndexed(
+                        items = rows,
+                        key = { _, it -> it.stableKey },
+                        contentType = { _, it -> it.kind },
+                    ) { index, row ->
                         SuggestionRowItem(
                             row = row,
                             typed = typedText,
-                            index = rows.indexOf(row),
+                            index = index,
                             count = rows.size,
                             hazeState = hazeState,
                             glassEnabled = glassEnabled,
@@ -759,7 +765,7 @@ private fun SuggestionRowItem(
     typed: String,
     index: Int,
     count: Int,
-    hazeState: dev.chrisbanes.haze.HazeState,
+    hazeState: dev.chrisbanes.haze.HazeState?,
     glassEnabled: Boolean,
     itemModifier: Modifier,
     cachedFaviconState: FaviconLoadState = FaviconLoadState.None,
@@ -778,9 +784,10 @@ private fun SuggestionRowItem(
         if (onRemoveHistory != null) append(", long press to remove from history")
     }
     EtchedFrostedCard(
-        hazeState = hazeState,
+        hazeState = null,
         glassEnabled = glassEnabled,
         position = segmentPositionFor(index, count),
+        preBlurredBackdrop = true,
         modifier = itemModifier,
         onClick = null,
     ) {

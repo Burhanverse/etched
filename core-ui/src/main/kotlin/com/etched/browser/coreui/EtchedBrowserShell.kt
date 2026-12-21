@@ -2690,9 +2690,10 @@ private fun ShellMenuOverlay(
     val anyProviderAvailable = com.etched.browser.engineapi.TranslationProvider.entries.any {
         translationCallbacks.providerAvailability(it).available
     }
+    val translatedToLang = translationState.tabState.toLang?.takeIf { it.isNotBlank() }
     val translateSubtitle = when {
-        translationState.tabState.isTranslated && !translationState.tabState.toLang.isNullOrBlank() ->
-            "Translated to ${com.etched.browser.engineapi.TranslationLanguages.displayName(translationState.tabState.toLang!!)}"
+        translationState.tabState.isTranslated && translatedToLang != null ->
+            "Translated to ${com.etched.browser.engineapi.TranslationLanguages.displayName(translatedToLang)}"
         !anyProviderAvailable && currentState.isPrivate -> "Unavailable in private tabs"
         !anyProviderAvailable -> "Page cannot be translated"
         else -> null

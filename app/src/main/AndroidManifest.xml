@@ -24,7 +24,7 @@
             android:taskAffinity=""
             android:windowSoftInputMode="adjustNothing"
             android:enableOnBackInvokedCallback="true"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection"
             android:supportsPictureInPicture="true"
             android:exported="true"
             android:launchMode="singleTask">
