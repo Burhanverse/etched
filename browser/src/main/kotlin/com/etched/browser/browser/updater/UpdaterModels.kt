@@ -9,6 +9,13 @@ enum class UpdateChannel(val label: String) {
 }
 
 object UpdaterConfig {
+    const val PRODUCTION_APPLICATION_ID = "com.etched.browser"
+
+    fun isUpdaterAllowedForApplicationId(
+        buildFlagEnabled: Boolean,
+        applicationId: String,
+    ): Boolean = buildFlagEnabled && applicationId == PRODUCTION_APPLICATION_ID
+
     const val REPO_OWNER = "Burhanverse"
     const val REPO_NAME = "etched"
     const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=10"

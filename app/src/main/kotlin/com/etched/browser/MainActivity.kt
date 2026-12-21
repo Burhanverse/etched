@@ -383,8 +383,14 @@ class MainActivity : ComponentActivity() {
             updaterManager?.onHostResumed()
         }
 
+    private val updaterEffectiveEnabled: Boolean =
+        com.etched.browser.browser.updater.UpdaterConfig.isUpdaterAllowedForApplicationId(
+            buildFlagEnabled = BuildConfig.UPDATER_ENABLED,
+            applicationId = BuildConfig.APPLICATION_ID,
+        )
+
     private val updaterManager: com.etched.browser.browser.updater.AppUpdaterManager? by lazy {
-        if (!BuildConfig.UPDATER_ENABLED) {
+        if (!updaterEffectiveEnabled) {
             null
         } else {
             val debugMockProvider: () -> String? = if (BuildConfig.DEBUG) {
@@ -1377,7 +1383,7 @@ class MainActivity : ComponentActivity() {
                     },
                 ),
                 updaterState = com.etched.browser.coreui.ShellUpdaterState(
-                    enabled = BuildConfig.UPDATER_ENABLED,
+                    enabled = updaterEffectiveEnabled,
                     state = updaterStateValue,
                     bannerRelease = updaterBannerRelease,
                     lastCheckedAtMs = updaterLastCheckedMs,
@@ -2221,7 +2227,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleViewIntent(intent: Intent?) {
-        if (BuildConfig.UPDATER_ENABLED &&
+        if (updaterEffectiveEnabled &&
             intent?.action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
         ) {
             openUpdateSheetSignal++
