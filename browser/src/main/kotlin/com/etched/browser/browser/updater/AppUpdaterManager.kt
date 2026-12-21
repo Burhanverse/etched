@@ -312,6 +312,7 @@ class AppUpdaterManager(
 
     fun markLaunchToastShown() {
         launchCoordinator.markToastShown()
+        _launchToastRelease.value = null
     }
 
     fun consumeLaunchToast(dismissed: Boolean) {
