@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
+import dev.chrisbanes.haze.hazeSource
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
@@ -263,7 +264,6 @@ private fun MiniPlayerButton(
 @Composable
 fun CastRouteSheet(
     routes: List<CastRouteInfo>,
-    backdropSnapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onRefresh: () -> Unit = {},
@@ -272,9 +272,25 @@ fun CastRouteSheet(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
+    val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
+        id = "cast_route_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        source = com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(sheetHaze),
+    )
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "cast_route_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(sheetHaze),
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -286,9 +302,10 @@ fun CastRouteSheet(
                 ),
         )
         GlassSurface(
-            hazeState = null,
-            hasHazeSource = false,
-            backdropSnapshot = backdropSnapshot,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,

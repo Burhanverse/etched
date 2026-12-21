@@ -98,6 +98,7 @@ import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -139,9 +140,6 @@ fun CommandSheet(
     trackingProtectionEnabled: Boolean = true,
     blockedCountOnTab: Int = 0,
     canReopenClosed: Boolean,
-    snapshot: Bitmap?,
-    startPageHaze: dev.chrisbanes.haze.HazeState? = null,
-    backdropArgb: Int? = null,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onDismiss: () -> Unit,
@@ -275,12 +273,24 @@ fun CommandSheet(
     val scheme = MaterialTheme.colorScheme
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
+        id = "command_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        source = com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(hazeState),
+        active = !isDismissing,
+    )
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "command_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
     val sheetFill = if (glassEnabled) {
-        val adaptedAlpha = if (backdropArgb != null) {
+        val adaptedAlpha = if (resolvedBackdrop.averageArgb != null) {
             EtchedContrast.safeGlassAlpha(
                 textArgb = scheme.onSurface.toArgb(),
                 glassBaseArgb = scheme.surfaceContainerHigh.toArgb(),
-                backdropArgb = backdropArgb,
+                backdropArgb = resolvedBackdrop.averageArgb,
                 baseAlpha = tokens.glassTint.alpha,
             )
         } else {
@@ -292,7 +302,7 @@ fun CommandSheet(
     }
     val scrimColor = scheme.scrim
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -308,9 +318,10 @@ fun CommandSheet(
         )
 
         GlassSurface(
-            hazeState = startPageHaze,
-            hasHazeSource = startPageHaze != null,
-            backdropSnapshot = if (startPageHaze == null) snapshot else null,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,

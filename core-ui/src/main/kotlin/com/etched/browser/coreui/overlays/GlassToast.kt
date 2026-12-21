@@ -329,7 +329,7 @@ fun GlassToast(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val backdrop = LocalOverlayBackdrop.current
+    val backdrop = resolveOverlayBackdrop("toast_${spec.id}", com.etched.browser.coreui.theme.BackdropLayerKind.TOAST)
     val animationsEnabled = rememberAnimationsEnabled()
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 88.dp.toPx() }
@@ -355,7 +355,7 @@ fun GlassToast(
             hasHazeSource = backdrop.hasHazeSource,
             backdropSnapshot = backdrop.snapshot,
             backdropState = backdrop.backdropState,
-            isCroppedBackdrop = true,
+            isCroppedBackdrop = false,
             glassEnabled = backdrop.glassEnabled,
             glassIntensity = backdrop.glassIntensity,
             shape = CircleShape,

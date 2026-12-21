@@ -72,7 +72,8 @@ import com.etched.browser.engineapi.TranslationLanguageSetting
 import com.etched.browser.engineapi.TranslationLanguageSupport
 import com.etched.browser.engineapi.TranslationLanguages
 import com.etched.browser.engineapi.TranslationProvider
-import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 private enum class LanguagePickerTarget {
     NONE,
@@ -102,9 +103,6 @@ fun TranslateSheet(
     onDismiss: () -> Unit,
     glassEnabled: Boolean,
     glassIntensity: Float,
-    snapshot: Bitmap? = null,
-    backdropArgb: Int? = null,
-    startPageHaze: HazeState? = null,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -159,13 +157,25 @@ fun TranslateSheet(
     }
 
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
+    val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
+        id = "translate_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        source = com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(sheetHaze),
+    )
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "translate_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val sheetFill = if (glassEnabled) {
-        val adaptedAlpha = if (backdropArgb != null) {
+        val adaptedAlpha = if (resolvedBackdrop.averageArgb != null) {
             EtchedContrast.safeGlassAlpha(
                 textArgb = scheme.onSurface.toArgb(),
                 glassBaseArgb = scheme.surfaceContainerHigh.toArgb(),
-                backdropArgb = backdropArgb,
+                backdropArgb = resolvedBackdrop.averageArgb,
                 baseAlpha = tokens.glassTint.alpha,
             )
         } else {
@@ -176,7 +186,11 @@ fun TranslateSheet(
         scheme.surfaceContainerHigh
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(sheetHaze),
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -189,9 +203,10 @@ fun TranslateSheet(
         )
 
         GlassSurface(
-            hazeState = startPageHaze,
-            hasHazeSource = startPageHaze != null,
-            backdropSnapshot = if (startPageHaze == null) snapshot else null,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,

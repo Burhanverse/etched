@@ -77,19 +77,29 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.BackdropGlassSettings
+import com.etched.browser.coreui.theme.BackdropLayerKind
+import com.etched.browser.coreui.theme.BackdropLayerSource
+import com.etched.browser.coreui.theme.BackdropLayerStack
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
+import com.etched.browser.coreui.theme.LocalBackdropGlassSettings
+import com.etched.browser.coreui.theme.LocalBackdropLayerStack
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.coreui.theme.rememberBackdropLayer
 import com.etched.browser.engineapi.WebChoiceItem
 import com.etched.browser.engineapi.WebChoiceMode
 import com.etched.browser.engineapi.WebPromptKind
 import com.etched.browser.engineapi.WebPromptOutcome
 import com.etched.browser.engineapi.WebPromptRequest
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class OverlayBackdropContext(
     val hazeState: HazeState? = null,
@@ -98,10 +108,40 @@ data class OverlayBackdropContext(
     val backdropState: GlassBlurState = GlassBlurState.READY,
     val glassEnabled: Boolean = true,
     val glassIntensity: Float = 0.78f,
+    val averageArgb: Int? = null,
 )
 
 val LocalOverlayStackDepth = compositionLocalOf { 0 }
 val LocalOverlayBackdrop = compositionLocalOf { OverlayBackdropContext() }
+
+@Composable
+fun resolveOverlayBackdrop(
+    layerId: String,
+    kind: BackdropLayerKind,
+    zOrder: Int = kind.defaultZOrder,
+    sequence: Long = Long.MAX_VALUE,
+): OverlayBackdropContext {
+    val stack = LocalBackdropLayerStack.current
+    val glassSettings = LocalBackdropGlassSettings.current
+    if (stack == null) {
+        return LocalOverlayBackdrop.current
+    }
+    val resolved = stack.resolveBelow(
+        layerId = layerId,
+        kind = kind,
+        zOrder = zOrder,
+        sequence = sequence,
+    )
+    return OverlayBackdropContext(
+        hazeState = resolved.hazeState,
+        hasHazeSource = resolved.hasHazeSource,
+        snapshot = resolved.snapshot,
+        backdropState = resolved.backdropState,
+        glassEnabled = glassSettings.glassEnabled,
+        glassIntensity = glassSettings.glassIntensity,
+        averageArgb = resolved.averageArgb,
+    )
+}
 
 /**
  * Activity-root overlay host so every dialog, sheet, anchored menu, snackbar, and tooltip
@@ -112,11 +152,17 @@ fun EtchedOverlayHost(
     hasActiveOverlay: Boolean,
     backdrop: OverlayBackdropContext,
     modifier: Modifier = Modifier,
+    layerStack: BackdropLayerStack = remember { BackdropLayerStack() },
     toast: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
     overlays: @Composable BoxScope.() -> Unit,
 ) {
     CompositionLocalProvider(
+        LocalBackdropLayerStack provides layerStack,
+        LocalBackdropGlassSettings provides BackdropGlassSettings(
+            glassEnabled = backdrop.glassEnabled,
+            glassIntensity = backdrop.glassIntensity,
+        ),
         LocalOverlayBackdrop provides backdrop,
         LocalOverlayStackDepth provides 0,
     ) {
@@ -156,7 +202,14 @@ fun EtchedDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
     val depth = LocalOverlayStackDepth.current
-    val backdrop = LocalOverlayBackdrop.current
+    val layerId = remember { "dialog_${UUID.randomUUID()}" }
+    val dialogHaze = rememberHazeState()
+    val entry = rememberBackdropLayer(
+        id = layerId,
+        kind = BackdropLayerKind.DIALOG,
+        source = BackdropLayerSource.LiveHaze(dialogHaze),
+    )
+    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.DIALOG, entry.zOrder, entry.sequence)
     val animationsEnabled = rememberAnimationsEnabled()
     val scale = remember { Animatable(if (animationsEnabled) 0.92f else 1f) }
     val alpha = remember { Animatable(if (animationsEnabled) 0f else 1f) }
@@ -176,6 +229,7 @@ fun EtchedDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(dialogHaze)
                 .semantics { paneTitle = title },
             contentAlignment = Alignment.Center,
         ) {
@@ -193,11 +247,11 @@ fun EtchedDialog(
             )
 
             GlassSurface(
-                hazeState = if (depth == 0) backdrop.hazeState else null,
-                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
-                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                hazeState = backdrop.hazeState,
+                hasHazeSource = backdrop.hasHazeSource,
+                backdropSnapshot = backdrop.snapshot,
                 backdropState = backdrop.backdropState,
-                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
                 tintOverride = OverlayBackdropTint(depth),
                 shape = RoundedCornerShape(28.dp),
@@ -303,11 +357,19 @@ fun EtchedSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val depth = LocalOverlayStackDepth.current
-    val backdrop = LocalOverlayBackdrop.current
     val animationsEnabled = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     var isDismissing by remember { mutableStateOf(false) }
+    val layerId = remember { "sheet_${UUID.randomUUID()}" }
+    val sheetHaze = rememberHazeState()
+    val entry = rememberBackdropLayer(
+        id = layerId,
+        kind = BackdropLayerKind.SHEET,
+        source = BackdropLayerSource.LiveHaze(sheetHaze),
+        active = !isDismissing,
+    )
+    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.SHEET, entry.zOrder, entry.sequence)
     val sheetOffsetY = remember { Animatable(if (animationsEnabled) 900f else 0f) }
     val scrimAlpha = remember { Animatable(if (animationsEnabled) 0f else EtchedMotion.SCRIM_ALPHA) }
 
@@ -348,6 +410,7 @@ fun EtchedSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(sheetHaze)
                 .semantics { paneTitle = title },
         ) {
             Box(
@@ -365,13 +428,13 @@ fun EtchedSheet(
             )
 
             GlassSurface(
-                hazeState = if (depth == 0) backdrop.hazeState else null,
-                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
-                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                hazeState = backdrop.hazeState,
+                hasHazeSource = backdrop.hasHazeSource,
+                backdropSnapshot = backdrop.snapshot,
                 backdropState = backdrop.backdropState,
-                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
-                tintOverride = OverlayBackdropTint(depth),
+                tintOverride = null,
                 shape = sheetShape,
                 elevated = true,
                 modifier = Modifier
@@ -493,7 +556,8 @@ fun EtchedAnchoredMenu(
     if (!expanded) return
     val scheme = MaterialTheme.colorScheme
     val depth = LocalOverlayStackDepth.current
-    val backdrop = LocalOverlayBackdrop.current
+    val layerId = remember { "menu_${UUID.randomUUID()}" }
+    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.POPUP)
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.POPUP,
@@ -515,13 +579,13 @@ fun EtchedAnchoredMenu(
                     ),
             )
             GlassSurface(
-                hazeState = if (depth == 0) backdrop.hazeState else null,
-                hasHazeSource = depth == 0 && backdrop.hasHazeSource,
-                backdropSnapshot = if (depth == 0) backdrop.snapshot else null,
+                hazeState = backdrop.hazeState,
+                hasHazeSource = backdrop.hasHazeSource,
+                backdropSnapshot = backdrop.snapshot,
                 backdropState = backdrop.backdropState,
-                glassEnabled = backdrop.glassEnabled && depth == 0,
+                glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
-                tintOverride = OverlayBackdropTint(depth),
+                tintOverride = null,
                 shape = RoundedCornerShape(20.dp),
                 elevated = true,
                 modifier = Modifier
@@ -622,7 +686,7 @@ fun EtchedTooltip(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val backdrop = LocalOverlayBackdrop.current
+    val backdrop = resolveOverlayBackdrop("tooltip", BackdropLayerKind.POPUP)
     GlassSurface(
         hazeState = backdrop.hazeState,
         hasHazeSource = backdrop.hasHazeSource,

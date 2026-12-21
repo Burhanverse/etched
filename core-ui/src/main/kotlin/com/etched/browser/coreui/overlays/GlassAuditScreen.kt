@@ -81,11 +81,15 @@ fun GlassAuditScreen(
                 glassIntensity = settings.glassIntensity,
             ),
             content = {
-                EtchedPage(
-                    title = "Glass Audit",
-                    glassEnabled = settings.glassEnabled,
-                    onBack = onBack,
+                com.etched.browser.coreui.theme.BackdropLayerHost(
+                    id = "glass_audit_screen",
+                    kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
                 ) {
+                    EtchedPage(
+                        title = "Glass Audit",
+                        glassEnabled = settings.glassEnabled,
+                        onBack = onBack,
+                    ) {
                     EtchedSection(title = "Palette Switcher", glassEnabled = settings.glassEnabled) {
                         EtchedSegmented(
                             options = SampleAccentSeed.entries.map { it to it.label },
@@ -253,6 +257,7 @@ fun GlassAuditScreen(
                             onPrev = {},
                             onClose = {},
                         )
+                    }
                     }
                 }
             },

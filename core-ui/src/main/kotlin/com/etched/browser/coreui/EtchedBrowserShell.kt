@@ -595,6 +595,19 @@ fun EtchedBrowserShell(
                     )
                 },
                 content = {
+                    com.etched.browser.coreui.theme.rememberBackdropLayer(
+                        id = "browser_page",
+                        kind = com.etched.browser.coreui.theme.BackdropLayerKind.BROWSER_PAGE,
+                        source = if (isStartPage) {
+                            com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(pillHaze)
+                        } else {
+                            com.etched.browser.coreui.theme.BackdropLayerSource.Snapshot(
+                                bitmap = visualState.overlaySnapshot,
+                                state = visualState.pillBackdropState,
+                                averageArgb = visualState.overlayBackdropArgb,
+                            )
+                        },
+                    )
                     val safeArea = rememberShellSafeAreaState(
                         settings = settings,
                         tabState = tabState,
@@ -645,14 +658,18 @@ fun EtchedBrowserShell(
                         translationCallbacks = translationCallbacks,
                         showTranslateSheet = showTranslateSheet,
                         onOpenTranslate = {
-                            navCallbacks.onCaptureOverlaySnapshot()
+                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                navCallbacks.onCaptureOverlaySnapshot()
+                            }
                             showTranslateSheet = true
                         },
                         updaterState = updaterState,
                         updaterCallbacks = updaterCallbacks,
                         showUpdateSheet = showUpdateSheet,
                         onOpenUpdateSheet = {
-                            navCallbacks.onCaptureOverlaySnapshot()
+                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                navCallbacks.onCaptureOverlaySnapshot()
+                            }
                             showUpdateSheet = true
                         },
                         navCallbacks = navCallbacks,
@@ -689,7 +706,9 @@ fun EtchedBrowserShell(
                         translationCallbacks = translationCallbacks,
                         showTranslateSheet = showTranslateSheet,
                         onOpenTranslate = {
-                            navCallbacks.onCaptureOverlaySnapshot()
+                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                navCallbacks.onCaptureOverlaySnapshot()
+                            }
                             showTranslateSheet = true
                         },
                         onDismissTranslateSheet = { showTranslateSheet = false },
@@ -697,7 +716,9 @@ fun EtchedBrowserShell(
                         updaterCallbacks = updaterCallbacks,
                         showUpdateSheet = showUpdateSheet,
                         onOpenUpdateSheet = {
-                            navCallbacks.onCaptureOverlaySnapshot()
+                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                navCallbacks.onCaptureOverlaySnapshot()
+                            }
                             showUpdateSheet = true
                         },
                         onDismissUpdateSheet = { showUpdateSheet = false },
@@ -2285,8 +2306,6 @@ private fun BoxScope.ShellChromeAndFindLayer(
         pageUrl = translationState.tabState.pageUrl,
         glassEnabled = settings.glassEnabled,
         glassIntensity = settings.glassIntensity,
-        snapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
-        hazeState = if (isStartPage) pillHaze else null,
         onTranslateClick = {
             translationCallbacks.onDismissOffer()
             onOpenTranslate()
@@ -2314,8 +2333,6 @@ private fun BoxScope.ShellChromeAndFindLayer(
         versionName = updaterState.bannerRelease?.versionName.orEmpty(),
         glassEnabled = settings.glassEnabled,
         glassIntensity = settings.glassIntensity,
-        snapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
-        hazeState = if (isStartPage) pillHaze else null,
         onUpdateClick = {
             updaterCallbacks.onDismissBanner()
             onOpenUpdateSheet()
@@ -2467,7 +2484,12 @@ private fun ShellOmniboxAndTabSwitcherLayer(
         enter = fadeIn(tween(overlayDuration)),
         exit = fadeOut(tween(overlayDuration)),
     ) {
-        OmniboxOverlay(
+        com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_OMNIBOX",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+            active = ui.overlay == EtchedOverlay.OMNIBOX,
+        ) {
+            OmniboxOverlay(
             initialUrl = currentState.url,
             searchEngine = resolvedSearchEngine,
             historySuggestions = tabState.history,
@@ -2513,15 +2535,21 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             faviconStateFor = navCallbacks.faviconStateFor,
             cachedFaviconStateFor = navCallbacks.cachedFaviconStateFor,
         )
+        }
     }
 
-    AnimatedVisibility(
-        visible = ui.overlay == EtchedOverlay.TAB_SWITCHER,
-        enter = fadeIn(tween(overlayDuration)),
-        exit = fadeOut(tween(overlayDuration)),
-        modifier = Modifier.zIndex(5f),
-    ) {
-        TabSwitcherScreen(
+        AnimatedVisibility(
+            visible = ui.overlay == EtchedOverlay.TAB_SWITCHER,
+            enter = fadeIn(tween(overlayDuration)),
+            exit = fadeOut(tween(overlayDuration)),
+            modifier = Modifier.zIndex(5f),
+        ) {
+            com.etched.browser.coreui.theme.BackdropLayerHost(
+                id = "screen_TAB_SWITCHER",
+                kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+                active = ui.overlay == EtchedOverlay.TAB_SWITCHER,
+            ) {
+                TabSwitcherScreen(
             settings = settings,
             tabs = tabState.tabs,
             selectedTabId = tabState.selectedTabId,
@@ -2573,6 +2601,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
                 ui.overlay = EtchedOverlay.NONE
             },
         )
+        }
     }
 }
 
@@ -2623,82 +2652,107 @@ private fun ShellOverlayScreensLayer(
             downloadCallbacks = downloadCallbacks,
             securityCallbacks = securityCallbacks,
         )
-        EtchedOverlay.SETTINGS -> ShellSettingsOverlay(
-            settings = settings,
-            tabState = tabState,
-            securityState = securityState,
-            ui = ui,
-            aboutInfo = aboutInfo,
-            translationState = translationState,
-            translationCallbacks = translationCallbacks,
-            updaterState = updaterState,
-            updaterCallbacks = updaterCallbacks,
-            onOpenUpdateSheet = onOpenUpdateSheet,
-            toastController = toastController,
-            navCallbacks = navCallbacks,
-            securityCallbacks = securityCallbacks,
-        )
-        EtchedOverlay.EXTENSIONS -> ExtensionsScreen(
-            extensions = securityState.extensions,
-            glassEnabled = settings.glassEnabled,
-            initialExtensionId = ui.initialExtensionDetailId,
-            onInstallUBlock = securityCallbacks.onInstallUBlock,
-            onInstallUrl = securityCallbacks.onInstallExtensionUrl,
-            onSetEnabled = securityCallbacks.onSetExtensionEnabled,
-            onSetAllowedInPrivate = securityCallbacks.onSetExtensionPrivate,
-            onSetPinned = securityCallbacks.onSetExtensionPinned,
-            onUpdate = securityCallbacks.onUpdateExtension,
-            onOpenOptions = { id ->
-                if (securityCallbacks.onOpenExtensionOptions(id)) {
+        EtchedOverlay.SETTINGS -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_SETTINGS",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            ShellSettingsOverlay(
+                settings = settings,
+                tabState = tabState,
+                securityState = securityState,
+                ui = ui,
+                aboutInfo = aboutInfo,
+                translationState = translationState,
+                translationCallbacks = translationCallbacks,
+                updaterState = updaterState,
+                updaterCallbacks = updaterCallbacks,
+                onOpenUpdateSheet = onOpenUpdateSheet,
+                toastController = toastController,
+                navCallbacks = navCallbacks,
+                securityCallbacks = securityCallbacks,
+            )
+        }
+        EtchedOverlay.EXTENSIONS -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_EXTENSIONS",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            ExtensionsScreen(
+                extensions = securityState.extensions,
+                glassEnabled = settings.glassEnabled,
+                initialExtensionId = ui.initialExtensionDetailId,
+                onInstallUBlock = securityCallbacks.onInstallUBlock,
+                onInstallUrl = securityCallbacks.onInstallExtensionUrl,
+                onSetEnabled = securityCallbacks.onSetExtensionEnabled,
+                onSetAllowedInPrivate = securityCallbacks.onSetExtensionPrivate,
+                onSetPinned = securityCallbacks.onSetExtensionPinned,
+                onUpdate = securityCallbacks.onUpdateExtension,
+                onOpenOptions = { id ->
+                    if (securityCallbacks.onOpenExtensionOptions(id)) {
+                        ui.initialExtensionDetailId = null
+                        ui.overlay = EtchedOverlay.NONE
+                    }
+                },
+                onTriggerAction = securityCallbacks.onTriggerExtensionAction,
+                onRemove = securityCallbacks.onRemoveExtension,
+                onOpenEtchedXt = {
+                    ui.initialExtensionDetailId = null
+                    ui.settingsPageOverride = SettingsDestination.ETCHED_XT
+                    ui.overlay = EtchedOverlay.SETTINGS
+                },
+                onBrowseAmo = {
                     ui.initialExtensionDetailId = null
                     ui.overlay = EtchedOverlay.NONE
-                }
-            },
-            onTriggerAction = securityCallbacks.onTriggerExtensionAction,
-            onRemove = securityCallbacks.onRemoveExtension,
-            onOpenEtchedXt = {
-                ui.initialExtensionDetailId = null
-                ui.settingsPageOverride = SettingsDestination.ETCHED_XT
-                ui.overlay = EtchedOverlay.SETTINGS
-            },
-            onBrowseAmo = {
-                ui.initialExtensionDetailId = null
-                ui.overlay = EtchedOverlay.NONE
-                navCallbacks.onNewTab(tabState.currentState.isPrivate)
-                navCallbacks.onNavigate(AmoOriginPolicy.AMO_ANDROID_URL)
-            },
-            onRefresh = securityCallbacks.onRefreshExtensions,
-            onBack = {
-                ui.initialExtensionDetailId = null
-                ui.overlay = EtchedOverlay.SETTINGS
-            },
-        )
-        EtchedOverlay.SITE_PANEL -> ShellSitePanelOverlay(
-            settings = settings,
-            tabState = tabState,
-            securityState = securityState,
-            ui = ui,
-            translationState = translationState,
-            translationCallbacks = translationCallbacks,
-            navCallbacks = navCallbacks,
-            securityCallbacks = securityCallbacks,
-        )
-        EtchedOverlay.CLEAR_DATA -> ClearDataScreen(
-            glassEnabled = settings.glassEnabled,
-            onClear = { opts ->
-                navCallbacks.onClearData(opts, com.etched.browser.browser.ClearTimeRange.ALL_TIME)
-                ui.overlay = EtchedOverlay.SETTINGS
-            },
-            onBack = { ui.overlay = EtchedOverlay.SETTINGS },
-        )
-        EtchedOverlay.ONBOARDING -> OnboardingScreen(
-            glassEnabled = settings.glassEnabled,
-            onInstallUBlock = securityCallbacks.onInstallUBlock,
-            onFinish = {
-                navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
-                ui.overlay = EtchedOverlay.NONE
-            },
-        )
+                    navCallbacks.onNewTab(tabState.currentState.isPrivate)
+                    navCallbacks.onNavigate(AmoOriginPolicy.AMO_ANDROID_URL)
+                },
+                onRefresh = securityCallbacks.onRefreshExtensions,
+                onBack = {
+                    ui.initialExtensionDetailId = null
+                    ui.overlay = EtchedOverlay.SETTINGS
+                },
+            )
+        }
+        EtchedOverlay.SITE_PANEL -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_SITE_PANEL",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            ShellSitePanelOverlay(
+                settings = settings,
+                tabState = tabState,
+                securityState = securityState,
+                ui = ui,
+                translationState = translationState,
+                translationCallbacks = translationCallbacks,
+                navCallbacks = navCallbacks,
+                securityCallbacks = securityCallbacks,
+            )
+        }
+        EtchedOverlay.CLEAR_DATA -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_CLEAR_DATA",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            ClearDataScreen(
+                glassEnabled = settings.glassEnabled,
+                onClear = { opts ->
+                    navCallbacks.onClearData(opts, com.etched.browser.browser.ClearTimeRange.ALL_TIME)
+                    ui.overlay = EtchedOverlay.SETTINGS
+                },
+                onBack = { ui.overlay = EtchedOverlay.SETTINGS },
+            )
+        }
+        EtchedOverlay.ONBOARDING -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_ONBOARDING",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            OnboardingScreen(
+                glassEnabled = settings.glassEnabled,
+                onInstallUBlock = securityCallbacks.onInstallUBlock,
+                onFinish = {
+                    navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
+                    ui.overlay = EtchedOverlay.NONE
+                },
+            )
+        }
     }
 
     if (showUpdateSheet && updaterState.enabled) {
@@ -2708,9 +2762,6 @@ private fun ShellOverlayScreensLayer(
             showUnknownSourcesDialog = updaterState.showUnknownSourcesDialog,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
-            snapshot = visualState.overlaySnapshot,
-            backdropArgb = visualState.overlayBackdropArgb,
-            startPageHaze = if (isStartPage) pillHaze else null,
             onStartDownload = updaterCallbacks.onStartDownload,
             onCancelDownload = updaterCallbacks.onCancelDownload,
             onInstallReady = updaterCallbacks.onInstallReady,
@@ -2748,9 +2799,6 @@ private fun ShellOverlayScreensLayer(
             onDismiss = onDismissTranslateSheet,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
-            snapshot = visualState.overlaySnapshot,
-            backdropArgb = visualState.overlayBackdropArgb,
-            startPageHaze = if (isStartPage) pillHaze else null,
         )
     }
 }
@@ -2795,9 +2843,6 @@ private fun ShellMenuOverlay(
         trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
         blockedCountOnTab = securityState.blockedRequests[currentState.tabId].orEmpty().size,
         canReopenClosed = tabState.closedTabs.isNotEmpty(),
-        snapshot = visualState.overlaySnapshot,
-        startPageHaze = if (isStartPage) pillHaze else null,
-        backdropArgb = visualState.overlayBackdropArgb,
         glassEnabled = settings.glassEnabled,
         glassIntensity = settings.glassIntensity,
         onDismiss = {
@@ -3069,7 +3114,6 @@ private fun ShellFloatingSheetsLayer(
     if (!hideChrome && ui.showCastSheet) {
         CastRouteSheet(
             routes = mediaAndPromptsState.castRoutes,
-            backdropSnapshot = visualState.overlaySnapshot,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
             onRefresh = mediaAndPromptsCallbacks.onRefreshCastRoutes,
@@ -3084,7 +3128,6 @@ private fun ShellFloatingSheetsLayer(
         LinkPeekSheet(
             request = linkPeek,
             peekState = mediaAndPromptsState.peekState,
-            backdropSnapshot = visualState.overlaySnapshot,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
             onOpenInTab = mediaAndPromptsCallbacks.onOpenPeekInTab,

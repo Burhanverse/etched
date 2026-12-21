@@ -46,13 +46,14 @@ import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LinkPeekSheet(
     request: LinkPeekRequest,
     peekState: TabRuntimeState,
-    backdropSnapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onOpenInTab: (String) -> Unit,
@@ -70,6 +71,18 @@ fun LinkPeekSheet(
 
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
+    val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
+    val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
+        id = "link_peek_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        source = com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(sheetHaze),
+    )
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "link_peek_sheet",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val resolvedUrl = peekState.url.takeIf { it.isNotBlank() && it != "about:blank" } ?: request.url
@@ -78,7 +91,11 @@ fun LinkPeekSheet(
         ?: request.linkText?.takeIf { it.isNotBlank() }
         ?: host
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(sheetHaze),
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -91,9 +108,10 @@ fun LinkPeekSheet(
         )
 
         GlassSurface(
-            hazeState = null,
-            hasHazeSource = false,
-            backdropSnapshot = backdropSnapshot,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = sheetShape,

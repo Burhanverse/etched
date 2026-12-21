@@ -42,13 +42,15 @@ fun UpdateBanner(
     versionName: String,
     glassEnabled: Boolean,
     glassIntensity: Float,
-    snapshot: Bitmap? = null,
-    hazeState: HazeState? = null,
     onUpdateClick: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "update_banner",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.BANNER,
+    )
     val animationsEnabled = rememberAnimationsEnabled()
     AnimatedVisibility(
         visible = visible,
@@ -65,9 +67,10 @@ fun UpdateBanner(
         modifier = modifier,
     ) {
         GlassSurface(
-            hazeState = hazeState,
-            hasHazeSource = hazeState != null,
-            backdropSnapshot = if (hazeState == null) snapshot else null,
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
             shape = RoundedCornerShape(24.dp),
