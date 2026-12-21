@@ -2456,6 +2456,7 @@ private class GeckoSessionWrapper(
     private var lastSerializedState: String? = null
     private var isClosed = false
     private var isPageLoading = false
+    private var isRestoringSession = false
     private var lastDispatchedLoadUrl: String? = null
     private var lastDispatchedLoadAtMs = 0L
 
@@ -2578,30 +2579,46 @@ private class GeckoSessionWrapper(
                 listener.onStateChanged(tabId) {
                     it.copy(
                         url = url,
-                        isLoading = true,
-                        progress = 5,
                         errorMessage = null,
                         isFullscreen = false,
                         isSecure = false,
                     )
                 }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.PAGE_START,
+                        url = url,
+                    ),
+                )
                 listener.onPageNavigationStarted(tabId, url)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 isPageLoading = false
+                isRestoringSession = false
                 lastDispatchedLoadUrl = null
-                listener.onStateChanged(tabId) {
-                    it.copy(isLoading = false, progress = if (success) 100 else 0)
-                }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.PAGE_STOP,
+                        url = lastUrl,
+                        success = success,
+                    ),
+                )
                 listener.onPageLoadFinished(tabId, lastUrl, success)
                 requestThemeProbeCallback()
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
-                listener.onStateChanged(tabId) {
-                    it.copy(progress = progress, isLoading = progress in 1..99)
-                }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.PROGRESS_CHANGE,
+                        url = lastUrl,
+                        progress = progress,
+                    ),
+                )
             }
 
             override fun onSecurityChange(
@@ -2668,18 +2685,41 @@ private class GeckoSessionWrapper(
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.DOWNLOAD_HANDOFF,
+                        url = response.uri,
+                    ),
+                )
                 handleExternalResponse(session, response)
             }
 
             override fun onCrash(session: GeckoSession) {
                 promptQueue.cancelForTab(tabId)
                 invalidateMediaForNavigationOrReset()
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
+                        url = lastUrl,
+                        success = false,
+                    ),
+                )
                 recoverFromKillOrCrash()
             }
 
             override fun onKill(session: GeckoSession) {
                 promptQueue.cancelForTab(tabId)
                 invalidateMediaForNavigationOrReset()
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
+                        url = lastUrl,
+                        success = false,
+                    ),
+                )
                 recoverFromKillOrCrash()
             }
 
@@ -3026,7 +3066,9 @@ private class GeckoSessionWrapper(
                 hasUserGesture: Boolean,
             ) {
                 val cleanUrl = url ?: return
-                val changed = cleanUrl != lastUrl
+                val previousUrl = lastUrl
+                val changed = cleanUrl != previousUrl
+                val sameDoc = isSameDocumentNavigation(previousUrl, cleanUrl)
                 if (changed) {
                     promptQueue.cancelForTab(tabId)
                     invalidateMediaForNavigationOrReset()
@@ -3034,6 +3076,14 @@ private class GeckoSessionWrapper(
                 }
                 lastUrl = cleanUrl
                 listener.onStateChanged(tabId) { it.copy(url = cleanUrl) }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.LOCATION_CHANGE,
+                        url = cleanUrl,
+                        isSameDocument = sameDoc,
+                    ),
+                )
                 listener.onPageNavigationCommitted(tabId, cleanUrl)
                 if (changed) {
                     requestThemeProbeCallback()
@@ -3099,7 +3149,15 @@ private class GeckoSessionWrapper(
                     else -> com.etched.browser.engineapi.LoadErrorKind.GENERAL
                 }
                 val msg = com.etched.browser.engineapi.ErrorPageHtml.buildMessage(targetLabel, error.code, kind)
-                listener.onStateChanged(tabId) { it.copy(isLoading = false, errorMessage = msg, isSecure = false) }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.LOAD_ERROR,
+                        url = uri ?: lastUrl,
+                        success = false,
+                    ),
+                )
+                listener.onStateChanged(tabId) { it.copy(errorMessage = msg, isSecure = false) }
                 val html = com.etched.browser.engineapi.ErrorPageHtml.render(targetLabel, error.code, kind)
                 val dataUri = "data:text/html;base64," +
                     Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -3455,6 +3513,14 @@ private class GeckoSessionWrapper(
             session.open(runtime)
             val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
             if (saved != null) {
+                isRestoringSession = true
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                        url = lastUrl,
+                    ),
+                )
                 session.restoreState(saved)
             } else if (lastUrl != "about:blank") {
                 session.loadUri(lastUrl)
@@ -3466,7 +3532,19 @@ private class GeckoSessionWrapper(
         if (isClosed) return
         if (!session.isOpen) session.open(runtime)
         val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
-        if (saved != null) session.restoreState(saved) else session.loadUri(lastUrl)
+        if (saved != null) {
+            isRestoringSession = true
+            listener.onPageLoadEvent(
+                tabId,
+                com.etched.browser.engineapi.PageLoadEvent(
+                    kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                    url = lastUrl,
+                ),
+            )
+            session.restoreState(saved)
+        } else {
+            session.loadUri(lastUrl)
+        }
     }
 
     override fun load(url: String, allowDataUri: Boolean) {
@@ -3513,6 +3591,14 @@ private class GeckoSessionWrapper(
         lastSerializedState = serializedState
         val state = GeckoSession.SessionState.fromString(serializedState)
         if (state != null) {
+            isRestoringSession = true
+            listener.onPageLoadEvent(
+                tabId,
+                com.etched.browser.engineapi.PageLoadEvent(
+                    kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                    url = lastUrl,
+                ),
+            )
             session.restoreState(state)
         } else {
             load(lastUrl)
@@ -3528,7 +3614,24 @@ private class GeckoSessionWrapper(
         session.reload()
     }
 
-    override fun stop() = session.stop()
+    override fun stop() {
+        listener.onPageLoadEvent(
+            tabId,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.STOP_REQUESTED,
+                url = lastUrl,
+                success = false,
+            ),
+        )
+        session.stop()
+    }
+
+    private fun isSameDocumentNavigation(previousUrl: String, nextUrl: String): Boolean {
+        if (previousUrl.isBlank() || nextUrl.isBlank()) return false
+        val prevBase = previousUrl.substringBefore('#')
+        val nextBase = nextUrl.substringBefore('#')
+        return prevBase == nextBase
+    }
 
     override fun exitFullScreen() = session.exitFullScreen()
 

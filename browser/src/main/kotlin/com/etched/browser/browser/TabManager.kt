@@ -15,7 +15,10 @@ import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.InputSource
 import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.LoadProgressPhase
+import com.etched.browser.engineapi.PageLoadEvent
 import com.etched.browser.engineapi.SearchEngine
+import com.etched.browser.engineapi.TabLoadProgress
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlClassification
@@ -65,6 +68,46 @@ class TabManager(
     private val pendingCloses = LinkedHashMap<String, PendingClose>()
     private val loadGenerations = HashMap<String, Long>()
     private val freshTabIds = HashSet<String>()
+    private val progressDebounceRunnables = HashMap<String, Runnable>()
+    private val progressFinishRunnables = HashMap<String, Runnable>()
+    private val progressWatchdogRunnables = HashMap<String, Runnable>()
+    private var progressDebugObserver: ((String, PageLoadEvent, Boolean, TabLoadProgress) -> Unit)? = null
+
+    private val progressMachine: PageLoadProgressMachine = PageLoadProgressMachine(
+        scheduleDebounce = { tabId, generation, delayMs ->
+            progressDebounceRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                progressDebounceRunnables.remove(tabId)
+                progressMachine.onDebounceTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
+            }
+            progressDebounceRunnables[tabId] = r
+            mainHandler.postDelayed(r, delayMs)
+        },
+        scheduleFinish = { tabId, generation, delayMs ->
+            progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                progressFinishRunnables.remove(tabId)
+                progressMachine.onFinishTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
+            }
+            progressFinishRunnables[tabId] = r
+            mainHandler.postDelayed(r, delayMs)
+        },
+        scheduleWatchdog = { tabId, generation, delayMs ->
+            progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                progressWatchdogRunnables.remove(tabId)
+                progressMachine.onWatchdogTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
+            }
+            progressWatchdogRunnables[tabId] = r
+            mainHandler.postDelayed(r, delayMs)
+        },
+    )
+
+    fun setProgressDebugObserver(
+        observer: ((tabId: String, event: PageLoadEvent, isSelected: Boolean, result: TabLoadProgress) -> Unit)?,
+    ) {
+        progressDebugObserver = observer
+    }
 
     private val _tabs = MutableStateFlow<List<TabRecord>>(emptyList())
     val tabs: StateFlow<List<TabRecord>> = _tabs.asStateFlow()
@@ -576,6 +619,10 @@ class TabManager(
         latestStates.remove(tabId)
         loadGenerations.remove(tabId)
         freshTabIds.remove(tabId)
+        progressDebounceRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+        progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+        progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+        progressMachine.onTabClosed(tabId)
         if (deleteDiskState) {
             BgExecutors.io.execute { store.deleteState(tabId) }
         }
@@ -656,6 +703,26 @@ class TabManager(
             }
         }
         return session
+    }
+
+    override fun onPageLoadEvent(tabId: String, event: PageLoadEvent) {
+        val next = progressMachine.onEvent(tabId, event)
+        applyLoadProgress(tabId, next)
+        progressDebugObserver?.invoke(tabId, event, tabId == _selectedTabId.value, next)
+    }
+
+    private fun applyLoadProgress(tabId: String, next: TabLoadProgress) {
+        val currentMap = _runtimeStates.value
+        val prev = currentMap[tabId] ?: TabRuntimeState(tabId = tabId)
+        val loading = next.phase == LoadProgressPhase.LOADING
+        if (prev.loadProgress == next && prev.isLoading == loading && prev.progress == next.progress) return
+        _runtimeStates.value = currentMap + (
+            tabId to prev.copy(
+                loadProgress = next,
+                isLoading = loading,
+                progress = next.progress,
+            )
+        )
     }
 
     override fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState) {

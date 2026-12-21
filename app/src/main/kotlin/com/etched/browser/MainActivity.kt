@@ -780,6 +780,32 @@ class MainActivity : ComponentActivity() {
             onToast = { msg -> toastController.show(msg) },
         )
         tabManager.translationController = translationController
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                val rec = Class.forName("com.etched.browser.progress.ProgressDebugRecorder")
+                val instance = rec.getField("INSTANCE").get(null)
+                val recordMethod = rec.getMethod(
+                    "record",
+                    String::class.java,
+                    com.etched.browser.engineapi.PageLoadEvent::class.java,
+                    Boolean::class.javaPrimitiveType,
+                    com.etched.browser.engineapi.LoadProgressPhase::class.java,
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                )
+                tabManager.setProgressDebugObserver { tabId, event, isSelected, result ->
+                    recordMethod.invoke(
+                        instance,
+                        tabId,
+                        event,
+                        isSelected,
+                        result.phase,
+                        result.progress,
+                        result.visible,
+                    )
+                }
+            }
+        }
 
         mediaScope.launch {
             combine(

@@ -95,6 +95,8 @@ interface EngineSessionListener {
 
     fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {}
 
+    fun onPageLoadEvent(tabId: String, event: PageLoadEvent) {}
+
     fun onTranslationOffer(tabId: String) {}
 
     fun onPageTranslationStateChanged(tabId: String, state: PageTranslationState) {}
