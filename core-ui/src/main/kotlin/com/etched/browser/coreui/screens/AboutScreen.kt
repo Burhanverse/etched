@@ -124,11 +124,13 @@ fun AboutScreen(
     lastCheckedAtMs: Long = 0L,
     @Suppress("UNUSED_PARAMETER") hasPendingUpdate: Boolean = false,
     autoCheckEnabled: Boolean = true,
+    notifyOnLaunch: Boolean = true,
     channel: UpdateChannel = UpdateChannel.STABLE,
     allowMetered: Boolean = false,
     onCheckUpdates: () -> Unit = {},
     onOpenUpdateSheet: () -> Unit = {},
     onSetAutoCheck: (Boolean) -> Unit = {},
+    onSetNotifyOnLaunch: (Boolean) -> Unit = {},
     onSetChannel: (UpdateChannel) -> Unit = {},
     onSetAllowMetered: (Boolean) -> Unit = {},
     openChangelogSignal: Int = 0,
@@ -234,9 +236,11 @@ fun AboutScreen(
             AboutSubPage.UPDATE_SETTINGS -> AboutUpdateSettingsPage(
                 glassEnabled = glassEnabled,
                 autoCheckEnabled = autoCheckEnabled,
+                notifyOnLaunch = notifyOnLaunch,
                 channel = channel,
                 allowMetered = allowMetered,
                 onSetAutoCheck = onSetAutoCheck,
+                onSetNotifyOnLaunch = onSetNotifyOnLaunch,
                 onSetChannel = onSetChannel,
                 onSetAllowMetered = onSetAllowMetered,
                 onBack = { navigateBack() },
@@ -866,9 +870,11 @@ private fun AboutPrivacyAndLicensesPage(
 private fun AboutUpdateSettingsPage(
     glassEnabled: Boolean,
     autoCheckEnabled: Boolean,
+    notifyOnLaunch: Boolean,
     channel: UpdateChannel,
     allowMetered: Boolean,
     onSetAutoCheck: (Boolean) -> Unit,
+    onSetNotifyOnLaunch: (Boolean) -> Unit,
     onSetChannel: (UpdateChannel) -> Unit,
     onSetAllowMetered: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -891,6 +897,15 @@ private fun AboutUpdateSettingsPage(
                 titleMaxLines = 2,
                 summaryMaxLines = 4,
                 onCheckedChange = onSetAutoCheck,
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.INFO,
+                title = stringResource(R.string.updater_notify_on_launch),
+                summary = stringResource(R.string.updater_notify_on_launch_sub),
+                checked = notifyOnLaunch,
+                titleMaxLines = 2,
+                summaryMaxLines = 3,
+                onCheckedChange = onSetNotifyOnLaunch,
             )
             Spacer(Modifier.height(8.dp))
             Column(

@@ -1171,6 +1171,9 @@ class MainActivity : ComponentActivity() {
             val updaterLastCheckedMs = updater?.lastCheckedAtMs?.collectAsState()?.value ?: 0L
             val updaterHasPending = updater?.hasPendingUpdate?.collectAsState()?.value ?: false
             val updaterShowWhatsNew = updater?.showWhatsNewBanner?.collectAsState()?.value ?: false
+            val updaterLaunchToastRelease = updater?.launchToastRelease?.collectAsState()?.value
+            val updaterSkippedVersion = updater?.skippedVersionFlow?.collectAsState()?.value
+            val updaterFreshInstall = updater?.isFirstLaunchFreshInstall?.collectAsState()?.value ?: false
 
             LaunchedEffect(updaterShowWhatsNew) {
                 if (updaterShowWhatsNew && updater != null) {
@@ -1353,6 +1356,11 @@ class MainActivity : ComponentActivity() {
                     showUnknownSourcesDialog = showUnknownSourcesDialog,
                     openSheetSignal = openUpdateSheetSignal,
                     openChangelogSignal = openChangelogSignal,
+                    launchToastRelease = updaterLaunchToastRelease,
+                    skippedVersion = updaterSkippedVersion,
+                    launchToastShownThisLaunch = updater?.launchShownThisLaunch ?: false,
+                    launchToastDismissedThisSession = updater?.launchDismissedThisSession ?: false,
+                    isFirstLaunchAfterFreshInstall = updaterFreshInstall,
                 ),
                 updaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(
                     onCheckUpdates = { updaterManager?.checkForUpdates(manual = true) },
@@ -1378,6 +1386,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetAllowMetered = { allow ->
                         settingsStore.update { it.copy(updaterAllowMetered = allow) }
+                    },
+                    onSetNotifyOnLaunch = { enabled ->
+                        settingsStore.update { it.copy(updaterNotifyOnLaunch = enabled) }
+                    },
+                    onMarkLaunchToastShown = {
+                        updaterManager?.markLaunchToastShown()
+                    },
+                    onConsumeLaunchToast = { dismissed ->
+                        updaterManager?.consumeLaunchToast(dismissed)
                     },
                 ),
                 peekContentSlot = {
@@ -2545,6 +2562,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         toastController.setForeground(true)
+        updaterManager?.onAppForegrounded()
         backdropLifecycle.onStart()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         runCatching {
@@ -2604,6 +2622,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         toastController.setForeground(false)
+        updaterManager?.onAppBackgrounded(isChangingConfigurations)
         downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         crossWindowBlurListener?.let { listener ->
