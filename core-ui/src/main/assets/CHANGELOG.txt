@@ -1,5 +1,23 @@
 # Etched Changelog
 
+## 0.5.2 (2026-12-21)
+
+### New
+- Show a launch alert when an update is available.
+- Toggle launch update alerts in About update settings.
+- Swipe away floating notification banners at any time.
+
+### Improved
+- Smoother blurred menus, sheets, and tab overview transitions.
+- Faster scrolling across lists, settings, and the tab switcher.
+- Smoother page loading progress inside the address bar.
+
+### Fixed
+- Page loading progress stays accurate when switching tabs.
+- Prevented crashes when starting downloads or media in background.
+- Keep your place when changing system font size or language.
+- Prevented rare crashes from unexpected page or number data.
+
 ## 0.5.1 (2026-12-20)
 
 ### Improved
@@ -55,27 +73,5 @@
 - Blur returns correctly after leaving the app.
 - Status bar seams and stray colors are gone.
 - Docked bar edges now meet the screen cleanly.
-
-## 0.4.0 (2026-12-17)
-
-### New
-- Download files with pause, resume and notifications.
-- Watch videos in picture-in-picture or background playback.
-- Add and customize your own homepage shortcuts.
-- Get live search suggestions as you type.
-- Switch search engines right from the address bar.
-- Open installed extensions quickly from the menu.
-
-### Improved
-- Match app colors to colors from visited pages.
-- Follow page colors in the top status bar.
-- Frosted glass now follows live pages everywhere.
-- Page content stays clear of top and bottom bars.
-
-### Fixed
-- Downloads no longer start paused or duplicate.
-- Back button no longer closes the app unexpectedly.
-- Address bar blur no longer shows previous pages.
-- Fixed layout glitches in menus and sheets.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

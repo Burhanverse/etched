@@ -1,0 +1,6 @@
+- Show a launch alert when an update is available.
+- Toggle launch update alerts in About update settings.
+- Swipe away floating notification banners at any time.
+- Smoother blurred overlays, scrolling, and address bar progress.
+- Page loading progress stays accurate when switching tabs.
+- Fixed background service crashes and system display change resets.
