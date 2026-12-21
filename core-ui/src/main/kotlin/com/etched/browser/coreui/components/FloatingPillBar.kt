@@ -7,7 +7,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import android.content.ClipboardManager
@@ -17,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +67,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -133,6 +147,183 @@ fun FloatingPillBar(
     val circleGlassAlpha = DockedBarGeometry.circleGlassAlpha(morphFraction)
     val barDensity = LocalDensity.current
     val navBottomDp = with(barDensity) { WindowInsets.navigationBars.getBottom(barDensity).toDp() }
+
+    val animationsEnabled = rememberAnimationsEnabled()
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl
+
+    val effectiveProgress = remember(loadProgress, isLoading, progress, suppressProgressBar) {
+        when {
+            suppressProgressBar -> TabLoadProgress()
+            loadProgress.generation > 0L || loadProgress.phase != LoadProgressPhase.IDLE -> loadProgress
+            isLoading -> TabLoadProgress(
+                phase = LoadProgressPhase.LOADING,
+                progress = progress.coerceIn(8, 99),
+                visible = true,
+            )
+            else -> TabLoadProgress()
+        }
+    }
+    val showLoaderIndicator = effectiveProgress.phase == LoadProgressPhase.LOADING
+    val isRingActive = effectiveProgress.phase == LoadProgressPhase.LOADING ||
+        effectiveProgress.phase == LoadProgressPhase.FINISHING
+
+    val initialFraction = if (effectiveProgress.phase == LoadProgressPhase.LOADING) {
+        (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.96f)
+    } else {
+        0f
+    }
+    val initialAlpha = if (effectiveProgress.phase == LoadProgressPhase.LOADING) 1f else 0f
+    val displayProgress = remember(tabId) { Animatable(initialFraction) }
+    val barAlpha = remember(tabId) { Animatable(initialAlpha) }
+    LaunchedEffect(
+        tabId,
+        effectiveProgress.phase,
+        effectiveProgress.progress,
+        effectiveProgress.generation,
+        animationsEnabled,
+    ) {
+        when (effectiveProgress.phase) {
+            LoadProgressPhase.IDLE,
+            LoadProgressPhase.PENDING -> {
+                barAlpha.snapTo(0f)
+                displayProgress.snapTo(0f)
+            }
+            LoadProgressPhase.LOADING -> {
+                val target = (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.96f)
+                if (barAlpha.value < 0.01f) {
+                    displayProgress.snapTo(target)
+                }
+                if (animationsEnabled) {
+                    barAlpha.animateTo(1f, tween(durationMillis = 120))
+                    if (target > displayProgress.value) {
+                        displayProgress.animateTo(
+                            targetValue = target,
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    while (displayProgress.value < 0.92f) {
+                        kotlinx.coroutines.delay(250L)
+                        val nextStep = (displayProgress.value + (0.92f - displayProgress.value) * 0.08f)
+                            .coerceAtMost(0.92f)
+                        displayProgress.animateTo(
+                            targetValue = nextStep,
+                            animationSpec = tween(durationMillis = 250, easing = LinearEasing),
+                        )
+                    }
+                } else {
+                    barAlpha.snapTo(1f)
+                    displayProgress.snapTo(maxOf(displayProgress.value, target))
+                }
+            }
+            LoadProgressPhase.FINISHING -> {
+                if (animationsEnabled) {
+                    barAlpha.snapTo(1f)
+                    displayProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+                    )
+                    barAlpha.animateTo(0f, tween(durationMillis = 180))
+                } else {
+                    barAlpha.snapTo(0f)
+                }
+                displayProgress.snapTo(0f)
+            }
+        }
+    }
+    val milestonePercent = when {
+        effectiveProgress.phase == LoadProgressPhase.FINISHING -> 100
+        effectiveProgress.phase != LoadProgressPhase.LOADING -> 0
+        effectiveProgress.progress >= 75 -> 75
+        effectiveProgress.progress >= 50 -> 50
+        effectiveProgress.progress >= 25 -> 25
+        else -> 0
+    }
+
+    val cometFractionState: State<Float>?
+    val auraAlphaState: State<Float>?
+    if (isRingActive && animationsEnabled) {
+        val cometTransition = rememberInfiniteTransition(label = "etchedComet")
+        cometFractionState = cometTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "cometFraction",
+        )
+        auraAlphaState = cometTransition.animateFloat(
+            initialValue = 0.08f,
+            targetValue = 0.20f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "auraAlpha",
+        )
+    } else {
+        cometFractionState = null
+        auraAlphaState = null
+    }
+
+    val outlinePath = remember { Path() }
+    val segPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    val cometModifier = if (isRingActive) {
+        Modifier.drawWithCache {
+            val corner = CornerRadius(size.height / 2f, size.height / 2f)
+            val strokePx = 2.5.dp.toPx()
+            val inset = strokePx / 2f
+            outlinePath.reset()
+            outlinePath.addRoundRect(
+                RoundRect(
+                    left = inset,
+                    top = inset,
+                    right = size.width - inset,
+                    bottom = size.height - inset,
+                    cornerRadius = corner,
+                ),
+            )
+            pathMeasure.setPath(outlinePath, forceClosed = true)
+            val totalLen = pathMeasure.length
+            val cometBrush = Brush.linearGradient(
+                colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
+            )
+            val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+            onDrawWithContent {
+                drawContent()
+                val alpha = PillProgressRingGeometry.floatingRingAlpha(morphFraction, barAlpha.value)
+                if (alpha <= 0.001f || totalLen <= 0f) return@onDrawWithContent
+                val auraAlpha = (auraAlphaState?.value ?: 0.14f) * alpha
+                drawRoundRect(
+                    color = primary.copy(alpha = auraAlpha),
+                    cornerRadius = corner,
+                )
+                val segments = PillProgressRingGeometry.computePerimeterSegments(
+                    totalLength = totalLen,
+                    width = size.width,
+                    height = size.height,
+                    progress = displayProgress.value,
+                    revolutionFraction = cometFractionState?.value ?: 0f,
+                    isFinishing = effectiveProgress.phase == LoadProgressPhase.FINISHING,
+                    isRtl = isRtl,
+                    animationsEnabled = animationsEnabled,
+                )
+                segPath.reset()
+                for (seg in segments) {
+                    pathMeasure.getSegment(seg.start, seg.end, segPath, startWithMoveTo = true)
+                }
+                drawPath(path = segPath, brush = cometBrush, alpha = alpha, style = stroke)
+            }
+        }
+    } else {
+        Modifier
+    }
+
     Box(modifier = modifier.fillMaxWidth()) {
         // Docked glass: one full-width surface behind the same controls,
         // crossfading in as the per-control circle glass dissolves.
@@ -167,6 +358,52 @@ fun FloatingPillBar(
                     .height(DockedBarGeometry.glassHeightDp(morphFraction, navBottomDp.value).dp)
                     .graphicsLayer { alpha = DockedBarGeometry.barGlassAlpha(morphFraction) },
             ) {}
+        }
+        if (isRingActive && morphFraction > 0.001f && !isTopToolbar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .drawWithCache {
+                        val strokePx = 2.5.dp.toPx()
+                        val y = strokePx / 2f
+                        val cometBrush = Brush.linearGradient(
+                            colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
+                        )
+                        onDrawBehind {
+                            val dockAlpha = PillProgressRingGeometry.dockedRingAlpha(morphFraction, barAlpha.value)
+                            if (dockAlpha <= 0.001f) return@onDrawBehind
+                            val edge = PillProgressRingGeometry.computeDockedEdge(
+                                width = size.width,
+                                progress = displayProgress.value,
+                                revolutionFraction = cometFractionState?.value ?: 0f,
+                                isFinishing = effectiveProgress.phase == LoadProgressPhase.FINISHING,
+                                isRtl = isRtl,
+                                animationsEnabled = animationsEnabled,
+                            )
+                            if (edge.fillEnd > edge.fillStart) {
+                                drawLine(
+                                    color = primary.copy(alpha = 0.45f * dockAlpha),
+                                    start = Offset(edge.fillStart, y),
+                                    end = Offset(edge.fillEnd, y),
+                                    strokeWidth = strokePx,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                            if (edge.headEnd > edge.headStart) {
+                                drawLine(
+                                    brush = cometBrush,
+                                    start = Offset(edge.headStart, y),
+                                    end = Offset(edge.headEnd, y),
+                                    strokeWidth = strokePx,
+                                    cap = StrokeCap.Round,
+                                    alpha = dockAlpha,
+                                )
+                            }
+                        }
+                    },
+            )
         }
         Column(modifier = Modifier.fillMaxWidth()) {
             if (!isTopToolbar) {
@@ -237,97 +474,6 @@ fun FloatingPillBar(
         val currentOnOpenMenu by rememberUpdatedState(onOpenMenu)
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
-
-        val animationsEnabled = rememberAnimationsEnabled()
-        val primary = MaterialTheme.colorScheme.primary
-        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
-            androidx.compose.ui.unit.LayoutDirection.Rtl
-
-        val effectiveProgress = remember(loadProgress, isLoading, progress, suppressProgressBar) {
-            when {
-                suppressProgressBar -> TabLoadProgress()
-                loadProgress.generation > 0L || loadProgress.phase != LoadProgressPhase.IDLE -> loadProgress
-                isLoading -> TabLoadProgress(
-                    phase = LoadProgressPhase.LOADING,
-                    progress = progress.coerceIn(8, 99),
-                    visible = true,
-                )
-                else -> TabLoadProgress()
-            }
-        }
-        val showLoaderIndicator = effectiveProgress.phase == LoadProgressPhase.LOADING
-
-        val initialFraction = if (effectiveProgress.phase == LoadProgressPhase.LOADING) {
-            (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.96f)
-        } else {
-            0f
-        }
-        val initialAlpha = if (effectiveProgress.phase == LoadProgressPhase.LOADING) 1f else 0f
-        val displayProgress = remember(tabId) { Animatable(initialFraction) }
-        val barAlpha = remember(tabId) { Animatable(initialAlpha) }
-        LaunchedEffect(
-            tabId,
-            effectiveProgress.phase,
-            effectiveProgress.progress,
-            effectiveProgress.generation,
-            animationsEnabled,
-        ) {
-            when (effectiveProgress.phase) {
-                LoadProgressPhase.IDLE,
-                LoadProgressPhase.PENDING -> {
-                    barAlpha.snapTo(0f)
-                    displayProgress.snapTo(0f)
-                }
-                LoadProgressPhase.LOADING -> {
-                    val target = (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.96f)
-                    if (barAlpha.value < 0.01f) {
-                        displayProgress.snapTo(target)
-                    }
-                    if (animationsEnabled) {
-                        barAlpha.animateTo(1f, tween(durationMillis = 120))
-                        if (target > displayProgress.value) {
-                            displayProgress.animateTo(
-                                targetValue = target,
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                            )
-                        }
-                        while (displayProgress.value < 0.92f) {
-                            kotlinx.coroutines.delay(250L)
-                            val nextStep = (displayProgress.value + (0.92f - displayProgress.value) * 0.08f)
-                                .coerceAtMost(0.92f)
-                            displayProgress.animateTo(
-                                targetValue = nextStep,
-                                animationSpec = tween(durationMillis = 250, easing = LinearEasing),
-                            )
-                        }
-                    } else {
-                        barAlpha.snapTo(1f)
-                        displayProgress.snapTo(maxOf(displayProgress.value, target))
-                    }
-                }
-                LoadProgressPhase.FINISHING -> {
-                    if (animationsEnabled) {
-                        barAlpha.snapTo(1f)
-                        displayProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-                        )
-                        barAlpha.animateTo(0f, tween(durationMillis = 180))
-                    } else {
-                        barAlpha.snapTo(0f)
-                    }
-                    displayProgress.snapTo(0f)
-                }
-            }
-        }
-        val milestonePercent = when {
-            effectiveProgress.phase == LoadProgressPhase.FINISHING -> 100
-            effectiveProgress.phase != LoadProgressPhase.LOADING -> 0
-            effectiveProgress.progress >= 75 -> 75
-            effectiveProgress.progress >= 50 -> 50
-            effectiveProgress.progress >= 25 -> 25
-            else -> 0
-        }
 
         val context = LocalContext.current
         var showPillContextMenu by remember { mutableStateOf(false) }
@@ -473,6 +619,7 @@ fun FloatingPillBar(
                         onClickLabel = "Search or enter URL",
                         onLongClickLabel = "Address bar actions",
                     )
+                    .then(cometModifier)
                     .padding(start = 6.dp, end = 14.dp)
                     .graphicsLayer {
                         translationX = pillOffsetX.value
@@ -636,35 +783,16 @@ fun FloatingPillBar(
                     )
                 }
             }
-            if (effectiveProgress.phase == LoadProgressPhase.LOADING ||
-                effectiveProgress.phase == LoadProgressPhase.FINISHING
-            ) {
+            if (isRingActive && milestonePercent > 0) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .graphicsLayer {
-                            translationX = pillOffsetX.value
-                            translationY = pillOffsetY.value
-                            scaleX = displayProgress.value.coerceIn(0f, 1f)
-                            alpha = barAlpha.value
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                                if (isRtl) 1f else 0f,
-                                0.5f,
-                            )
-                        }
-                        .background(primary)
+                        .size(0.dp)
                         .semantics {
-                            if (milestonePercent > 0) {
-                                liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
-                                stateDescription = if (milestonePercent >= 100) {
-                                    "Page loaded"
-                                } else {
-                                    "Loading $milestonePercent%"
-                                }
+                            liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                            stateDescription = if (milestonePercent >= 100) {
+                                "Page loaded"
+                            } else {
+                                "Loading $milestonePercent%"
                             }
                         },
                 )
