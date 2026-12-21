@@ -408,9 +408,10 @@ fun UpdateSheet(
                             ) {
                                 Text(stringResource(R.string.updater_open_release_page))
                             }
-                            if (state.release != null) {
+                            val errRelease = state.release
+                            if (errRelease != null) {
                                 Button(
-                                    onClick = { onStartDownload(state.release!!) },
+                                    onClick = { onStartDownload(errRelease) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = scheme.primary,
                                         contentColor = scheme.onPrimary,

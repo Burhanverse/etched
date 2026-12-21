@@ -200,13 +200,14 @@ fun EtchedXtScreen(
                     onCheckedChange = { onSetAllowedInPrivate(spec.id, it) },
                 )
 
+                val settingsRoute = spec.settingsRoute
                 val hasOptionsPage = !ext?.optionsPageUrl.isNullOrBlank()
-                if (spec.settingsRoute != null || hasOptionsPage) {
+                if (settingsRoute != null || hasOptionsPage) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = {
-                            if (spec.settingsRoute != null) {
-                                onOpenBuiltInSettings(spec.settingsRoute!!)
+                            if (settingsRoute != null) {
+                                onOpenBuiltInSettings(settingsRoute)
                             } else {
                                 onOpenOptions(spec.id)
                             }

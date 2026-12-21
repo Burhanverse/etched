@@ -33,7 +33,7 @@ class DownloadNotificationQueue(private val minIntervalMs: Long = DEFAULT_MIN_IN
         if (kind == NotificationKind.PROGRESS) {
             pendingProgress[item.id] = Pending(item, kind) // coalesce: latest wins
             if (nowMs - (lastEmitAtMs[item.id] ?: Long.MIN_VALUE / 2) >= minIntervalMs) {
-                val due = pendingProgress.remove(item.id)!!
+                val due = pendingProgress.remove(item.id) ?: return emptyList()
                 lastEmitAtMs[item.id] = nowMs
                 return listOf(due.item)
             }

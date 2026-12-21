@@ -138,11 +138,13 @@ fun TranslateSheet(
     LaunchedEffect(tabState.isTranslating, tabState.isTranslated, tabState.toLang) {
         liveAnnouncement = when {
             tabState.isTranslating -> context.getString(R.string.translate_translating)
-            tabState.isTranslated && !tabState.toLang.isNullOrBlank() ->
+            tabState.isTranslated && !tabState.toLang.isNullOrBlank() -> {
+                val targetCode = tabState.toLang.orEmpty()
                 context.getString(
                     R.string.translate_translated_to,
-                    TranslationLanguages.displayName(tabState.toLang!!),
+                    TranslationLanguages.displayName(targetCode),
                 )
+            }
             else -> ""
         }
     }
@@ -431,9 +433,10 @@ fun TranslateSheet(
                     }
 
                     val currentAvail = providerAvailability(selectedProvider)
-                    if (!currentAvail.available && !currentAvail.disabledReason.isNullOrBlank()) {
+                    val disabledReason = currentAvail.disabledReason?.takeIf { it.isNotBlank() }
+                    if (!currentAvail.available && disabledReason != null) {
                         Text(
-                            text = currentAvail.disabledReason!!,
+                            text = disabledReason,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.error,
                         )
@@ -480,7 +483,7 @@ fun TranslateSheet(
                     } else if (tabState.isTranslated && !tabState.toLang.isNullOrBlank()) {
                         val fromLabel = tabState.fromLang?.let { TranslationLanguages.displayName(it) }
                             ?: stringResource(R.string.translate_auto_detect)
-                        val toLabel = TranslationLanguages.displayName(tabState.toLang!!)
+                        val toLabel = TranslationLanguages.displayName(tabState.toLang.orEmpty())
                         Text(
                             text = stringResource(R.string.translate_translated_status, fromLabel, toLabel),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -488,9 +491,10 @@ fun TranslateSheet(
                         )
                     }
 
-                    if (!tabState.error.isNullOrBlank()) {
+                    val tabError = tabState.error?.takeIf { it.isNotBlank() }
+                    if (tabError != null) {
                         Text(
-                            text = tabState.error!!,
+                            text = tabError,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.error,
                         )

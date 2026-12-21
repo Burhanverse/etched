@@ -206,9 +206,9 @@ fun ExtensionsScreen(
             }
         }
 
-        if (statusMsg != null) {
+        statusMsg?.let { msg ->
             Text(
-                text = statusMsg!!,
+                text = msg,
                 color = scheme.primary,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 4.dp),

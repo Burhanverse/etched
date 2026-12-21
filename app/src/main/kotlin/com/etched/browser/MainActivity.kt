@@ -469,7 +469,9 @@ class MainActivity : ComponentActivity() {
         BgExecutors.io.execute {
             val ok = runCatching {
                 val html = BookmarksHtml.export(placesDb.listBookmarks())
-                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(html.toByteArray()) }
+                val stream = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Unable to open output stream")
+                stream.use { it.write(html.toByteArray()) }
             }.isSuccess
             runOnUiThread {
                 if (!ok) {
@@ -486,7 +488,9 @@ class MainActivity : ComponentActivity() {
     private fun importBookmarksFrom(uri: Uri) {
         BgExecutors.io.execute {
             val added = runCatching {
-                val html = contentResolver.openInputStream(uri)!!.use { BookmarksHtml.readBoundedUtf8(it) }
+                val stream = contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Unable to open input stream")
+                val html = stream.use { BookmarksHtml.readBoundedUtf8(it) }
                 placesDb.importBookmarks(BookmarksHtml.parse(html))
             }.getOrNull()
             val updated = placesDb.listBookmarks()
