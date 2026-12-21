@@ -2040,6 +2040,10 @@ private fun BoxScope.ShellChromeAndFindLayer(
                 isSecure = currentState.isSecure,
                 isLoading = currentState.isLoading,
                 progress = currentState.progress,
+                tabId = currentState.tabId,
+                loadProgress = currentState.loadProgress,
+                suppressProgressBar = pullVisual.pullUiState.phase == PullRefreshPhase.PULLING ||
+                    pullVisual.pullUiState.phase == PullRefreshPhase.ARMED,
                 downloadProgress = tabState.downloads.firstOrNull {
                     it.status in DownloadStatus.ACTIVELY_WORKING || it.status == DownloadStatus.QUEUED
                 }?.let { item ->
