@@ -241,6 +241,8 @@ class GlassConsistencyTest {
             "core-ui/src/main/kotlin/com/etched/browser/coreui/overlays/GlassToast.kt",
             "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/TranslateOfferBanner.kt",
             "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/UpdateBanner.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/TabSwitcherScreen.kt",
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/OmniboxOverlay.kt",
             "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/SettingsScreen.kt",
             "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/AboutScreen.kt",
             "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/ExtensionsScreen.kt",

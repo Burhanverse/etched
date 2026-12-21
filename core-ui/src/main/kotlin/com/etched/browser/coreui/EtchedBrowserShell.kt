@@ -364,7 +364,9 @@ fun EtchedBrowserShell(
     }
     LaunchedEffect(updaterState.openSheetSignal) {
         if (updaterState.openSheetSignal > 0 && updaterState.enabled) {
-            navCallbacks.onCaptureOverlaySnapshot()
+            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                navCallbacks.onCaptureOverlaySnapshot()
+            }
             showUpdateSheet = true
         }
     }
@@ -555,7 +557,9 @@ fun EtchedBrowserShell(
                             durationMs = com.etched.browser.browser.updater.UpdaterConfig.LAUNCH_TOAST_DURATION_MS,
                             onAction = {
                                 updaterCallbacks.onConsumeLaunchToast(true)
-                                navCallbacks.onCaptureOverlaySnapshot()
+                                if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                    navCallbacks.onCaptureOverlaySnapshot()
+                                }
                                 showUpdateSheet = true
                             },
                             onDismiss = {
@@ -2494,8 +2498,6 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             searchEngine = resolvedSearchEngine,
             historySuggestions = tabState.history,
             suggestionsEnabled = settings.searchSuggestionsEnabled,
-            snapshot = if (isStartPage) null else visualState.overlaySnapshot,
-            startPageHaze = if (isStartPage) pillHaze else null,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
             isLoading = currentState.isLoading,
@@ -2564,7 +2566,6 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             faviconFor = navCallbacks.faviconFor,
             faviconForTab = navCallbacks.faviconForTab,
             pageColorFor = navCallbacks.pageColorFor,
-            snapshot = visualState.overlaySnapshot,
             glassEnabled = settings.glassEnabled,
             glassIntensity = settings.glassIntensity,
             onSelectTab = {

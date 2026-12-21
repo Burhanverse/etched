@@ -157,7 +157,6 @@ fun TabSwitcherScreen(
         if (isPrivate) null else faviconFor(url)
     },
     pageColorFor: (String) -> Int? = { null },
-    snapshot: Bitmap?,
     glassEnabled: Boolean,
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
@@ -173,6 +172,10 @@ fun TabSwitcherScreen(
     onCloseSwitcher: () -> Unit,
 ) {
     val effectiveHazeState: HazeState? = null
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "screen_TAB_SWITCHER",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+    )
     var privateFilter by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
@@ -228,7 +231,7 @@ fun TabSwitcherScreen(
         val scheme = MaterialTheme.colorScheme
         Box(modifier = Modifier.fillMaxSize()) {
             SnapshotBlurBackdrop(
-                snapshot = snapshot,
+                snapshot = resolvedBackdrop.snapshot,
                 hazeState = effectiveHazeState,
                 blurFullScreen = true,
                 glassEnabled = glassEnabled,
