@@ -30,6 +30,10 @@ object UpdaterConfig {
     const val MAX_APK_BYTES = 300L * 1024L * 1024L
     const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
     const val IDLE_DELAY_MS = 6_000L
+    const val LAUNCH_CHECK_DELAY_MS = 3_000L
+    const val LAUNCH_CACHE_TTL_MS = 60L * 60L * 1000L
+    const val FOREGROUND_RECHECK_AWAY_MS = 30L * 60L * 1000L
+    const val LAUNCH_TOAST_DURATION_MS = 8_000L
     const val DEFAULT_BACKOFF_MS = 60L * 60L * 1000L
     const val MAX_BACKOFF_MS = 24L * 60L * 60L * 1000L
     const val MIN_FREE_SPACE_BUFFER_BYTES = 32L * 1024L * 1024L

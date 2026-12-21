@@ -484,6 +484,88 @@ fun EtchedBrowserShell(
                 viewportCallbacks.onBrowserChromeOwnsImeChanged(hasBlockingOverlay)
             }
 
+            val shellContext = androidx.compose.ui.platform.LocalContext.current
+            var launchToastQueuedBehindOther by remember(updaterState.launchToastRelease?.versionName) {
+                mutableStateOf(false)
+            }
+            LaunchedEffect(
+                updaterState.launchToastRelease,
+                updaterState.enabled,
+                updaterState.skippedVersion,
+                updaterState.launchToastShownThisLaunch,
+                updaterState.launchToastDismissedThisSession,
+                updaterState.isFirstLaunchAfterFreshInstall,
+                settings.updaterNotifyOnLaunch,
+                settings.onboardingCompleted,
+                hideChrome,
+                mediaAndPromptsState.isInPipMode,
+                mediaAndPromptsState.isInAppPip,
+                imeVisible,
+                ui.overlay,
+                hasBlockingOverlay,
+                showUpdateSheet,
+                showTranslateSheet,
+                ui.showCastSheet,
+                toastController.current,
+            ) {
+                val rel = updaterState.launchToastRelease ?: return@LaunchedEffect
+                val action = com.etched.browser.browser.updater.LaunchUpdateToastPolicy.evaluate(
+                    com.etched.browser.browser.updater.LaunchUpdateUiContext(
+                        updaterEnabled = updaterState.enabled,
+                        notifyOnLaunch = settings.updaterNotifyOnLaunch,
+                        onboardingCompleted = settings.onboardingCompleted,
+                        isFirstLaunchAfterFreshInstall = updaterState.isFirstLaunchAfterFreshInstall,
+                        releaseVersion = rel.versionName,
+                        skippedVersion = updaterState.skippedVersion,
+                        shownThisLaunch = updaterState.launchToastShownThisLaunch,
+                        dismissedThisSession = updaterState.launchToastDismissedThisSession,
+                        isFullscreenVideo = hideChrome,
+                        isInPipMode = mediaAndPromptsState.isInPipMode || mediaAndPromptsState.isInAppPip,
+                        imeVisible = imeVisible,
+                        isTabOverviewActive = ui.overlay == EtchedOverlay.TAB_SWITCHER,
+                        hasBlockingOverlay = hasBlockingOverlay || showUpdateSheet || showTranslateSheet || ui.showCastSheet,
+                        hasActiveOtherToast = toastController.current != null,
+                    ),
+                )
+                when (action) {
+                    com.etched.browser.browser.updater.LaunchToastDisplayAction.QUEUE_BEHIND_TOAST -> {
+                        launchToastQueuedBehindOther = true
+                    }
+                    com.etched.browser.browser.updater.LaunchToastDisplayAction.SUPPRESS_DROP -> {
+                        if (launchToastQueuedBehindOther ||
+                            !updaterState.enabled ||
+                            !settings.updaterNotifyOnLaunch ||
+                            !settings.onboardingCompleted ||
+                            updaterState.isFirstLaunchAfterFreshInstall ||
+                            updaterState.skippedVersion == rel.versionName ||
+                            updaterState.launchToastShownThisLaunch ||
+                            updaterState.launchToastDismissedThisSession
+                        ) {
+                            launchToastQueuedBehindOther = false
+                            updaterCallbacks.onConsumeLaunchToast(false)
+                        }
+                    }
+                    com.etched.browser.browser.updater.LaunchToastDisplayAction.SHOW -> {
+                        launchToastQueuedBehindOther = false
+                        updaterCallbacks.onMarkLaunchToastShown()
+                        toastController.show(
+                            message = shellContext.getString(R.string.updater_launch_toast_format, rel.versionName),
+                            actionLabel = shellContext.getString(R.string.updater_action_update),
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                            durationMs = com.etched.browser.browser.updater.UpdaterConfig.LAUNCH_TOAST_DURATION_MS,
+                            onAction = {
+                                updaterCallbacks.onConsumeLaunchToast(true)
+                                navCallbacks.onCaptureOverlaySnapshot()
+                                showUpdateSheet = true
+                            },
+                            onDismiss = {
+                                updaterCallbacks.onConsumeLaunchToast(true)
+                            },
+                        )
+                    }
+                }
+            }
+
             val toastBottomGap = computeToastBottomGapDp(
                 hideChrome = hideChrome,
                 overlay = ui.overlay,

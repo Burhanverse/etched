@@ -307,6 +307,11 @@ data class ShellUpdaterState(
     val showUnknownSourcesDialog: Boolean = false,
     val openSheetSignal: Int = 0,
     val openChangelogSignal: Int = 0,
+    val launchToastRelease: UpdateRelease? = null,
+    val skippedVersion: String? = null,
+    val launchToastShownThisLaunch: Boolean = false,
+    val launchToastDismissedThisSession: Boolean = false,
+    val isFirstLaunchAfterFreshInstall: Boolean = false,
 )
 
 @Stable
@@ -322,4 +327,7 @@ data class ShellUpdaterCallbacks(
     val onSetAutoCheck: (Boolean) -> Unit = {},
     val onSetChannel: (UpdateChannel) -> Unit = {},
     val onSetAllowMetered: (Boolean) -> Unit = {},
+    val onSetNotifyOnLaunch: (Boolean) -> Unit = {},
+    val onMarkLaunchToastShown: () -> Unit = {},
+    val onConsumeLaunchToast: (Boolean) -> Unit = {},
 )

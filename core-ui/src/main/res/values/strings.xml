@@ -74,6 +74,9 @@
     <string name="updater_channel_beta">Beta</string>
     <string name="updater_whats_new_toast">Updated to v%1$s</string>
     <string name="updater_whats_new_action">What\'s new</string>
+    <string name="updater_launch_toast_format">Update available: %1$s</string>
+    <string name="updater_notify_on_launch">Notify on launch</string>
+    <string name="updater_notify_on_launch_sub">Show an in-app toast when a newer version is ready</string>
     <string name="about_title">About</string>
     <string name="about_app_name">Etched</string>
     <string name="about_version_format">Version %1$s</string>
