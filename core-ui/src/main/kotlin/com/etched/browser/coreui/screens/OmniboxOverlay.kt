@@ -127,9 +127,6 @@ fun OmniboxOverlay(
     searchEngine: SearchEngine,
     historySuggestions: List<HistoryRecord>,
     suggestionsEnabled: Boolean = true,
-    snapshot: Bitmap?,
-    /** Live homepage backdrop (shared pill haze) when on the start page; null on web pages. */
-    startPageHaze: dev.chrisbanes.haze.HazeState? = null,
     glassEnabled: Boolean,
     glassIntensity: Float,
     isLoading: Boolean,
@@ -152,8 +149,11 @@ fun OmniboxOverlay(
     faviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     cachedFaviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
 ) {
-    val ownHazeState: dev.chrisbanes.haze.HazeState? = null
-    val hazeState = startPageHaze ?: ownHazeState
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = "screen_OMNIBOX",
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+    )
+    val hazeState = resolvedBackdrop.hazeState
     val haptic = LocalHapticFeedback.current
     val animationsEnabled = rememberAnimationsEnabled()
     val focusRequester = remember { FocusRequester() }
@@ -342,7 +342,7 @@ fun OmniboxOverlay(
 
     Box(modifier = Modifier.fillMaxSize()) {
         SnapshotBlurBackdrop(
-            snapshot = snapshot,
+            snapshot = resolvedBackdrop.snapshot,
             hazeState = hazeState,
             blurFullScreen = true,
             glassEnabled = glassEnabled,
