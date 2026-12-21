@@ -79,7 +79,7 @@ class UpdateNotifications(
 
     private fun openAppPendingIntent(): PendingIntent {
         val intent = launchIntentFactory().apply {
-            action = ACTION_OPEN_UPDATE
+            action = actionOpenUpdate(context.packageName)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(
@@ -93,6 +93,6 @@ class UpdateNotifications(
     companion object {
         const val CHANNEL_ID = "etched_updates"
         const val NOTIFICATION_ID = 4201
-        const val ACTION_OPEN_UPDATE = "com.etched.browser.updater.OPEN_UPDATE"
+        fun actionOpenUpdate(packageName: String): String = "$packageName.updater.OPEN_UPDATE"
     }
 }

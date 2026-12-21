@@ -60,9 +60,9 @@
             android:name="com.etched.browser.browser.download.DownloadActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.etched.browser.download.PAUSE" />
-                <action android:name="com.etched.browser.download.RESUME" />
-                <action android:name="com.etched.browser.download.CANCEL" />
+                <action android:name="${applicationId}.download.PAUSE" />
+                <action android:name="${applicationId}.download.RESUME" />
+                <action android:name="${applicationId}.download.CANCEL" />
             </intent-filter>
         </receiver>
         <receiver
