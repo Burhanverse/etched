@@ -144,6 +144,7 @@ data class BrowserSettings(
     val updaterChannel: com.etched.browser.browser.updater.UpdateChannel =
         com.etched.browser.browser.updater.UpdateChannel.STABLE,
     val updaterAllowMetered: Boolean = false,
+    val updaterNotifyOnLaunch: Boolean = true,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -364,6 +365,7 @@ class BrowserSettingsStore internal constructor(
             )
         }.getOrDefault(com.etched.browser.browser.updater.UpdateChannel.STABLE),
         updaterAllowMetered = prefs.getBoolean("updater_allow_metered", false),
+        updaterNotifyOnLaunch = prefs.getBoolean("updater_notify_on_launch", true),
     )
 
     /**
@@ -465,6 +467,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("updater_auto_check", next.updaterAutoCheckEnabled)
             .putString("updater_channel", next.updaterChannel.name)
             .putBoolean("updater_allow_metered", next.updaterAllowMetered)
+            .putBoolean("updater_notify_on_launch", next.updaterNotifyOnLaunch)
             .apply()
     }
 }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class AppUpdaterManager(
     private val appContext: Context,
@@ -24,6 +25,7 @@ class AppUpdaterManager(
     private val isNetworkMetered: () -> Boolean,
     private val notifications: UpdateNotifications?,
     private val debugMockBaseUrlProvider: () -> String? = { null },
+    private val launchCoordinator: LaunchUpdateCoordinator = LaunchUpdateSessionState.instance,
     private val onUnknownSourcesPermissionNeeded: () -> Unit = {},
     private val onRequestNotificationPermission: () -> Unit = {},
     private val onToast: (String) -> Unit = {},
@@ -61,18 +63,42 @@ class AppUpdaterManager(
     private val _showWhatsNewBanner = MutableStateFlow(false)
     val showWhatsNewBanner: StateFlow<Boolean> = _showWhatsNewBanner.asStateFlow()
 
+    private val _launchToastRelease = MutableStateFlow<UpdateRelease?>(null)
+    val launchToastRelease: StateFlow<UpdateRelease?> = _launchToastRelease.asStateFlow()
+
+    private val _skippedVersionFlow = MutableStateFlow(cache.skippedVersion)
+    val skippedVersionFlow: StateFlow<String?> = _skippedVersionFlow.asStateFlow()
+
+    private val _isFirstLaunchFreshInstall = MutableStateFlow(false)
+    val isFirstLaunchFreshInstall: StateFlow<Boolean> = _isFirstLaunchFreshInstall.asStateFlow()
+
     private val checkInFlight = AtomicBoolean(false)
     private val downloadInFlight = AtomicBoolean(false)
     private val cancelDownloadFlag = AtomicBoolean(false)
+    private val networkCheckCounter = AtomicInteger(0)
     private var idleScheduled = false
+    private var firstFrameIdleCompleted = false
+    private var pendingLaunchRunnable: Runnable? = null
     private var waitingForUnknownSources = false
+
+    val networkCheckCountForTest: Int
+        get() = networkCheckCounter.get()
+
+    val launchShownThisLaunch: Boolean
+        get() = launchCoordinator.shownThisLaunch
+
+    val launchDismissedThisSession: Boolean
+        get() = launchCoordinator.dismissedThisSession
 
     fun onAppIdleAfterFirstFrame() {
         if (!updaterEnabled || idleScheduled) return
         idleScheduled = true
-        mainHandler.postDelayed({
-            if (!updaterEnabled) return@postDelayed
+        val task = Runnable {
+            pendingLaunchRunnable = null
+            if (!updaterEnabled) return@Runnable
             val prevSeen = cache.lastSeenVersionCode
+            val freshInstall = launchCoordinator.resolveFreshInstallFlag(prevSeen < 0L)
+            _isFirstLaunchFreshInstall.value = freshInstall
             if (prevSeen in 1L until installedVersionCode) {
                 _showWhatsNewBanner.value = true
             }
@@ -127,32 +153,93 @@ class AppUpdaterManager(
                         _hasPendingUpdate.value = true
                     }
                 }
-                maybeAutoCheckInternal()
+                firstFrameIdleCompleted = true
+                triggerLaunchCheckInternal()
             }
-        }, UpdaterConfig.IDLE_DELAY_MS)
+        }
+        pendingLaunchRunnable = task
+        mainHandler.postDelayed(task, UpdaterConfig.LAUNCH_CHECK_DELAY_MS)
+    }
+
+    fun onAppBackgrounded(isChangingConfigurations: Boolean) {
+        if (!isChangingConfigurations) {
+            pendingLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingLaunchRunnable = null
+        }
+        launchCoordinator.onAppBackgrounded(isChangingConfigurations = isChangingConfigurations)
+    }
+
+    fun onAppForegrounded() {
+        if (!updaterEnabled || !firstFrameIdleCompleted) return
+        if (!launchCoordinator.shouldRecheckOnForeground()) return
+        pendingLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            pendingLaunchRunnable = null
+            if (!updaterEnabled) return@Runnable
+            BgExecutors.network.execute {
+                triggerLaunchCheckInternal()
+            }
+        }
+        pendingLaunchRunnable = task
+        mainHandler.postDelayed(task, UpdaterConfig.LAUNCH_CHECK_DELAY_MS)
     }
 
     fun dismissWhatsNewBanner() {
         _showWhatsNewBanner.value = false
     }
 
-    private fun maybeAutoCheckInternal() {
+    private fun triggerLaunchCheckInternal() {
         val s = settingsStore.state.value
-        val shouldCheck = UpdateScheduler.shouldAutoCheck(
+        val decision = launchCoordinator.evaluateLaunchCheck(
             updaterEnabled = updaterEnabled,
-            autoCheckSettingEnabled = s.updaterAutoCheckEnabled,
+            notifyOnLaunch = s.updaterNotifyOnLaunch,
+            autoCheckEnabled = s.updaterAutoCheckEnabled,
+            onboardingCompleted = s.onboardingCompleted,
+            isFirstLaunchAfterFreshInstall = _isFirstLaunchFreshInstall.value,
             allowMetered = s.updaterAllowMetered,
             isMeteredNetwork = isNetworkMetered(),
             lastCheckedAtMs = cache.lastCheckedAtMs,
             backoffUntilMs = cache.backoffUntilMs,
-            nowMs = System.currentTimeMillis(),
+            hasCachedJson = !cache.cachedJson.isNullOrBlank(),
         )
-        if (shouldCheck) {
-            checkForUpdates(manual = false)
+        when (decision) {
+            LaunchCheckDecision.SKIP -> return
+            LaunchCheckDecision.USE_CACHE -> {
+                launchCoordinator.markCheckStarted()
+                val cachedRel = cache.cachedJson?.let {
+                    UpdateReleaseParser.parseLatestEligibleRelease(
+                        jsonBody = it,
+                        channel = s.updaterChannel,
+                        supportedAbis = supportedAbis,
+                        debugMockBaseUrl = debugMockBaseUrlProvider(),
+                    )
+                }
+                if (cachedRel != null &&
+                    SemanticVersion.isNewer(
+                        cachedRel.versionName,
+                        cachedRel.versionCode,
+                        installedVersionName,
+                        installedVersionCode,
+                    )
+                ) {
+                    val skipped = cache.skippedVersion == cachedRel.versionName
+                    _hasPendingUpdate.value = !skipped
+                    if (_state.value is UpdateState.Idle) {
+                        _state.value = UpdateState.Available(cachedRel)
+                    }
+                    if (!skipped && !launchCoordinator.hasShownOrDismissedThisLaunch()) {
+                        _launchToastRelease.value = cachedRel
+                    }
+                }
+            }
+            LaunchCheckDecision.FETCH_NETWORK -> {
+                launchCoordinator.markCheckStarted()
+                checkForUpdates(manual = false, forLaunchToast = true)
+            }
         }
     }
 
-    fun checkForUpdates(manual: Boolean) {
+    fun checkForUpdates(manual: Boolean, forLaunchToast: Boolean = false) {
         if (!updaterEnabled) return
         if (!checkInFlight.compareAndSet(false, true)) return
         if (downloadInFlight.get()) {
@@ -164,20 +251,24 @@ class AppUpdaterManager(
         }
         BgExecutors.network.execute {
             try {
+                networkCheckCounter.incrementAndGet()
                 val channel = settingsStore.state.value.updaterChannel
                 when (val outcome = checker.check(channel = channel, manual = manual)) {
                     is CheckOutcome.UpdateFound -> {
                         _lastCheckedAtMs.value = outcome.checkedAtMs
                         val rel = outcome.release
                         val file = downloader.targetFileFor(rel)
+                        val isSkipped = cache.skippedVersion == rel.versionName
                         if (file.isFile && file.length() == rel.apkSizeBytes) {
                             _hasPendingUpdate.value = true
                             _state.value = UpdateState.ReadyToInstall(rel, file.absolutePath)
                         } else {
-                            _hasPendingUpdate.value = cache.skippedVersion != rel.versionName
+                            _hasPendingUpdate.value = !isSkipped
                             _state.value = UpdateState.Available(rel)
                         }
-                        if (!manual && UpdateScheduler.shouldShowBanner(
+                        if (!manual && !isSkipped && forLaunchToast && !launchCoordinator.hasShownOrDismissedThisLaunch()) {
+                            _launchToastRelease.value = rel
+                        } else if (!manual && !forLaunchToast && UpdateScheduler.shouldShowBanner(
                                 releaseVersion = rel.versionName,
                                 skippedVersion = cache.skippedVersion,
                                 lastBannerVersion = cache.lastBannerVersion,
@@ -193,17 +284,22 @@ class AppUpdaterManager(
                         _lastCheckedAtMs.value = outcome.checkedAtMs
                         _hasPendingUpdate.value = false
                         _bannerRelease.value = null
+                        _launchToastRelease.value = null
                         if (manual) {
                             _state.value = UpdateState.UpToDate(outcome.checkedAtMs)
                         }
                     }
                     is CheckOutcome.RateLimited -> {
-                        if (manual) {
+                        if (!manual) {
+                            launchCoordinator.markCheckFailed()
+                        } else {
                             _state.value = UpdateState.Error("GitHub rate limit reached. Try again later.")
                         }
                     }
                     is CheckOutcome.Failed -> {
-                        if (manual) {
+                        if (!manual) {
+                            launchCoordinator.markCheckFailed()
+                        } else {
                             _state.value = UpdateState.Error(outcome.message)
                         }
                     }
@@ -211,6 +307,17 @@ class AppUpdaterManager(
             } finally {
                 checkInFlight.set(false)
             }
+        }
+    }
+
+    fun markLaunchToastShown() {
+        launchCoordinator.markToastShown()
+    }
+
+    fun consumeLaunchToast(dismissed: Boolean) {
+        _launchToastRelease.value = null
+        if (dismissed) {
+            launchCoordinator.markToastDismissed()
         }
     }
 
@@ -229,8 +336,10 @@ class AppUpdaterManager(
 
     fun skipVersion(release: UpdateRelease) {
         cache.skippedVersion = release.versionName
+        _skippedVersionFlow.value = release.versionName
         _hasPendingUpdate.value = false
         _bannerRelease.value = null
+        _launchToastRelease.value = null
         _state.value = UpdateState.Idle
     }
 
