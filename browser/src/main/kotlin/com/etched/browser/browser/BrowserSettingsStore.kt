@@ -165,6 +165,8 @@ class BrowserSettingsStore internal constructor(
     private val _state = MutableStateFlow(readInitial())
     val state: StateFlow<BrowserSettings> = _state.asStateFlow()
 
+    @Volatile var onUserAllowlistedSettingsChanged: ((Set<String>) -> Unit)? = null
+
     init {
         migrateDefaultsV04Once()
         migrateUserAgentPolicyOnce()
@@ -389,8 +391,25 @@ class BrowserSettingsStore internal constructor(
         prefs.edit().putBoolean("gpc_default_migrated_v1", true).apply()
     }
 
+    fun applySyncedSettings(next: BrowserSettings) {
+        persistSettings(next)
+    }
+
     fun update(transform: (BrowserSettings) -> BrowserSettings) {
-        val next = transform(_state.value)
+        val prev = _state.value
+        val next = transform(prev)
+        persistSettings(next)
+        val callback = onUserAllowlistedSettingsChanged
+        if (callback != null && prev != next) {
+            val changed = com.etched.browser.browser.sync.SyncSettingsPolicy.ALLOWED_KEYS.filterTo(LinkedHashSet()) { k ->
+                com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(prev, k) !=
+                    com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(next, k)
+            }
+            if (changed.isNotEmpty()) callback(changed)
+        }
+    }
+
+    private fun persistSettings(next: BrowserSettings) {
         _state.value = next
         prefs.edit()
             .putInt("accent_index", next.accentIndex)
