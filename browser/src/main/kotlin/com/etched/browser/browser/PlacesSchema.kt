@@ -34,6 +34,7 @@ object PlacesSchema {
         "CREATE TABLE IF NOT EXISTS bookmark_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
             "parent_id TEXT, order_key TEXT NOT NULL DEFAULT '', hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS history_clears (id TEXT PRIMARY KEY, cleared_before_ms INTEGER NOT NULL, hlc TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS sync_tombstones (kind TEXT NOT NULL, sync_id TEXT NOT NULL, hlc TEXT NOT NULL, PRIMARY KEY (kind, sync_id))",
         "CREATE INDEX IF NOT EXISTS idx_bookmarks_active ON bookmarks(deleted, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_bookmarks_sync ON bookmarks(sync_id)",
         "CREATE INDEX IF NOT EXISTS idx_history_active ON history(deleted, visited_at DESC)",
@@ -56,6 +57,7 @@ object PlacesSchema {
         "CREATE TABLE IF NOT EXISTS bookmark_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
             "parent_id TEXT, order_key TEXT NOT NULL DEFAULT '', hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS history_clears (id TEXT PRIMARY KEY, cleared_before_ms INTEGER NOT NULL, hlc TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS sync_tombstones (kind TEXT NOT NULL, sync_id TEXT NOT NULL, hlc TEXT NOT NULL, PRIMARY KEY (kind, sync_id))",
         "CREATE INDEX IF NOT EXISTS idx_bookmarks_active ON bookmarks(deleted, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_bookmarks_sync ON bookmarks(sync_id)",
         "CREATE INDEX IF NOT EXISTS idx_history_active ON history(deleted, visited_at DESC)",

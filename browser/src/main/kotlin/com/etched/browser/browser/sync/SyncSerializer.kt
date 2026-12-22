@@ -143,9 +143,9 @@ object SyncSerializer {
             bmArr.put(
                 JSONObject()
                     .put("id", b.id)
-                    .put("url", b.url.take(SyncConstants.MAX_URL_LEN))
-                    .put("title", b.title.take(SyncConstants.MAX_TITLE_LEN))
-                    .put("folderId", b.folderId ?: JSONObject.NULL)
+                    .put("url", if (b.deleted) "" else b.url.take(SyncConstants.MAX_URL_LEN))
+                    .put("title", if (b.deleted) "" else b.title.take(SyncConstants.MAX_TITLE_LEN))
+                    .put("folderId", if (b.deleted) JSONObject.NULL else (b.folderId ?: JSONObject.NULL))
                     .put("orderKey", b.orderKey)
                     .put("createdAtMs", b.createdAtMs)
                     .put("hlc", b.updatedAt.encode())
@@ -157,9 +157,9 @@ object SyncSerializer {
             scArr.put(
                 JSONObject()
                     .put("id", s.id)
-                    .put("url", s.url.take(SyncConstants.MAX_URL_LEN))
-                    .put("title", s.title.take(SyncConstants.MAX_TITLE_LEN))
-                    .put("color", s.colorArgb ?: JSONObject.NULL)
+                    .put("url", if (s.deleted) "" else s.url.take(SyncConstants.MAX_URL_LEN))
+                    .put("title", if (s.deleted) "" else s.title.take(SyncConstants.MAX_TITLE_LEN))
+                    .put("color", if (s.deleted) JSONObject.NULL else (s.colorArgb ?: JSONObject.NULL))
                     .put("orderKey", s.orderKey)
                     .put("createdAtMs", s.createdAtMs)
                     .put("hlc", s.updatedAt.encode())
@@ -196,22 +196,24 @@ object SyncSerializer {
         for (i in 0 until minOf(bmArr.length(), MAX_BOOKMARKS)) {
             val item = bmArr.optJSONObject(i) ?: continue
             val id = item.optString("id", "").take(96)
+            val deleted = item.optBoolean("deleted", false)
             val url = item.optString("url", "").trim()
-            if (id.isBlank() || !SyncIds.isAllowedSyncUrl(url)) continue
+            if (id.isBlank()) continue
+            if (!deleted && !SyncIds.isAllowedSyncUrl(url)) continue
             val hlc = HlcTimestamp.parse(item.optString("hlc", "")) ?: continue
-            val title = cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
-            val folderId = if (item.isNull("folderId")) null else item.optString("folderId", "").take(96).ifBlank { null }
+            val title = if (deleted) "" else cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
+            val folderId = if (deleted || item.isNull("folderId")) null else item.optString("folderId", "").take(96).ifBlank { null }
             val orderKey = item.optString("orderKey", "").take(128).ifBlank { FractionalOrderKey.initial(i) }
             bookmarks.add(
                 SyncBookmark(
                     id = id,
-                    url = url,
+                    url = if (deleted) "" else url,
                     title = title,
                     folderId = folderId,
                     orderKey = orderKey,
                     createdAtMs = item.optLong("createdAtMs", 0L).coerceAtLeast(0L),
                     updatedAt = hlc,
-                    deleted = item.optBoolean("deleted", false),
+                    deleted = deleted,
                 ),
             )
         }
@@ -220,22 +222,24 @@ object SyncSerializer {
         for (i in 0 until minOf(scArr.length(), MAX_SHORTCUTS)) {
             val item = scArr.optJSONObject(i) ?: continue
             val id = item.optString("id", "").take(96)
+            val deleted = item.optBoolean("deleted", false)
             val url = item.optString("url", "").trim()
-            if (id.isBlank() || !SyncIds.isAllowedSyncUrl(url)) continue
+            if (id.isBlank()) continue
+            if (!deleted && !SyncIds.isAllowedSyncUrl(url)) continue
             val hlc = HlcTimestamp.parse(item.optString("hlc", "")) ?: continue
-            val title = cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
-            val color = if (item.isNull("color")) null else item.optInt("color")
+            val title = if (deleted) "" else cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
+            val color = if (deleted || item.isNull("color")) null else item.optInt("color")
             val orderKey = item.optString("orderKey", "").take(128).ifBlank { FractionalOrderKey.initial(i) }
             shortcuts.add(
                 SyncShortcut(
                     id = id,
-                    url = url,
+                    url = if (deleted) "" else url,
                     title = title,
                     colorArgb = color,
                     orderKey = orderKey,
                     createdAtMs = item.optLong("createdAtMs", 0L).coerceAtLeast(0L),
                     updatedAt = hlc,
-                    deleted = item.optBoolean("deleted", false),
+                    deleted = deleted,
                 ),
             )
         }
@@ -281,8 +285,9 @@ object SyncSerializer {
         for (e in entries.take(MAX_HISTORY_PER_MONTH)) {
             hArr.put(
                 JSONObject()
-                    .put("url", e.url.take(SyncConstants.MAX_URL_LEN))
-                    .put("title", e.title.take(SyncConstants.MAX_TITLE_LEN))
+                    .put("syncId", e.syncId)
+                    .put("url", if (e.deleted) "" else e.url.take(SyncConstants.MAX_URL_LEN))
+                    .put("title", if (e.deleted) "" else e.title.take(SyncConstants.MAX_TITLE_LEN))
                     .put("visitedAtMs", e.visitedAtMs)
                     .put("visitCount", e.visitCount)
                     .put("hlc", e.updatedAt.encode())
@@ -312,18 +317,22 @@ object SyncSerializer {
         val entries = ArrayList<SyncHistoryEntry>(minOf(hArr.length(), MAX_HISTORY_PER_MONTH))
         for (i in 0 until minOf(hArr.length(), MAX_HISTORY_PER_MONTH)) {
             val item = hArr.optJSONObject(i) ?: continue
+            val deleted = item.optBoolean("deleted", false)
+            val syncId = item.optString("syncId", "").take(96)
             val url = item.optString("url", "").trim()
-            if (!SyncIds.isAllowedSyncUrl(url)) continue
+            if (deleted && syncId.isBlank() && !SyncIds.isAllowedSyncUrl(url)) continue
+            if (!deleted && !SyncIds.isAllowedSyncUrl(url)) continue
             val hlc = HlcTimestamp.parse(item.optString("hlc", "")) ?: continue
-            val title = cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
+            val title = if (deleted) "" else cleanText(item.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
             entries.add(
                 SyncHistoryEntry(
-                    url = url,
+                    url = if (deleted) "" else url,
                     title = title,
                     visitedAtMs = item.optLong("visitedAtMs", 0L).coerceAtLeast(0L),
                     visitCount = item.optInt("visitCount", 1).coerceIn(1, 1_000_000),
                     updatedAt = hlc,
-                    deleted = item.optBoolean("deleted", false),
+                    deleted = deleted,
+                    syncId = syncId,
                 ),
             )
         }

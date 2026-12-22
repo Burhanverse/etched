@@ -131,7 +131,7 @@ class SyncMergeEngineTest {
         )
         val result = SyncMergeEngine.mergeAll(local, listOf(remote), SyncMergeState(hasEverSynced = true), now)
         val byUrl = result.merged.history.associateBy { it.url }
-        assertTrue(byUrl["https://old.example/"]!!.deleted)
+        assertTrue(result.merged.history.any { it.deleted && it.url.isEmpty() && it.title.isEmpty() })
         assertFalse(byUrl["https://new.example/"]!!.deleted)
         assertFalse(byUrl.containsKey("https://ancient.example/"))
     }
@@ -181,5 +181,85 @@ class SyncMergeEngineTest {
         )
         assertTrue(staleResult.staleDeviceAdoptedRemote)
         assertEquals(listOf(bmB.id), staleResult.merged.bookmarks.map { it.id })
+    }
+
+    @Test
+    fun deletedHistoryTombstonesStripUrlAndTitleAndPropagateBySyncId() {
+        val now = 200L * 86_400_000L
+        val t1 = HlcTimestamp(now - 5_000L, 0, "devA")
+        val t2 = HlcTimestamp(now - 1_000L, 0, "devB")
+        val secretUrl = "https://secret.example/banking"
+        val sid = SyncIds.historySyncId(vaultId, secretUrl)
+
+        val live = SyncHistoryEntry(secretUrl, "My Bank", now - 5_000L, 1, t1, deleted = false, syncId = sid)
+        val deletedTombstone = SyncHistoryEntry("", "", 0L, 1, t2, deleted = true, syncId = sid)
+
+        val encoded = SyncSerializer.encodeHistoryPayload(listOf(deletedTombstone), emptyList()).toString(Charsets.UTF_8)
+        assertFalse(encoded.contains("secret.example"))
+        assertFalse(encoded.contains("My Bank"))
+
+        val merged = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(history = listOf(live)),
+            listOf(SyncLocalSnapshot(history = listOf(deletedTombstone))),
+            SyncMergeState(hasEverSynced = true),
+            now,
+        )
+        assertEquals(1, merged.merged.history.size)
+        assertTrue(merged.merged.history[0].deleted)
+        assertEquals("", merged.merged.history[0].url)
+        assertEquals("", merged.merged.history[0].title)
+        assertEquals(sid, merged.merged.history[0].syncId)
+    }
+
+    @Test
+    fun folderKeepsIdOnRenameAndSameNamedFoldersUnderDifferentParentsStaySeparate() {
+        val now = 200L * 86_400_000L
+        val t1 = HlcTimestamp(now - 5_000L, 0, "devA")
+        val t2 = HlcTimestamp(now - 1_000L, 0, "devB")
+        val parentA = SyncBookmarkFolder("fld_pA", "Personal", parentId = null, updatedAt = t1)
+        val parentB = SyncBookmarkFolder("fld_pB", "Office", parentId = null, updatedAt = t1)
+        val workA = SyncBookmarkFolder("fld_workA", "Work", parentId = "fld_pA", updatedAt = t1)
+        val workB = SyncBookmarkFolder("fld_workB", "Work", parentId = "fld_pB", updatedAt = t1)
+        val workARenamed = workA.copy(name = "Projects", updatedAt = t2)
+
+        val merged = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(folders = listOf(parentA, parentB, workA, workB)),
+            listOf(SyncLocalSnapshot(folders = listOf(workARenamed))),
+            SyncMergeState(hasEverSynced = true),
+            now,
+        )
+        val live = merged.merged.folders.associateBy { it.id }
+        assertEquals(4, live.size)
+        assertEquals("Projects", live["fld_workA"]!!.name)
+        assertEquals("fld_pA", live["fld_workA"]!!.parentId)
+        assertEquals("Work", live["fld_workB"]!!.name)
+        assertEquals("fld_pB", live["fld_workB"]!!.parentId)
+    }
+
+    @Test
+    fun preVaultBookmarksWithSameUrlUnifyWithoutDuplicatesAfterJoiningVault() {
+        val now = 200L * 86_400_000L
+        val tA = HlcTimestamp(now - 2_000L, 0, "devA")
+        val tB = HlcTimestamp(now - 1_000L, 0, "devB")
+        val bmA = SyncBookmark(
+            id = SyncIds.bookmarkSyncId(vaultId, "HTTPS://Example.COM:443/docs"),
+            url = "HTTPS://Example.COM:443/docs",
+            title = "Docs A",
+            updatedAt = tA,
+        )
+        val bmB = SyncBookmark(
+            id = SyncIds.bookmarkSyncId(vaultId, "https://example.com/docs"),
+            url = "https://example.com/docs",
+            title = "Docs B",
+            updatedAt = tB,
+        )
+        val merged = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(bookmarks = listOf(bmA)),
+            listOf(SyncLocalSnapshot(bookmarks = listOf(bmB))),
+            SyncMergeState(hasEverSynced = false),
+            now,
+        )
+        assertEquals(1, merged.merged.bookmarks.size)
+        assertEquals("Docs B", merged.merged.bookmarks[0].title)
     }
 }

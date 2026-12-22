@@ -55,25 +55,25 @@ class PlacesMigrationTest {
         assertEquals("0", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmark_folders WHERE ${PlacesSchema.ACTIVE_FILTER};"))
         assertEquals("0", runSqlite(dbFile, "SELECT COUNT(*) FROM history_clears;"))
 
-        // 4. Verify soft-delete hides rows from active queries while retaining tombstones for sync.
+        // 4. Verify real deletes purge URLs/titles from history & bookmarks, leaving only hash-only tombstones when sync is ON.
+        val secretUrl = "https://example.com/private-history-path"
+        val secretTitle = "SecretHistoryTitle"
         runSqlite(
             dbFile,
             """
-            UPDATE bookmarks SET deleted = 1, hlc = '9000:0:devA' WHERE url = 'https://example.com';
-            UPDATE history SET deleted = 1, hlc = '9000:1:devA' WHERE url = 'https://news.ycombinator.com';
-            UPDATE shortcuts SET deleted = 1, hlc = '9000:2:devA' WHERE id = 'sc2';
+            INSERT INTO history VALUES ('$secretUrl', '$secretTitle', 7000, 1, '8000:0:devA', 0);
+            DELETE FROM history WHERE url = '$secretUrl';
+            INSERT INTO sync_tombstones VALUES ('history', 'hist_deadbeef1234', '9000:1:devA');
+            DELETE FROM bookmarks WHERE url = 'https://example.com';
             """.trimIndent(),
         )
         assertEquals("https://mozilla.org", runSqlite(dbFile, "SELECT url FROM bookmarks WHERE ${PlacesSchema.ACTIVE_FILTER};"))
-        assertEquals("https://mozilla.org", runSqlite(dbFile, "SELECT url FROM history WHERE ${PlacesSchema.ACTIVE_FILTER};"))
-        assertEquals("sc1", runSqlite(dbFile, "SELECT id FROM shortcuts WHERE ${PlacesSchema.ACTIVE_FILTER};"))
-        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks;"))
-        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM history;"))
-        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts;"))
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM history WHERE ${PlacesSchema.ACTIVE_FILTER};"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM sync_tombstones WHERE kind = 'history';"))
 
-        // 5. Verify re-adding a soft-deleted row resurrects it cleanly.
-        runSqlite(dbFile, "UPDATE bookmarks SET deleted = 0, hlc = '9500:0:devA' WHERE url = 'https://example.com';")
-        val activeBookmarks = runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks WHERE ${PlacesSchema.ACTIVE_FILTER};")
-        assertTrue(activeBookmarks == "2")
+        // Inspect full DB dump to guarantee deleted URL/title is completely gone from SQLite.
+        val dump = runSqlite(dbFile, ".dump")
+        assertTrue(!dump.contains(secretUrl))
+        assertTrue(!dump.contains(secretTitle))
     }
 }

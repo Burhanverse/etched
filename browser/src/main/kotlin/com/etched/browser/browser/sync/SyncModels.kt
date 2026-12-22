@@ -100,14 +100,22 @@ object SyncIds {
         return "bm_" + sha256Hex("$vaultId\u0000$canonical".toByteArray(Charsets.UTF_8)).take(32)
     }
 
-    fun folderSyncIdFromName(vaultId: String, name: String): String {
-        val clean = name.trim().lowercase()
+    fun folderSyncIdFromPath(vaultId: String, fullPath: String): String {
+        val clean = fullPath.trim().lowercase()
         return "fld_" + sha256Hex("$vaultId\u0000$clean".toByteArray(Charsets.UTF_8)).take(32)
     }
+
+    fun folderSyncIdFromName(vaultId: String, name: String): String =
+        folderSyncIdFromPath(vaultId, "root/${name.trim().lowercase()}")
 
     fun shortcutSyncId(vaultId: String, rawUrl: String): String {
         val canonical = canonicalizeSyncUrl(rawUrl)
         return "sc_" + sha256Hex("$vaultId\u0000$canonical".toByteArray(Charsets.UTF_8)).take(32)
+    }
+
+    fun historySyncId(vaultId: String, rawUrl: String): String {
+        val canonical = canonicalizeSyncUrl(rawUrl)
+        return "hist_" + sha256Hex("$vaultId\u0000$canonical".toByteArray(Charsets.UTF_8)).take(32)
     }
 
     private const val HEX = "0123456789abcdef"
@@ -151,7 +159,10 @@ data class SyncHistoryEntry(
     val visitCount: Int = 1,
     val updatedAt: HlcTimestamp,
     val deleted: Boolean = false,
-)
+    val syncId: String = "",
+) {
+    fun stableKey(): String = syncId.ifBlank { SyncIds.canonicalizeSyncUrl(url) }
+}
 
 data class SyncHistoryClear(
     val id: String,

@@ -142,7 +142,7 @@ object SyncMergeEngine {
         val scMassDelete = state.hasEverSynced && checkMassDeletion(state.lastSyncedShortcutIds, localLiveScIds)
         if (scMassDelete) guarded.add("shortcuts")
 
-        val localLiveHistUrls = local.history.filter { !it.deleted }.map { SyncIds.canonicalizeSyncUrl(it.url) }.toSet()
+        val localLiveHistUrls = local.history.filter { !it.deleted }.map { it.stableKey() }.toSet()
         val histMassDelete = state.hasEverSynced && checkMassDeletion(state.lastSyncedHistoryUrls, localLiveHistUrls)
         if (histMassDelete) guarded.add("history")
 
@@ -178,23 +178,24 @@ object SyncMergeEngine {
         // 2. Bookmarks
         val mergedBookmarks = LinkedHashMap<String, SyncBookmark>()
         for (b in local.bookmarks) {
-            if (!SyncIds.isAllowedSyncUrl(b.url)) continue
+            if (!b.deleted && !SyncIds.isAllowedSyncUrl(b.url)) continue
             if (bmMassDelete && b.deleted) continue
             if (staleAdopted && b.id !in remoteBookmarkIds && b.updatedAt.wallMs <= state.lastSyncEpochMs) continue
-            mergedBookmarks[b.id] = b
+            mergedBookmarks[b.id] = if (b.deleted) b.copy(url = "", title = "", folderId = null) else b
         }
         for (r in remotes) {
             for (b in r.bookmarks) {
-                if (!SyncIds.isAllowedSyncUrl(b.url)) continue
-                val existing = mergedBookmarks[b.id]
+                if (!b.deleted && !SyncIds.isAllowedSyncUrl(b.url)) continue
+                val clean = if (b.deleted) b.copy(url = "", title = "", folderId = null) else b
+                val existing = mergedBookmarks[clean.id]
                 val wins = when {
                     existing == null -> true
-                    b.updatedAt == existing.updatedAt && b.deleted == existing.deleted ->
-                        (b.folderId ?: "") < (existing.folderId ?: "")
-                    else -> resolveLww(b.updatedAt, b.deleted, existing.updatedAt, existing.deleted, nowMs)
+                    clean.updatedAt == existing.updatedAt && clean.deleted == existing.deleted ->
+                        (clean.folderId ?: "") < (existing.folderId ?: "")
+                    else -> resolveLww(clean.updatedAt, clean.deleted, existing.updatedAt, existing.deleted, nowMs)
                 }
                 if (wins) {
-                    mergedBookmarks[b.id] = b
+                    mergedBookmarks[clean.id] = clean
                 }
             }
         }
@@ -205,17 +206,18 @@ object SyncMergeEngine {
         // 3. Shortcuts
         val mergedShortcuts = LinkedHashMap<String, SyncShortcut>()
         for (s in local.shortcuts) {
-            if (!SyncIds.isAllowedSyncUrl(s.url)) continue
+            if (!s.deleted && !SyncIds.isAllowedSyncUrl(s.url)) continue
             if (scMassDelete && s.deleted) continue
             if (staleAdopted && s.id !in remoteShortcutIds && s.updatedAt.wallMs <= state.lastSyncEpochMs) continue
-            mergedShortcuts[s.id] = s
+            mergedShortcuts[s.id] = if (s.deleted) s.copy(url = "", title = "", colorArgb = null) else s
         }
         for (r in remotes) {
             for (s in r.shortcuts) {
-                if (!SyncIds.isAllowedSyncUrl(s.url)) continue
-                val existing = mergedShortcuts[s.id]
-                if (existing == null || resolveLww(s.updatedAt, s.deleted, existing.updatedAt, existing.deleted, nowMs)) {
-                    mergedShortcuts[s.id] = s
+                if (!s.deleted && !SyncIds.isAllowedSyncUrl(s.url)) continue
+                val clean = if (s.deleted) s.copy(url = "", title = "", colorArgb = null) else s
+                val existing = mergedShortcuts[clean.id]
+                if (existing == null || resolveLww(clean.updatedAt, clean.deleted, existing.updatedAt, existing.deleted, nowMs)) {
+                    mergedShortcuts[clean.id] = clean
                 }
             }
         }
@@ -241,27 +243,39 @@ object SyncMergeEngine {
 
         val mergedHistory = LinkedHashMap<String, SyncHistoryEntry>()
         fun absorbHistory(entry: SyncHistoryEntry) {
-            if (!SyncIds.isAllowedSyncUrl(entry.url)) return
+            if (!entry.deleted && !SyncIds.isAllowedSyncUrl(entry.url)) return
             if (!entry.deleted && entry.visitedAtMs < historyCutoff) return
             if (entry.deleted && entry.updatedAt.wallMs < tombstoneCutoff) return
-            val key = SyncIds.canonicalizeSyncUrl(entry.url)
+            val key = entry.stableKey()
+            val normUrl = if (entry.deleted) "" else SyncIds.canonicalizeSyncUrl(entry.url)
+            val normTitle = if (entry.deleted) "" else entry.title
             val existing = mergedHistory[key]
             if (existing == null) {
-                mergedHistory[key] = entry.copy(url = key)
+                mergedHistory[key] = entry.copy(url = normUrl, title = normTitle)
                 return
             }
             val candidateWins = resolveLww(entry.updatedAt, entry.deleted, existing.updatedAt, existing.deleted, nowMs)
             val winner = if (candidateWins) entry else existing
             val loser = if (candidateWins) existing else entry
-            val mergedVisitedAt = maxOf(winner.visitedAtMs, loser.visitedAtMs)
-            val mergedTitle = if (winner.visitedAtMs >= loser.visitedAtMs) winner.title else loser.title
-            val mergedCount = if (winner.deleted) winner.visitCount else maxOf(winner.visitCount, loser.visitCount)
-            mergedHistory[key] = winner.copy(
-                url = key,
-                title = mergedTitle,
-                visitedAtMs = mergedVisitedAt,
-                visitCount = mergedCount.coerceAtLeast(1),
-            )
+            if (winner.deleted) {
+                mergedHistory[key] = winner.copy(
+                    url = "",
+                    title = "",
+                    visitedAtMs = maxOf(winner.visitedAtMs, loser.visitedAtMs),
+                    syncId = winner.syncId.ifBlank { loser.syncId },
+                )
+            } else {
+                val mergedVisitedAt = maxOf(winner.visitedAtMs, loser.visitedAtMs)
+                val mergedTitle = if (winner.visitedAtMs >= loser.visitedAtMs || loser.deleted) winner.title else loser.title
+                val mergedCount = maxOf(winner.visitCount, loser.visitCount)
+                mergedHistory[key] = winner.copy(
+                    url = if (winner === entry) normUrl else winner.url,
+                    title = mergedTitle,
+                    visitedAtMs = mergedVisitedAt,
+                    visitCount = mergedCount.coerceAtLeast(1),
+                    syncId = winner.syncId.ifBlank { loser.syncId },
+                )
+            }
         }
         for (h in local.history) {
             if (histMassDelete && h.deleted) continue
@@ -270,7 +284,7 @@ object SyncMergeEngine {
         for (r in remotes) {
             for (h in r.history) absorbHistory(h)
         }
-        // Apply history clear watermarks: any live entry older than clearedBeforeMs and updated before clearedAt becomes deleted.
+        // Apply history clear watermarks: any live entry older than clearedBeforeMs and updated before clearedAt becomes a hash-only tombstone.
         for ((key, h) in mergedHistory) {
             if (h.deleted) continue
             val blockingClear = mergedClears.values.firstOrNull { clear ->
@@ -278,7 +292,7 @@ object SyncMergeEngine {
                     HybridLogicalClock.clamp(h.updatedAt, nowMs) < HybridLogicalClock.clamp(clear.clearedAt, nowMs)
             }
             if (blockingClear != null) {
-                mergedHistory[key] = h.copy(deleted = true, updatedAt = blockingClear.clearedAt)
+                mergedHistory[key] = h.copy(url = "", title = "", deleted = true, updatedAt = blockingClear.clearedAt)
             }
         }
 
@@ -307,7 +321,7 @@ object SyncMergeEngine {
             lastSyncedBookmarkIds = sortedBookmarks.filter { !it.deleted }.map { it.id }.toSet(),
             lastSyncedFolderIds = sortedFolders.filter { !it.deleted }.map { it.id }.toSet(),
             lastSyncedShortcutIds = sortedShortcuts.filter { !it.deleted }.map { it.id }.toSet(),
-            lastSyncedHistoryUrls = sortedHistory.filter { !it.deleted }.map { it.url }.toSet(),
+            lastSyncedHistoryUrls = sortedHistory.filter { !it.deleted }.map { it.stableKey() }.toSet(),
         )
 
         return SyncMergeResult(
