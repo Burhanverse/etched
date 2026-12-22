@@ -637,6 +637,7 @@ fun EtchedBrowserShell(
                         hideChrome = hideChrome,
                         animationsEnabled = animationsEnabled,
                         mediaChromeHiddenFraction = mediaChromeHiddenFraction,
+                        extensions = securityState.extensions,
                         resolvedSearchEngine = resolvedSearchEngine,
                         navCallbacks = navCallbacks,
                         mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
@@ -1623,6 +1624,7 @@ private fun BoxScope.ShellViewportAndMediaLayer(
     hideChrome: Boolean,
     animationsEnabled: Boolean,
     mediaChromeHiddenFraction: Float,
+    extensions: List<com.etched.browser.engineapi.ExtensionInfo>,
     resolvedSearchEngine: SearchEngine,
     navCallbacks: ShellNavigationCallbacks,
     mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
@@ -1961,6 +1963,28 @@ private fun BoxScope.ShellViewportAndMediaLayer(
                 .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
                 .hazeSource(pillHaze)
                 .pointerInput(Unit) {},
+        )
+    }
+
+    val extensionPageError = if (!isStartPage && !currentState.isLoading) {
+        com.etched.browser.coreui.screens.resolveExtensionPageError(
+            url = currentState.url,
+            errorMessage = currentState.errorMessage,
+            extensions = extensions,
+            extensionsLoaded = extensions.isNotEmpty(),
+        )
+    } else {
+        null
+    }
+    if (extensionPageError != null) {
+        com.etched.browser.coreui.screens.ExtensionPageErrorView(
+            state = extensionPageError,
+            onRetry = { navCallbacks.onNavigate(currentState.url) },
+            onOpenExtensions = {
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.overlay = EtchedOverlay.EXTENSIONS
+            },
+            modifier = Modifier.fillMaxSize(),
         )
     }
 

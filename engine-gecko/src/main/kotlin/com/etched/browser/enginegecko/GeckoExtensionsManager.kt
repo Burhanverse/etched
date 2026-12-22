@@ -16,6 +16,7 @@ import com.etched.browser.engineapi.ExtensionPromptKind
 import com.etched.browser.engineapi.ExtensionStateReducer
 import com.etched.browser.engineapi.ExtensionTabUpdate
 import com.etched.browser.engineapi.ExtensionsController
+import com.etched.browser.engineapi.UrlParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +44,8 @@ class GeckoExtensionsManager(
         active: Boolean,
         pinned: Boolean,
         session: GeckoSession,
-    ) -> Unit = { url, _, _, _, _ -> if (url.isNotBlank()) onOpenTab(url) },
+        extensionOrigin: String?,
+    ) -> Unit = { url, _, _, _, _, _ -> if (url.isNotBlank()) onOpenTab(url) },
     private val onCloseTabSession: (tabId: String) -> Unit = {},
     private val onUpdateTabSession: (tabId: String, update: ExtensionTabUpdate) -> Unit = { _, _ -> },
     private val onExtensionDownload: (url: String, filename: String?, isPrivate: Boolean) -> Unit = { _, _, _ -> },
@@ -390,12 +392,15 @@ class GeckoExtensionsManager(
                         .usePrivateMode(isPrivate)
                         .build(),
                 )
+                val origin = UrlParser.extensionOrigin(source.metaData.baseUrl.orEmpty())
+                    ?: UrlParser.extensionOrigin(createDetails.url.orEmpty())
                 onCreateTabSession(
                     createDetails.url.orEmpty(),
                     isPrivate,
                     createDetails.active != false,
                     createDetails.pinned == true,
                     newSession,
+                    origin,
                 )
                 return GeckoResult.fromValue(newSession)
             }
@@ -559,7 +564,7 @@ class GeckoExtensionsManager(
         val rt = runtimeProvider() ?: return
         dismissPopup()
         val s = GeckoSession()
-        wirePopupDelegates(s)
+        wirePopupDelegates(s, UrlParser.extensionOrigin(url))
         s.open(rt)
         s.setActive(true)
         s.setFocused(true)
@@ -569,7 +574,7 @@ class GeckoExtensionsManager(
         onAttachPopup(s)
     }
 
-    private fun wirePopupDelegates(session: GeckoSession) {
+    private fun wirePopupDelegates(session: GeckoSession, extensionOrigin: String?) {
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onCloseRequest(session: GeckoSession) {
                 dismissPopup()
@@ -588,7 +593,7 @@ class GeckoExtensionsManager(
                 uri: String,
             ): GeckoResult<GeckoSession> {
                 val newTab = GeckoSession()
-                onCreateTabSession(uri, false, true, false, newTab)
+                onCreateTabSession(uri, false, true, false, newTab, extensionOrigin ?: UrlParser.extensionOrigin(uri))
                 dismissPopup()
                 return GeckoResult.fromValue(newTab)
             }
@@ -611,7 +616,7 @@ class GeckoExtensionsManager(
         val rt = runtimeProvider() ?: return GeckoResult.fromValue(null)
         dismissPopup()
         val s = GeckoSession()
-        wirePopupDelegates(s)
+        wirePopupDelegates(s, extension.metaData.baseUrl?.let { UrlParser.extensionOrigin(it) })
         s.open(rt)
         s.setActive(true)
         s.setFocused(true)

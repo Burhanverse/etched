@@ -187,6 +187,87 @@ class UrlParserTest {
     }
 
     @Test
+    fun `extension source preserves queries and fragments while web triggers stay blocked`() {
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val otherUuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        val onboardingUrl = "moz-extension://$uuid/ui/options.html?onboarding#section"
+
+        val extClassified = UrlParser.classify(onboardingUrl, source = InputSource.EXTENSION)
+        assertTrue(extClassified is UrlClassification.Url)
+        assertEquals(onboardingUrl, (extClassified as UrlClassification.Url).url)
+
+        val typedClassified = UrlParser.classify(onboardingUrl, source = InputSource.TYPED)
+        assertTrue(typedClassified is UrlClassification.Url)
+        assertEquals(onboardingUrl, (typedClassified as UrlClassification.Url).url)
+
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                isDirectNavigation = true,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                isDirectNavigation = false,
+                triggerUri = "moz-extension://$uuid/bg.html",
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                isDirectNavigation = false,
+                triggerUri = null,
+                extensionSessionOrigin = "moz-extension://$uuid/",
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                isDirectNavigation = false,
+                triggerUri = null,
+                currentPageUrl = "moz-extension://$uuid/ui/options.html",
+            ),
+        )
+
+        // Web content and cross-extension triggers must never open moz-extension:// pages.
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://example.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "http://example.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "moz-extension://$otherUuid/page.html",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = onboardingUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = null,
+                currentPageUrl = "https://example.com/page",
+                extensionSessionOrigin = null,
+            ),
+        )
+    }
+
+    @Test
     fun `displayHost strips userinfo, bidi, zero-width, and converts mixed-script idn to punycode`() {
         assertEquals("evil.com", UrlParser.displayHost("https://google.com@evil.com/login"))
         assertEquals("example.com", UrlParser.displayHost("https://exa\u200Bmple.com/\u202Egpj.exe"))

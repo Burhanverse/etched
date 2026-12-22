@@ -682,6 +682,9 @@ class TabManager(
         val cached = if (isFresh) null else latestStates[rec.id]
         val isBlankStart = rec.url == "about:blank" || rec.url == "about:empty"
         val allowData = rec.url.startsWith("data:", ignoreCase = true)
+        if (UrlParser.isExtensionPage(rec.url)) {
+            session.seedRestoredUrl(rec.url)
+        }
         if (cached != null) {
             session.restoreState(cached)
         } else if (isFresh || rec.isPrivate) {
@@ -763,6 +766,10 @@ class TabManager(
         openNewTab(url, isPrivate, source = InputSource.WEB_NAVIGATION)
     }
 
+    override fun onOpenExtensionTab(url: String, isPrivate: Boolean) {
+        openNewTab(url, isPrivate, source = InputSource.EXTENSION)
+    }
+
     private fun runOnMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
     }
@@ -797,7 +804,15 @@ class TabManager(
                 )
             )
             if (active) {
-                selectTab(id)
+                if (Looper.getMainLooper() != null) {
+                    mainHandler.post {
+                        if (_tabs.value.any { it.id == id }) {
+                            selectTab(id)
+                        }
+                    }
+                } else if (_tabs.value.any { it.id == id }) {
+                    selectTab(id)
+                }
             }
             schedulePersistTabs()
         }
@@ -820,7 +835,7 @@ class TabManager(
             }
             val nextUrl = update.url?.trim()
             if (!nextUrl.isNullOrEmpty()) {
-                val classified = UrlParser.classify(nextUrl, currentSearchEngine(), InputSource.WEB_NAVIGATION)
+                val classified = UrlParser.classify(nextUrl, currentSearchEngine(), InputSource.EXTENSION)
                 if (classified is UrlClassification.Url) {
                     loadUrlInTab(tabId, classified.url)
                 }
