@@ -83,10 +83,11 @@ class EtchedSyncManager(
     private val onSchedulePeriodic: (enabled: Boolean) -> Unit = {},
     private val backendFactory: (Uri) -> SyncFolderBackend = { uri -> SafSyncFolderBackend(context, uri) },
     private val nowMs: () -> Long = System::currentTimeMillis,
+    prefsName: String = PREFS_NAME,
 ) {
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val clock = HybridLogicalClock(deviceId(), nowMs)
@@ -334,8 +335,15 @@ class EtchedSyncManager(
                     return@launch
                 }
                 val (meta, masterKey) = verified
+                val prevVaultId = prefs.getString(KEY_VAULT_ID, null)
                 keyVault.saveMasterKey(meta.vaultId, masterKey)
-                prefs.edit().putString(KEY_VAULT_ID, meta.vaultId).apply()
+                if (prevVaultId != meta.vaultId) {
+                    placesDb.rekeySyncIdsForVault(meta.vaultId)
+                }
+                prefs.edit()
+                    .putString(KEY_VAULT_ID, meta.vaultId)
+                    .remove(KEY_PEER_CURSORS)
+                    .apply()
                 placesDb.syncEnabled = true
                 placesDb.syncVaultId = meta.vaultId
                 _uiState.value = _uiState.value.copy(
@@ -371,10 +379,9 @@ class EtchedSyncManager(
                     ?: throw IllegalArgumentException("Current passphrase is incorrect.")
                 val oldMeta = verified.first
                 val (newMeta, newKey) = SyncCrypto.createVaultMeta(newPass.toCharArray(), oldMeta.vaultId, nowMs())
-                val newMetaBytes = newMeta.toJson().toString().toByteArray(Charsets.UTF_8)
-                backend.writeBytes("${SyncVaultStorage.VAULT_META_PATH}.tmp", newMetaBytes)
-                backend.rename("${SyncVaultStorage.VAULT_META_PATH}.tmp", SyncVaultStorage.VAULT_META_NAME)
+                storage.replaceVaultMetaAtomic(newMeta)
                 keyVault.saveMasterKey(newMeta.vaultId, newKey)
+                prefs.edit().remove(KEY_PEER_CURSORS).apply()
                 _uiState.value = _uiState.value.copy(
                     status = SyncStatusKind.READY,
                     errorMessage = null,
@@ -495,6 +502,24 @@ class EtchedSyncManager(
             val vaultId = loaded.vaultId
             val masterKey = loaded.masterKey
             val storage = SyncVaultStorage(backendFactory(uri))
+            val remoteMeta = storage.readVaultMeta()
+            if (remoteMeta == null) {
+                _uiState.value = _uiState.value.copy(
+                    syncing = false,
+                    status = SyncStatusKind.ERROR,
+                    errorMessage = "Sync vault was removed from this folder. Turn Sync off or choose another folder.",
+                )
+                return
+            }
+            if (remoteMeta.vaultId != vaultId || !SyncCrypto.verifyMasterKey(remoteMeta, masterKey)) {
+                _uiState.value = _uiState.value.copy(
+                    syncing = false,
+                    status = SyncStatusKind.NEEDS_PASSPHRASE,
+                    errorMessage = "Passphrase changed on another device. Enter the new passphrase to resume.",
+                )
+                onSchedulePeriodic(false)
+                return
+            }
             val devId = deviceId()
             val cursors = loadPeerCursors().toMutableMap()
             val peerResults = storage.readPeers(vaultId, masterKey, devId, cursors)

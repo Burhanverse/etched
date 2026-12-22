@@ -111,4 +111,14 @@ class SyncCryptoTest {
         assertEquals(KeyVaultLoadResult.KEY_LOST_REENTER_PASSPHRASE, vault.loadMasterKey().status)
         assertFalse(vault.hasStoredKey())
     }
+
+    @Test
+    fun verifyMasterKeyChecksWithoutKdfCost() {
+        val (meta, mk) = SyncCrypto.createVaultMeta("correct-horse-99".toCharArray(), "vault-check", 1000L, iterations = 100_000)
+        assertTrue(SyncCrypto.verifyMasterKey(meta, mk))
+        val wrongKey = mk.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() }
+        assertFalse(SyncCrypto.verifyMasterKey(meta, wrongKey))
+        val wrongVault = meta.copy(vaultId = "other-vault")
+        assertFalse(SyncCrypto.verifyMasterKey(wrongVault, mk))
+    }
 }

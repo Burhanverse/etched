@@ -213,9 +213,17 @@ object SyncCrypto {
      */
     fun verifyPassphrase(meta: VaultMeta, passphrase: CharArray): ByteArray? {
         val salt = runCatching { Base64.getDecoder().decode(meta.saltBase64) }.getOrNull() ?: return null
-        val checkBlob = runCatching { Base64.getDecoder().decode(meta.keyCheckBlobBase64) }.getOrNull() ?: return null
         if (salt.size != SALT_LEN) return null
         val masterKey = deriveMasterKey(passphrase, salt, meta.iterations)
+        return if (verifyMasterKey(meta, masterKey)) masterKey else null
+    }
+
+    /**
+     * Verifies an already-derived [masterKey] against [meta]'s encrypted key check without running PBKDF2.
+     */
+    fun verifyMasterKey(meta: VaultMeta, masterKey: ByteArray): Boolean {
+        if (masterKey.size != 32) return false
+        val checkBlob = runCatching { Base64.getDecoder().decode(meta.keyCheckBlobBase64) }.getOrNull() ?: return false
         val checkAad = SyncAad(
             vaultId = meta.vaultId,
             schemaVersion = meta.schemaVersion,
@@ -224,18 +232,13 @@ object SyncCrypto {
             seq = 0L,
         )
         val plain = runCatching { decryptBlob(checkBlob, masterKey, checkAad, maxDecompressedBytes = 4096) }.getOrNull()
-            ?: return null
+            ?: return false
         return try {
             val obj = JSONObject(plain.toString(Charsets.UTF_8))
-            if (obj.optString("vaultId") == meta.vaultId &&
+            obj.optString("vaultId") == meta.vaultId &&
                 obj.optString("check") == "etched-sync-key-check"
-            ) {
-                masterKey
-            } else {
-                null
-            }
         } catch (_: Exception) {
-            null
+            false
         }
     }
 

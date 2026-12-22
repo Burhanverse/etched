@@ -158,8 +158,8 @@ fun normalizeSiteHost(host: String): String =
 class BrowserSettingsStore internal constructor(
     private val prefs: SharedPreferences,
 ) {
-    constructor(context: Context) : this(
-        context.applicationContext.getSharedPreferences("etched_settings", Context.MODE_PRIVATE),
+    constructor(context: Context, prefsName: String = "etched_settings") : this(
+        context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
     )
 
     private val _state = MutableStateFlow(readInitial())

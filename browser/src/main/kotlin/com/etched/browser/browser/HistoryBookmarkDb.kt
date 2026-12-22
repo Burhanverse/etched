@@ -23,8 +23,11 @@ import java.util.UUID
 /**
  * Lazy SQLite store for bookmarks and history. Never opened during cold start.
  */
-class HistoryBookmarkDb(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "etched_places.db", null, PlacesSchema.SCHEMA_VERSION) {
+class HistoryBookmarkDb(
+    context: Context,
+    dbName: String = "etched_places.db",
+) :
+    SQLiteOpenHelper(context.applicationContext, dbName, null, PlacesSchema.SCHEMA_VERSION) {
 
     @Volatile var hlcProvider: (() -> String)? = null
     @Volatile var onLocalChange: (() -> Unit)? = null

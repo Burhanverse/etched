@@ -254,4 +254,37 @@ class SyncFolderStorageTest {
         assertEquals("https://good.example/", decoded.second[0].url)
         assertEquals("GoodTitle", decoded.second[0].title)
     }
+
+    @Test
+    fun readVaultMetaAndReplaceAtomicHandleAllStates() {
+        val backend = InMemorySyncFolderBackend()
+        val storage = SyncVaultStorage(backend)
+        assertNull(storage.readVaultMeta())
+
+        backend.mkdirs(SyncVaultStorage.ROOT_DIR)
+        backend.writeBytes(SyncVaultStorage.VAULT_META_PATH, ByteArray(0))
+        try {
+            storage.readVaultMeta()
+            fail("Expected StillSyncing on 0-byte meta")
+        } catch (_: SyncStorageException.StillSyncing) {}
+
+        backend.writeBytes(SyncVaultStorage.VAULT_META_PATH, "not-json".toByteArray())
+        try {
+            storage.readVaultMeta()
+            fail("Expected VaultCorrupt on invalid JSON")
+        } catch (_: SyncStorageException.VaultCorrupt) {}
+
+        backend.delete(SyncVaultStorage.VAULT_META_PATH)
+        val (meta1, key1) = storage.openOrCreateVault("first-pass-99".toCharArray(), 1000L, iterations = 100_000)!!
+        assertNotNull(storage.readVaultMeta())
+        assertTrue(SyncCrypto.verifyMasterKey(storage.readVaultMeta()!!, key1))
+
+        val (meta2, key2) = SyncCrypto.createVaultMeta("second-pass-99".toCharArray(), meta1.vaultId, 2000L, iterations = 100_000)
+        storage.replaceVaultMetaAtomic(meta2)
+        val read2 = storage.readVaultMeta()!!
+        assertFalse(SyncCrypto.verifyMasterKey(read2, key1))
+        assertTrue(SyncCrypto.verifyMasterKey(read2, key2))
+        assertNull(backend.stat("${SyncVaultStorage.VAULT_META_PATH}.bak"))
+        assertNull(backend.stat("${SyncVaultStorage.VAULT_META_PATH}.new"))
+    }
 }

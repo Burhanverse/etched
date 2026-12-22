@@ -82,9 +82,8 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         return meta to masterKey
     }
 
-    fun verifyExistingVault(passphrase: CharArray): Pair<VaultMeta, ByteArray>? {
-        val existingStat = backend.stat(VAULT_META_PATH)
-            ?: throw SyncStorageException.FolderUnavailable("No Etched Sync vault found in this folder.")
+    fun readVaultMeta(): VaultMeta? {
+        val existingStat = backend.stat(VAULT_META_PATH) ?: return null
         if (existingStat.sizeBytes == 0L) {
             throw SyncStorageException.StillSyncing("Vault metadata is still syncing.")
         }
@@ -95,8 +94,56 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         }
         val json = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull()
             ?: throw SyncStorageException.VaultCorrupt("Sync vault metadata is invalid.")
-        val meta = VaultMeta.fromJson(json)
+        return VaultMeta.fromJson(json)
             ?: throw SyncStorageException.VaultCorrupt("Sync vault metadata is invalid.")
+    }
+
+    fun replaceVaultMetaAtomic(newMeta: VaultMeta) {
+        backend.mkdirs(ROOT_DIR)
+        val newBytes = newMeta.toJson().toString().toByteArray(Charsets.UTF_8)
+        val expectedSha = SyncIds.sha256Hex(newBytes)
+        val newTmpName = "$VAULT_META_NAME.new"
+        val newTmpPath = "$ROOT_DIR/$newTmpName"
+        val bakName = "$VAULT_META_NAME.bak"
+        val bakPath = "$ROOT_DIR/$bakName"
+
+        backend.writeBytes(newTmpPath, newBytes)
+        val readNew = backend.readBytes(newTmpPath)
+        if (readNew == null || readNew.size != newBytes.size || SyncIds.sha256Hex(readNew) != expectedSha) {
+            backend.delete(newTmpPath)
+            throw SyncStorageException.WriteFailed("Verification failed for $newTmpName")
+        }
+
+        val hadLive = backend.stat(VAULT_META_PATH) != null
+        var backedUp = false
+        if (hadLive) {
+            backend.delete(bakPath)
+            backedUp = backend.rename(VAULT_META_PATH, bakName)
+            if (!backedUp) {
+                backend.delete(VAULT_META_PATH)
+            }
+        }
+
+        if (!backend.rename(newTmpPath, VAULT_META_NAME)) {
+            if (backedUp) backend.rename(bakPath, VAULT_META_NAME)
+            backend.delete(newTmpPath)
+            throw SyncStorageException.WriteFailed("Atomic rename failed for $VAULT_META_NAME")
+        }
+
+        val liveBytes = backend.readBytes(VAULT_META_PATH)
+        if (liveBytes == null || liveBytes.size != newBytes.size || SyncIds.sha256Hex(liveBytes) != expectedSha) {
+            if (backedUp) {
+                backend.delete(VAULT_META_PATH)
+                backend.rename(bakPath, VAULT_META_NAME)
+            }
+            throw SyncStorageException.WriteFailed("Post-rename verification failed for $VAULT_META_NAME")
+        }
+        if (backedUp) backend.delete(bakPath)
+    }
+
+    fun verifyExistingVault(passphrase: CharArray): Pair<VaultMeta, ByteArray>? {
+        val meta = readVaultMeta()
+            ?: throw SyncStorageException.FolderUnavailable("No Etched Sync vault found in this folder.")
         val masterKey = SyncCrypto.verifyPassphrase(meta, passphrase) ?: return null
         return meta to masterKey
     }
