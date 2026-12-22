@@ -148,6 +148,18 @@ class MainActivity : ComponentActivity() {
             onSchedulePeriodic = { enabled ->
                 EtchedSyncJobService.updateSchedule(applicationContext, enabled)
             },
+            backendFactory = { uri ->
+                if (BuildConfig.DEBUG && uri.scheme == "file") {
+                    runCatching {
+                        val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
+                        val instance = cls.getField("INSTANCE").get(null)
+                        val method = cls.getMethod("createDebugBackend", Uri::class.java)
+                        method.invoke(instance, uri) as? com.etched.browser.browser.sync.SyncFolderBackend
+                    }.getOrNull() ?: com.etched.browser.browser.sync.SafSyncFolderBackend(applicationContext, uri)
+                } else {
+                    com.etched.browser.browser.sync.SafSyncFolderBackend(applicationContext, uri)
+                }
+            },
         )
     }
 
@@ -1297,6 +1309,9 @@ class MainActivity : ComponentActivity() {
             }
 
             val syncUiState by syncManager.uiState.collectAsState()
+            val debugOpenSync = remember {
+                BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
+            }
             EtchedBrowserShell(
                 settings = settings,
                 tabState = ShellTabState(
@@ -1583,6 +1598,16 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
                 },
+                initialOverlay = if (debugOpenSync) {
+                    com.etched.browser.coreui.EtchedOverlay.SETTINGS
+                } else {
+                    com.etched.browser.coreui.EtchedOverlay.NONE
+                },
+                initialSettingsPage = if (debugOpenSync) {
+                    com.etched.browser.coreui.screens.SettingsDestination.SYNC
+                } else {
+                    com.etched.browser.coreui.screens.SettingsDestination.MAIN
+                },
             )
 
             pendingApkOpen?.let { (apkItem, apkUri) ->
@@ -1634,6 +1659,9 @@ class MainActivity : ComponentActivity() {
                         placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
                         settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
                         if (syncManager.isEnabledFast) syncManager.initIfEnabled()
+                        if (BuildConfig.DEBUG && intent != null) {
+                            dispatchDebugSyncIntent(intent)
+                        }
                     }
                 }
                 return true
@@ -1641,9 +1669,30 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private fun dispatchDebugSyncIntent(intent: Intent) {
+        if (!BuildConfig.DEBUG) return
+        if (!intent.hasExtra("debug_sync_cmd") && !intent.hasExtra("debug_sync_ui")) return
+        runCatching {
+            val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
+            val instance = cls.getField("INSTANCE").get(null)
+            val method = cls.getMethod(
+                "handleDebugIntent",
+                Context::class.java,
+                Intent::class.java,
+                com.etched.browser.browser.sync.EtchedSyncManager::class.java,
+                HistoryBookmarkDb::class.java,
+                BrowserSettingsStore::class.java,
+            )
+            method.invoke(instance, applicationContext, intent, syncManager, placesDb, settingsStore)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleViewIntent(intent)
+        if (BuildConfig.DEBUG) {
+            dispatchDebugSyncIntent(intent)
+        }
     }
 
     private fun buildNavCallbacks(

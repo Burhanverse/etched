@@ -1,0 +1,638 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.sync
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import com.etched.browser.EtchedSyncJobService
+import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.sync.EtchedSyncManager
+import com.etched.browser.browser.sync.KeyVaultLoadResult
+import com.etched.browser.browser.sync.LoadedMasterKey
+import com.etched.browser.browser.sync.MasterKeyVault
+import com.etched.browser.browser.sync.SyncCrypto
+import com.etched.browser.browser.sync.SyncFileEntry
+import com.etched.browser.browser.sync.SyncFolderBackend
+import com.etched.browser.browser.sync.SyncOpenTab
+import com.etched.browser.browser.sync.SyncStatusKind
+import com.etched.browser.browser.sync.SyncStorageException
+import com.etched.browser.browser.sync.SyncVaultStorage
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.ShortcutRecord
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+private class DebugMemoryKeyVault : MasterKeyVault {
+    private var stored: Pair<String, ByteArray>? = null
+    override fun hasStoredKey(): Boolean = stored != null
+    override fun saveMasterKey(vaultId: String, masterKey: ByteArray) {
+        stored = vaultId to masterKey.copyOf()
+    }
+    override fun loadMasterKey(): LoadedMasterKey {
+        val s = stored ?: return LoadedMasterKey(KeyVaultLoadResult.NOT_CONFIGURED)
+        return LoadedMasterKey(KeyVaultLoadResult.OK, vaultId = s.first, masterKey = s.second.copyOf())
+    }
+    override fun clear() {
+        stored = null
+    }
+}
+
+class FileSyncFolderBackend(
+    private val rootDir: File,
+    private val delayOnWritePredicate: ((String) -> Long)? = null,
+    private val onBeforeDelayedWrite: ((String) -> Unit)? = null,
+    private val revokeAccess: (() -> Boolean)? = null,
+) : SyncFolderBackend {
+
+    private fun checkAccess() {
+        if (revokeAccess?.invoke() == true) {
+            throw SyncStorageException.PermissionLost("Etched lost access to the sync folder. Choose the folder again.")
+        }
+    }
+
+    private fun resolve(rel: String): File {
+        val clean = rel.trim('/').replace('\\', '/')
+        val f = if (clean.isEmpty()) rootDir else File(rootDir, clean)
+        val rootCanon = rootDir.canonicalFile
+        val fCanon = f.canonicalFile
+        require(fCanon == rootCanon || fCanon.path.startsWith(rootCanon.path + File.separator)) {
+            "Path escapes root: $rel"
+        }
+        return f
+    }
+
+    override fun folderDisplayName(): String {
+        checkAccess()
+        return rootDir.name.ifBlank { "SyncFolder" }
+    }
+
+    override fun list(dirPath: String): List<SyncFileEntry> {
+        checkAccess()
+        val dir = resolve(dirPath)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()?.map {
+            SyncFileEntry(
+                name = it.name,
+                isDirectory = it.isDirectory,
+                sizeBytes = if (it.isDirectory) 0L else it.length(),
+                lastModifiedMs = it.lastModified(),
+            )
+        }.orEmpty()
+    }
+
+    override fun stat(filePath: String): SyncFileEntry? {
+        checkAccess()
+        val f = resolve(filePath)
+        if (!f.exists()) return null
+        return SyncFileEntry(
+            name = f.name,
+            isDirectory = f.isDirectory,
+            sizeBytes = if (f.isDirectory) 0L else f.length(),
+            lastModifiedMs = f.lastModified(),
+        )
+    }
+
+    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+        checkAccess()
+        val f = resolve(filePath)
+        if (!f.isFile) return null
+        val bytes = f.readBytes()
+        if (bytes.size > maxBytes) throw SyncStorageException.VaultCorrupt("Sync file exceeds $maxBytes bytes")
+        return bytes
+    }
+
+    override fun writeBytes(filePath: String, bytes: ByteArray) {
+        checkAccess()
+        val delayMs = delayOnWritePredicate?.invoke(filePath) ?: 0L
+        if (delayMs > 0L) {
+            onBeforeDelayedWrite?.invoke(filePath)
+            Thread.sleep(delayMs)
+        }
+        val f = resolve(filePath)
+        f.parentFile?.mkdirs()
+        f.writeBytes(bytes)
+    }
+
+    override fun rename(filePath: String, newName: String): Boolean {
+        checkAccess()
+        val src = resolve(filePath)
+        if (!src.exists()) return false
+        val dst = File(src.parentFile, newName)
+        if (dst.exists()) dst.delete()
+        return src.renameTo(dst)
+    }
+
+    override fun delete(filePath: String): Boolean {
+        checkAccess()
+        val f = resolve(filePath)
+        return if (f.exists()) f.delete() else false
+    }
+
+    override fun mkdirs(dirPath: String) {
+        checkAccess()
+        resolve(dirPath).mkdirs()
+    }
+}
+
+object SyncDebugHarness {
+
+    @Volatile
+    private var activeDelayPredicate: ((String) -> Long)? = null
+
+    @Volatile
+    private var activeBeforeDelay: ((String) -> Unit)? = null
+
+    @Volatile
+    private var activeRevokeCheck: (() -> Boolean)? = null
+
+    @JvmStatic
+    fun createDebugBackend(uri: Uri): SyncFolderBackend? {
+        if (uri.scheme != "file") return null
+        val path = uri.path ?: return null
+        return FileSyncFolderBackend(
+            rootDir = File(path),
+            delayOnWritePredicate = activeDelayPredicate,
+            onBeforeDelayedWrite = activeBeforeDelay,
+            revokeAccess = activeRevokeCheck,
+        )
+    }
+
+    @JvmStatic
+    fun handleDebugIntent(
+        context: Context,
+        intent: Intent,
+        syncManager: EtchedSyncManager,
+        placesDb: HistoryBookmarkDb,
+        settingsStore: BrowserSettingsStore,
+    ) {
+        val cmd = intent.getStringExtra("debug_sync_cmd")
+        val uiMode = intent.getStringExtra("debug_sync_ui")
+        if (uiMode != null) {
+            thread(name = "sync-debug-ui") {
+                prepareUiState(context, uiMode, syncManager, placesDb, settingsStore)
+            }
+            return
+        }
+        if (cmd.isNullOrBlank()) return
+        thread(name = "sync-debug-cmd") {
+            when (cmd) {
+                "inspect_db" -> runInspectDb(context, placesDb)
+                "suite" -> runTwoDeviceSuite(context, syncManager, placesDb, settingsStore)
+                "midwrite_start" -> runMidwriteStart(context, syncManager, placesDb)
+                "midwrite_verify" -> runMidwriteVerify(context, syncManager, placesDb, settingsStore)
+                "privacy" -> runPrivacyTest(context, syncManager, placesDb)
+                "bench5k" -> runBench5k(context, syncManager, placesDb, settingsStore)
+            }
+        }
+    }
+
+    private fun prepareUiState(
+        context: Context,
+        mode: String,
+        syncManager: EtchedSyncManager,
+        placesDb: HistoryBookmarkDb,
+        settingsStore: BrowserSettingsStore,
+    ) {
+        val sharedDir = File(context.filesDir, "sync_ui_shared")
+        if (mode == "setup") {
+            val latch = CountDownLatch(1)
+            syncManager.turnOff(deleteRemote = false) { latch.countDown() }
+            latch.await(10, TimeUnit.SECONDS)
+            sharedDir.deleteRecursively()
+            File(context.filesDir, "sync_ui_ready.txt").writeText("setup")
+            return
+        }
+        sharedDir.deleteRecursively()
+        sharedDir.mkdirs()
+        val uri = Uri.fromFile(sharedDir)
+        val pass = "Correct-Horse-99!"
+        val setupLatch = CountDownLatch(1)
+        syncManager.completeSetup(uri, pass) { setupLatch.countDown() }
+        setupLatch.await(30, TimeUnit.SECONDS)
+        syncManager.setToggle(EtchedSyncManager.KEY_SYNC_TABS, true)
+        syncManager.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+
+        val peerBDir = "etched_places_ui_b.db"
+        context.deleteDatabase(peerBDir)
+        context.getSharedPreferences("etched_sync_ui_b", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("etched_settings_ui_b", Context.MODE_PRIVATE).edit().clear().commit()
+        val dbB = HistoryBookmarkDb(context, peerBDir)
+        val settingsB = BrowserSettingsStore(context, "etched_settings_ui_b")
+        val mgrB = EtchedSyncManager(
+            context = context,
+            placesDb = dbB,
+            settingsStore = settingsB,
+            keyVault = DebugMemoryKeyVault(),
+            openTabsProvider = {
+                listOf(SyncOpenTab("https://mozilla.org/en-US/", "Mozilla", System.currentTimeMillis()))
+            },
+            backendFactory = { u -> FileSyncFolderBackend(File(u.path!!)) },
+            prefsName = "etched_sync_ui_b",
+        )
+        mgrB.setDeviceName("Pixel Tablet")
+        val bLatch = CountDownLatch(1)
+        mgrB.completeSetup(uri, pass) { bLatch.countDown() }
+        bLatch.await(30, TimeUnit.SECONDS)
+
+        val aLatch = CountDownLatch(1)
+        syncManager.syncNow { aLatch.countDown() }
+        aLatch.await(30, TimeUnit.SECONDS)
+        dbB.close()
+        File(context.filesDir, "sync_ui_ready.txt").writeText(mode)
+    }
+
+    private fun runInspectDb(context: Context, placesDb: HistoryBookmarkDb) {
+        val bms = placesDb.listBookmarks()
+        val scs = placesDb.listShortcuts()
+        val hist = placesDb.listHistory(50)
+        val flds = placesDb.listFoldersForSync(com.etched.browser.browser.sync.HlcTimestamp(1000L, 0, "chk"))
+        val dbVer = placesDb.readableDatabase.version
+        val sb = StringBuilder()
+        sb.appendLine("db_version=$dbVer")
+        sb.appendLine("bookmarks=${bms.size} folders=${flds.size} shortcuts=${scs.size} history=${hist.size}")
+        bms.forEach { sb.appendLine("bm:${it.url}|${it.title}|${it.folder}") }
+        flds.forEach { sb.appendLine("fld:${it.id}|${it.name}|${it.parentId}|${it.deleted}") }
+        scs.forEach { sb.appendLine("sc:${it.url}|${it.title}") }
+        hist.forEach { sb.appendLine("hist:${it.url}|${it.title}") }
+        File(context.filesDir, "sync_inspect_db.txt").writeText(sb.toString())
+    }
+
+    private fun runTwoDeviceSuite(
+        context: Context,
+        mgrA: EtchedSyncManager,
+        dbA: HistoryBookmarkDb,
+        settingsA: BrowserSettingsStore,
+    ) {
+        val log = StringBuilder()
+        fun record(name: String, ok: Boolean, detail: String = "") {
+            log.appendLine("${if (ok) "PASS" else "FAIL"}: $name${if (detail.isNotEmpty()) " ($detail)" else ""}")
+        }
+
+        val sharedDir = File(context.filesDir, "sync_debug_shared")
+        sharedDir.deleteRecursively()
+        sharedDir.mkdirs()
+        val uri = Uri.fromFile(sharedDir)
+
+        val offLatch = CountDownLatch(1)
+        mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
+        offLatch.await(10, TimeUnit.SECONDS)
+
+        context.deleteDatabase("etched_places_peer_b.db")
+        context.getSharedPreferences("etched_sync_peer_b", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("etched_settings_peer_b", Context.MODE_PRIVATE).edit().clear().commit()
+        val dbB = HistoryBookmarkDb(context, "etched_places_peer_b.db")
+        val settingsB = BrowserSettingsStore(context, "etched_settings_peer_b")
+        val tabsB = mutableListOf(SyncOpenTab("https://peer-b.example/tab1", "Peer B Tab", System.currentTimeMillis()))
+        val mgrB = EtchedSyncManager(
+            context = context,
+            placesDb = dbB,
+            settingsStore = settingsB,
+            keyVault = DebugMemoryKeyVault(),
+            openTabsProvider = { tabsB.toList() },
+            backendFactory = { u -> FileSyncFolderBackend(File(u.path!!)) },
+            prefsName = "etched_sync_peer_b",
+        )
+
+        fun syncBlocking(m: EtchedSyncManager) {
+            val l = CountDownLatch(1)
+            m.syncNow { l.countDown() }
+            l.await(30, TimeUnit.SECONDS)
+        }
+
+        try {
+            val pass1 = "Correct-Horse-99!"
+            val wrongPass = "Wrong-Pass-99!"
+
+            // 1. Setup on A + wrong passphrase rejection on B + join on B
+            var setupResA: Result<Unit>? = null
+            val sLatchA = CountDownLatch(1)
+            mgrA.completeSetup(uri, pass1) { setupResA = it; sLatchA.countDown() }
+            sLatchA.await(30, TimeUnit.SECONDS)
+            record("1_setup_device_a", setupResA?.isSuccess == true && mgrA.uiState.value.enabled)
+
+            var wrongResB: Result<Unit>? = null
+            val wLatchB = CountDownLatch(1)
+            mgrB.completeSetup(uri, wrongPass) { wrongResB = it; wLatchB.countDown() }
+            wLatchB.await(30, TimeUnit.SECONDS)
+            record("2_wrong_passphrase_rejected", wrongResB?.isFailure == true && !mgrB.uiState.value.enabled)
+
+            var setupResB: Result<Unit>? = null
+            val sLatchB = CountDownLatch(1)
+            mgrB.completeSetup(uri, pass1) { setupResB = it; sLatchB.countDown() }
+            sLatchB.await(30, TimeUnit.SECONDS)
+            record("3_join_device_b", setupResB?.isSuccess == true && mgrB.uiState.value.enabled)
+
+            mgrA.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+            mgrA.setToggle(EtchedSyncManager.KEY_SYNC_TABS, true)
+            mgrB.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+            mgrB.setToggle(EtchedSyncManager.KEY_SYNC_TABS, true)
+
+            // 2. Bidirectional add/edit/delete/rename/move (bookmarks, nested folders, shortcuts, settings)
+            dbA.addBookmark("https://a1.example/", "A1", "Work/Projects")
+            dbA.addBookmark("https://a2.example/", "A2", "Personal/Projects")
+            dbA.addShortcut(ShortcutRecord.create("Shortcut A", "https://sc-a.example/", System.currentTimeMillis()))
+            settingsA.update { it.copy(httpsOnly = true, gpcEnabled = true) }
+            mgrA.onUserSettingsChanged(setOf("https_only", "gpc_enabled"))
+
+            dbB.addBookmark("https://b1.example/", "B1", "Reading")
+            dbB.addShortcut(ShortcutRecord.create("Shortcut B", "https://sc-b.example/", System.currentTimeMillis()))
+
+            syncBlocking(mgrA)
+            syncBlocking(mgrB)
+            syncBlocking(mgrA)
+
+            val bmsA = dbA.listBookmarks()
+            val bmsB = dbB.listBookmarks()
+            val scsA = dbA.listShortcuts()
+            val scsB = dbB.listShortcuts()
+            val addOk = bmsA.any { it.url == "https://b1.example/" } &&
+                bmsB.any { it.url == "https://a1.example/" && it.folder == "Work/Projects" } &&
+                bmsB.any { it.url == "https://a2.example/" && it.folder == "Personal/Projects" } &&
+                scsA.any { it.url == "https://sc-b.example/" } &&
+                scsB.any { it.url == "https://sc-a.example/" } &&
+                settingsB.state.value.httpsOnly && settingsB.state.value.gpcEnabled
+            record("4_bidirectional_add_nested_folders_settings", addOk, "bmsA=${bmsA.size},bmsB=${bmsB.size}")
+
+            // Rename & move & delete
+            dbB.updateBookmarkTitle("https://a1.example/", "A1 Renamed")
+            dbB.setBookmarkFolder("https://a1.example/", "Archive")
+            dbA.removeBookmark("https://b1.example/")
+            syncBlocking(mgrB)
+            syncBlocking(mgrA)
+            syncBlocking(mgrB)
+            val afterMoveA = dbA.listBookmarks()
+            val afterMoveB = dbB.listBookmarks()
+            val moveDelOk = afterMoveA.any { it.url == "https://a1.example/" && it.title == "A1 Renamed" && it.folder == "Archive" } &&
+                afterMoveA.none { it.url == "https://b1.example/" } &&
+                afterMoveB.none { it.url == "https://b1.example/" }
+            record("5_rename_move_delete_both_ways", moveDelOk)
+
+            // 3. History sync & clear history propagation
+            dbA.recordVisit("https://hist-a.example/", "Hist A")
+            syncBlocking(mgrA)
+            syncBlocking(mgrB)
+            val histSynced = dbB.listHistory(20).any { it.url == "https://hist-a.example/" }
+            dbB.clearHistory()
+            syncBlocking(mgrB)
+            syncBlocking(mgrA)
+            val histCleared = dbA.listHistory(20).none { it.url == "https://hist-a.example/" }
+            record("6_history_sync_and_clear", histSynced && histCleared)
+
+            // 4. Offline edits while disconnected -> reconnect & converge
+            dbA.addBookmark("https://offline-a.example/", "Offline A", "")
+            dbB.addBookmark("https://offline-b.example/", "Offline B", "")
+            syncBlocking(mgrA)
+            syncBlocking(mgrB)
+            syncBlocking(mgrA)
+            val offlineOk = dbA.listBookmarks().any { it.url == "https://offline-b.example/" } &&
+                dbB.listBookmarks().any { it.url == "https://offline-a.example/" }
+            record("7_offline_edits_converge", offlineOk)
+
+            // 5. Tabs from other devices & Send to device
+            val remoteTabsOnA = mgrA.uiState.value.devices.flatMap { it.openTabs }
+            val tabsOk = remoteTabsOnA.any { it.url == "https://peer-b.example/tab1" }
+            record("8_tabs_from_other_devices", tabsOk)
+
+            mgrB.sendTabToDevice(mgrA.deviceId(), "https://sent-from-b.example/", "Sent From B")
+            syncBlocking(mgrA)
+            val incoming = mgrA.uiState.value.incomingTabs
+            val sentOk = incoming.any { it.url == "https://sent-from-b.example/" }
+            incoming.firstOrNull { it.url == "https://sent-from-b.example/" }?.let { mgrA.consumeIncomingTab(it.id) }
+            record("9_send_to_device", sentOk && mgrA.uiState.value.incomingTabs.none { it.url == "https://sent-from-b.example/" })
+
+            // 6. Revoked folder permission
+            var revoked = true
+            activeRevokeCheck = { revoked }
+            syncBlocking(mgrA)
+            val revokedOk = mgrA.uiState.value.status == SyncStatusKind.FOLDER_ACCESS_LOST
+            revoked = false
+            activeRevokeCheck = null
+            syncBlocking(mgrA)
+            record("10_revoked_folder_permission", revokedOk && mgrA.uiState.value.status == SyncStatusKind.READY)
+
+            // 7. Change passphrase on A -> B detects NEEDS_PASSPHRASE -> B unlocks with new pass
+            val pass2 = "New-Correct-Pass-88!"
+            var chRes: Result<Unit>? = null
+            val chLatch = CountDownLatch(1)
+            mgrA.changePassphrase(pass1, pass2) { chRes = it; chLatch.countDown() }
+            chLatch.await(30, TimeUnit.SECONDS)
+            syncBlocking(mgrB)
+            val bNeedsPass = mgrB.uiState.value.status == SyncStatusKind.NEEDS_PASSPHRASE
+            var unlockRes: Result<Unit>? = null
+            val uLatch = CountDownLatch(1)
+            mgrB.unlockWithPassphrase(pass2) { unlockRes = it; uLatch.countDown() }
+            uLatch.await(30, TimeUnit.SECONDS)
+            record("11_change_passphrase_and_peer_unlock", chRes?.isSuccess == true && bNeedsPass && unlockRes?.isSuccess == true)
+
+            // 8. Turn off and delete remote data
+            val delLatch = CountDownLatch(1)
+            mgrA.turnOff(deleteRemote = true) { delLatch.countDown() }
+            delLatch.await(15, TimeUnit.SECONDS)
+            val remoteGone = !File(sharedDir, SyncVaultStorage.ROOT_DIR).exists()
+            syncBlocking(mgrB)
+            val peerSeesMissing = mgrB.uiState.value.status == SyncStatusKind.ERROR
+            val localIntact = dbA.listBookmarks().any { it.url == "https://offline-a.example/" }
+            record("12_turn_off_delete_remote", remoteGone && peerSeesMissing && localIntact)
+        } catch (t: Throwable) {
+            record("suite_exception", false, "${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            activeRevokeCheck = null
+            val cleanB = CountDownLatch(1)
+            mgrB.turnOff(deleteRemote = false) { cleanB.countDown() }
+            cleanB.await(5, TimeUnit.SECONDS)
+            dbB.close()
+            EtchedSyncJobService.activeManager = mgrA
+            File(context.filesDir, "sync_device_suite.txt").writeText(log.toString())
+        }
+    }
+
+    private fun runMidwriteStart(
+        context: Context,
+        mgrA: EtchedSyncManager,
+        dbA: HistoryBookmarkDb,
+    ) {
+        val sharedDir = File(context.filesDir, "sync_midwrite_shared")
+        sharedDir.deleteRecursively()
+        sharedDir.mkdirs()
+        File(context.filesDir, "sync_midwrite_state.txt").delete()
+        val uri = Uri.fromFile(sharedDir)
+
+        val offLatch = CountDownLatch(1)
+        mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
+        offLatch.await(10, TimeUnit.SECONDS)
+
+        dbA.addBookmark("https://seq1.example/", "Seq 1", "")
+        val sLatch = CountDownLatch(1)
+        mgrA.completeSetup(uri, "Midwrite-Pass-99!") { sLatch.countDown() }
+        sLatch.await(30, TimeUnit.SECONDS)
+
+        // Now trigger seq=2 write and pause right after manifest.2.esync.tmp is written
+        dbA.addBookmark("https://seq2.example/", "Seq 2", "")
+        activeDelayPredicate = { path -> if (path.endsWith("manifest.2.esync.tmp")) 8000L else 0L }
+        activeBeforeDelay = {
+            File(context.filesDir, "sync_midwrite_state.txt").writeText("READY_FOR_KILL")
+        }
+        mgrA.syncNow()
+    }
+
+    private fun runMidwriteVerify(
+        context: Context,
+        mgrA: EtchedSyncManager,
+        dbA: HistoryBookmarkDb,
+        settingsA: BrowserSettingsStore,
+    ) {
+        activeDelayPredicate = null
+        activeBeforeDelay = null
+        val sharedDir = File(context.filesDir, "sync_midwrite_shared")
+        val devDir = File(sharedDir, "${SyncVaultStorage.DEVICES_DIR}/${mgrA.deviceId()}")
+        val filesBefore = devDir.listFiles()?.map { it.name }.orEmpty()
+        val hasManifest1 = filesBefore.contains("manifest.1.esync")
+        val noManifest2 = !filesBefore.contains("manifest.2.esync")
+
+        // Peer B reads seq=1 cleanly despite interrupted seq=2
+        context.deleteDatabase("etched_places_mid_b.db")
+        val dbB = HistoryBookmarkDb(context, "etched_places_mid_b.db")
+        val settingsB = BrowserSettingsStore(context, "etched_settings_mid_b")
+        val mgrB = EtchedSyncManager(
+            context = context,
+            placesDb = dbB,
+            settingsStore = settingsB,
+            keyVault = DebugMemoryKeyVault(),
+            backendFactory = { u -> FileSyncFolderBackend(File(u.path!!)) },
+            prefsName = "etched_sync_mid_b",
+        )
+        val bLatch = CountDownLatch(1)
+        mgrB.completeSetup(Uri.fromFile(sharedDir), "Midwrite-Pass-99!") { bLatch.countDown() }
+        bLatch.await(30, TimeUnit.SECONDS)
+        val peerReadSeq1 = dbB.listBookmarks().any { it.url == "https://seq1.example/" }
+
+        // Now A syncs again cleanly and commits seq=2
+        val aLatch = CountDownLatch(1)
+        mgrA.syncNow { aLatch.countDown() }
+        aLatch.await(30, TimeUnit.SECONDS)
+        val filesAfter = devDir.listFiles()?.map { it.name }.orEmpty()
+        val noTmpLeft = filesAfter.none { it.endsWith(".tmp") }
+        val hasManifest2After = filesAfter.contains("manifest.2.esync")
+
+        dbB.close()
+        val ok = hasManifest1 && noManifest2 && peerReadSeq1 && noTmpLeft && hasManifest2After
+        val msg = "PASS=$ok hasM1=$hasManifest1 noM2=$noManifest2 peerReadSeq1=$peerReadSeq1 noTmpLeft=$noTmpLeft hasM2After=$hasManifest2After"
+        File(context.filesDir, "sync_midwrite_verify.txt").writeText(msg)
+    }
+
+    private fun runPrivacyTest(
+        context: Context,
+        mgrA: EtchedSyncManager,
+        dbA: HistoryBookmarkDb,
+    ) {
+        val url = "https://privacy-sentinel.example/secret-42"
+        val title = "Privacy Sentinel Title 42"
+
+        // Case 1: Sync OFF -> real delete
+        val offLatch = CountDownLatch(1)
+        mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
+        offLatch.await(10, TimeUnit.SECONDS)
+        dbA.recordVisit(url, title)
+        dbA.addBookmark(url, title, "")
+        dbA.removeBookmark(url)
+        dbA.clearHistory()
+
+        // Case 2: Sync ON -> tombstone + clear_history (no URL/title in tombstones)
+        val sharedDir = File(context.filesDir, "sync_privacy_shared")
+        sharedDir.deleteRecursively()
+        sharedDir.mkdirs()
+        val sLatch = CountDownLatch(1)
+        mgrA.completeSetup(Uri.fromFile(sharedDir), "Privacy-Pass-99!") { sLatch.countDown() }
+        sLatch.await(30, TimeUnit.SECONDS)
+        dbA.recordVisit(url, title)
+        dbA.addBookmark(url, title, "")
+        dbA.removeBookmark(url)
+        dbA.clearHistory()
+
+        dbA.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        File(context.filesDir, "sync_privacy_done.txt").writeText("DONE")
+    }
+
+    private fun runBench5k(
+        context: Context,
+        mgrA: EtchedSyncManager,
+        dbA: HistoryBookmarkDb,
+        settingsA: BrowserSettingsStore,
+    ) {
+        val sharedDir = File(context.filesDir, "sync_bench5k_shared")
+        sharedDir.deleteRecursively()
+        sharedDir.mkdirs()
+        val uri = Uri.fromFile(sharedDir)
+
+        val offLatch = CountDownLatch(1)
+        mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
+        offLatch.await(10, TimeUnit.SECONDS)
+
+        // Seed 5,000 bookmarks directly into placesDb inside a single transaction
+        val tSeedStart = System.nanoTime()
+        val db = dbA.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("bookmarks", null, null)
+            db.delete("bookmark_folders", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        val tSeed0 = System.nanoTime()
+        db.beginTransaction()
+        try {
+            for (i in 0 until 5000) {
+                val folder = "Folder${i % 20}"
+                val cv = android.content.ContentValues().apply {
+                    put("url", "https://bench.example/item/$i")
+                    put("title", "Benchmark Bookmark $i")
+                    put("folder", folder)
+                    put("created_at", 1_700_000_000_000L + i)
+                }
+                db.insert("bookmarks", null, cv)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        val seedMs = (System.nanoTime() - tSeed0) / 1_000_000L
+
+        val sLatch = CountDownLatch(1)
+        val tPush0 = System.nanoTime()
+        mgrA.completeSetup(uri, "Bench-5k-Pass-99!") { sLatch.countDown() }
+        sLatch.await(60, TimeUnit.SECONDS)
+        val pushMs = (System.nanoTime() - tPush0) / 1_000_000L
+
+        context.deleteDatabase("etched_places_bench_b.db")
+        val dbB = HistoryBookmarkDb(context, "etched_places_bench_b.db")
+        val settingsB = BrowserSettingsStore(context, "etched_settings_bench_b")
+        val mgrB = EtchedSyncManager(
+            context = context,
+            placesDb = dbB,
+            settingsStore = settingsB,
+            keyVault = DebugMemoryKeyVault(),
+            backendFactory = { u -> FileSyncFolderBackend(File(u.path!!)) },
+            prefsName = "etched_sync_bench_b",
+        )
+        val bLatch = CountDownLatch(1)
+        val tPull0 = System.nanoTime()
+        mgrB.completeSetup(uri, "Bench-5k-Pass-99!") { bLatch.countDown() }
+        bLatch.await(60, TimeUnit.SECONDS)
+        val pullMs = (System.nanoTime() - tPull0) / 1_000_000L
+
+        val countA = dbA.listBookmarks().size
+        val countB = dbB.listBookmarks().size
+        dbB.close()
+        Runtime.getRuntime().gc()
+        val msg = "seedMs=$seedMs pushMs=$pushMs pullMs=$pullMs totalSyncMs=${pushMs + pullMs} countA=$countA countB=$countB"
+        File(context.filesDir, "sync_bench5k.txt").writeText(msg)
+    }
+}
