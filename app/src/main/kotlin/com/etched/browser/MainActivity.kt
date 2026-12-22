@@ -149,9 +149,12 @@ class MainActivity : ComponentActivity() {
             onSettingsUpdated = {
                 runOnUiThread { applyEngineSettings() }
             },
-            onSchedulePeriodic = { enabled ->
-                val needsNet = syncManager.activeBackendKind() == com.etched.browser.browser.sync.SyncBackendKind.WEBDAV
-                EtchedSyncJobService.updateSchedule(applicationContext, enabled, requiresNetwork = needsNet)
+            onScheduleBackends = { folderEnabled, webDavEnabled ->
+                EtchedSyncJobService.updateSchedule(
+                    applicationContext,
+                    folderEnabled = folderEnabled,
+                    webDavEnabled = webDavEnabled,
+                )
             },
             onRestoreSummary = { msg ->
                 runOnUiThread {
