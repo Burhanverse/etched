@@ -321,6 +321,8 @@ fun EtchedBrowserShell(
     translationCallbacks: ShellTranslationCallbacks = ShellTranslationCallbacks(),
     updaterState: ShellUpdaterState = ShellUpdaterState(),
     updaterCallbacks: ShellUpdaterCallbacks = ShellUpdaterCallbacks(),
+    syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
+    syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(),
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
@@ -570,6 +572,25 @@ fun EtchedBrowserShell(
                 }
             }
 
+            val nextIncoming = syncState.incomingTabs.firstOrNull()
+            LaunchedEffect(nextIncoming?.id) {
+                if (nextIncoming != null && settings.onboardingCompleted) {
+                    toastController.show(
+                        message = "Tab from ${nextIncoming.fromDeviceName}: ${nextIncoming.title}",
+                        actionLabel = "Open",
+                        kind = GlassToastKind.ACTION,
+                        durationMs = 8000L,
+                        onAction = {
+                            syncCallbacks.onConsumeIncomingTab(nextIncoming.id)
+                            navCallbacks.onOpenUrlInNewTab(nextIncoming.url)
+                        },
+                        onDismiss = {
+                            syncCallbacks.onDismissIncomingTab(nextIncoming.id)
+                        },
+                    )
+                }
+            }
+
             val toastBottomGap = computeToastBottomGapDp(
                 hideChrome = hideChrome,
                 overlay = ui.overlay,
@@ -719,6 +740,8 @@ fun EtchedBrowserShell(
                         onDismissTranslateSheet = { showTranslateSheet = false },
                         updaterState = updaterState,
                         updaterCallbacks = updaterCallbacks,
+                        syncState = syncState,
+                        syncCallbacks = syncCallbacks,
                         showUpdateSheet = showUpdateSheet,
                         onOpenUpdateSheet = {
                             if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
@@ -2642,6 +2665,8 @@ private fun ShellOverlayScreensLayer(
     findEnabled: Boolean,
     aboutInfo: EtchedAboutInfo,
     translationState: ShellTranslationState,
+    syncState: com.etched.browser.browser.sync.SyncUiState,
+    syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
     translationCallbacks: ShellTranslationCallbacks,
     showTranslateSheet: Boolean,
     onOpenTranslate: () -> Unit,
@@ -2672,6 +2697,8 @@ private fun ShellOverlayScreensLayer(
             findEnabled = findEnabled,
             translationState = translationState,
             translationCallbacks = translationCallbacks,
+            syncState = syncState,
+            syncCallbacks = syncCallbacks,
             onOpenTranslate = onOpenTranslate,
             navCallbacks = navCallbacks,
             downloadCallbacks = downloadCallbacks,
@@ -2691,6 +2718,8 @@ private fun ShellOverlayScreensLayer(
                 translationCallbacks = translationCallbacks,
                 updaterState = updaterState,
                 updaterCallbacks = updaterCallbacks,
+                syncState = syncState,
+                syncCallbacks = syncCallbacks,
                 onOpenUpdateSheet = onOpenUpdateSheet,
                 toastController = toastController,
                 navCallbacks = navCallbacks,
@@ -2848,6 +2877,8 @@ private fun ShellMenuOverlay(
     findEnabled: Boolean,
     translationState: ShellTranslationState,
     translationCallbacks: ShellTranslationCallbacks,
+    syncState: com.etched.browser.browser.sync.SyncUiState,
+    syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
     onOpenTranslate: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
@@ -2887,6 +2918,8 @@ private fun ShellMenuOverlay(
         onReloadOrStop = navCallbacks.onReloadOrStop,
         onCopyLink = navCallbacks.onCopyLink,
         onShare = navCallbacks.onShare,
+        syncDevices = if (syncState.enabled) syncState.devices else emptyList(),
+        onSendToDevice = syncCallbacks.onSendTabToDevice,
         onToggleBookmark = navCallbacks.onToggleBookmark,
         isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(tabState.shortcuts, currentState.url),
         onToggleShortcut = { navCallbacks.onToggleShortcutForCurrent(currentState.title, currentState.url) },
@@ -2963,6 +2996,8 @@ private fun ShellSettingsOverlay(
     translationCallbacks: ShellTranslationCallbacks,
     updaterState: ShellUpdaterState,
     updaterCallbacks: ShellUpdaterCallbacks,
+    syncState: com.etched.browser.browser.sync.SyncUiState,
+    syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
     onOpenUpdateSheet: () -> Unit,
     toastController: GlassToastController,
     navCallbacks: ShellNavigationCallbacks,
@@ -3045,6 +3080,8 @@ private fun ShellSettingsOverlay(
         onRemoveTranslationNeverSite = translationCallbacks.onRemoveNeverSite,
         updaterState = updaterState,
         updaterCallbacks = updaterCallbacks,
+        syncState = syncState,
+        syncCallbacks = syncCallbacks,
         onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )

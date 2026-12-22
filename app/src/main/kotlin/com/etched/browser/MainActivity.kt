@@ -112,6 +112,44 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabManager: TabManager
     private lateinit var translationController: com.etched.browser.browser.TranslationController
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
+    private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
+    private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
+    private val syncManager by lazy {
+        com.etched.browser.browser.sync.EtchedSyncManager(
+            context = applicationContext,
+            placesDb = placesDb,
+            settingsStore = settingsStore,
+            openTabsProvider = {
+                tabManager.tabs.value
+                    .filter { !it.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url) }
+                    .map {
+                        com.etched.browser.browser.sync.SyncOpenTab(
+                            url = it.url,
+                            title = it.title,
+                            lastActiveMs = it.lastActiveEpochMs,
+                        )
+                    }
+            },
+            onPlacesUpdated = {
+                BgExecutors.io.execute {
+                    val b = placesDb.listBookmarks()
+                    val h = placesDb.listHistory(50)
+                    val s = placesDb.listShortcuts()
+                    runOnUiThread {
+                        bookmarksState = b
+                        historyState = h
+                        shortcutsState = s
+                    }
+                }
+            },
+            onSettingsUpdated = {
+                runOnUiThread { applyEngineSettings() }
+            },
+            onSchedulePeriodic = { enabled ->
+                EtchedSyncJobService.updateSchedule(applicationContext, enabled)
+            },
+        )
+    }
 
     /** Bounded host LRU color cache + unified per-tab theme color resolver. */
     private val hostThemeCache by lazy { com.etched.browser.browser.HostThemeColorCache(applicationContext) }
@@ -469,6 +507,17 @@ class MainActivity : ComponentActivity() {
     private val importBookmarksLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importBookmarksFrom(uri)
+        }
+    private val syncFolderLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                pendingSyncTreeUri = uri
+                syncManager.inspectFolder(uri) { result ->
+                    runOnUiThread { pendingSyncInspect = result }
+                }
+            }
         }
 
     private fun exportBookmarksTo(uri: Uri) {
@@ -1247,6 +1296,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val syncUiState by syncManager.uiState.collectAsState()
             EtchedBrowserShell(
                 settings = settings,
                 tabState = ShellTabState(
@@ -1309,6 +1359,64 @@ class MainActivity : ComponentActivity() {
                 downloadCallbacks = downloadCallbacks,
                 securityCallbacks = securityCallbacks,
                 mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                syncState = syncUiState,
+                syncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(
+                    onPickFolder = { syncFolderLauncher.launch(null) },
+                    onCompleteSetup = { pass, cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.completeSetup(uri, pass) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        pendingSyncTreeUri = null
+                                        pendingSyncInspect = null
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Setup failed.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onUnlockPassphrase = { pass, cb ->
+                        syncManager.unlockWithPassphrase(pass) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onChangePassphrase = { oldP, newP, cb ->
+                        syncManager.changePassphrase(oldP, newP) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onSyncNow = { syncManager.syncNow() },
+                    onSetToggle = { k, v -> syncManager.setToggle(k, v) },
+                    onSetDeviceName = { name -> syncManager.setDeviceName(name) },
+                    onSendTabToDevice = { devId ->
+                        val st = tabManager.currentState()
+                        if (st != null && !st.isPrivate) {
+                            syncManager.sendTabToDevice(devId, st.url, st.title)
+                            toastController.show("Sent to device", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                        }
+                    },
+                    onConsumeIncomingTab = { id -> syncManager.consumeIncomingTab(id) },
+                    onDismissIncomingTab = { id -> syncManager.dismissIncomingTab(id) },
+                    onTurnOff = { deleteRemote, cb ->
+                        syncManager.turnOff(deleteRemote) { res ->
+                            runOnUiThread {
+                                pendingSyncTreeUri = null
+                                pendingSyncInspect = null
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    pendingFolderInspect = pendingSyncInspect,
+                    onClearPendingFolder = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                    },
+                ),
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
                     versionCode = BuildConfig.VERSION_CODE,
@@ -1522,6 +1630,10 @@ class MainActivity : ComponentActivity() {
                         tabManager.attachSelectedIfReady()
                         translationController.refreshRuntimeSupport()
                         updaterManager?.onAppIdleAfterFirstFrame()
+                        EtchedSyncJobService.activeManager = syncManager
+                        placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
+                        settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
+                        if (syncManager.isEnabledFast) syncManager.initIfEnabled()
                     }
                 }
                 return true
@@ -2643,6 +2755,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         toastController.setForeground(true)
         updaterManager?.onAppForegrounded()
+        if (syncManager.isEnabledFast) syncManager.onAppStart()
         backdropLifecycle.onStart()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         runCatching {
@@ -2703,6 +2816,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         toastController.setForeground(false)
         updaterManager?.onAppBackgrounded(isChangingConfigurations)
+        if (!isChangingConfigurations && syncManager.isEnabledFast) {
+            syncManager.onAppBackground(clearOnExitEnabled = false)
+        }
         downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         crossWindowBlurListener?.let { listener ->
