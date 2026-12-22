@@ -47,6 +47,20 @@
 - **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, or single-file snapshot format was copied.
 
 ## OkHttp & Okio
-- **Artifacts:** `com.squareup.okhttp3:okhttp:4.12.0`, `com.squareup.okio:okio:3.6.0` (transitive)
+- **Artifacts:** `com.squareup.okhttp3:okhttp:5.5.0`, `com.squareup.okio:okio:3.18.2` (transitive via Ktor OkHttp engine)
 - **License:** Apache License 2.0 (`Apache-2.0`)
 - **Source:** https://github.com/square/okhttp
+
+## dav4jvm
+- **Artifact:** `com.github.bitfireAT:dav4jvm:5.0.0` (via JitPack, `includeGroup("com.github.bitfireAT")`)
+- **License:** Mozilla Public License 2.0 (`MPL-2.0`)
+- **Source:** https://github.com/bitfireAT/dav4jvm
+
+## Ktor Client
+- **Artifacts:** `io.ktor:ktor-client-core:3.6.0`, `io.ktor:ktor-client-okhttp:3.6.0`
+- **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/ktorio/ktor
+
+## Transitive WebDAV Libraries (xpp3, Guava, SLF4J, SpotBugs Annotations)
+- **Artifacts:** `org.ogce:xpp3:1.1.6` (Indiana University Extreme! Lab / BSD-style), `com.google.guava:guava:33.7.2-jre` (`Apache-2.0`), `org.slf4j:slf4j-api:2.0.19` (`MIT`), `com.github.spotbugs:spotbugs-annotations:4.10.5` (`LGPL-2.1-or-later`)
+- **Usage:** Transitive dependencies of `dav4jvm` inside `:sync-online`.

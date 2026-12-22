@@ -14,7 +14,7 @@ import com.etched.browser.browser.sync.PeerReadStatus
 import com.etched.browser.browser.sync.VaultFolderKind
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -30,7 +30,6 @@ import java.net.URLDecoder
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class FakeWebDavServer(
@@ -340,11 +339,30 @@ class WebDavSyncBackendTest {
 
     @Test
     fun xmlParserRejectsDoctypeAndExternalEntities() {
-        val xxe = """<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><d:multistatus xmlns:d="DAV:"><d:response><d:href>&xxe;</d:href></d:response></d:multistatus>""".toByteArray()
+        server.forceStatusOnce = "vault.meta.esync" to 207
+        // Inject raw XXE PROPFIND response via a tiny dedicated server
+        val xxeServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val xxeBody = """<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><d:multistatus xmlns:d="DAV:"><d:response><d:href>&xxe;</d:href></d:response></d:multistatus>""".toByteArray()
+        xxeServer.createContext("/") { ex ->
+            ex.responseHeaders.set("Content-Type", "application/xml; charset=utf-8")
+            ex.sendResponseHeaders(207, xxeBody.size.toLong())
+            ex.responseBody.use { it.write(xxeBody) }
+        }
+        xxeServer.start()
         try {
-            WebDavXmlParser.parseMultistatus(xxe)
-            fail("Expected SecurityException for DOCTYPE/ENTITY")
-        } catch (_: SecurityException) {}
+            val xxeBackend = WebDavSyncBackend(
+                WebDavConfig("http://127.0.0.1:${xxeServer.address.port}/dav/", "alice", "secret-pass"),
+                allowLoopbackHttpForTests = true,
+            )
+            xxeBackend.use {
+                try {
+                    it.list("")
+                    fail("Expected rejection of XXE/DOCTYPE response")
+                } catch (_: SyncStorageException) {}
+            }
+        } finally {
+            xxeServer.stop(0)
+        }
     }
 
     @Test
@@ -399,21 +417,20 @@ class WebDavSyncBackendTest {
 
     @Test
     fun timeoutAndPartialUploadAreHandledSafely() {
-        val fastClient = OkHttpClient.Builder()
-            .connectTimeout(200, TimeUnit.MILLISECONDS)
-            .readTimeout(200, TimeUnit.MILLISECONDS)
-            .followRedirects(false)
-            .build()
         val slowBackend = WebDavSyncBackend(
-            WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+            config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
             allowLoopbackHttpForTests = true,
-            client = fastClient,
+            connectTimeoutMs = 200,
+            readTimeoutMs = 200,
+            writeTimeoutMs = 200,
+            callTimeoutMs = 300,
         )
-        server.delayMs = 500
+        server.delayMs = 600
         try {
             slowBackend.list("")
             fail("Expected timeout")
         } catch (_: SyncStorageException.FolderUnavailable) {}
+        slowBackend.close()
         server.delayMs = 0
 
         // Partial upload: temp write truncated -> SHA-256 verification catches it before rename!
@@ -466,11 +483,18 @@ class WebDavSyncBackendTest {
         assertArrayEquals(payload, second)
         assertTrue(server.notModifiedCount.get() > notModBefore)
 
-        // Works cleanly when server omits ETags
+        // Works cleanly when server omits ETags and handles weak ETags
         server.omitEtags = true
         val noEtagBackend = WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "secret-pass"), allowLoopbackHttpForTests = true)
         assertArrayEquals(payload, noEtagBackend.readBytes(path))
         assertNotNull(noEtagBackend.stat(path))
+        noEtagBackend.close()
+        server.omitEtags = false
+        server.etags["/dav/$path"] = "W/\"weak-etag-1\""
+        val weakBackend = WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "secret-pass"), allowLoopbackHttpForTests = true)
+        assertEquals("W/\"weak-etag-1\"", weakBackend.stat(path)?.etag)
+        assertArrayEquals(payload, weakBackend.readBytes(path))
+        weakBackend.close()
     }
 
     @Test

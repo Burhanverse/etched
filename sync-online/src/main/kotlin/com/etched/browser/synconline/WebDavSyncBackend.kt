@@ -3,49 +3,127 @@
 
 package com.etched.browser.synconline
 
+import at.bitfire.dav4jvm.ktor.DavResource
+import at.bitfire.dav4jvm.ktor.MultiStatusItem
+import at.bitfire.dav4jvm.ktor.Response
+import at.bitfire.dav4jvm.ktor.exception.DavException
+import at.bitfire.dav4jvm.ktor.exception.HttpException
+import at.bitfire.dav4jvm.ktor.exception.ServiceUnavailableException
+import at.bitfire.dav4jvm.property.webdav.GetContentLength
+import at.bitfire.dav4jvm.property.webdav.GetETag
+import at.bitfire.dav4jvm.property.webdav.GetLastModified
+import at.bitfire.dav4jvm.property.webdav.ResourceType
+import at.bitfire.dav4jvm.property.webdav.WebDAV
 import com.etched.browser.browser.sync.SyncFileEntry
 import com.etched.browser.browser.sync.SyncFolderBackend
 import com.etched.browser.browser.sync.SyncIds
 import com.etched.browser.browser.sync.SyncStorageException
 import com.etched.browser.browser.sync.SyncVaultStorage
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.runBlocking
 import okhttp3.Credentials
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.logging.Level
+import java.util.logging.Logger
 import javax.net.ssl.SSLException
 
 /**
- * WebDAV implementation of [SyncFolderBackend] using OkHttp with system TLS certificates only.
- * Never logs URLs, usernames, passwords, tokens, or response bodies.
+ * WebDAV implementation of [SyncFolderBackend] backed by dav4jvm 5.0.0 and Ktor's OkHttp engine.
+ * - System TLS certificates only (no trust overrides).
+ * - Disables automatic redirects and enforces strict same-origin + HTTPS check in an OkHttp
+ *   interceptor BEFORE any credentials leave the device (closing dav4jvm's cross-host redirect gap).
+ * - Silences dav4jvm's Logger so URLs, usernames, tokens, and titles are never logged.
  */
 class WebDavSyncBackend(
     config: WebDavConfig,
     allowLoopbackHttpForTests: Boolean = false,
-    private val client: OkHttpClient = defaultClient(),
-) : SyncFolderBackend {
+    private val connectTimeoutMs: Long = 15_000L,
+    private val readTimeoutMs: Long = 30_000L,
+    private val writeTimeoutMs: Long = 30_000L,
+    private val callTimeoutMs: Long = 60_000L,
+) : SyncFolderBackend, AutoCloseable {
 
     override val requiresNetwork: Boolean = true
 
     private val baseUrlStr: String = WebDavUrlRules.normalizeBaseUrl(config.baseUrl, allowLoopbackHttpForTests)
         ?: throw SyncStorageException.FolderUnavailable("WebDAV URL must use https:// without embedded credentials or query parameters.")
-    private val baseUrl: HttpUrl = baseUrlStr.toHttpUrl()
+    private val baseHttpUrl = baseUrlStr.toHttpUrl()
+    private val baseKtorUrl: Url = Url(baseUrlStr)
     private val authHeader: String? = if (config.username.isNotEmpty() || config.password.isNotEmpty()) {
         Credentials.basic(config.username, config.password, Charsets.UTF_8)
     } else {
         null
     }
 
+    private val lastRetryAfter = AtomicReference<String?>(null)
+    private val silentLogger: Logger = Logger.getAnonymousLogger().apply {
+        useParentHandlers = false
+        level = Level.OFF
+    }
+
+    private val httpClient: HttpClient = HttpClient(OkHttp) {
+        followRedirects = false
+        expectSuccess = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = connectTimeoutMs
+            requestTimeoutMillis = callTimeoutMs
+            socketTimeoutMillis = readTimeoutMs
+        }
+        engine {
+            config {
+                followRedirects(false)
+                followSslRedirects(false)
+                retryOnConnectionFailure(false)
+                connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                writeTimeout(writeTimeoutMs, TimeUnit.MILLISECONDS)
+                callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+                // Enforce same-origin and HTTPS BEFORE sending credentials on any request or redirect.
+                addInterceptor { chain ->
+                    val req = chain.request()
+                    val isSameOrigin = WebDavUrlRules.isSameOrigin(baseHttpUrl, req.url)
+                    val isAllowedScheme = req.url.scheme == "https" ||
+                        (allowLoopbackHttpForTests && req.url.scheme == "http" &&
+                            (req.url.host == "127.0.0.1" || req.url.host == "localhost" || req.url.host == "::1"))
+                    if (!isSameOrigin || !isAllowedScheme) {
+                        throw IOException("Blocked redirect to a different or insecure server.")
+                    }
+                    val finalReq = if (authHeader != null && req.header("Authorization") == null) {
+                        req.newBuilder().header("Authorization", authHeader).build()
+                    } else if (!isSameOrigin) {
+                        req.newBuilder().removeHeader("Authorization").build()
+                    } else {
+                        req
+                    }
+                    val resp = chain.proceed(finalReq)
+                    if (resp.code == 429) {
+                        lastRetryAfter.set(resp.header("Retry-After"))
+                    }
+                    resp
+                }
+            }
+        }
+    }
+
     private data class CachedSmallFile(val etag: String?, val sizeBytes: Long, val bytes: ByteArray)
 
-    // Small bounded cache strictly for metadata files (vault.meta / manifest) to leverage ETag / 304.
+    // Bounded cache strictly for small metadata files (vault.meta / manifest) to leverage ETag / 304.
     private val cacheLock = Any()
     private val smallFileCache = object : LinkedHashMap<String, CachedSmallFile>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSmallFile>?): Boolean =
@@ -54,28 +132,21 @@ class WebDavSyncBackend(
 
     override fun folderDisplayName(): String = WebDavUrlRules.displayNameFor(baseUrlStr)
 
+    override fun close() {
+        runCatching { httpClient.close() }
+    }
+
     fun testConnection(): WebDavTestResult {
         return try {
-            val url = WebDavUrlRules.resolveChildUrl(baseUrl, "", asCollection = true)
-                ?: return WebDavTestResult(false, message = "Invalid WebDAV server URL.")
-            executeWithSameOriginRedirects("PROPFIND", url, headers = mapOf("Depth" to "0"), body = PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE)) { resp ->
-                when (resp.code) {
-                    200, 207 -> {
-                        val resolved = runCatching { SyncVaultStorage.resolveFolder(this) }.getOrNull()
-                        if (resolved?.error != null) {
-                            WebDavTestResult(false, message = resolved.error.orEmpty())
-                        } else if (resolved?.hasExistingVault == true) {
-                            WebDavTestResult(true, hasExistingVault = true, message = "Existing sync data found: enter passphrase")
-                        } else {
-                            WebDavTestResult(true, hasExistingVault = false, message = "Connected — ready to create sync vault")
-                        }
-                    }
-                    401 -> WebDavTestResult(false, message = "Wrong username or password.")
-                    403 -> WebDavTestResult(false, message = "Access denied by server.")
-                    404 -> WebDavTestResult(false, message = "Folder not found on server.")
-                    429 -> WebDavTestResult(false, message = "Server is busy. Try again shortly.")
-                    else -> WebDavTestResult(false, message = "Server returned HTTP ${resp.code}.")
-                }
+            val res = davResource("", asCollection = true)
+            runBlocking {
+                res.propfind(0, WebDAV.ResourceType).collect { }
+            }
+            val resolved = SyncVaultStorage.resolveFolder(this)
+            when {
+                resolved.error != null -> WebDavTestResult(false, message = resolved.error.orEmpty())
+                resolved.hasExistingVault -> WebDavTestResult(true, hasExistingVault = true, message = "Existing sync data found: enter passphrase")
+                else -> WebDavTestResult(true, hasExistingVault = false, message = "Connected — ready to create sync vault")
             }
         } catch (e: SyncStorageException.AuthFailed) {
             WebDavTestResult(false, message = e.message ?: "Wrong username or password.")
@@ -83,114 +154,152 @@ class WebDavSyncBackend(
             WebDavTestResult(false, message = e.message ?: "Server is busy. Try again shortly.")
         } catch (e: SyncStorageException) {
             WebDavTestResult(false, message = e.message ?: "Could not connect to WebDAV server.")
-        } catch (_: Exception) {
-            WebDavTestResult(false, message = "Could not connect to WebDAV server.")
+        } catch (e: Throwable) {
+            val mapped = mapThrowable(e, isWrite = false)
+            WebDavTestResult(false, message = mapped.message ?: "Could not connect to WebDAV server.")
         }
     }
 
     override fun list(dirPath: String): List<SyncFileEntry> {
-        val url = resolveUrl(dirPath, asCollection = true)
-        val selfKey = WebDavUrlRules.normalizedPathKey(url.encodedPath)
-        return executeWithSameOriginRedirects(
-            method = "PROPFIND",
-            url = url,
-            headers = mapOf("Depth" to "1"),
-            body = PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE),
-        ) { resp ->
-            when (resp.code) {
-                200, 207 -> {
-                    val xml = readBoundedBody(resp, WebDavXmlParser.MAX_XML_BYTES)
-                    val resources = try {
-                        WebDavXmlParser.parseMultistatus(xml)
-                    } catch (_: Exception) {
-                        throw SyncStorageException.VaultCorrupt("Server returned an invalid directory listing.")
-                    }
-                    resources.filter { it.hrefPath != selfKey && it.name.isNotEmpty() }.map {
-                        SyncFileEntry(
-                            name = it.name,
-                            isDirectory = it.isCollection,
-                            sizeBytes = it.sizeBytes,
-                            lastModifiedMs = it.lastModifiedMs,
-                            etag = it.etag,
-                        )
+        val clean = dirPath.trim().trim('/')
+        val res = davResource(clean, asCollection = true)
+        return try {
+            val out = ArrayList<SyncFileEntry>()
+            runBlocking {
+                res.propfind(
+                    depth = 1,
+                    WebDAV.ResourceType,
+                    WebDAV.GetContentLength,
+                    WebDAV.GetLastModified,
+                    WebDAV.GetETag,
+                ).collect { item ->
+                    if (item is MultiStatusItem.Response && item.relation == Response.HrefRelation.MEMBER) {
+                        val r = item.response
+                        val name = r.hrefName().takeIf { it.isNotEmpty() } ?: return@collect
+                        val rt = r[ResourceType::class.java]
+                        val isDir = rt?.types?.contains(WebDAV.Collection) == true
+                        val len = r[GetContentLength::class.java]?.contentLength?.coerceAtLeast(0L) ?: 0L
+                        val modMs = r[GetLastModified::class.java]?.lastModified?.toEpochMilli() ?: 0L
+                        val etag = r[GetETag::class.java]?.rawETag?.let(WebDavUrlRules::normalizeEtag)
+                        out.add(SyncFileEntry(name = name, isDirectory = isDir, sizeBytes = len, lastModifiedMs = modMs, etag = etag))
                     }
                 }
-                404 -> emptyList()
-                else -> throw mapErrorStatus(resp)
             }
+            out
+        } catch (e: HttpException) {
+            if (e.statusCode == 404) emptyList() else throw mapHttpException(e, isWrite = false)
+        } catch (e: Throwable) {
+            throw mapThrowable(e, isWrite = false)
         }
     }
 
     override fun stat(filePath: String): SyncFileEntry? {
         val clean = filePath.trim().trim('/')
-        val url = resolveUrl(clean, asCollection = false)
-        val targetKey = WebDavUrlRules.normalizedPathKey(url.encodedPath)
-        return executeWithSameOriginRedirects(
-            method = "PROPFIND",
-            url = url,
-            headers = mapOf("Depth" to "0"),
-            body = PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE),
-        ) { resp ->
-            when (resp.code) {
-                200, 207 -> {
-                    val xml = readBoundedBody(resp, WebDavXmlParser.MAX_XML_BYTES)
-                    val resources = try {
-                        WebDavXmlParser.parseMultistatus(xml)
-                    } catch (_: Exception) {
-                        throw SyncStorageException.VaultCorrupt("Server returned invalid file metadata.")
+        if (clean.isEmpty()) return null
+        val res = davResource(clean, asCollection = false)
+        return try {
+            var found: SyncFileEntry? = null
+            runBlocking {
+                res.propfind(
+                    depth = 0,
+                    WebDAV.ResourceType,
+                    WebDAV.GetContentLength,
+                    WebDAV.GetLastModified,
+                    WebDAV.GetETag,
+                ).collect { item ->
+                    if (found == null && item is MultiStatusItem.Response) {
+                        val r = item.response
+                        val name = r.hrefName().ifBlank { clean.substringAfterLast('/') }
+                        val rt = r[ResourceType::class.java]
+                        val isDir = rt?.types?.contains(WebDAV.Collection) == true
+                        val len = r[GetContentLength::class.java]?.contentLength?.coerceAtLeast(0L) ?: 0L
+                        val modMs = r[GetLastModified::class.java]?.lastModified?.toEpochMilli() ?: 0L
+                        val etag = r[GetETag::class.java]?.rawETag?.let(WebDavUrlRules::normalizeEtag)
+                        found = SyncFileEntry(name = name, isDirectory = isDir, sizeBytes = len, lastModifiedMs = modMs, etag = etag)
                     }
-                    val match = resources.firstOrNull { it.hrefPath == targetKey } ?: resources.firstOrNull() ?: return@executeWithSameOriginRedirects null
-                    val name = match.name.ifBlank { clean.substringAfterLast('/') }
-                    SyncFileEntry(
-                        name = name,
-                        isDirectory = match.isCollection,
-                        sizeBytes = match.sizeBytes,
-                        lastModifiedMs = match.lastModifiedMs,
-                        etag = match.etag,
-                    )
                 }
-                404 -> null
-                else -> throw mapErrorStatus(resp)
             }
+            found
+        } catch (e: HttpException) {
+            if (e.statusCode == 404) null else throw mapHttpException(e, isWrite = false)
+        } catch (e: Throwable) {
+            throw mapThrowable(e, isWrite = false)
         }
     }
 
     override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
         val clean = filePath.trim().trim('/')
-        val url = resolveUrl(clean, asCollection = false)
         val cached = synchronized(cacheLock) { smallFileCache[clean] }
-        val headers = if (cached?.etag != null) mapOf("If-None-Match" to cached.etag) else emptyMap()
-        return executeWithSameOriginRedirects("GET", url, headers = headers) { resp ->
-            when (resp.code) {
-                304 -> cached?.bytes?.copyOf()
-                200 -> {
-                    val bytes = readBoundedBody(resp, maxBytes)
-                    val etag = WebDavUrlRules.normalizeEtag(resp.header("ETag"))
-                    if (bytes.size <= MAX_CACHED_FILE_BYTES && isCacheableMetadataPath(clean)) {
-                        synchronized(cacheLock) {
-                            smallFileCache[clean] = CachedSmallFile(etag, bytes.size.toLong(), bytes.copyOf())
+        val extraHeaders = if (cached?.etag != null) {
+            Headers.build { append(HttpHeaders.IfNoneMatch, cached.etag) }
+        } else {
+            null
+        }
+        val res = davResource(clean, asCollection = false)
+        return try {
+            runBlocking {
+                res.get(additionalHeaders = extraHeaders, disableCompression = true) { response ->
+                    when (response.status) {
+                        HttpStatusCode.NotModified -> cached?.bytes?.copyOf()
+                        HttpStatusCode.NotFound -> {
+                            synchronized(cacheLock) { smallFileCache.remove(clean) }
+                            null
+                        }
+                        else -> {
+                            val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: -1L
+                            if (declared > maxBytes) {
+                                throw SyncStorageException.VaultCorrupt("Remote sync file exceeds size limit.")
+                            }
+                            val channel = response.bodyAsChannel()
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = channel.readAvailable(buf, 0, buf.size)
+                                if (n < 0) break
+                                if (n == 0) continue
+                                total += n
+                                if (total > maxBytes) {
+                                    throw SyncStorageException.VaultCorrupt("Remote sync file exceeds size limit.")
+                                }
+                                out.write(buf, 0, n)
+                            }
+                            val bytes = out.toByteArray()
+                            val etag = WebDavUrlRules.normalizeEtag(response.headers[HttpHeaders.ETag])
+                            if (bytes.size <= MAX_CACHED_FILE_BYTES && isCacheableMetadataPath(clean)) {
+                                synchronized(cacheLock) {
+                                    smallFileCache[clean] = CachedSmallFile(etag, bytes.size.toLong(), bytes.copyOf())
+                                }
+                            }
+                            bytes
                         }
                     }
-                    bytes
                 }
-                404 -> {
-                    synchronized(cacheLock) { smallFileCache.remove(clean) }
-                    null
-                }
-                else -> throw mapErrorStatus(resp)
             }
+        } catch (e: SyncStorageException) {
+            throw e
+        } catch (e: HttpException) {
+            if (e.statusCode == 404) {
+                synchronized(cacheLock) { smallFileCache.remove(clean) }
+                null
+            } else if (e.statusCode == 304) {
+                cached?.bytes?.copyOf()
+            } else {
+                throw mapHttpException(e, isWrite = false)
+            }
+        } catch (e: Throwable) {
+            throw mapThrowable(e, isWrite = false)
         }
     }
 
     override fun writeBytes(filePath: String, bytes: ByteArray) {
         val clean = filePath.trim().trim('/')
         ensureParentDirs(clean)
-        val url = resolveUrl(clean, asCollection = false)
-        val reqBody = bytes.toRequestBody(OCTET_STREAM)
-        executeWithSameOriginRedirects("PUT", url, body = reqBody) { resp ->
-            when (resp.code) {
-                200, 201, 204 -> {
-                    val etag = WebDavUrlRules.normalizeEtag(resp.header("ETag"))
+        val res = davResource(clean, asCollection = false)
+        try {
+            runBlocking {
+                res.put(ByteArrayContent(bytes, ContentType.Application.OctetStream)) { response ->
+                    val etag = WebDavUrlRules.normalizeEtag(response.headers[HttpHeaders.ETag])
                     if (bytes.size <= MAX_CACHED_FILE_BYTES && isCacheableMetadataPath(clean)) {
                         synchronized(cacheLock) {
                             smallFileCache[clean] = CachedSmallFile(etag, bytes.size.toLong(), bytes.copyOf())
@@ -199,8 +308,9 @@ class WebDavSyncBackend(
                         synchronized(cacheLock) { smallFileCache.remove(clean) }
                     }
                 }
-                else -> throw mapErrorStatus(resp, isWrite = true)
             }
+        } catch (e: Throwable) {
+            throw mapThrowable(e, isWrite = true)
         }
     }
 
@@ -208,27 +318,24 @@ class WebDavSyncBackend(
         val clean = filePath.trim().trim('/')
         if (stat(clean) != null) return false
         ensureParentDirs(clean)
-        val url = resolveUrl(clean, asCollection = false)
+        val res = davResource(clean, asCollection = false)
         val expectedSha = SyncIds.sha256Hex(bytes)
-        val result = executeWithSameOriginRedirects(
-            method = "PUT",
-            url = url,
-            headers = mapOf("If-None-Match" to "*"),
-            body = bytes.toRequestBody(OCTET_STREAM),
-        ) { resp ->
-            when (resp.code) {
-                412 -> false
-                201, 204 -> true
-                200 -> {
-                    // Server answered 200 (may have overwritten without honouring If-None-Match: *).
-                    // Verify bytes match before claiming ownership.
+        val created = try {
+            runBlocking {
+                val headers = Headers.build { append(HttpHeaders.IfNoneMatch, "*") }
+                res.put(ByteArrayContent(bytes, ContentType.Application.OctetStream), additionalHeaders = headers) { _ ->
                     true
                 }
-                else -> throw mapErrorStatus(resp, isWrite = true)
             }
+        } catch (e: HttpException) {
+            if (e.statusCode == 412) return false
+            throw mapHttpException(e, isWrite = true)
+        } catch (e: Throwable) {
+            throw mapThrowable(e, isWrite = true)
         }
-        if (!result) return false
+        if (!created) return false
         synchronized(cacheLock) { smallFileCache.remove(clean) }
+        // Verify written bytes match (guards against servers that ignore If-None-Match: *).
         val readBack = readBytes(clean, maxBytes = (bytes.size + 4096).coerceAtLeast(65_536)) ?: return false
         return readBack.size == bytes.size && SyncIds.sha256Hex(readBack) == expectedSha
     }
@@ -240,56 +347,51 @@ class WebDavSyncBackend(
         }
         val parent = clean.substringBeforeLast('/', missingDelimiterValue = "")
         val destRel = if (parent.isEmpty()) newName else "$parent/$newName"
-        val srcUrl = resolveUrl(clean, asCollection = false)
-        val destUrl = resolveUrl(destRel, asCollection = false)
+        val res = davResource(clean, asCollection = false)
+        val destUrl = resolveKtorUrl(destRel, asCollection = false)
         return try {
-            executeWithSameOriginRedirects(
-                method = "MOVE",
-                url = srcUrl,
-                headers = mapOf(
-                    "Destination" to destUrl.toString(),
-                    "Overwrite" to "T",
-                ),
-            ) { resp ->
-                when (resp.code) {
-                    200, 201, 204 -> {
-                        synchronized(cacheLock) {
-                            smallFileCache.remove(clean)
-                            smallFileCache.remove(destRel)
-                        }
-                        true
-                    }
-                    404, 412 -> false
-                    else -> throw mapErrorStatus(resp, isWrite = true)
-                }
+            runBlocking {
+                res.move(destUrl, overwrite = true) { _ -> }
             }
-        } catch (e: SyncStorageException.StorageFull) {
-            throw e
+            synchronized(cacheLock) {
+                smallFileCache.remove(clean)
+                smallFileCache.remove(destRel)
+            }
+            true
+        } catch (e: HttpException) {
+            when (e.statusCode) {
+                404, 412 -> false
+                401, 429, 507 -> throw mapHttpException(e, isWrite = true)
+                else -> false
+            }
         } catch (e: SyncStorageException.AuthFailed) {
             throw e
         } catch (e: SyncStorageException.RateLimited) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: SyncStorageException.StorageFull) {
+            throw e
+        } catch (_: Throwable) {
             false
         }
     }
 
     override fun delete(filePath: String): Boolean {
         val clean = filePath.trim().trim('/')
-        val url = resolveUrl(clean, asCollection = false)
+        val res = davResource(clean, asCollection = false)
         return try {
-            executeWithSameOriginRedirects("DELETE", url) { resp ->
-                synchronized(cacheLock) { smallFileCache.remove(clean) }
-                when (resp.code) {
-                    200, 202, 204, 404 -> true
-                    else -> throw mapErrorStatus(resp)
-                }
+            runBlocking {
+                res.delete { _ -> }
             }
-        } catch (e: SyncStorageException.AuthFailed) {
-            throw e
-        } catch (e: SyncStorageException.RateLimited) {
-            throw e
-        } catch (_: Exception) {
+            synchronized(cacheLock) { smallFileCache.remove(clean) }
+            true
+        } catch (e: HttpException) {
+            synchronized(cacheLock) { smallFileCache.remove(clean) }
+            when (e.statusCode) {
+                404 -> true
+                401, 429 -> throw mapHttpException(e, isWrite = false)
+                else -> false
+            }
+        } catch (_: Throwable) {
             false
         }
     }
@@ -301,23 +403,23 @@ class WebDavSyncBackend(
         var current = ""
         for (seg in segments) {
             current = if (current.isEmpty()) seg else "$current/$seg"
-            val url = resolveUrl(current, asCollection = true)
-            executeWithSameOriginRedirects("MKCOL", url) { resp ->
-                when (resp.code) {
-                    201, 405 -> Unit // 405 means collection already exists on Nextcloud/Apache/dufs
-                    409 -> {
-                        // Either parent missing or collection conflict; confirm via stat.
-                        if (stat(current)?.isDirectory != true) {
-                            throw mapErrorStatus(resp, isWrite = true)
-                        }
-                    }
-                    301, 302 -> {
-                        if (stat(current)?.isDirectory != true) {
-                            throw mapErrorStatus(resp, isWrite = true)
-                        }
-                    }
-                    else -> throw mapErrorStatus(resp, isWrite = true)
+            val res = davResource(current, asCollection = true)
+            try {
+                runBlocking {
+                    res.mkCol(null) { _ -> }
                 }
+            } catch (e: HttpException) {
+                when (e.statusCode) {
+                    405 -> Unit // Collection already exists on Nextcloud/Apache/dufs
+                    409, 301, 302 -> {
+                        if (stat(current)?.isDirectory != true) {
+                            throw mapHttpException(e, isWrite = true)
+                        }
+                    }
+                    else -> throw mapHttpException(e, isWrite = true)
+                }
+            } catch (e: Throwable) {
+                throw mapThrowable(e, isWrite = true)
             }
         }
     }
@@ -327,97 +429,58 @@ class WebDavSyncBackend(
         if (parent.isNotEmpty()) mkdirs(parent)
     }
 
-    private fun resolveUrl(relPath: String, asCollection: Boolean): HttpUrl =
-        WebDavUrlRules.resolveChildUrl(baseUrl, relPath, asCollection)
+    private fun davResource(relPath: String, asCollection: Boolean): DavResource =
+        DavResource(httpClient, resolveKtorUrl(relPath, asCollection), silentLogger)
+
+    private fun resolveKtorUrl(relPath: String, asCollection: Boolean): Url {
+        val resolved = WebDavUrlRules.resolveChildUrl(baseHttpUrl, relPath, asCollection)
             ?: throw SyncStorageException.FolderUnavailable("Invalid sync path.")
+        return Url(resolved.toString())
+    }
 
-    private fun <T> executeWithSameOriginRedirects(
-        method: String,
-        url: HttpUrl,
-        headers: Map<String, String> = emptyMap(),
-        body: okhttp3.RequestBody? = null,
-        handler: (Response) -> T,
-    ): T {
-        var currentUrl = url
-        var hops = 0
-        while (true) {
-            val reqBuilder = Request.Builder()
-                .url(currentUrl)
-                .method(method, body)
-                .header("Accept", "*/*")
-            if (authHeader != null) {
-                reqBuilder.header("Authorization", authHeader)
-            }
-            for ((k, v) in headers) {
-                reqBuilder.header(k, v)
-            }
-            val resp = try {
-                client.newCall(reqBuilder.build()).execute()
-            } catch (e: SocketTimeoutException) {
-                throw SyncStorageException.FolderUnavailable("WebDAV connection timed out.", e)
-            } catch (e: SSLException) {
-                throw SyncStorageException.FolderUnavailable("Secure HTTPS connection failed.", e)
-            } catch (e: IOException) {
-                throw SyncStorageException.FolderUnavailable("Could not reach the WebDAV server.", e)
-            }
-            resp.use { r ->
-                if (r.code in REDIRECT_CODES) {
-                    val loc = r.header("Location") ?: return handler(r)
-                    val target = currentUrl.resolve(loc)
-                        ?: throw SyncStorageException.FolderUnavailable("Server returned an invalid redirect.")
-                    if (!WebDavUrlRules.isSameOrigin(currentUrl, target)) {
-                        throw SyncStorageException.FolderUnavailable("Blocked redirect to a different server.")
-                    }
-                    if (++hops > MAX_REDIRECTS) {
-                        throw SyncStorageException.FolderUnavailable("Too many redirects from WebDAV server.")
-                    }
-                    currentUrl = target
-                } else {
-                    return handler(r)
-                }
-            }
+    private fun mapThrowable(t: Throwable, isWrite: Boolean): SyncStorageException = when (t) {
+        is SyncStorageException -> t
+        is HttpException -> mapHttpException(t, isWrite)
+        is DavException -> SyncStorageException.FolderUnavailable("Server returned an invalid WebDAV response.", t)
+        is SocketTimeoutException -> SyncStorageException.FolderUnavailable("WebDAV connection timed out.", t)
+        is SSLException -> SyncStorageException.FolderUnavailable("Secure HTTPS connection failed.", t)
+        is IOException -> SyncStorageException.FolderUnavailable(
+            if (t.message?.contains("redirect", ignoreCase = true) == true) {
+                "Blocked redirect to a different or insecure server."
+            } else {
+                "Could not reach the WebDAV server."
+            },
+            t,
+        )
+        else -> if (isWrite) {
+            SyncStorageException.WriteFailed("Could not save sync data.")
+        } else {
+            SyncStorageException.FolderUnavailable("Could not reach the WebDAV server.")
         }
     }
 
-    private fun readBoundedBody(resp: Response, maxBytes: Int): ByteArray {
-        val declared = resp.body?.contentLength() ?: -1L
-        if (declared > maxBytes) {
-            throw SyncStorageException.VaultCorrupt("Remote sync file exceeds size limit.")
-        }
-        val stream = resp.body?.byteStream() ?: return ByteArray(0)
-        stream.use { s ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            var total = 0
-            while (true) {
-                val n = s.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > maxBytes) {
-                    throw SyncStorageException.VaultCorrupt("Remote sync file exceeds size limit.")
-                }
-                out.write(buf, 0, n)
-            }
-            return out.toByteArray()
-        }
-    }
-
-    private fun mapErrorStatus(resp: Response, isWrite: Boolean = false): SyncStorageException = when (resp.code) {
+    private fun mapHttpException(e: HttpException, isWrite: Boolean): SyncStorageException = when (e.statusCode) {
         401 -> SyncStorageException.AuthFailed("Wrong username or password.")
         403 -> SyncStorageException.PermissionLost("Server denied access to the sync folder.")
         404 -> SyncStorageException.FolderUnavailable("Sync folder not found on server.")
-        409 -> if (isWrite) SyncStorageException.WriteFailed("Server reported a conflict while saving.") else SyncStorageException.FolderUnavailable("Sync folder conflict on server.")
+        405 -> SyncStorageException.WriteFailed("Server does not allow this WebDAV operation.")
+        409 -> if (isWrite) {
+            SyncStorageException.WriteFailed("Server reported a conflict while saving.")
+        } else {
+            SyncStorageException.FolderUnavailable("Sync folder conflict on server.")
+        }
         412 -> SyncStorageException.PreconditionFailed("Remote file changed while syncing.")
         429 -> {
-            val retryAfter = WebDavUrlRules.parseRetryAfterSeconds(resp.header("Retry-After"))
+            val rawRetry = (e as? ServiceUnavailableException)?.retryAfter ?: lastRetryAfter.getAndSet(null)
+            val retryAfter = WebDavUrlRules.parseRetryAfterSeconds(rawRetry)
             val suffix = if (retryAfter != null) " Retry in ${retryAfter}s." else ""
-            SyncStorageException.RateLimited("Server is rate-limiting requests.$suffix", retryAfter)
+            SyncStorageException.RateLimited("Server is rate-limiting requests.$suffix", retryAfter, e)
         }
         507 -> SyncStorageException.StorageFull("WebDAV server storage is full.")
         else -> if (isWrite) {
-            SyncStorageException.WriteFailed("Upload failed (HTTP ${resp.code}).")
+            SyncStorageException.WriteFailed("Upload failed (HTTP ${e.statusCode}).", e)
         } else {
-            SyncStorageException.FolderUnavailable("WebDAV request failed (HTTP ${resp.code}).")
+            SyncStorageException.FolderUnavailable("WebDAV request failed (HTTP ${e.statusCode}).", e)
         }
     }
 
@@ -427,22 +490,7 @@ class WebDavSyncBackend(
     }
 
     companion object {
-        private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
-        private val OCTET_STREAM = "application/octet-stream".toMediaType()
-        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-        private const val MAX_REDIRECTS = 3
         private const val MAX_CACHE_ENTRIES = 64
         private const val MAX_CACHED_FILE_BYTES = 64 * 1024
-        private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>"""
-
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(60, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
-            .build()
     }
 }

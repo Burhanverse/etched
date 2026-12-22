@@ -16,6 +16,11 @@ dependencyResolutionManagement {
                 includeGroupByRegex("org\\.mozilla\\..*")
             }
         }
+        maven("https://jitpack.io") {
+            content {
+                includeGroup("com.github.bitfireAT")
+            }
+        }
     }
 }
 
