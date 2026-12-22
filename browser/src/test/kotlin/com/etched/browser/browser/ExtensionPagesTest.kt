@@ -41,10 +41,17 @@ class ExtensionPagesTest {
         override val tabId: String,
     ) : EngineTabSession {
         val loadedUrls = mutableListOf<String>()
+        val seededUrls = mutableListOf<String>()
+        val restoredStates = mutableListOf<String>()
+        override fun seedRestoredUrl(url: String) {
+            seededUrls += url
+        }
         override fun load(url: String, allowDataUri: Boolean) {
             loadedUrls += url
         }
-        override fun restoreState(serializedState: String) {}
+        override fun restoreState(serializedState: String) {
+            restoredStates += serializedState
+        }
         override fun goBack() {}
         override fun goForward() {}
         override fun reload() {}
@@ -249,5 +256,64 @@ class ExtensionPagesTest {
 
         mgr.onExtensionCloseTab("ext-tab-1")
         assertTrue(mgr.tabs.value.none { it.id == "ext-tab-1" })
+    }
+
+    @Test
+    fun extensionOnboardingWithQueryLoadsWithoutDoubleLoadAndWebRemainsBlocked() {
+        val dir = tempFolder.newFolder("ext-onboarding")
+        val engine = FakeEngine()
+        val mgr = TabManager(engine, TabStore(dir), ThumbnailStore(dir), BrowserSettingsStore(memoryPrefs()))
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val onboardingUrl = "moz-extension://$uuid/ui/options.html?onboarding"
+        val extSession = FakeSession("ext-onboard-1")
+
+        mgr.onExtensionNewTabSession(
+            url = onboardingUrl,
+            isPrivate = false,
+            active = true,
+            pinned = false,
+            session = extSession,
+        )
+        val created = mgr.tabs.value.firstOrNull { it.id == "ext-onboard-1" }
+        assertTrue(created != null)
+        assertEquals(onboardingUrl, created!!.url)
+        assertEquals("ext-onboard-1", mgr.selectedTabId.value)
+        // Gecko loads createDetails.url when opening the returned session; TabManager must not load twice.
+        assertTrue(extSession.loadedUrls.isEmpty())
+
+        val updatedUrl = "moz-extension://$uuid/ui/options.html?tab=general#top"
+        mgr.onExtensionUpdateTab(
+            "ext-onboard-1",
+            com.etched.browser.engineapi.ExtensionTabUpdate(url = updatedUrl),
+        )
+        assertTrue(extSession.loadedUrls.contains(updatedUrl))
+
+        mgr.onOpenExtensionTab(onboardingUrl, isPrivate = false)
+        assertTrue(mgr.tabs.value.any { it.url == onboardingUrl && it.id != "ext-onboard-1" })
+
+        val beforeCount = mgr.tabs.value.size
+        mgr.onOpenNewTab(onboardingUrl, isPrivate = false)
+        assertEquals(beforeCount + 1, mgr.tabs.value.size)
+        // Web-initiated new tab must still block moz-extension:// and fall back to about:blank.
+        assertEquals("about:blank", mgr.tabs.value.last().url)
+    }
+
+    @Test
+    fun extensionTabOpenSeedsUrlWithQueryString() {
+        val dir = tempFolder.newFolder("ext-restore")
+        val engine = FakeEngine()
+        val mgr = TabManager(engine, TabStore(dir), ThumbnailStore(dir), BrowserSettingsStore(memoryPrefs()))
+        val uuid = "12345678-1234-1234-1234-123456789abc"
+        val onboardingUrl = "moz-extension://$uuid/ui/options.html?onboarding"
+
+        val tabId = mgr.openDirectUrl(onboardingUrl, isPrivate = false)
+        val session = engine.sessions[tabId]!!
+        assertTrue(session.seededUrls.contains(onboardingUrl))
+        assertTrue(session.loadedUrls.contains(onboardingUrl))
+
+        val secondId = mgr.openNewTab(onboardingUrl, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTENSION)
+        val secondSession = engine.sessions[secondId]!!
+        assertTrue(secondSession.seededUrls.contains(onboardingUrl))
+        assertTrue(secondSession.loadedUrls.contains(onboardingUrl))
     }
 }
