@@ -339,7 +339,7 @@ object SyncDebugHarness {
             dbA.addBookmark("https://a2.example/", "A2", "Personal/Projects")
             dbA.addShortcut(ShortcutRecord.create("Shortcut A", "https://sc-a.example/", System.currentTimeMillis()))
             settingsA.update { it.copy(httpsOnly = true, gpcEnabled = true) }
-            mgrA.onUserSettingsChanged(setOf("https_only", "gpc_enabled"))
+            mgrA.onUserSettingsChanged(setOf("httpsOnly", "gpcEnabled"))
 
             dbB.addBookmark("https://b1.example/", "B1", "Reading")
             dbB.addShortcut(ShortcutRecord.create("Shortcut B", "https://sc-b.example/", System.currentTimeMillis()))
@@ -401,6 +401,7 @@ object SyncDebugHarness {
             record("8_tabs_from_other_devices", tabsOk)
 
             mgrB.sendTabToDevice(mgrA.deviceId(), "https://sent-from-b.example/", "Sent From B")
+            syncBlocking(mgrB)
             syncBlocking(mgrA)
             val incoming = mgrA.uiState.value.incomingTabs
             val sentOk = incoming.any { it.url == "https://sent-from-b.example/" }
