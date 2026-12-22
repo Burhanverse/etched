@@ -446,13 +446,14 @@ private fun SyncSetupPassphraseForm(
         color = scheme.onSurface,
     )
     Text(
-        text = if (folder.hasExistingVault) {
-            "Existing vault found — enter your passphrase to join it."
-        } else {
-            "New vault — create a passphrase (at least 8 characters). A forgotten passphrase means resetting the vault."
+        text = when {
+            folder.error != null -> folder.error.orEmpty()
+            folder.stillSyncing -> "Sync data is still downloading — try again shortly."
+            folder.hasExistingVault -> "Existing sync data found: enter passphrase"
+            else -> "Create new sync vault — choose a passphrase (at least 8 characters). A forgotten passphrase means resetting the vault."
         },
         style = MaterialTheme.typography.bodySmall,
-        color = scheme.onSurfaceVariant,
+        color = if (folder.error != null) scheme.error else scheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(10.dp))
     SyncPassphraseField(
@@ -478,20 +479,24 @@ private fun SyncSetupPassphraseForm(
             placeholder = "Confirm passphrase",
         )
     }
-    if (errorMsg != null || folder.error != null) {
+    if (errorMsg != null) {
         Spacer(Modifier.height(6.dp))
         Text(
-            text = errorMsg ?: folder.error.orEmpty(),
+            text = errorMsg.orEmpty(),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.error,
         )
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val canSubmit = !working && check.valid &&
+        val canSubmit = !working && folder.error == null && !folder.stillSyncing && check.valid &&
             (folder.hasExistingVault || passphrase == confirmPass)
         SyncPrimaryPillButton(
-            label = if (working) "Setting up…" else if (folder.hasExistingVault) "Join vault" else "Enable Sync",
+            label = when {
+                working -> "Setting up…"
+                folder.hasExistingVault -> "Restore & join"
+                else -> "Create new"
+            },
             enabled = canSubmit,
         ) {
             working = true

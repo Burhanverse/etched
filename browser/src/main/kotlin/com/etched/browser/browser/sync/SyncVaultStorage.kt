@@ -40,29 +40,66 @@ data class PeerReadResult(
     val data: PeerDeviceData? = null,
 )
 
+enum class VaultFolderKind {
+    EXISTING_IN_PARENT,
+    EXISTING_AT_ROOT,
+    NEW_IN_PARENT,
+    NEW_AT_ROOT,
+    INVALID_SUBFOLDER,
+}
+
+data class VaultFolderResolution(
+    val kind: VaultFolderKind,
+    val rootPrefix: String,
+    val stillSyncing: Boolean = false,
+    val error: String? = null,
+) {
+    val hasExistingVault: Boolean
+        get() = kind == VaultFolderKind.EXISTING_IN_PARENT || kind == VaultFolderKind.EXISTING_AT_ROOT
+}
+
 /**
  * Per-device folder storage over [SyncFolderBackend]:
- * - `EtchedSync/vault.meta.esync`
- * - `EtchedSync/devices/<deviceId>/manifest.<seq>.esync`
- * - `EtchedSync/devices/<deviceId>/{bookmarks,settings,history-YYYY-MM,tabs,outbox}.<seq>.esync`
+ * - `EtchedSync/vault.meta.esync` (or `vault.meta.esync` if user picked `EtchedSync` directly)
+ * - `<root>/devices/<deviceId>/manifest.<seq>.esync`
+ * - `<root>/devices/<deviceId>/{bookmarks,settings,history-YYYY-MM,tabs,outbox}.<seq>.esync`
  *
  * Writes `.tmp`, verifies size + SHA-256, renames to live name, commits `manifest.<seq>.esync` last,
  * and deletes old `<oldSeq>` files only AFTER the new manifest is committed.
  */
 class SyncVaultStorage(private val backend: SyncFolderBackend) {
 
+    private var cachedResolution: VaultFolderResolution? = null
+
+    fun resolution(): VaultFolderResolution {
+        cachedResolution?.let { return it }
+        return resolveFolder(backend).also { cachedResolution = it }
+    }
+
+    private fun rootDir(): String = resolution().rootPrefix
+    private fun devicesDir(): String = joinPath(rootDir(), "devices")
+    private fun vaultMetaPath(): String = joinPath(rootDir(), VAULT_META_NAME)
+
+    private fun joinPath(dir: String, child: String): String =
+        if (dir.isEmpty()) child else "$dir/$child"
+
     fun openOrCreateVault(
         passphrase: CharArray,
         nowMs: Long,
         iterations: Int = SyncCrypto.PBKDF2_ITERATIONS,
     ): Pair<VaultMeta, ByteArray>? {
-        backend.mkdirs(ROOT_DIR)
-        val existingStat = backend.stat(VAULT_META_PATH)
+        val res = resolveFolder(backend)
+        cachedResolution = res
+        if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
+            throw SyncStorageException.FolderUnavailable(res.error ?: "Choose the EtchedSync folder or its parent folder.")
+        }
+        val metaPath = vaultMetaPath()
+        val existingStat = backend.stat(metaPath)
         if (existingStat != null) {
             if (existingStat.sizeBytes == 0L) {
                 throw SyncStorageException.StillSyncing("Vault metadata is still syncing.")
             }
-            val bytes = backend.readBytes(VAULT_META_PATH)
+            val bytes = backend.readBytes(metaPath)
                 ?: throw SyncStorageException.StillSyncing("Vault metadata couldn't be read yet.")
             if (bytes.isEmpty()) {
                 throw SyncStorageException.StillSyncing("Vault metadata is still downloading.")
@@ -75,19 +112,30 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             return meta to masterKey
         }
 
+        val root = rootDir()
+        if (root.isNotEmpty()) backend.mkdirs(root)
         val vaultId = UUID.randomUUID().toString()
         val (meta, masterKey) = SyncCrypto.createVaultMeta(passphrase, vaultId, nowMs, iterations)
         val metaBytes = meta.toJson().toString().toByteArray(Charsets.UTF_8)
-        writeVerifiedAtomic(ROOT_DIR, VAULT_META_NAME, metaBytes)
+        writeVerifiedAtomic(root, VAULT_META_NAME, metaBytes)
+        cachedResolution = VaultFolderResolution(
+            kind = if (root.isEmpty()) VaultFolderKind.EXISTING_AT_ROOT else VaultFolderKind.EXISTING_IN_PARENT,
+            rootPrefix = root,
+        )
         return meta to masterKey
     }
 
     fun readVaultMeta(): VaultMeta? {
-        val existingStat = backend.stat(VAULT_META_PATH) ?: return null
+        val res = resolution()
+        if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
+            throw SyncStorageException.FolderUnavailable(res.error ?: "Invalid sync folder selected.")
+        }
+        val metaPath = vaultMetaPath()
+        val existingStat = backend.stat(metaPath) ?: return null
         if (existingStat.sizeBytes == 0L) {
             throw SyncStorageException.StillSyncing("Vault metadata is still syncing.")
         }
-        val bytes = backend.readBytes(VAULT_META_PATH)
+        val bytes = backend.readBytes(metaPath)
             ?: throw SyncStorageException.StillSyncing("Vault metadata couldn't be read.")
         if (bytes.isEmpty()) {
             throw SyncStorageException.StillSyncing("Vault metadata is still downloading.")
@@ -99,13 +147,15 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
     }
 
     fun replaceVaultMetaAtomic(newMeta: VaultMeta) {
-        backend.mkdirs(ROOT_DIR)
+        val root = rootDir()
+        if (root.isNotEmpty()) backend.mkdirs(root)
+        val metaPath = vaultMetaPath()
         val newBytes = newMeta.toJson().toString().toByteArray(Charsets.UTF_8)
         val expectedSha = SyncIds.sha256Hex(newBytes)
         val newTmpName = "$VAULT_META_NAME.new"
-        val newTmpPath = "$ROOT_DIR/$newTmpName"
+        val newTmpPath = joinPath(root, newTmpName)
         val bakName = "$VAULT_META_NAME.bak"
-        val bakPath = "$ROOT_DIR/$bakName"
+        val bakPath = joinPath(root, bakName)
 
         backend.writeBytes(newTmpPath, newBytes)
         val readNew = backend.readBytes(newTmpPath)
@@ -114,13 +164,13 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             throw SyncStorageException.WriteFailed("Verification failed for $newTmpName")
         }
 
-        val hadLive = backend.stat(VAULT_META_PATH) != null
+        val hadLive = backend.stat(metaPath) != null
         var backedUp = false
         if (hadLive) {
             backend.delete(bakPath)
-            backedUp = backend.rename(VAULT_META_PATH, bakName)
+            backedUp = backend.rename(metaPath, bakName)
             if (!backedUp) {
-                backend.delete(VAULT_META_PATH)
+                backend.delete(metaPath)
             }
         }
 
@@ -130,10 +180,10 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             throw SyncStorageException.WriteFailed("Atomic rename failed for $VAULT_META_NAME")
         }
 
-        val liveBytes = backend.readBytes(VAULT_META_PATH)
+        val liveBytes = backend.readBytes(metaPath)
         if (liveBytes == null || liveBytes.size != newBytes.size || SyncIds.sha256Hex(liveBytes) != expectedSha) {
             if (backedUp) {
-                backend.delete(VAULT_META_PATH)
+                backend.delete(metaPath)
                 backend.rename(bakPath, VAULT_META_NAME)
             }
             throw SyncStorageException.WriteFailed("Post-rename verification failed for $VAULT_META_NAME")
@@ -159,7 +209,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         includeHistory: Boolean,
         includeTabs: Boolean,
     ): String {
-        val devDir = "$DEVICES_DIR/$deviceId"
+        val devDir = "${devicesDir()}/$deviceId"
         backend.mkdirs(devDir)
         val existingEntries = backend.list(devDir)
 
@@ -276,7 +326,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         ownDeviceId: String,
         peerCursors: Map<String, PeerCursor>,
     ): List<PeerReadResult> {
-        val deviceDirs = backend.list(DEVICES_DIR).filter { it.isDirectory }
+        val deviceDirs = backend.list(devicesDir()).filter { it.isDirectory }
         val results = ArrayList<PeerReadResult>()
         for (dir in deviceDirs) {
             val peerId = dir.name
@@ -292,7 +342,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         peerId: String,
         cursor: PeerCursor?,
     ): PeerReadResult {
-        val devDir = "$DEVICES_DIR/$peerId"
+        val devDir = "${devicesDir()}/$peerId"
         val entries = backend.list(devDir)
         val entryByName = entries.filter { !it.isDirectory }.associateBy { it.name }
 
@@ -433,7 +483,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
     }
 
     fun deleteDeviceDirectory(deviceId: String) {
-        val devDir = "$DEVICES_DIR/$deviceId"
+        val devDir = "${devicesDir()}/$deviceId"
         for (entry in backend.list(devDir)) {
             if (!entry.isDirectory) backend.delete("$devDir/${entry.name}")
         }
@@ -441,19 +491,23 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
     }
 
     fun deleteAllVaultData() {
-        for (dir in backend.list(DEVICES_DIR)) {
+        val devBase = devicesDir()
+        for (dir in backend.list(devBase)) {
             if (dir.isDirectory) deleteDeviceDirectory(dir.name)
         }
-        backend.delete(DEVICES_DIR)
-        for (entry in backend.list(ROOT_DIR)) {
-            if (!entry.isDirectory) backend.delete("$ROOT_DIR/${entry.name}")
+        backend.delete(devBase)
+        val root = rootDir()
+        for (entry in backend.list(root)) {
+            if (!entry.isDirectory) backend.delete(joinPath(root, entry.name))
         }
-        backend.delete(ROOT_DIR)
+        if (root.isNotEmpty()) {
+            backend.delete(root)
+        }
     }
 
     private fun writeVerifiedAtomic(dirPath: String, targetName: String, bytes: ByteArray) {
         val tmpName = "$targetName.tmp"
-        val tmpPath = "$dirPath/$tmpName"
+        val tmpPath = joinPath(dirPath, tmpName)
         val expectedSha = SyncIds.sha256Hex(bytes)
 
         backend.writeBytes(tmpPath, bytes)
@@ -475,6 +529,59 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         const val VAULT_META_PATH = "$ROOT_DIR/$VAULT_META_NAME"
 
         val VALID_FILE_REGEX = Regex("^(manifest|bookmarks|settings|history-\\d{4}-\\d{2}|tabs|outbox)\\.(\\d+)\\.esync$")
+
+        /**
+         * Strictly read-only inspection of a user-selected sync folder.
+         * Supports picking either the parent folder (containing `EtchedSync/`) or `EtchedSync` directly,
+         * and rejects `devices/` or `<deviceId>/` subfolders so nested vaults are never created.
+         */
+        fun resolveFolder(backend: SyncFolderBackend): VaultFolderResolution {
+            val rootMeta = backend.stat(VAULT_META_NAME)
+            if (rootMeta != null) {
+                return VaultFolderResolution(
+                    kind = VaultFolderKind.EXISTING_AT_ROOT,
+                    rootPrefix = "",
+                    stillSyncing = rootMeta.sizeBytes == 0L,
+                )
+            }
+            val nestedMeta = backend.stat(VAULT_META_PATH)
+            if (nestedMeta != null) {
+                return VaultFolderResolution(
+                    kind = VaultFolderKind.EXISTING_IN_PARENT,
+                    rootPrefix = ROOT_DIR,
+                    stillSyncing = nestedMeta.sizeBytes == 0L,
+                )
+            }
+
+            val rootEntries = backend.list("")
+            if (rootEntries.any { !it.isDirectory && VALID_FILE_REGEX.matches(it.name) }) {
+                return VaultFolderResolution(
+                    kind = VaultFolderKind.INVALID_SUBFOLDER,
+                    rootPrefix = ROOT_DIR,
+                    error = "This is a device subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
+                )
+            }
+
+            val displayName = backend.folderDisplayName().orEmpty()
+            val hasDeviceChildFiles = rootEntries
+                .filter { it.isDirectory && !it.name.equals(ROOT_DIR, ignoreCase = true) && !it.name.equals("devices", ignoreCase = true) }
+                .any { dir -> backend.list(dir.name).any { !it.isDirectory && VALID_FILE_REGEX.matches(it.name) } }
+            if (displayName.equals("devices", ignoreCase = true) || hasDeviceChildFiles) {
+                return VaultFolderResolution(
+                    kind = VaultFolderKind.INVALID_SUBFOLDER,
+                    rootPrefix = ROOT_DIR,
+                    error = "This is the devices subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
+                )
+            }
+
+            val looksLikeEtchedSyncRoot = displayName.equals(ROOT_DIR, ignoreCase = true) ||
+                rootEntries.any { it.isDirectory && it.name.equals("devices", ignoreCase = true) }
+            return if (looksLikeEtchedSyncRoot) {
+                VaultFolderResolution(VaultFolderKind.NEW_AT_ROOT, rootPrefix = "")
+            } else {
+                VaultFolderResolution(VaultFolderKind.NEW_IN_PARENT, rootPrefix = ROOT_DIR)
+            }
+        }
 
         fun yearMonthUtc(epochMs: Long): String {
             val fmt = SimpleDateFormat("yyyy-MM", Locale.US)

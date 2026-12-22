@@ -148,6 +148,11 @@ class MainActivity : ComponentActivity() {
             onSchedulePeriodic = { enabled ->
                 EtchedSyncJobService.updateSchedule(applicationContext, enabled)
             },
+            onRestoreSummary = { msg ->
+                runOnUiThread {
+                    toastController.show(msg, kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                }
+            },
             backendFactory = { uri ->
                 if (BuildConfig.DEBUG && uri.scheme == "file") {
                     runCatching {

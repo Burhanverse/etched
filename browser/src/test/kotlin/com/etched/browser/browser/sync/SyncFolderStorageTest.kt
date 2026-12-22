@@ -287,4 +287,72 @@ class SyncFolderStorageTest {
         assertNull(backend.stat("${SyncVaultStorage.VAULT_META_PATH}.bak"))
         assertNull(backend.stat("${SyncVaultStorage.VAULT_META_PATH}.new"))
     }
+
+    @Test
+    fun resolveFolderDetectsParentOrEtchedSyncRootAndRejectsSubfolders() {
+        val parentBackend = InMemorySyncFolderBackend()
+        val parentStorage = SyncVaultStorage(parentBackend)
+        assertEquals(VaultFolderKind.NEW_IN_PARENT, SyncVaultStorage.resolveFolder(parentBackend).kind)
+
+        val (meta, key) = parentStorage.openOrCreateVault("pass-word-123".toCharArray(), 1000L, iterations = 100_000)!!
+        val snap = SyncLocalSnapshot(
+            folders = listOf(SyncBookmarkFolder("fld_1", "Work", null, "a0", HlcTimestamp(1000L, 0, "oldDev"))),
+            bookmarks = listOf(SyncBookmark("bm_1", "https://example.com/", "Ex", "fld_1", "a0", 1000L, HlcTimestamp(1000L, 0, "oldDev"))),
+            history = listOf(SyncHistoryEntry("https://hist.example/", "Hist", 1000L, 1, HlcTimestamp(1000L, 0, "oldDev"))),
+        )
+        parentStorage.writeDeviceCommit(meta.vaultId, key, "oldDev", "Old Phone", 1L, 1000L, snap, includeHistory = true, includeTabs = false)
+
+        // 1. Parent folder resolves EXISTING_IN_PARENT
+        assertEquals(VaultFolderKind.EXISTING_IN_PARENT, SyncVaultStorage.resolveFolder(parentBackend).kind)
+
+        // 2. Picking EtchedSync directly resolves EXISTING_AT_ROOT and reads peers without creating nested EtchedSync/EtchedSync
+        val rootViewBackend = object : SyncFolderBackend {
+            private fun mapPath(p: String): String =
+                if (p.isEmpty()) SyncVaultStorage.ROOT_DIR else "${SyncVaultStorage.ROOT_DIR}/$p"
+            override fun folderDisplayName(): String = "EtchedSync"
+            override fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
+            override fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
+            override fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
+            override fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
+            override fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
+            override fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
+            override fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
+        }
+        val rootRes = SyncVaultStorage.resolveFolder(rootViewBackend)
+        assertEquals(VaultFolderKind.EXISTING_AT_ROOT, rootRes.kind)
+        val rootStorage = SyncVaultStorage(rootViewBackend)
+
+        // Wrong passphrase must return null and never overwrite vault.meta or peer files
+        assertNull(rootStorage.openOrCreateVault("wrong-pass-123".toCharArray(), 2000L, iterations = 100_000))
+        assertNotNull(parentBackend.stat(SyncVaultStorage.VAULT_META_PATH))
+
+        val joined = rootStorage.openOrCreateVault("pass-word-123".toCharArray(), 2000L, iterations = 100_000)!!
+        assertEquals(meta.vaultId, joined.first.vaultId)
+        assertNull(parentBackend.stat("${SyncVaultStorage.ROOT_DIR}/${SyncVaultStorage.ROOT_DIR}"))
+
+        val peers = rootStorage.readPeers(meta.vaultId, joined.second, "newDev", emptyMap())
+        assertEquals(1, peers.size)
+        assertEquals(PeerReadStatus.OK, peers[0].status)
+        assertEquals(1, peers[0].data!!.snapshot.bookmarks.size)
+        assertEquals(1, peers[0].data!!.snapshot.history.size)
+
+        // 3. Picking devices/ or devices/<id>/ is rejected as INVALID_SUBFOLDER
+        val devSubBackend = object : SyncFolderBackend {
+            private fun mapPath(p: String): String =
+                if (p.isEmpty()) "${SyncVaultStorage.DEVICES_DIR}/oldDev" else "${SyncVaultStorage.DEVICES_DIR}/oldDev/$p"
+            override fun folderDisplayName(): String = "oldDev"
+            override fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
+            override fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
+            override fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
+            override fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
+            override fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
+            override fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
+            override fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
+        }
+        assertEquals(VaultFolderKind.INVALID_SUBFOLDER, SyncVaultStorage.resolveFolder(devSubBackend).kind)
+        try {
+            SyncVaultStorage(devSubBackend).openOrCreateVault("pass-word-123".toCharArray(), 3000L, iterations = 100_000)
+            fail("Expected FolderUnavailable for device subfolder")
+        } catch (_: SyncStorageException.FolderUnavailable) {}
+    }
 }

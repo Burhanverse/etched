@@ -81,6 +81,7 @@ class EtchedSyncManager(
     private val onPlacesUpdated: () -> Unit = {},
     private val onSettingsUpdated: () -> Unit = {},
     private val onSchedulePeriodic: (enabled: Boolean) -> Unit = {},
+    private val onRestoreSummary: (String) -> Unit = {},
     private val backendFactory: (Uri) -> SyncFolderBackend = { uri -> SafSyncFolderBackend(context, uri) },
     private val nowMs: () -> Long = System::currentTimeMillis,
     prefsName: String = PREFS_NAME,
@@ -95,6 +96,7 @@ class EtchedSyncManager(
     @Volatile private var rerunRequested = false
     @Volatile private var debounceJob: Job? = null
     @Volatile private var initialized = false
+    @Volatile private var dirtyLocalChanges = false
 
     private val _uiState = MutableStateFlow(readInitialState())
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
@@ -182,21 +184,26 @@ class EtchedSyncManager(
         if (!isEnabledFast) return
         initIfEnabled()
         val st = _uiState.value
-        if (SyncTriggerPolicy.shouldSyncOnBackground(
-                configured = st.enabled && keyVault.hasStoredKey(),
-                autoSync = st.autoSync,
-                needsPassphrase = st.status == SyncStatusKind.NEEDS_PASSPHRASE,
-                clearOnExitEnabled = clearOnExitEnabled,
-                lastSyncMs = st.lastSyncMs,
-                nowMs = nowMs(),
-            )
-        ) {
+        val canSync = st.enabled && keyVault.hasStoredKey() && st.status != SyncStatusKind.NEEDS_PASSPHRASE
+        if (!canSync || clearOnExitEnabled) return
+        val scheduledDue = SyncTriggerPolicy.shouldSyncOnBackground(
+            configured = true,
+            autoSync = st.autoSync,
+            needsPassphrase = false,
+            clearOnExitEnabled = false,
+            lastSyncMs = st.lastSyncMs,
+            nowMs = nowMs(),
+        )
+        if (scheduledDue || (st.autoSync && dirtyLocalChanges)) {
+            debounceJob?.cancel()
             syncNow()
         }
     }
 
     fun onLocalDataChanged() {
-        if (!isEnabledFast || !_uiState.value.autoSync) return
+        if (!isEnabledFast) return
+        dirtyLocalChanges = true
+        if (!_uiState.value.autoSync) return
         scheduleDebouncedSync()
     }
 
@@ -204,14 +211,19 @@ class EtchedSyncManager(
         if (!isEnabledFast || !_uiState.value.syncSettings) return
         val map = loadSettingClocks().toMutableMap()
         val ts = clock.tick()
+        var anyAllowed = false
         for (k in changedKeys) {
             if (SyncSettingsPolicy.isAllowedKey(k)) {
                 map[k] = ts
+                anyAllowed = true
             }
         }
-        saveSettingClocks(map)
-        if (_uiState.value.autoSync) {
-            scheduleDebouncedSync()
+        if (anyAllowed) {
+            saveSettingClocks(map)
+            dirtyLocalChanges = true
+            if (_uiState.value.autoSync) {
+                scheduleDebouncedSync()
+            }
         }
     }
 
@@ -254,12 +266,13 @@ class EtchedSyncManager(
             val res = try {
                 val backend = backendFactory(treeUri)
                 val name = backend.folderDisplayName() ?: "Sync folder"
-                val metaStat = backend.stat(SyncVaultStorage.VAULT_META_PATH)
-                when {
-                    metaStat == null -> SyncFolderInspectResult(name, hasExistingVault = false)
-                    metaStat.sizeBytes == 0L -> SyncFolderInspectResult(name, hasExistingVault = true, stillSyncing = true)
-                    else -> SyncFolderInspectResult(name, hasExistingVault = true)
-                }
+                val resolved = SyncVaultStorage.resolveFolder(backend)
+                SyncFolderInspectResult(
+                    folderName = name,
+                    hasExistingVault = resolved.hasExistingVault,
+                    stillSyncing = resolved.stillSyncing,
+                    error = resolved.error,
+                )
             } catch (e: SyncStorageException) {
                 SyncFolderInspectResult("Sync folder", hasExistingVault = false, error = e.message)
             } catch (_: Exception) {
@@ -283,6 +296,7 @@ class EtchedSyncManager(
             try {
                 val backend = backendFactory(treeUri)
                 val storage = SyncVaultStorage(backend)
+                val existedBefore = storage.resolution().hasExistingVault
                 val folderName = backend.folderDisplayName() ?: "Sync folder"
                 val opened = storage.openOrCreateVault(passphrase.toCharArray(), nowMs())
                 if (opened == null) {
@@ -300,6 +314,7 @@ class EtchedSyncManager(
                     .putString(KEY_TREE_URI, treeUri.toString())
                     .putString(KEY_FOLDER_NAME, folderName)
                     .putString(KEY_VAULT_ID, meta.vaultId)
+                    .remove(KEY_PEER_CURSORS)
                     .apply()
                 initialized = true
                 _uiState.value = _uiState.value.copy(
@@ -307,10 +322,10 @@ class EtchedSyncManager(
                     status = SyncStatusKind.READY,
                     folderName = folderName,
                     errorMessage = null,
-                    statusMessage = "Sync enabled",
+                    statusMessage = if (existedBefore) "Restoring sync data…" else "Sync enabled",
                 )
                 onSchedulePeriodic(SyncTriggerPolicy.shouldSchedulePeriodic(true, _uiState.value.autoSync))
-                runSyncInternal()
+                runSyncInternal(isInitialJoin = existedBefore)
                 onResult(Result.success(Unit))
             } catch (e: SyncStorageException) {
                 onResult(Result.failure(e))
@@ -405,7 +420,13 @@ class EtchedSyncManager(
     }
 
     fun setToggle(key: String, value: Boolean) {
-        prefs.edit().putBoolean(key, value).apply()
+        val editor = prefs.edit().putBoolean(key, value)
+        val isDataCollectionToggle = key in DATA_COLLECTION_KEYS
+        if (value && isDataCollectionToggle) {
+            // Force peers to be re-read so previously skipped collections (e.g. history) restore immediately.
+            editor.remove(KEY_PEER_CURSORS)
+        }
+        editor.apply()
         _uiState.value = _uiState.value.copy(
             syncBookmarks = prefs.getBoolean(KEY_SYNC_BOOKMARKS, true),
             syncShortcuts = prefs.getBoolean(KEY_SYNC_SHORTCUTS, true),
@@ -416,6 +437,9 @@ class EtchedSyncManager(
         )
         if (key == KEY_AUTO_SYNC) {
             onSchedulePeriodic(SyncTriggerPolicy.shouldSchedulePeriodic(_uiState.value.enabled, value))
+        }
+        if (value && isDataCollectionToggle && _uiState.value.enabled && keyVault.hasStoredKey()) {
+            syncNow()
         }
     }
 
@@ -476,7 +500,7 @@ class EtchedSyncManager(
         }
     }
 
-    private suspend fun runSyncInternal() {
+    private suspend fun runSyncInternal(isInitialJoin: Boolean = false) {
         if (!mutex.tryLock()) {
             rerunRequested = true
             return
@@ -584,6 +608,10 @@ class EtchedSyncManager(
             val mergeResult = SyncMergeEngine.mergeAll(localSnapshot, remoteSnapshots, mergeState, now)
             val merged = mergeResult.merged
 
+            val beforeBmCount = if (st.syncBookmarks) placesDb.listBookmarks().size else 0
+            val beforeScCount = if (st.syncShortcuts) placesDb.listShortcuts().size else 0
+            val beforeHistCount = if (st.syncHistory) placesDb.listHistory(Int.MAX_VALUE).size else 0
+
             val tombstoneCutoff = now - SyncConstants.TOMBSTONE_RETENTION_MS
             placesDb.applySyncedState(
                 folders = if (st.syncBookmarks) merged.folders else null,
@@ -596,6 +624,10 @@ class EtchedSyncManager(
             if (st.syncBookmarks || st.syncShortcuts || st.syncHistory) {
                 onPlacesUpdated()
             }
+            val restoredBm = if (st.syncBookmarks) (placesDb.listBookmarks().size - beforeBmCount).coerceAtLeast(0) else 0
+            val restoredSc = if (st.syncShortcuts) (placesDb.listShortcuts().size - beforeScCount).coerceAtLeast(0) else 0
+            val restoredHist = if (st.syncHistory) (placesDb.listHistory(Int.MAX_VALUE).size - beforeHistCount).coerceAtLeast(0) else 0
+
             if (st.syncSettings && merged.settings.isNotEmpty()) {
                 val updatedSettings = SyncSettingsPolicy.applyMergedSettings(settingsStore.state.value, merged.settings)
                 if (updatedSettings != settingsStore.state.value) {
@@ -618,6 +650,7 @@ class EtchedSyncManager(
                 includeHistory = st.syncHistory,
                 includeTabs = st.syncOpenTabs,
             )
+            dirtyLocalChanges = false
 
             savePeerCursors(cursors)
             saveMergeState(mergeResult.nextState)
@@ -630,14 +663,25 @@ class EtchedSyncManager(
                 .putString(KEY_LAST_HLC, clock.tick().encode())
                 .apply()
 
+            val restoreSummary = formatRestoreSummary(
+                isInitialJoin = isInitialJoin,
+                bookmarks = restoredBm,
+                shortcuts = restoredSc,
+                history = restoredHist,
+            )
+            if (restoreSummary != null && (restoredBm > 0 || restoredSc > 0 || restoredHist > 0)) {
+                onRestoreSummary(restoreSummary)
+            }
+
             _uiState.value = _uiState.value.copy(
                 syncing = false,
                 status = SyncStatusKind.READY,
                 lastSyncMs = now,
-                statusMessage = if (mergeResult.massDeletionGuardedCategories.isNotEmpty()) {
-                    "Synced (large local deletion skipped for safety)"
-                } else {
-                    "Up to date"
+                statusMessage = when {
+                    mergeResult.massDeletionGuardedCategories.isNotEmpty() ->
+                        "Synced (large local deletion skipped for safety)"
+                    restoreSummary != null -> restoreSummary
+                    else -> "Up to date"
                 },
                 errorMessage = null,
                 devices = cachedPeers.values.sortedByDescending { it.lastSeenMs },
@@ -833,5 +877,36 @@ class EtchedSyncManager(
         const val KEY_SYNC_HISTORY = "sync_history"
         const val KEY_SYNC_TABS = "sync_open_tabs"
         const val KEY_AUTO_SYNC = "sync_auto"
+
+        private val DATA_COLLECTION_KEYS = setOf(
+            KEY_SYNC_BOOKMARKS,
+            KEY_SYNC_SHORTCUTS,
+            KEY_SYNC_SETTINGS,
+            KEY_SYNC_HISTORY,
+            KEY_SYNC_TABS,
+        )
+
+        internal fun formatRestoreSummary(
+            isInitialJoin: Boolean,
+            bookmarks: Int,
+            shortcuts: Int,
+            history: Int,
+        ): String? {
+            if (!isInitialJoin && bookmarks <= 0 && shortcuts <= 0 && history <= 0) return null
+            if (bookmarks == 0 && shortcuts == 0 && history == 0) {
+                return if (isInitialJoin) "Restored 0 bookmarks" else null
+            }
+            val parts = ArrayList<String>(3)
+            if (bookmarks > 0 || isInitialJoin) {
+                parts.add("$bookmarks ${if (bookmarks == 1) "bookmark" else "bookmarks"}")
+            }
+            if (shortcuts > 0) {
+                parts.add("$shortcuts ${if (shortcuts == 1) "shortcut" else "shortcuts"}")
+            }
+            if (history > 0) {
+                parts.add("$history history")
+            }
+            return "Restored " + parts.joinToString(", ")
+        }
     }
 }

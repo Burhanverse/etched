@@ -3,6 +3,7 @@
 
 package com.etched.browser.browser.sync
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,5 +28,25 @@ class SyncTriggersTest {
         assertFalse(SyncTriggerPolicy.shouldSyncOnBackground(true, true, false, clearOnExitEnabled = false, now - 5 * 60_000L, now))
         assertTrue(SyncTriggerPolicy.shouldSyncOnBackground(true, true, false, clearOnExitEnabled = false, now - 10 * 60_000L, now))
         assertFalse(SyncTriggerPolicy.shouldSyncOnBackground(true, true, false, clearOnExitEnabled = true, now - 30 * 60_000L, now))
+    }
+
+    @Test
+    fun formatRestoreSummaryReportsCountsCleanly() {
+        assertEquals(
+            "Restored 3 bookmarks",
+            EtchedSyncManager.formatRestoreSummary(isInitialJoin = true, bookmarks = 3, shortcuts = 0, history = 0),
+        )
+        assertEquals(
+            "Restored 1 bookmark, 2 shortcuts, 4 history",
+            EtchedSyncManager.formatRestoreSummary(isInitialJoin = true, bookmarks = 1, shortcuts = 2, history = 4),
+        )
+        assertEquals(
+            "Restored 0 bookmarks",
+            EtchedSyncManager.formatRestoreSummary(isInitialJoin = true, bookmarks = 0, shortcuts = 0, history = 0),
+        )
+        assertEquals(
+            null,
+            EtchedSyncManager.formatRestoreSummary(isInitialJoin = false, bookmarks = 0, shortcuts = 0, history = 0),
+        )
     }
 }
