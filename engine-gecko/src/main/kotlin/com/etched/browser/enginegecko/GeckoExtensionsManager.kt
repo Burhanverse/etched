@@ -7,11 +7,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.etched.browser.engineapi.BuiltInExtensionSpec
 import com.etched.browser.engineapi.BuiltInExtensions
+import com.etched.browser.engineapi.ExtensionActionState
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallEvent
 import com.etched.browser.engineapi.ExtensionInstallPrompt
 import com.etched.browser.engineapi.ExtensionPrivateSyncGuard
 import com.etched.browser.engineapi.ExtensionPromptKind
+import com.etched.browser.engineapi.ExtensionStateReducer
+import com.etched.browser.engineapi.ExtensionTabUpdate
 import com.etched.browser.engineapi.ExtensionsController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,8 +23,10 @@ import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
+import java.util.concurrent.atomic.AtomicInteger
 
 class GeckoExtensionsManager(
     context: Context,
@@ -32,6 +37,18 @@ class GeckoExtensionsManager(
     },
     private val onAttachPopup: (GeckoSession?) -> Unit,
     private val onExtensionWired: (WebExtension) -> Unit = {},
+    private val onCreateTabSession: (
+        url: String,
+        isPrivate: Boolean,
+        active: Boolean,
+        pinned: Boolean,
+        session: GeckoSession,
+    ) -> Unit = { url, _, _, _, _ -> if (url.isNotBlank()) onOpenTab(url) },
+    private val onCloseTabSession: (tabId: String) -> Unit = {},
+    private val onUpdateTabSession: (tabId: String, update: ExtensionTabUpdate) -> Unit = { _, _ -> },
+    private val onExtensionDownload: (url: String, filename: String?, isPrivate: Boolean) -> Unit = { _, _, _ -> },
+    private val onClearHistorySince: (sinceMs: Long) -> Unit = {},
+    private val onClearDownloadsSince: (sinceMs: Long) -> Unit = {},
 ) : ExtensionsController {
 
     private val prefs = context.applicationContext.getSharedPreferences("etched_extensions", Context.MODE_PRIVATE)
@@ -50,11 +67,19 @@ class GeckoExtensionsManager(
     private val _extensionIcons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val extensionIcons: StateFlow<Map<String, Bitmap>> = _extensionIcons.asStateFlow()
 
+    private val _tabActions = MutableStateFlow<Map<String, Map<String, ExtensionActionState>>>(emptyMap())
+    override val tabActions: StateFlow<Map<String, Map<String, ExtensionActionState>>> = _tabActions.asStateFlow()
+
+    private val _extensionProcessDisabled = MutableStateFlow(false)
+    override val extensionProcessDisabled: StateFlow<Boolean> = _extensionProcessDisabled.asStateFlow()
+
     override fun clearInstallEvent() {
         _installEvents.value = null
     }
 
     private val rawExtensions = LinkedHashMap<String, WebExtension>()
+    private val liveSessionMeta = LinkedHashMap<String, Pair<GeckoSession, Boolean>>()
+    private val nextDownloadId = AtomicInteger(1)
     private val pinnedIds = LinkedHashSet<String>().apply {
         addAll(prefs.getStringSet("pinned_ids", emptySet()) ?: emptySet())
     }
@@ -69,6 +94,7 @@ class GeckoExtensionsManager(
     }
     private val builtInErrors = LinkedHashMap<String, String>()
     private val latestActions = HashMap<String, WebExtension.Action>()
+    private val perTabActions = HashMap<String, HashMap<String, WebExtension.Action>>()
     private val privateSyncGuard = ExtensionPrivateSyncGuard()
     private var popupSession: GeckoSession? = null
 
@@ -86,19 +112,30 @@ class GeckoExtensionsManager(
             val ctrl = runtime?.webExtensionController
             ctrl?.promptDelegate = null
             ctrl?.setAddonManagerDelegate(null)
+            ctrl?.setExtensionProcessDelegate(null)
         }
         rawExtensions.values.forEach { ext ->
             runCatching { ext.setActionDelegate(null) }
             runCatching { ext.tabDelegate = null }
+            runCatching { ext.downloadDelegate = null }
+            runCatching { ext.browsingDataDelegate = null }
             runCatching { ext.setMessageDelegate(null, "etched_shield") }
             runCatching { ext.setMessageDelegate(null, "etched_media") }
             runCatching { ext.setMessageDelegate(null, "etched_theme") }
         }
         rawExtensions.clear()
-        runCatching { popupSession?.close() }
-        popupSession = null
-        onAttachPopup(null)
+        liveSessionMeta.clear()
+        perTabActions.clear()
+        _tabActions.value = emptyMap()
+        dismissPopup()
         _pendingPrompt.value = null
+    }
+
+    override fun restartExtensionProcess() {
+        val rt = runtimeProvider() ?: return
+        rt.webExtensionController.enableExtensionProcessSpawning()
+        _extensionProcessDisabled.value = false
+        refresh()
     }
 
     fun attachRuntime(runtime: GeckoRuntime) {
@@ -217,6 +254,11 @@ class GeckoExtensionsManager(
                 publishSnapshot()
             }
 
+            override fun onOptionalPermissionsChanged(extension: WebExtension) {
+                wireExtension(extension)
+                publishSnapshot()
+            }
+
             override fun onUninstalled(extension: WebExtension) {
                 rawExtensions.remove(extension.id)
                 latestActions.remove(extension.id)
@@ -253,6 +295,14 @@ class GeckoExtensionsManager(
                 )
             }
         })
+
+        ctrl.setExtensionProcessDelegate(
+            object : WebExtensionController.ExtensionProcessDelegate {
+                override fun onDisabledProcessSpawning() {
+                    _extensionProcessDisabled.value = true
+                }
+            },
+        )
 
         refresh()
     }
@@ -331,22 +381,240 @@ class GeckoExtensionsManager(
                 source: WebExtension,
                 createDetails: WebExtension.CreateTabDetails,
             ): GeckoResult<GeckoSession> {
-                val url = createDetails.url
-                if (!url.isNullOrBlank()) onOpenTab(url)
-                return GeckoResult.fromValue(null)
+                val isPrivate = createDetails.cookieStoreId == "firefox-private"
+                if (isPrivate && !isExtensionAllowed(source)) {
+                    return GeckoResult.fromValue(null)
+                }
+                val newSession = GeckoSession(
+                    GeckoSessionSettings.Builder()
+                        .usePrivateMode(isPrivate)
+                        .build(),
+                )
+                onCreateTabSession(
+                    createDetails.url.orEmpty(),
+                    isPrivate,
+                    createDetails.active != false,
+                    createDetails.pinned == true,
+                    newSession,
+                )
+                return GeckoResult.fromValue(newSession)
             }
 
             override fun onOpenOptionsPage(source: WebExtension) {
-                onOpenOptions(source.id, source.metaData.optionsPageUrl.orEmpty())
+                val url = source.metaData.optionsPageUrl.orEmpty()
+                if (!source.metaData.openOptionsPageInTab && url.isNotBlank()) {
+                    openUrlInPopupSession(source.metaData.name ?: source.id, url)
+                } else {
+                    onOpenOptions(source.id, url)
+                }
+            }
+        }
+
+        if (!ext.isBuiltIn && !BuiltInExtensions.isBuiltInId(ext.id)) {
+            ext.downloadDelegate = object : WebExtension.DownloadDelegate {
+                override fun onDownload(
+                    source: WebExtension,
+                    request: WebExtension.DownloadRequest,
+                ): GeckoResult<WebExtension.DownloadInitData> {
+                    val url = request.request.uri
+                    val filename = request.filename
+                    onExtensionDownload(url, filename, false)
+                    val ctrl = runtimeProvider()?.webExtensionController
+                        ?: return GeckoResult.fromValue(null)
+                    val dl = ctrl.createDownload(nextDownloadId.getAndIncrement())
+                    val info = object : WebExtension.Download.Info {
+                        override fun filename(): String = filename.orEmpty()
+                        override fun state(): Int = WebExtension.Download.STATE_IN_PROGRESS
+                    }
+                    return GeckoResult.fromValue(WebExtension.DownloadInitData(dl, info))
+                }
+            }
+
+            ext.browsingDataDelegate = object : WebExtension.BrowsingDataDelegate {
+                override fun onGetSettings(): GeckoResult<WebExtension.BrowsingDataDelegate.Settings> {
+                    val mask = ExtensionStateReducer.SUPPORTED_BROWSING_DATA_TYPES
+                    return GeckoResult.fromValue(
+                        WebExtension.BrowsingDataDelegate.Settings(0, mask, mask),
+                    )
+                }
+
+                override fun onClearHistory(sinceUnixTimestamp: Long): GeckoResult<Void> {
+                    onClearHistorySince(sinceUnixTimestamp)
+                    return GeckoResult.fromValue(null)
+                }
+
+                override fun onClearDownloads(sinceUnixTimestamp: Long): GeckoResult<Void> {
+                    onClearDownloadsSince(sinceUnixTimestamp)
+                    return GeckoResult.fromValue(null)
+                }
+            }
+        }
+
+        liveSessionMeta.forEach { (tabId, pair) ->
+            attachSessionDelegatesForExtension(tabId, pair.second, pair.first, ext)
+        }
+    }
+
+    fun attachSessionDelegates(tabId: String, isPrivate: Boolean, session: GeckoSession) {
+        liveSessionMeta[tabId] = session to isPrivate
+        rawExtensions.values.forEach { ext ->
+            attachSessionDelegatesForExtension(tabId, isPrivate, session, ext)
+        }
+    }
+
+    fun onSessionClosed(tabId: String) {
+        liveSessionMeta.remove(tabId)
+        if (perTabActions.remove(tabId) != null) {
+            publishTabActions()
+        }
+    }
+
+    private fun isExtensionAllowed(ext: WebExtension): Boolean {
+        val allowed = if (ext.id in privateConfiguredIds) {
+            ext.id in privateAllowedIds
+        } else {
+            ext.metaData.allowedInPrivateBrowsing || ext.id in privateAllowedIds
+        }
+        return allowed
+    }
+
+    private fun attachSessionDelegatesForExtension(
+        tabId: String,
+        isPrivate: Boolean,
+        session: GeckoSession,
+        ext: WebExtension,
+    ) {
+        val sc = session.webExtensionController
+        sc.setActionDelegate(
+            ext,
+            object : WebExtension.ActionDelegate {
+                override fun onBrowserAction(
+                    extension: WebExtension,
+                    geckoSession: GeckoSession?,
+                    action: WebExtension.Action,
+                ) {
+                    val merged = latestActions[extension.id]?.let { action.withDefault(it) } ?: action
+                    perTabActions.getOrPut(tabId) { HashMap() }[extension.id] = merged
+                    publishTabActions()
+                }
+
+                override fun onPageAction(
+                    extension: WebExtension,
+                    geckoSession: GeckoSession?,
+                    action: WebExtension.Action,
+                ) {
+                    val merged = latestActions[extension.id]?.let { action.withDefault(it) } ?: action
+                    perTabActions.getOrPut(tabId) { HashMap() }[extension.id] = merged
+                    publishTabActions()
+                }
+
+                override fun onTogglePopup(
+                    extension: WebExtension,
+                    action: WebExtension.Action,
+                ): GeckoResult<GeckoSession> = openPopupSession(extension)
+
+                override fun onOpenPopup(
+                    extension: WebExtension,
+                    action: WebExtension.Action,
+                ): GeckoResult<GeckoSession> = openPopupSession(extension)
+            },
+        )
+        sc.setTabDelegate(
+            ext,
+            object : WebExtension.SessionTabDelegate {
+                override fun onCloseTab(
+                    extension: WebExtension?,
+                    geckoSession: GeckoSession,
+                ): GeckoResult<AllowOrDeny> {
+                    if (isPrivate && extension != null && !isExtensionAllowed(extension)) {
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    onCloseTabSession(tabId)
+                    return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                }
+
+                override fun onUpdateTab(
+                    extension: WebExtension,
+                    geckoSession: GeckoSession,
+                    updateDetails: WebExtension.UpdateTabDetails,
+                ): GeckoResult<AllowOrDeny> {
+                    if (isPrivate && !isExtensionAllowed(extension)) {
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    onUpdateTabSession(
+                        tabId,
+                        ExtensionTabUpdate(
+                            active = updateDetails.active,
+                            pinned = updateDetails.pinned,
+                            url = updateDetails.url,
+                        ),
+                    )
+                    return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                }
+            },
+        )
+    }
+
+    private fun openUrlInPopupSession(title: String, url: String) {
+        val rt = runtimeProvider() ?: return
+        dismissPopup()
+        val s = GeckoSession()
+        wirePopupDelegates(s)
+        s.open(rt)
+        s.setActive(true)
+        s.setFocused(true)
+        s.loadUri(url)
+        popupSession = s
+        _activePopupTitle.value = title
+        onAttachPopup(s)
+    }
+
+    private fun wirePopupDelegates(session: GeckoSession) {
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCloseRequest(session: GeckoSession) {
+                dismissPopup()
+            }
+
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                val clean = title?.trim()
+                if (!clean.isNullOrEmpty()) {
+                    _activePopupTitle.value = clean
+                }
+            }
+        }
+        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onNewSession(
+                session: GeckoSession,
+                uri: String,
+            ): GeckoResult<GeckoSession> {
+                val newTab = GeckoSession()
+                onCreateTabSession(uri, false, true, false, newTab)
+                dismissPopup()
+                return GeckoResult.fromValue(newTab)
+            }
+
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+            ): GeckoResult<AllowOrDeny> {
+                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
+                    onOpenTab(request.uri)
+                    dismissPopup()
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
         }
     }
 
     private fun openPopupSession(extension: WebExtension): GeckoResult<GeckoSession> {
         val rt = runtimeProvider() ?: return GeckoResult.fromValue(null)
-        popupSession?.close()
+        dismissPopup()
         val s = GeckoSession()
+        wirePopupDelegates(s)
         s.open(rt)
+        s.setActive(true)
+        s.setFocused(true)
         popupSession = s
         _activePopupTitle.value = extension.metaData.name ?: extension.id
         onAttachPopup(s)
@@ -396,6 +664,25 @@ class GeckoExtensionsManager(
         }, { })
     }
 
+    private fun publishTabActions() {
+        val out = LinkedHashMap<String, Map<String, ExtensionActionState>>(perTabActions.size)
+        perTabActions.forEach { (tabId, map) ->
+            val mapped = LinkedHashMap<String, ExtensionActionState>(map.size)
+            map.forEach { (extId, action) ->
+                mapped[extId] = ExtensionActionState(
+                    title = action.title,
+                    badgeText = action.badgeText,
+                    badgeBackgroundColor = action.badgeBackgroundColor,
+                    badgeTextColor = action.badgeTextColor,
+                    enabled = action.enabled != false,
+                    isPageAction = false,
+                )
+            }
+            out[tabId] = mapped
+        }
+        _tabActions.value = out
+    }
+
     private fun publishSnapshot() {
         val mapped = rawExtensions.values.map { ext ->
             val meta = ext.metaData
@@ -421,6 +708,15 @@ class GeckoExtensionsManager(
                 installError = builtInErrors[ext.id],
                 baseUrl = meta.baseUrl,
                 openOptionsPageInTab = meta.openOptionsPageInTab,
+                permissions = meta.requiredPermissions?.toList().orEmpty(),
+                origins = meta.requiredOrigins?.toList().orEmpty(),
+                optionalPermissions = meta.optionalPermissions?.toList().orEmpty(),
+                grantedOptionalPermissions = meta.grantedOptionalPermissions?.toList().orEmpty(),
+                amoListingUrl = meta.amoListingUrl,
+                actionTitle = action?.title,
+                badgeBackgroundColor = action?.badgeBackgroundColor,
+                badgeTextColor = action?.badgeTextColor,
+                actionEnabled = action?.enabled != false,
             )
         }
         val errorFallbacks = BuiltInExtensions.ALL.mapNotNull { spec ->
@@ -527,8 +823,13 @@ class GeckoExtensionsManager(
     }
 
     override fun openOptions(id: String) {
-        val url = rawExtensions[id]?.metaData?.optionsPageUrl.orEmpty()
-        onOpenOptions(id, url)
+        val ext = rawExtensions[id] ?: return
+        val url = ext.metaData.optionsPageUrl.orEmpty()
+        if (!ext.metaData.openOptionsPageInTab && url.isNotBlank()) {
+            openUrlInPopupSession(ext.metaData.name ?: ext.id, url)
+        } else {
+            onOpenOptions(id, url)
+        }
     }
 
     override fun triggerAction(id: String) {
@@ -536,10 +837,21 @@ class GeckoExtensionsManager(
         action.click()
     }
 
+    override fun triggerAction(id: String, tabId: String?) {
+        val action = (tabId?.let { perTabActions[it]?.get(id) }) ?: latestActions[id] ?: return
+        action.click()
+    }
+
     override fun dismissPopup() {
         _activePopupTitle.value = null
         onAttachPopup(null)
-        popupSession?.close()
+        popupSession?.let { s ->
+            runCatching {
+                s.contentDelegate = null
+                s.navigationDelegate = null
+                s.close()
+            }
+        }
         popupSession = null
     }
 }

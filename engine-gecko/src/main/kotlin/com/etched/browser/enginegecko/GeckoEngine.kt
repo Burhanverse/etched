@@ -139,12 +139,43 @@ class GeckoEngine(
                 BuiltInExtensions.ETCHED_THEME.id -> attachThemeMessageDelegate(ext)
             }
         },
+        onCreateTabSession = { url, isPrivate, active, pinned, geckoSession ->
+            val listener = activeListener ?: return@GeckoExtensionsManager
+            val tabId = java.util.UUID.randomUUID().toString()
+            val wrapper = createSessionInternal(tabId, isPrivate, listener, existingSession = geckoSession)
+            listener.onExtensionNewTabSession(url, isPrivate, active, pinned, wrapper)
+        },
+        onCloseTabSession = { tabId ->
+            activeListener?.onExtensionCloseTab(tabId)
+        },
+        onUpdateTabSession = { tabId, update ->
+            activeListener?.onExtensionUpdateTab(tabId, update)
+        },
+        onExtensionDownload = { url, filename, isPrivate ->
+            activeListener?.onExternalDownload(
+                com.etched.browser.engineapi.ExternalDownloadRequest(
+                    requestId = java.util.UUID.randomUUID().toString(),
+                    tabId = activeSession?.tabId.orEmpty(),
+                    url = url,
+                    filename = filename.orEmpty(),
+                    isPrivate = isPrivate,
+                ),
+            )
+        },
+        onClearHistorySince = { sinceMs ->
+            onClearExtensionHistory?.invoke(sinceMs)
+        },
+        onClearDownloadsSince = { sinceMs ->
+            onClearExtensionDownloads?.invoke(sinceMs)
+        },
     )
 
     private var activeListener: EngineSessionListener? = null
 
     var onOpenExtensionOptionsPage: ((extensionId: String, url: String) -> Unit)? = null
     var onExternalUriRequested: ((String) -> Unit)? = null
+    var onClearExtensionHistory: ((Long) -> Unit)? = null
+    var onClearExtensionDownloads: ((Long) -> Unit)? = null
 
     val extensionIcons: StateFlow<Map<String, Bitmap>>
         get() = extensionsManager.extensionIcons
@@ -1472,6 +1503,13 @@ class GeckoEngine(
         tabId: String,
         isPrivate: Boolean,
         listener: EngineSessionListener,
+    ): EngineTabSession = createSessionInternal(tabId, isPrivate, listener, existingSession = null)
+
+    private fun createSessionInternal(
+        tabId: String,
+        isPrivate: Boolean,
+        listener: EngineSessionListener,
+        existingSession: GeckoSession?,
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
@@ -1481,6 +1519,7 @@ class GeckoEngine(
             sessionToken = token,
             viewTokenProvider = { mainViewToken },
             isPrivate = isPrivate,
+            existingSession = existingSession,
             isDebug = isDebug,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
             useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
@@ -1579,6 +1618,7 @@ class GeckoEngine(
             },
             onTabClosed = { wrapper ->
                 liveSessions.remove(wrapper)
+                extensionsManager.onSessionClosed(wrapper.tabId)
                 _blockedRequests.value = _blockedRequests.value - wrapper.tabId
                 if (wrapper.isPrivateTab && liveSessions.none { it.isPrivateTab }) {
                     privateSessionPermissions.clear()
@@ -1629,7 +1669,10 @@ class GeckoEngine(
                     }
                 }
             },
-        ).also { liveSessions.add(it) }
+        ).also {
+            liveSessions.add(it)
+            extensionsManager.attachSessionDelegates(tabId, isPrivate, it.session)
+        }
     }
 
     private fun recordPermissionRadar(origin: String, types: List<SitePermissionType>, granted: Boolean) {
@@ -2400,6 +2443,7 @@ private class GeckoSessionWrapper(
     val sessionToken: Long,
     private val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
+    existingSession: GeckoSession? = null,
     private val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
@@ -2552,15 +2596,21 @@ private class GeckoSessionWrapper(
     }
 
     init {
-        val settings = GeckoSessionSettings.Builder()
-            .usePrivateMode(isPrivate)
-            .suspendMediaWhenInactive(suspendMediaWhenInactive)
-            .useTrackingProtection(useTrackingProtection)
-            .build()
-        session = GeckoSession(settings)
-        session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
-        wireDelegates()
-        session.open(runtime)
+        if (existingSession != null) {
+            session = existingSession
+            session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
+            wireDelegates()
+        } else {
+            val settings = GeckoSessionSettings.Builder()
+                .usePrivateMode(isPrivate)
+                .suspendMediaWhenInactive(suspendMediaWhenInactive)
+                .useTrackingProtection(useTrackingProtection)
+                .build()
+            session = GeckoSession(settings)
+            session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
+            wireDelegates()
+            session.open(runtime)
+        }
     }
 
     private fun wireDelegates() {
