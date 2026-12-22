@@ -1,0 +1,257 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.browser.sync
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+internal class InMemorySyncFolderBackend(
+    private val displayName: String = "TestSyncFolder",
+) : SyncFolderBackend {
+
+    private sealed interface Node {
+        class Dir(val children: LinkedHashMap<String, Node> = LinkedHashMap()) : Node
+        class File(var bytes: ByteArray, var modifiedMs: Long = 1000L) : Node
+    }
+
+    private val root = Node.Dir()
+    var failOnWritePredicate: ((path: String) -> Boolean)? = null
+    var failOnRenamePredicate: ((path: String, newName: String) -> Boolean)? = null
+    var failOnDeletePredicate: ((path: String) -> Boolean)? = null
+    var corruptReadBackOncePath: String? = null
+
+    private fun split(path: String) = path.split('/').filter { it.isNotBlank() }
+
+    private fun resolveDir(segments: List<String>, create: Boolean): Node.Dir? {
+        var cur: Node.Dir = root
+        for (seg in segments) {
+            val existing = cur.children[seg]
+            if (existing is Node.Dir) {
+                cur = existing
+            } else if (existing == null && create) {
+                val created = Node.Dir()
+                cur.children[seg] = created
+                cur = created
+            } else {
+                return null
+            }
+        }
+        return cur
+    }
+
+    override fun folderDisplayName(): String = displayName
+
+    override fun mkdirs(dirPath: String) {
+        resolveDir(split(dirPath), create = true)
+    }
+
+    override fun list(dirPath: String): List<SyncFileEntry> {
+        val dir = resolveDir(split(dirPath), create = false) ?: return emptyList()
+        return dir.children.map { (name, node) ->
+            when (node) {
+                is Node.Dir -> SyncFileEntry(name, isDirectory = true, sizeBytes = 0L, lastModifiedMs = 1000L)
+                is Node.File -> SyncFileEntry(name, isDirectory = false, sizeBytes = node.bytes.size.toLong(), lastModifiedMs = node.modifiedMs)
+            }
+        }
+    }
+
+    override fun stat(filePath: String): SyncFileEntry? {
+        val parts = split(filePath)
+        if (parts.isEmpty()) return null
+        val parent = resolveDir(parts.dropLast(1), create = false) ?: return null
+        val node = parent.children[parts.last()] ?: return null
+        return when (node) {
+            is Node.Dir -> SyncFileEntry(parts.last(), isDirectory = true, sizeBytes = 0L, lastModifiedMs = 1000L)
+            is Node.File -> SyncFileEntry(parts.last(), isDirectory = false, sizeBytes = node.bytes.size.toLong(), lastModifiedMs = node.modifiedMs)
+        }
+    }
+
+    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+        val parts = split(filePath)
+        if (parts.isEmpty()) return null
+        val parent = resolveDir(parts.dropLast(1), create = false) ?: return null
+        val file = parent.children[parts.last()] as? Node.File ?: return null
+        if (file.bytes.size > maxBytes) throw SyncStorageException.VaultCorrupt("Exceeds max")
+        if (corruptReadBackOncePath == filePath) {
+            corruptReadBackOncePath = null
+            return file.bytes.copyOf().apply { if (isNotEmpty()) this[0] = (this[0].toInt() xor 0xFF).toByte() }
+        }
+        return file.bytes.copyOf()
+    }
+
+    override fun writeBytes(filePath: String, bytes: ByteArray) {
+        if (failOnWritePredicate?.invoke(filePath) == true) {
+            throw SyncStorageException.WriteFailed("Injected write failure for $filePath")
+        }
+        val parts = split(filePath)
+        val parent = resolveDir(parts.dropLast(1), create = true)!!
+        parent.children[parts.last()] = Node.File(bytes.copyOf(), System.currentTimeMillis())
+    }
+
+    override fun rename(filePath: String, newName: String): Boolean {
+        if (failOnRenamePredicate?.invoke(filePath, newName) == true) return false
+        val parts = split(filePath)
+        val parent = resolveDir(parts.dropLast(1), create = false) ?: return false
+        val node = parent.children.remove(parts.last()) ?: return false
+        parent.children[newName] = node
+        return true
+    }
+
+    override fun delete(filePath: String): Boolean {
+        if (failOnDeletePredicate?.invoke(filePath) == true) return false
+        val parts = split(filePath)
+        val parent = resolveDir(parts.dropLast(1), create = false) ?: return false
+        return parent.children.remove(parts.last()) != null
+    }
+}
+
+class SyncFolderStorageTest {
+
+    private val fastIterations = 100_000
+    private val pass = "correct-horse-99!".toCharArray()
+
+    @Test
+    fun joinExistingVaultRejectsWrongPassphraseAndNeverCreatesSecondVault() {
+        val backend = InMemorySyncFolderBackend()
+        val storage = SyncVaultStorage(backend)
+        val (meta1, key1) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
+        // Second device joins existing vault instead of creating a new one.
+        val (meta2, key2) = storage.openOrCreateVault(pass, 2000L, iterations = fastIterations)!!
+        assertEquals(meta1.vaultId, meta2.vaultId)
+        assertTrue(key1.contentEquals(key2))
+
+        // Wrong passphrase rejected before any peer file is read.
+        assertNull(storage.openOrCreateVault("wrong-passphrase".toCharArray(), 3000L, iterations = fastIterations))
+    }
+
+    @Test
+    fun ignoresConflictCopiesZeroByteFilesSkipsUnchangedAndDetectsRollback() {
+        val backend = InMemorySyncFolderBackend()
+        val storage = SyncVaultStorage(backend)
+        val (meta, key) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
+        val bm = SyncBookmark("bm1", "https://example.org", "Ex", updatedAt = HlcTimestamp(1000L, 0, "devB"))
+        val snap = SyncLocalSnapshot(bookmarks = listOf(bm))
+
+        val shaSeq2 = storage.writeDeviceCommit(
+            meta.vaultId, key, "devB", "Phone B", seq = 2L, nowMs = 2000L,
+            snapshot = snap, includeHistory = true, includeTabs = true,
+        )
+        // Plant conflict copies alongside live files.
+        backend.writeBytes("EtchedSync/devices/devB/manifest.2 (1).esync", byteArrayOf(1, 2, 3))
+        backend.writeBytes("EtchedSync/devices/devB/bookmarks.2.esync.sync-conflict-2026", byteArrayOf(4, 5))
+
+        // Read succeeds and ignores conflict copies.
+        val res1 = storage.readPeers(meta.vaultId, key, "devA", emptyMap()).single()
+        assertEquals(PeerReadStatus.OK, res1.status)
+        val data1 = res1.data!!
+        assertEquals(2L, data1.seq)
+        assertEquals(1, data1.snapshot.bookmarks.size)
+
+        // Unchanged cursor skips reading peer.
+        val cursors = mapOf("devB" to PeerCursor(2L, shaSeq2))
+        val resSkipped = storage.readPeers(meta.vaultId, key, "devA", cursors).single()
+        assertEquals(PeerReadStatus.UNCHANGED_SKIPPED, resSkipped.status)
+
+        // Rollback cursor (peer claims seq=2 when cursor saw seq=5) is rejected.
+        val rollback = storage.readPeers(meta.vaultId, key, "devA", mapOf("devB" to PeerCursor(5L, "abc"))).single()
+        assertEquals(PeerReadStatus.ROLLBACK_DETECTED, rollback.status)
+
+        // 0-byte file triggers STILL_SYNCING.
+        backend.writeBytes("EtchedSync/devices/devB/bookmarks.2.esync", ByteArray(0))
+        val syncing = storage.readPeers(meta.vaultId, key, "devA", emptyMap()).single()
+        assertEquals(PeerReadStatus.STILL_SYNCING, syncing.status)
+
+        // Missing file triggers PARTIAL_RETRY_LATER.
+        backend.delete("EtchedSync/devices/devB/bookmarks.2.esync")
+        val partial = storage.readPeers(meta.vaultId, key, "devA", emptyMap()).single()
+        assertEquals(PeerReadStatus.PARTIAL_RETRY_LATER, partial.status)
+    }
+
+    @Test
+    fun faultInjectionAtEveryWriteStepPreservesPreviousLiveCommit() {
+        val backend = InMemorySyncFolderBackend()
+        val storage = SyncVaultStorage(backend)
+        val (meta, key) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
+        val bm1 = SyncBookmark("bm1", "https://v1.example", "V1", updatedAt = HlcTimestamp(1000L, 0, "devB"))
+        storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 1L, 1000L, SyncLocalSnapshot(bookmarks = listOf(bm1)), false, false)
+
+        val bm2 = SyncBookmark("bm2", "https://v2.example", "V2", updatedAt = HlcTimestamp(2000L, 0, "devB"))
+        val snap2 = SyncLocalSnapshot(bookmarks = listOf(bm1, bm2))
+
+        fun assertSeq1StillReadable() {
+            val res = storage.readPeers(meta.vaultId, key, "devA", emptyMap()).single()
+            assertEquals(PeerReadStatus.OK, res.status)
+            val data = res.data!!
+            assertEquals(1L, data.seq)
+            assertEquals(listOf("bm1"), data.snapshot.bookmarks.map { it.id })
+        }
+
+        // Fault 1: write tmp fails
+        backend.failOnWritePredicate = { it.endsWith("bookmarks.2.esync.tmp") }
+        try {
+            storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 2L, 2000L, snap2, false, false)
+            fail("Expected write failure")
+        } catch (_: SyncStorageException.WriteFailed) {}
+        backend.failOnWritePredicate = null
+        assertSeq1StillReadable()
+
+        // Fault 2: verification read-back hash mismatch
+        backend.corruptReadBackOncePath = "EtchedSync/devices/devB/bookmarks.2.esync.tmp"
+        try {
+            storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 2L, 2000L, snap2, false, false)
+            fail("Expected verification failure")
+        } catch (_: SyncStorageException.WriteFailed) {}
+        assertSeq1StillReadable()
+
+        // Fault 3: collection rename fails
+        backend.failOnRenamePredicate = { _, newName -> newName == "bookmarks.2.esync" }
+        try {
+            storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 2L, 2000L, snap2, false, false)
+            fail("Expected rename failure")
+        } catch (_: SyncStorageException.WriteFailed) {}
+        backend.failOnRenamePredicate = null
+        assertSeq1StillReadable()
+
+        // Fault 4: manifest.2.esync.tmp write fails
+        backend.failOnWritePredicate = { it.endsWith("manifest.2.esync.tmp") }
+        try {
+            storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 2L, 2000L, snap2, false, false)
+            fail("Expected manifest tmp write failure")
+        } catch (_: SyncStorageException.WriteFailed) {}
+        backend.failOnWritePredicate = null
+        assertSeq1StillReadable()
+
+        // Fault 5: manifest.2.esync rename fails
+        backend.failOnRenamePredicate = { _, newName -> newName == "manifest.2.esync" }
+        try {
+            storage.writeDeviceCommit(meta.vaultId, key, "devB", "Phone B", 2L, 2000L, snap2, false, false)
+            fail("Expected manifest rename failure")
+        } catch (_: SyncStorageException.WriteFailed) {}
+        backend.failOnRenamePredicate = null
+        assertSeq1StillReadable()
+    }
+
+    @Test
+    fun hostilePayloadsRejectedSafely() {
+        val deep = "{".repeat(32) + "}" .repeat(32)
+        assertFalse(SyncSerializer.checkDepthWithinLimit(deep))
+        assertNull(SyncSerializer.decodeBookmarksPayload(deep.toByteArray()))
+
+        val malicious = """
+            {"folders":[],"bookmarks":[
+              {"id":"bm_bad","url":"javascript:alert(1)","title":"XSS","hlc":"1000:0:d1","deleted":false},
+              {"id":"bm_ok","url":"https://good.example/","title":"Good\u0000Title","hlc":"1000:0:d1","deleted":false}
+            ],"shortcuts":[]}
+        """.trimIndent().toByteArray()
+        val decoded = SyncSerializer.decodeBookmarksPayload(malicious)!!
+        assertEquals(1, decoded.second.size)
+        assertEquals("https://good.example/", decoded.second[0].url)
+        assertEquals("GoodTitle", decoded.second[0].title)
+    }
+}

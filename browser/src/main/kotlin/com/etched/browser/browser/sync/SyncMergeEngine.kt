@@ -162,7 +162,13 @@ object SyncMergeEngine {
         for (r in remotes) {
             for (f in r.folders) {
                 val existing = mergedFolders[f.id]
-                if (existing == null || resolveLww(f.updatedAt, f.deleted, existing.updatedAt, existing.deleted, nowMs)) {
+                val wins = when {
+                    existing == null -> true
+                    f.updatedAt == existing.updatedAt && f.deleted == existing.deleted ->
+                        (f.parentId ?: "") < (existing.parentId ?: "")
+                    else -> resolveLww(f.updatedAt, f.deleted, existing.updatedAt, existing.deleted, nowMs)
+                }
+                if (wins) {
                     mergedFolders[f.id] = f
                 }
             }
@@ -181,7 +187,13 @@ object SyncMergeEngine {
             for (b in r.bookmarks) {
                 if (!SyncIds.isAllowedSyncUrl(b.url)) continue
                 val existing = mergedBookmarks[b.id]
-                if (existing == null || resolveLww(b.updatedAt, b.deleted, existing.updatedAt, existing.deleted, nowMs)) {
+                val wins = when {
+                    existing == null -> true
+                    b.updatedAt == existing.updatedAt && b.deleted == existing.deleted ->
+                        (b.folderId ?: "") < (existing.folderId ?: "")
+                    else -> resolveLww(b.updatedAt, b.deleted, existing.updatedAt, existing.deleted, nowMs)
+                }
+                if (wins) {
                     mergedBookmarks[b.id] = b
                 }
             }
