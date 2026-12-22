@@ -1455,11 +1455,39 @@ class MainActivity : ComponentActivity() {
                             syncManager.completeOnlineSetup(pass) { res ->
                                 runOnUiThread {
                                     if (res.isSuccess) {
-                                        webDavCredentialStore.save(cfg)
-                                        pendingWebDavConfig = null
+                                        val linked = syncManager.uiState.value.backendState(
+                                            com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                        ).enabled
+                                        if (linked) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
                                         cb(null)
                                     } else {
                                         cb(res.exceptionOrNull()?.message ?: "WebDAV setup failed.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onAttachWebDav = { cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.attachAdditionalBackend(
+                                com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                            ) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        val openedPrompt = res.getOrDefault(false)
+                                        if (!openedPrompt) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Could not link WebDAV.")
                                     }
                                 }
                             }
@@ -1483,9 +1511,69 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
+                    onAttachFolder = { cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.attachAdditionalBackend(
+                                com.etched.browser.browser.sync.SyncBackendKind.FOLDER,
+                                treeUri = uri,
+                            ) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        val openedPrompt = res.getOrDefault(false)
+                                        if (!openedPrompt) {
+                                            pendingSyncTreeUri = null
+                                            pendingSyncInspect = null
+                                        }
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Could not link folder.")
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onUnlockPassphrase = { pass, cb ->
                         syncManager.unlockWithPassphrase(pass) { res ->
                             runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onUnlockDifferentVault = { pass, cb ->
+                        syncManager.unlockDifferentVault(pass) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onConfirmMergeDifferentVault = { cb ->
+                        syncManager.confirmMergeDifferentVault { res ->
+                            runOnUiThread {
+                                if (res.isSuccess) {
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                    pendingWebDavConfig = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    onCancelDifferentVault = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.cancelDifferentVault()
+                    },
+                    onDisconnectBackend = { kind, deleteRemote, cb ->
+                        syncManager.disconnectBackend(kind, deleteRemote) { res ->
+                            runOnUiThread {
+                                if (kind == com.etched.browser.browser.sync.SyncBackendKind.FOLDER) {
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                } else {
+                                    pendingWebDavConfig = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
                         }
                     },
                     onChangePassphrase = { oldP, newP, cb ->
