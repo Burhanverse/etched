@@ -1,0 +1,185 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser.browser.sync
+
+import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.ThemeMode
+import com.etched.browser.engineapi.DohMode
+import com.etched.browser.engineapi.DohProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SyncMergeEngineTest {
+
+    private val vaultId = "vault-test-1"
+
+    @Test
+    fun hlcClampsFutureSkewAndBreaksTiesAddWinsThenDeviceId() {
+        val now = 1_000_000_000L
+        val skewed = HlcTimestamp(now + 60L * 60L * 1000L, 0, "devA")
+        val normal = HlcTimestamp(now + 6 * 60 * 1000L, 0, "devB")
+        // Both clamp to now + 5 min; devB > devA on deviceId tie-break.
+        assertFalse(SyncMergeEngine.resolveLww(skewed, aDeleted = false, normal, bDeleted = false, nowMs = now))
+
+        // On exact (wallMs, logical) tie, add-wins (!deleted beats deleted regardless of deviceId).
+        val tsDel = HlcTimestamp(now, 3, "zzz")
+        val tsAdd = HlcTimestamp(now, 3, "aaa")
+        assertTrue(SyncMergeEngine.resolveLww(tsAdd, aDeleted = false, tsDel, bDeleted = true, nowMs = now))
+        assertFalse(SyncMergeEngine.resolveLww(tsDel, aDeleted = true, tsAdd, bDeleted = false, nowMs = now))
+    }
+
+    @Test
+    fun bookmarkIdIsDeterministicFromVaultAndCanonicalUrl() {
+        val id1 = SyncIds.bookmarkSyncId(vaultId, "HTTPS://Example.COM:443/path?a=1")
+        val id2 = SyncIds.bookmarkSyncId(vaultId, "https://example.com/path?a=1")
+        val idOtherVault = SyncIds.bookmarkSyncId("vault-2", "https://example.com/path?a=1")
+        assertEquals(id1, id2)
+        assertFalse(id1 == idOtherVault)
+        assertFalse(SyncIds.isAllowedSyncUrl("javascript:alert(1)"))
+        assertFalse(SyncIds.isAllowedSyncUrl("file:///etc/passwd"))
+        assertTrue(SyncIds.isAllowedSyncUrl("https://example.org"))
+    }
+
+    @Test
+    fun folderCycleRepairAndDeletedFolderReparenting() {
+        val t1 = HlcTimestamp(1000L, 0, "devA")
+        val folders = mapOf(
+            "f_b" to SyncBookmarkFolder("f_b", "B", parentId = "f_a", updatedAt = t1),
+            "f_a" to SyncBookmarkFolder("f_a", "A", parentId = "f_b", updatedAt = t1),
+            "f_del" to SyncBookmarkFolder("f_del", "Old", parentId = "f_a", updatedAt = t1, deleted = true),
+            "f_child" to SyncBookmarkFolder("f_child", "Child", parentId = "f_del", updatedAt = t1),
+        )
+        val bookmarks = mapOf(
+            "bm1" to SyncBookmark("bm1", "https://example.com", "Ex", folderId = "f_del", updatedAt = t1),
+        )
+        val (rf, rb) = SyncMergeEngine.repairFolderTree(folders, bookmarks)
+        // Cycle f_a <-> f_b broken at lexicographically smallest ID ("f_a").
+        assertNull(rf["f_a"]!!.parentId)
+        assertEquals("f_a", rf["f_b"]!!.parentId)
+        // Deleted f_del re-parents surviving f_child and bm1 to f_a.
+        assertEquals("f_a", rf["f_child"]!!.parentId)
+        assertEquals("f_a", rb["bm1"]!!.folderId)
+    }
+
+    @Test
+    fun fractionalOrderKeyOrdersInsertionsBetweenNeighbors() {
+        val k0 = FractionalOrderKey.initial(0)
+        val k1 = FractionalOrderKey.initial(1)
+        val mid = FractionalOrderKey.between(k0, k1)
+        val mid2 = FractionalOrderKey.between(k0, mid)
+        val before = FractionalOrderKey.between(null, k0)
+        val after = FractionalOrderKey.between(k1, null)
+        assertTrue(before < k0)
+        assertTrue(k0 < mid2)
+        assertTrue(mid2 < mid)
+        assertTrue(mid < k1)
+        assertTrue(k1 < after)
+    }
+
+    @Test
+    fun settingsAllowlistGroupsDependentKeysAndRejectsInvalidValues() {
+        val defaults = BrowserSettings()
+        val t1 = HlcTimestamp(10_000L, 0, "devA")
+        // Untouched settings are never emitted.
+        assertTrue(SyncSettingsPolicy.extractChangedSettings(defaults, emptyMap()).isEmpty())
+
+        val changed = defaults.copy(
+            themeMode = ThemeMode.DARK,
+            dohMode = DohMode.STRICT,
+            dohProvider = DohProvider.CUSTOM,
+            dohCustomUrl = "https://dns.example/dns-query",
+        )
+        val extracted = SyncSettingsPolicy.extractChangedSettings(
+            changed,
+            mapOf("dohCustomUrl" to t1, "themeMode" to t1, "glassEnabled" to t1),
+        )
+        // glassEnabled is device-specific and excluded; doh group emits all 3 DoH keys atomically.
+        assertFalse(extracted.containsKey("glassEnabled"))
+        assertEquals("DARK", extracted["themeMode"]?.value)
+        assertTrue(extracted.containsKey("dohMode"))
+        assertTrue(extracted.containsKey("dohProvider"))
+        assertTrue(extracted.containsKey("dohCustomUrl"))
+
+        assertFalse(SyncSettingsPolicy.validateValue("dohCustomUrl", "http://insecure.example/dns"))
+        val applied = SyncSettingsPolicy.applyMergedSettings(
+            defaults,
+            mapOf("dohCustomUrl" to SyncSettingChange("dohCustomUrl", "http://bad", "doh", t1)),
+        )
+        assertEquals(defaults.dohCustomUrl, applied.dohCustomUrl)
+    }
+
+    @Test
+    fun historyMergeClearPropagationAndRetentionWork() {
+        val now = 200L * 86_400_000L
+        val tOld = HlcTimestamp(now - 5_000L, 0, "devA")
+        val tClear = HlcTimestamp(now - 3_000L, 0, "devB")
+        val tNew = HlcTimestamp(now - 1_000L, 0, "devA")
+
+        val local = SyncLocalSnapshot(
+            history = listOf(
+                SyncHistoryEntry("https://old.example/", "Old", visitedAtMs = now - 10_000L, updatedAt = tOld),
+                SyncHistoryEntry("https://new.example/", "New", visitedAtMs = now - 1_000L, updatedAt = tNew),
+                SyncHistoryEntry("https://ancient.example/", "Ancient", visitedAtMs = now - 95L * 86_400_000L, updatedAt = tOld),
+            ),
+        )
+        val remote = SyncLocalSnapshot(
+            historyClears = listOf(SyncHistoryClear("clr1", clearedBeforeMs = now - 4_000L, clearedAt = tClear)),
+        )
+        val result = SyncMergeEngine.mergeAll(local, listOf(remote), SyncMergeState(hasEverSynced = true), now)
+        val byUrl = result.merged.history.associateBy { it.url }
+        assertTrue(byUrl["https://old.example/"]!!.deleted)
+        assertFalse(byUrl["https://new.example/"]!!.deleted)
+        assertFalse(byUrl.containsKey("https://ancient.example/"))
+    }
+
+    @Test
+    fun neverSyncedUnionStaleDeviceAndMassDeletionGuard() {
+        val now = 200L * 86_400_000L
+        val tLocal = HlcTimestamp(now - 1000L, 0, "devA")
+        val tRemote = HlcTimestamp(now - 2000L, 0, "devB")
+
+        // 1. Linking two populated never-synced devices yields the union.
+        val bmA = SyncBookmark(SyncIds.bookmarkSyncId(vaultId, "https://a.example"), "https://a.example", "A", updatedAt = tLocal)
+        val bmB = SyncBookmark(SyncIds.bookmarkSyncId(vaultId, "https://b.example"), "https://b.example", "B", updatedAt = tRemote)
+        val union = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(bookmarks = listOf(bmA)),
+            listOf(SyncLocalSnapshot(bookmarks = listOf(bmB))),
+            SyncMergeState(hasEverSynced = false),
+            now,
+        )
+        assertEquals(2, union.merged.bookmarks.count { !it.deleted })
+
+        // 2. Mass-deletion guard (>50% and >=10 vanished locally) preserves remote items.
+        val prevIds = (1..12).map { SyncIds.bookmarkSyncId(vaultId, "https://site$it.example") }.toSet()
+        val remoteAll = prevIds.mapIndexed { idx, id ->
+            SyncBookmark(id, "https://site${idx + 1}.example", "S", updatedAt = tRemote)
+        }
+        val localDeletedAll = prevIds.mapIndexed { idx, id ->
+            SyncBookmark(id, "https://site${idx + 1}.example", "S", updatedAt = tLocal, deleted = true)
+        }
+        val guarded = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(bookmarks = localDeletedAll),
+            listOf(SyncLocalSnapshot(bookmarks = remoteAll)),
+            SyncMergeState(hasEverSynced = true, lastSyncEpochMs = now - 5_000L, lastSyncedBookmarkIds = prevIds),
+            now,
+        )
+        assertTrue("bookmarks" in guarded.massDeletionGuardedCategories)
+        assertEquals(12, guarded.merged.bookmarks.count { !it.deleted })
+
+        // 3. Stale device (>90d offline) adopts remote first so old local items absent from remote don't resurrect.
+        val staleLocalTs = HlcTimestamp(now - 100L * 86_400_000L, 0, "devA")
+        val staleBm = SyncBookmark(SyncIds.bookmarkSyncId(vaultId, "https://deleted-elsewhere.example"), "https://deleted-elsewhere.example", "Old", updatedAt = staleLocalTs)
+        val staleResult = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(bookmarks = listOf(staleBm)),
+            listOf(SyncLocalSnapshot(bookmarks = listOf(bmB))),
+            SyncMergeState(hasEverSynced = true, lastSyncEpochMs = now - 95L * 86_400_000L),
+            now,
+        )
+        assertTrue(staleResult.staleDeviceAdoptedRemote)
+        assertEquals(listOf(bmB.id), staleResult.merged.bookmarks.map { it.id })
+    }
+}
