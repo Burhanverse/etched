@@ -708,8 +708,9 @@ object SyncDebugHarness {
         joinAL.await(30, TimeUnit.SECONDS)
         log.appendLine("caseA_after_join: err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} bm=${db.listBookmarks().size} sc=${db.listShortcuts().size} hist=${db.listHistory(50).size}")
 
-        // Now turn History toggle ON + syncNow (fresh install defaults history=false)
+        // Now turn History toggle ON (triggers syncNow + clears peer cursors); wait for completion
         mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+        Thread.sleep(1000)
         val histSyncL = CountDownLatch(1)
         mgr.syncNow { histSyncL.countDown() }
         histSyncL.await(30, TimeUnit.SECONDS)
