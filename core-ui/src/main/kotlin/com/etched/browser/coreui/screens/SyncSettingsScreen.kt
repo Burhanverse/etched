@@ -46,6 +46,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal const val SYNC_TURN_OFF_WARNING =
+    "Bookmarks, shortcuts, and history on this device stay intact, and files in your sync folder are left untouched. Turning Sync off and back on later can restore items that were deleted on other devices while Sync was off."
+
 data class ShellSyncCallbacks(
     val onPickFolder: () -> Unit = {},
     val onCompleteSetup: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
@@ -72,6 +75,7 @@ fun SyncSettingsScreen(
 ) {
     val scheme = MaterialTheme.colorScheme
     var showChangePassDialog by remember { mutableStateOf(false) }
+    var showTurnOffDialog by remember { mutableStateOf(false) }
     var showTurnOffRemoteDialog by remember { mutableStateOf(false) }
     var showDeviceNameDialog by remember { mutableStateOf(false) }
     var unlockPass by remember { mutableStateOf("") }
@@ -296,7 +300,7 @@ fun SyncSettingsScreen(
                     icon = SolarIcons.OUTLINE_CLOSE,
                     title = "Turn off Sync",
                     summary = "Keep local data and leave folder files untouched",
-                    onClick = { callbacks.onTurnOff(false) {} },
+                    onClick = { showTurnOffDialog = true },
                 )
                 SettingsNavRow(
                     icon = SolarIcons.TRASH,
@@ -353,6 +357,20 @@ fun SyncSettingsScreen(
                     }
                 }
             },
+        )
+    }
+
+    if (showTurnOffDialog) {
+        EtchedDialog(
+            title = "Turn off Sync?",
+            message = SYNC_TURN_OFF_WARNING,
+            confirmLabel = "Turn off",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showTurnOffDialog = false
+                callbacks.onTurnOff(false) {}
+            },
+            onDismiss = { showTurnOffDialog = false },
         )
     }
 
