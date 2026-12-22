@@ -42,7 +42,6 @@ android {
     }
 
     if (updaterEnabled) {
-        sourceSets.getByName("debug").manifest.srcFile("src/updater/AndroidManifest.xml")
         sourceSets.getByName("release").manifest.srcFile("src/updater/AndroidManifest.xml")
     }
 
@@ -80,6 +79,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

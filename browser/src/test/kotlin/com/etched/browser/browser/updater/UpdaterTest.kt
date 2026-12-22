@@ -470,4 +470,12 @@ class UpdaterTest {
         assertFalse(repoFile("app/src/main/kotlin/com/etched/browser/updater/UpdaterDebugHook.kt").exists())
         assertFalse(repoFile("app/src/release/kotlin/com/etched/browser/updater/UpdaterDebugHook.kt").exists())
     }
+
+    @Test
+    fun updaterIsDisabledForNonProductionApplicationIds() {
+        assertTrue(UpdaterConfig.isUpdaterAllowedForApplicationId(true, "com.etched.browser"))
+        assertFalse(UpdaterConfig.isUpdaterAllowedForApplicationId(true, "com.etched.browser.dev"))
+        assertFalse(UpdaterConfig.isUpdaterAllowedForApplicationId(false, "com.etched.browser"))
+        assertFalse(UpdaterConfig.isUpdaterAllowedForApplicationId(true, "com.etched.browser.other"))
+    }
 }

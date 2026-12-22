@@ -395,10 +395,10 @@ class MediaPlaybackService : Service() {
     companion object {
         private const val CHANNEL_ID = "etched_media"
         private const val NOTIFICATION_ID = 4102
-        private const val ACTION_TOGGLE_PLAY = "com.etched.browser.media.TOGGLE"
-        private const val ACTION_NEXT = "com.etched.browser.media.NEXT"
-        private const val ACTION_STOP = "com.etched.browser.media.STOP"
-        private const val ACTION_UPDATE_PAUSED = "com.etched.browser.media.UPDATE_PAUSED"
+        private const val ACTION_TOGGLE_PLAY = "${BuildConfig.APPLICATION_ID}.media.TOGGLE"
+        private const val ACTION_NEXT = "${BuildConfig.APPLICATION_ID}.media.NEXT"
+        private const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.media.STOP"
+        private const val ACTION_UPDATE_PAUSED = "${BuildConfig.APPLICATION_ID}.media.UPDATE_PAUSED"
 
         private val mainHandler = Handler(Looper.getMainLooper())
 

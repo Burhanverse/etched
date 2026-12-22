@@ -20,19 +20,20 @@ class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val manager = DownloadHub.manager ?: return
         val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val pkg = context.packageName
         when (intent.action) {
-            ACTION_PAUSE -> manager.pause(id)
-            ACTION_RESUME -> manager.resume(id)
-            ACTION_CANCEL -> manager.cancel(id)
-            ACTION_RETRY -> manager.requeue(id)
+            actionPause(pkg) -> manager.pause(id)
+            actionResume(pkg) -> manager.resume(id)
+            actionCancel(pkg) -> manager.cancel(id)
+            actionRetry(pkg) -> manager.requeue(id)
         }
     }
 
     companion object {
-        const val ACTION_PAUSE = "com.etched.browser.download.PAUSE"
-        const val ACTION_RESUME = "com.etched.browser.download.RESUME"
-        const val ACTION_CANCEL = "com.etched.browser.download.CANCEL"
-        const val ACTION_RETRY = "com.etched.browser.download.RETRY"
+        fun actionPause(packageName: String): String = "$packageName.download.PAUSE"
+        fun actionResume(packageName: String): String = "$packageName.download.RESUME"
+        fun actionCancel(packageName: String): String = "$packageName.download.CANCEL"
+        fun actionRetry(packageName: String): String = "$packageName.download.RETRY"
         const val EXTRA_ID = "etched_download_id"
     }
 }
@@ -131,18 +132,18 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
         when (item.status) {
             DownloadStatus.QUEUED, DownloadStatus.CONNECTING,
             DownloadStatus.DOWNLOADING, DownloadStatus.RETRYING -> {
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_PAUSE, "Pause", 1))
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionPause(appContext.packageName), "Pause", 1))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionCancel(appContext.packageName), "Cancel", 3))
             }
             DownloadStatus.FINALIZING -> {
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionCancel(appContext.packageName), "Cancel", 3))
             }
             DownloadStatus.PAUSED -> {
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_RESUME, "Resume", 2))
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_CANCEL, "Cancel", 3))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionResume(appContext.packageName), "Resume", 2))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionCancel(appContext.packageName), "Cancel", 3))
             }
             DownloadStatus.FAILED -> {
-                builder.addAction(actionIntent(item, DownloadActionReceiver.ACTION_RETRY, "Retry", 4))
+                builder.addAction(actionIntent(item, DownloadActionReceiver.actionRetry(appContext.packageName), "Retry", 4))
             }
             else -> Unit
         }

@@ -383,8 +383,14 @@ class MainActivity : ComponentActivity() {
             updaterManager?.onHostResumed()
         }
 
+    private val updaterEffectiveEnabled: Boolean =
+        com.etched.browser.browser.updater.UpdaterConfig.isUpdaterAllowedForApplicationId(
+            buildFlagEnabled = BuildConfig.UPDATER_ENABLED,
+            applicationId = BuildConfig.APPLICATION_ID,
+        )
+
     private val updaterManager: com.etched.browser.browser.updater.AppUpdaterManager? by lazy {
-        if (!BuildConfig.UPDATER_ENABLED) {
+        if (!updaterEffectiveEnabled) {
             null
         } else {
             val debugMockProvider: () -> String? = if (BuildConfig.DEBUG) {
@@ -413,7 +419,7 @@ class MainActivity : ComponentActivity() {
                     iconResId = R.drawable.ic_launcher_monochrome,
                     launchIntentFactory = {
                         Intent(applicationContext, MainActivity::class.java).apply {
-                            action = com.etched.browser.browser.updater.UpdateNotifications.ACTION_OPEN_UPDATE
+                            action = com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
                             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                         }
                     },
@@ -1377,7 +1383,7 @@ class MainActivity : ComponentActivity() {
                     },
                 ),
                 updaterState = com.etched.browser.coreui.ShellUpdaterState(
-                    enabled = BuildConfig.UPDATER_ENABLED,
+                    enabled = updaterEffectiveEnabled,
                     state = updaterStateValue,
                     bannerRelease = updaterBannerRelease,
                     lastCheckedAtMs = updaterLastCheckedMs,
@@ -2221,8 +2227,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleViewIntent(intent: Intent?) {
-        if (BuildConfig.UPDATER_ENABLED &&
-            intent?.action == com.etched.browser.browser.updater.UpdateNotifications.ACTION_OPEN_UPDATE
+        if (updaterEffectiveEnabled &&
+            intent?.action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
         ) {
             openUpdateSheetSignal++
             return
@@ -2585,8 +2591,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val ACTION_PIP_TOGGLE_PLAY = "com.etched.browser.pip.TOGGLE_PLAY"
-        private const val ACTION_PIP_NEXT = "com.etched.browser.pip.NEXT"
+        private const val ACTION_PIP_TOGGLE_PLAY = "${BuildConfig.APPLICATION_ID}.pip.TOGGLE_PLAY"
+        private const val ACTION_PIP_NEXT = "${BuildConfig.APPLICATION_ID}.pip.NEXT"
     }
 
     override fun onStart() {
