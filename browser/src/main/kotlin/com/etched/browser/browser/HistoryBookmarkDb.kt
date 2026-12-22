@@ -244,6 +244,42 @@ class HistoryBookmarkDb(
         db.execSQL("UPDATE history SET hlc = ? WHERE hlc = ''", arrayOf<Any>(nowHlc))
     }
 
+    private fun ensureFolderPathLocked(db: SQLiteDatabase, folderPath: String, hlc: String): String? {
+        val segments = folderPath.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return null
+        var parentId: String? = null
+        for (seg in segments) {
+            val existingId = if (parentId == null) {
+                db.rawQuery(
+                    "SELECT id FROM bookmark_folders WHERE name = ? AND parent_id IS NULL AND deleted = 0 LIMIT 1",
+                    arrayOf(seg),
+                ).use { if (it.moveToFirst()) it.getString(0) else null }
+            } else {
+                db.rawQuery(
+                    "SELECT id FROM bookmark_folders WHERE name = ? AND parent_id = ? AND deleted = 0 LIMIT 1",
+                    arrayOf(seg, parentId),
+                ).use { if (it.moveToFirst()) it.getString(0) else null }
+            }
+            if (existingId != null) {
+                parentId = existingId
+            } else {
+                val id = "fld_${UUID.randomUUID().toString().replace("-", "")}"
+                val cv = ContentValues().apply {
+                    put("id", id)
+                    put("name", seg)
+                    if (parentId != null) put("parent_id", parentId) else putNull("parent_id")
+                    put("order_key", FractionalOrderKey.initial(0))
+                    put("hlc", hlc)
+                    put("deleted", 0)
+                }
+                db.insert("bookmark_folders", null, cv)
+                clearTombstone(db, "folder", id)
+                parentId = id
+            }
+        }
+        return parentId
+    }
+
     fun addBookmark(url: String, title: String, folder: String = "") {
         if (url.isBlank() || url == "about:blank") return
         val cleanFolder = folder.trim()
@@ -251,17 +287,25 @@ class HistoryBookmarkDb(
         val vid = syncVaultId
         val syncId = if (vid != null) SyncIds.bookmarkSyncId(vid, url) else ""
         val db = writableDatabase
-        val cv = ContentValues().apply {
-            put("url", url)
-            put("title", title.ifBlank { url })
-            put("created_at", System.currentTimeMillis())
-            put("folder", cleanFolder)
-            if (syncId.isNotEmpty()) put("sync_id", syncId)
-            put("hlc", hlc)
-            put("deleted", 0)
+        db.beginTransaction()
+        try {
+            val folderId = ensureFolderPathLocked(db, cleanFolder, hlc)
+            val cv = ContentValues().apply {
+                put("url", url)
+                put("title", title.ifBlank { url })
+                put("created_at", System.currentTimeMillis())
+                put("folder", cleanFolder)
+                if (folderId != null) put("folder_id", folderId) else putNull("folder_id")
+                if (syncId.isNotEmpty()) put("sync_id", syncId)
+                put("hlc", hlc)
+                put("deleted", 0)
+            }
+            db.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            if (syncId.isNotEmpty()) clearTombstone(db, "bookmark", syncId)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        db.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        if (syncId.isNotEmpty()) clearTombstone(db, "bookmark", syncId)
         onLocalChange?.invoke()
     }
 
@@ -298,11 +342,22 @@ class HistoryBookmarkDb(
     }
 
     fun setBookmarkFolder(url: String, folder: String) {
-        val cv = ContentValues().apply {
-            put("folder", folder.trim())
-            put("hlc", nextHlc())
+        val cleanFolder = folder.trim()
+        val hlc = nextHlc()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val folderId = ensureFolderPathLocked(db, cleanFolder, hlc)
+            val cv = ContentValues().apply {
+                put("folder", cleanFolder)
+                if (folderId != null) put("folder_id", folderId) else putNull("folder_id")
+                put("hlc", hlc)
+            }
+            db.update("bookmarks", cv, "url = ? AND deleted = 0", arrayOf(url))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        writableDatabase.update("bookmarks", cv, "url = ? AND deleted = 0", arrayOf(url))
         onLocalChange?.invoke()
     }
 
@@ -901,7 +956,17 @@ class HistoryBookmarkDb(
                             recordTombstone(db, "bookmark", bm.id, bm.updatedAt.encode())
                         } else {
                             clearTombstone(db, "bookmark", bm.id)
-                            val folderName = bm.folderId?.let { folderNames[it]?.takeIf { f -> !f.deleted }?.name }.orEmpty()
+                            val folderName = bm.folderId?.let { startId ->
+                                val parts = ArrayList<String>()
+                                val seen = HashSet<String>()
+                                var curId: String? = startId
+                                while (curId != null && seen.add(curId)) {
+                                    val f = folderNames[curId]?.takeIf { !it.deleted } ?: break
+                                    parts.add(f.name)
+                                    curId = f.parentId
+                                }
+                                parts.asReversed().joinToString("/")
+                            }.orEmpty()
                             val cv = ContentValues().apply {
                                 put("url", bm.url)
                                 put("title", bm.title.ifBlank { bm.url })

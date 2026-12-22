@@ -262,4 +262,34 @@ class SyncMergeEngineTest {
         assertEquals(1, merged.merged.bookmarks.size)
         assertEquals("Docs B", merged.merged.bookmarks[0].title)
     }
+
+    @Test
+    fun nestedFolderParentChainReconstructsDistinctPaths() {
+        val now = 200L * 86_400_000L
+        val t = HlcTimestamp(now, 0, "devA")
+        val fWork = SyncBookmarkFolder("fld_work", "Work", null, "a0", t)
+        val fWorkProj = SyncBookmarkFolder("fld_wp", "Projects", "fld_work", "a0", t)
+        val fPers = SyncBookmarkFolder("fld_pers", "Personal", null, "a1", t)
+        val fPersProj = SyncBookmarkFolder("fld_pp", "Projects", "fld_pers", "a0", t)
+        val merged = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(folders = listOf(fWork, fWorkProj, fPers, fPersProj)),
+            emptyList(),
+            SyncMergeState(hasEverSynced = true, lastSyncEpochMs = now - 1000L),
+            now,
+        )
+        val byId = merged.merged.folders.associateBy { it.id }
+        fun fullPath(id: String): String {
+            val parts = ArrayList<String>()
+            var cur: String? = id
+            val seen = HashSet<String>()
+            while (cur != null && seen.add(cur)) {
+                val f = byId[cur] ?: break
+                parts.add(f.name)
+                cur = f.parentId
+            }
+            return parts.asReversed().joinToString("/")
+        }
+        assertEquals("Work/Projects", fullPath("fld_wp"))
+        assertEquals("Personal/Projects", fullPath("fld_pp"))
+    }
 }
