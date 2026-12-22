@@ -62,5 +62,6 @@
 - **Source:** https://github.com/ktorio/ktor
 
 ## Transitive WebDAV Libraries (xpp3, Guava, SLF4J, SpotBugs Annotations)
-- **Artifacts:** `org.ogce:xpp3:1.1.6` (Indiana University Extreme! Lab / BSD-style), `com.google.guava:guava:33.7.2-jre` (`Apache-2.0`), `org.slf4j:slf4j-api:2.0.19` (`MIT`), `com.github.spotbugs:spotbugs-annotations:4.10.5` (`LGPL-2.1-or-later`)
-- **Usage:** Transitive dependencies of `dav4jvm` inside `:sync-online`.
+- **Artifacts:** `org.ogce:xpp3:1.1.6`, `com.google.guava:guava:33.7.2-jre`, `org.slf4j:slf4j-api:2.0.19`, `com.github.spotbugs:spotbugs-annotations:4.10.5`
+- **License:** Indiana University Extreme! Lab (BSD-style) / `Apache-2.0` / `MIT` / `LGPL-2.1-or-later`
+- **Source:** https://github.com/google/guava, https://www.slf4j.org/, https://github.com/spotbugs/spotbugs (transitive dependencies of `dav4jvm` inside `:sync-online`; `org.ogce:xpp3` is used in JVM unit tests only).

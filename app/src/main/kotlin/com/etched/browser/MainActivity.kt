@@ -114,7 +114,11 @@ class MainActivity : ComponentActivity() {
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
     private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
     private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
-    private val syncManager by lazy {
+    private val webDavCredentialStore by lazy {
+        com.etched.browser.synconline.AndroidKeyStoreWebDavCredentialStore(applicationContext)
+    }
+    private var pendingWebDavConfig: com.etched.browser.synconline.WebDavConfig? = null
+    private val syncManager: com.etched.browser.browser.sync.EtchedSyncManager by lazy {
         com.etched.browser.browser.sync.EtchedSyncManager(
             context = applicationContext,
             placesDb = placesDb,
@@ -146,12 +150,27 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { applyEngineSettings() }
             },
             onSchedulePeriodic = { enabled ->
-                EtchedSyncJobService.updateSchedule(applicationContext, enabled)
+                val needsNet = syncManager.activeBackendKind() == com.etched.browser.browser.sync.SyncBackendKind.WEBDAV
+                EtchedSyncJobService.updateSchedule(applicationContext, enabled, requiresNetwork = needsNet)
             },
             onRestoreSummary = { msg ->
                 runOnUiThread {
                     toastController.show(msg, kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                 }
+            },
+            onlineBackendFactory = {
+                val cfg = pendingWebDavConfig ?: webDavCredentialStore.load()
+                cfg?.let { com.etched.browser.synconline.WebDavSyncBackend(it) }
+            },
+            hasNetwork = {
+                val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                val net = cm?.activeNetwork
+                val caps = net?.let { cm.getNetworkCapabilities(it) }
+                caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            },
+            onClearOnlineCredentials = {
+                pendingWebDavConfig = null
+                webDavCredentialStore.clear()
             },
             backendFactory = { uri ->
                 if (BuildConfig.DEBUG && uri.scheme == "file") {
@@ -1381,7 +1400,68 @@ class MainActivity : ComponentActivity() {
                 mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
                 syncState = syncUiState,
                 syncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(
+                    onSetBackendKind = { kind ->
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.setBackendKind(kind)
+                    },
                     onPickFolder = { syncFolderLauncher.launch(null) },
+                    onTestWebDav = { rawUrl, user, pass, cb ->
+                        BgExecutors.io.execute {
+                            val normalized = com.etched.browser.synconline.WebDavUrlRules.normalizeBaseUrl(rawUrl)
+                            if (normalized == null) {
+                                runOnUiThread {
+                                    cb(
+                                        com.etched.browser.coreui.screens.SyncWebDavTestUiResult(
+                                            ok = false,
+                                            message = "Enter a valid https:// WebDAV URL without embedded credentials or query parameters.",
+                                        ),
+                                    )
+                                }
+                                return@execute
+                            }
+                            val cfg = com.etched.browser.synconline.WebDavConfig(normalized, user.trim(), pass)
+                            val res = try {
+                                com.etched.browser.synconline.WebDavSyncBackend(cfg).use { it.testConnection() }
+                            } catch (e: Exception) {
+                                com.etched.browser.synconline.WebDavTestResult(
+                                    ok = false,
+                                    message = e.message ?: "Could not connect to WebDAV server.",
+                                )
+                            }
+                            if (res.ok) {
+                                pendingWebDavConfig = cfg
+                            }
+                            runOnUiThread {
+                                cb(
+                                    com.etched.browser.coreui.screens.SyncWebDavTestUiResult(
+                                        ok = res.ok,
+                                        hasExistingVault = res.hasExistingVault,
+                                        message = res.message,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                    onCompleteWebDavSetup = { pass, cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.completeOnlineSetup(pass) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        webDavCredentialStore.save(cfg)
+                                        pendingWebDavConfig = null
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "WebDAV setup failed.")
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onCompleteSetup = { pass, cb ->
                         val uri = pendingSyncTreeUri
                         if (uri == null) {

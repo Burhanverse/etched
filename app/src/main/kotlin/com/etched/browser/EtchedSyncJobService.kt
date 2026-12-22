@@ -27,21 +27,23 @@ class EtchedSyncJobService : JobService() {
         @Volatile
         var activeManager: EtchedSyncManager? = null
 
-        fun updateSchedule(context: Context, enabled: Boolean) {
+        fun updateSchedule(context: Context, enabled: Boolean, requiresNetwork: Boolean = false) {
             val app = context.applicationContext
             val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
             if (!enabled) {
                 runCatching { scheduler.cancel(SyncTriggerPolicy.JOB_ID) }
                 return
             }
-            val info = JobInfo.Builder(
+            val builder = JobInfo.Builder(
                 SyncTriggerPolicy.JOB_ID,
                 ComponentName(app, EtchedSyncJobService::class.java),
             )
                 .setPeriodic(SyncTriggerPolicy.PERIODIC_INTERVAL_MS)
                 .setRequiresBatteryNotLow(true)
-                .build()
-            runCatching { scheduler.schedule(info) }
+            if (requiresNetwork) {
+                builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            }
+            runCatching { scheduler.schedule(builder.build()) }
         }
     }
 }

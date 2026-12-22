@@ -24,6 +24,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+enum class SyncBackendKind {
+    FOLDER,
+    WEBDAV,
+}
+
 enum class SyncStatusKind {
     OFF,
     READY,
@@ -50,6 +55,7 @@ data class SyncFolderInspectResult(
 
 data class SyncUiState(
     val enabled: Boolean = false,
+    val backendKind: SyncBackendKind = SyncBackendKind.FOLDER,
     val status: SyncStatusKind = SyncStatusKind.OFF,
     val folderName: String? = null,
     val deviceId: String = "",
@@ -83,6 +89,9 @@ class EtchedSyncManager(
     private val onSchedulePeriodic: (enabled: Boolean) -> Unit = {},
     private val onRestoreSummary: (String) -> Unit = {},
     private val backendFactory: (Uri) -> SyncFolderBackend = { uri -> SafSyncFolderBackend(context, uri) },
+    private val onlineBackendFactory: (() -> SyncFolderBackend?)? = null,
+    private val hasNetwork: () -> Boolean = { true },
+    private val onClearOnlineCredentials: () -> Unit = {},
     private val nowMs: () -> Long = System::currentTimeMillis,
     prefsName: String = PREFS_NAME,
 ) {
@@ -119,8 +128,12 @@ class EtchedSyncManager(
 
     private fun readInitialState(): SyncUiState {
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        val kind = runCatching {
+            SyncBackendKind.valueOf(prefs.getString(KEY_BACKEND_KIND, SyncBackendKind.FOLDER.name) ?: SyncBackendKind.FOLDER.name)
+        }.getOrDefault(SyncBackendKind.FOLDER)
         return SyncUiState(
             enabled = enabled,
+            backendKind = kind,
             status = if (enabled) SyncStatusKind.READY else SyncStatusKind.OFF,
             folderName = prefs.getString(KEY_FOLDER_NAME, null),
             deviceId = deviceId(),
@@ -261,6 +274,97 @@ class EtchedSyncManager(
         }
     }
 
+    fun activeBackendKind(): SyncBackendKind = _uiState.value.backendKind
+
+    fun setBackendKind(kind: SyncBackendKind) {
+        if (_uiState.value.backendKind == kind) return
+        if (_uiState.value.enabled) {
+            // Switching backends never deletes remote data.
+            turnOff(deleteRemote = false) {
+                prefs.edit().putString(KEY_BACKEND_KIND, kind.name).apply()
+                _uiState.value = _uiState.value.copy(backendKind = kind)
+            }
+        } else {
+            prefs.edit().putString(KEY_BACKEND_KIND, kind.name).apply()
+            _uiState.value = _uiState.value.copy(backendKind = kind)
+        }
+    }
+
+    private fun resolveActiveBackend(): SyncFolderBackend? = when (_uiState.value.backendKind) {
+        SyncBackendKind.FOLDER -> treeUri()?.let(backendFactory)
+        SyncBackendKind.WEBDAV -> onlineBackendFactory?.invoke()
+    }
+
+    private inline fun <T> withBackend(backend: SyncFolderBackend, block: (SyncFolderBackend) -> T): T =
+        try {
+            block(backend)
+        } finally {
+            (backend as? AutoCloseable)?.let { runCatching { it.close() } }
+        }
+
+    fun completeOnlineSetup(
+        passphrase: String,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        scope.launch {
+            val check = SyncCrypto.evaluatePassphrase(passphrase.toCharArray())
+            if (!check.valid) {
+                onResult(Result.failure(IllegalArgumentException(check.hint)))
+                return@launch
+            }
+            if (!hasNetwork()) {
+                onResult(Result.failure(IllegalStateException("No internet connection. Connect and try again.")))
+                return@launch
+            }
+            val backend = onlineBackendFactory?.invoke()
+            if (backend == null) {
+                onResult(Result.failure(IllegalStateException("Test your WebDAV connection first.")))
+                return@launch
+            }
+            try {
+                withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    val existedBefore = storage.resolution().hasExistingVault
+                    val folderName = b.folderDisplayName() ?: "WebDAV"
+                    val opened = storage.openOrCreateVault(passphrase.toCharArray(), nowMs())
+                    if (opened == null) {
+                        onResult(Result.failure(IllegalArgumentException("Incorrect passphrase for this sync vault.")))
+                        return@launch
+                    }
+                    val (meta, masterKey) = opened
+                    keyVault.saveMasterKey(meta.vaultId, masterKey)
+                    placesDb.rekeySyncIdsForVault(meta.vaultId)
+                    placesDb.syncEnabled = true
+                    placesDb.syncVaultId = meta.vaultId
+                    placesDb.hlcProvider = { clock.tick().encode() }
+                    prefs.edit()
+                        .putBoolean(KEY_ENABLED, true)
+                        .putString(KEY_BACKEND_KIND, SyncBackendKind.WEBDAV.name)
+                        .putString(KEY_FOLDER_NAME, folderName)
+                        .putString(KEY_VAULT_ID, meta.vaultId)
+                        .remove(KEY_PEER_CURSORS)
+                        .apply()
+                    initialized = true
+                    _uiState.value = _uiState.value.copy(
+                        enabled = true,
+                        backendKind = SyncBackendKind.WEBDAV,
+                        status = SyncStatusKind.READY,
+                        folderName = folderName,
+                        errorMessage = null,
+                        statusMessage = if (existedBefore) "Restoring sync data…" else "Sync enabled",
+                    )
+                    onSchedulePeriodic(SyncTriggerPolicy.shouldSchedulePeriodic(true, _uiState.value.autoSync))
+                }
+                runSyncInternal(isInitialJoin = true)
+                onResult(Result.success(Unit))
+            } catch (e: SyncStorageException) {
+                onResult(Result.failure(e))
+            } catch (_: Exception) {
+                onResult(Result.failure(IllegalStateException("Couldn't set up WebDAV Sync.")))
+            }
+        }
+    }
+
     fun inspectFolder(treeUri: Uri, onResult: (SyncFolderInspectResult) -> Unit) {
         scope.launch {
             val res = try {
@@ -337,14 +441,20 @@ class EtchedSyncManager(
 
     fun unlockWithPassphrase(passphrase: String, onResult: (Result<Unit>) -> Unit) {
         scope.launch {
-            val uri = treeUri()
-            if (uri == null) {
-                onResult(Result.failure(IllegalStateException("Choose a sync folder first.")))
+            val backend = resolveActiveBackend()
+            if (backend == null) {
+                val hint = if (_uiState.value.backendKind == SyncBackendKind.WEBDAV) {
+                    "Configure WebDAV first."
+                } else {
+                    "Choose a sync folder first."
+                }
+                onResult(Result.failure(IllegalStateException(hint)))
                 return@launch
             }
             try {
-                val storage = SyncVaultStorage(backendFactory(uri))
-                val verified = storage.verifyExistingVault(passphrase.toCharArray())
+                val verified = withBackend(backend) { b ->
+                    SyncVaultStorage(b).verifyExistingVault(passphrase.toCharArray())
+                }
                 if (verified == null) {
                     onResult(Result.failure(IllegalArgumentException("Incorrect passphrase.")))
                     return@launch
@@ -387,21 +497,29 @@ class EtchedSyncManager(
                 return@launch
             }
             try {
-                val uri = treeUri() ?: throw IllegalStateException("Choose a sync folder first.")
-                val backend = backendFactory(uri)
-                val storage = SyncVaultStorage(backend)
-                val verified = storage.verifyExistingVault(oldPass.toCharArray())
-                    ?: throw IllegalArgumentException("Current passphrase is incorrect.")
-                val oldMeta = verified.first
-                val (newMeta, newKey) = SyncCrypto.createVaultMeta(newPass.toCharArray(), oldMeta.vaultId, nowMs())
-                storage.replaceVaultMetaAtomic(newMeta)
-                keyVault.saveMasterKey(newMeta.vaultId, newKey)
-                prefs.edit().remove(KEY_PEER_CURSORS).apply()
-                _uiState.value = _uiState.value.copy(
-                    status = SyncStatusKind.READY,
-                    errorMessage = null,
-                    statusMessage = "Passphrase updated. Enter the new passphrase on your other devices.",
-                )
+                val backend = resolveActiveBackend()
+                    ?: throw IllegalStateException(
+                        if (_uiState.value.backendKind == SyncBackendKind.WEBDAV) {
+                            "Configure WebDAV first."
+                        } else {
+                            "Choose a sync folder first."
+                        },
+                    )
+                withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    val verified = storage.verifyExistingVault(oldPass.toCharArray())
+                        ?: throw IllegalArgumentException("Current passphrase is incorrect.")
+                    val oldMeta = verified.first
+                    val (newMeta, newKey) = SyncCrypto.createVaultMeta(newPass.toCharArray(), oldMeta.vaultId, nowMs())
+                    storage.replaceVaultMetaAtomic(newMeta)
+                    keyVault.saveMasterKey(newMeta.vaultId, newKey)
+                    prefs.edit().remove(KEY_PEER_CURSORS).apply()
+                    _uiState.value = _uiState.value.copy(
+                        status = SyncStatusKind.READY,
+                        errorMessage = null,
+                        statusMessage = "Passphrase updated. Enter the new passphrase on your other devices.",
+                    )
+                }
                 onResult(Result.success(Unit))
             } catch (e: Exception) {
                 onResult(Result.failure(e))
@@ -477,23 +595,27 @@ class EtchedSyncManager(
     fun turnOff(deleteRemote: Boolean, onDone: ((Result<Unit>) -> Unit)? = null) {
         scope.launch {
             debounceJob?.cancel()
-            val uri = treeUri()
+            val activeBackend = if (deleteRemote) resolveActiveBackend() else null
             var remoteError: Exception? = null
-            if (deleteRemote && uri != null) {
+            if (deleteRemote && activeBackend != null) {
                 runCatching {
-                    SyncVaultStorage(backendFactory(uri)).deleteAllVaultData()
+                    withBackend(activeBackend) { b -> SyncVaultStorage(b).deleteAllVaultData() }
                 }.onFailure { if (it is Exception) remoteError = it }
             }
+            val currentKind = _uiState.value.backendKind
             keyVault.clear()
+            if (currentKind == SyncBackendKind.WEBDAV) {
+                onClearOnlineCredentials()
+            }
             placesDb.syncEnabled = false
             placesDb.syncVaultId = null
             placesDb.clearAllSyncMetadata()
-            prefs.edit().clear().apply()
+            prefs.edit().clear().putString(KEY_BACKEND_KIND, currentKind.name).apply()
             initialized = false
             onSchedulePeriodic(false)
             _uiState.value = readInitialState()
             if (remoteError != null) {
-                onDone?.invoke(Result.failure(remoteError!!))
+                onDone?.invoke(Result.failure(remoteError))
             } else {
                 onDone?.invoke(Result.success(Unit))
             }
@@ -505,8 +627,21 @@ class EtchedSyncManager(
             rerunRequested = true
             return
         }
+        val activeBackend = resolveActiveBackend()
+        if (activeBackend == null) {
+            mutex.unlock()
+            return
+        }
         try {
-            val uri = treeUri() ?: return
+            if (activeBackend.requiresNetwork && !hasNetwork()) {
+                _uiState.value = _uiState.value.copy(
+                    syncing = false,
+                    status = SyncStatusKind.READY,
+                    statusMessage = "Offline — will sync when connected",
+                    errorMessage = null,
+                )
+                return
+            }
             val loaded = keyVault.loadMasterKey()
             if (loaded.status != KeyVaultLoadResult.OK || loaded.masterKey == null || loaded.vaultId.isNullOrBlank()) {
                 _uiState.value = _uiState.value.copy(
@@ -525,7 +660,7 @@ class EtchedSyncManager(
             val now = nowMs()
             val vaultId = loaded.vaultId
             val masterKey = loaded.masterKey
-            val storage = SyncVaultStorage(backendFactory(uri))
+            val storage = SyncVaultStorage(activeBackend)
             val remoteMeta = storage.readVaultMeta()
             if (remoteMeta == null) {
                 _uiState.value = _uiState.value.copy(
@@ -706,6 +841,7 @@ class EtchedSyncManager(
                 errorMessage = e.message ?: "Sync failed",
             )
         } finally {
+            (activeBackend as? AutoCloseable)?.let { runCatching { it.close() } }
             mutex.unlock()
         }
         if (rerunRequested) {
@@ -856,6 +992,7 @@ class EtchedSyncManager(
     companion object {
         const val PREFS_NAME = "etched_sync"
         const val KEY_ENABLED = "sync_enabled"
+        const val KEY_BACKEND_KIND = "sync_backend"
         const val KEY_TREE_URI = "sync_tree_uri"
         const val KEY_FOLDER_NAME = "sync_folder_name"
         const val KEY_VAULT_ID = "sync_vault_id"
