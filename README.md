@@ -17,7 +17,7 @@ Get the latest signed `arm64-v8a` APK (Android 12+ / API 31+) from [GitHub Relea
 
 ## Architecture
 
-Five Gradle modules: `:engine-api` (engine contracts), `:engine-gecko` (GeckoView implementation), `:browser` (tabs, downloads, translation, updater, storage), `:core-ui` (Compose glass UI & screens), and `:app` (Android entry point).
+Six Gradle modules: `:engine-api` (engine contracts), `:engine-gecko` (GeckoView implementation), `:browser` (tabs, downloads, translation, updater, storage, offline folder sync), `:sync-online` (isolated WebDAV sync backend using `dav4jvm` and Ktor OkHttp), `:core-ui` (Compose glass UI & screens), and `:app` (Android entry point).
 
 ## Build & Test
 
@@ -37,6 +37,45 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 For store or F-Droid builds without the self-updater, pass `-Petched.updaterEnabled=false`. Release signing keys can be configured via a git-ignored `local.properties` (`keystore.path`, `keystore.password`, `key.alias`, `key.password`).
+
+## Self-Hosting WebDAV Sync
+
+In **Settings → Sync**, choose **Folder** (Syncthing, Nextcloud app, SD card) or **WebDAV** (direct HTTPS). Etched encrypts all sync data end-to-end on the device before upload, using the same vault format for both modes.
+
+### Option A: `dufs` behind a TLS reverse proxy (Caddy)
+
+Run `sigoden/dufs` on an internal Docker network (default port `5000`) with `-A` and read-write auth (`-a user:pass@/:rw`):
+
+```yaml
+services:
+  dufs:
+    image: sigoden/dufs:latest
+    command: /data -A -a syncuser:CHANGE_ME@/:rw -p 5000
+    volumes:
+      - ./data:/data
+  caddy:
+    image: caddy:latest
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+```
+
+`Caddyfile`:
+
+```caddyfile
+sync.example.com {
+    reverse_proxy dufs:5000 {
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+```
+
+Enter `https://sync.example.com/` in Etched's WebDAV setup.
+
+### Option B: Nextcloud behind a TLS reverse proxy
+
+1. Set `'overwriteprotocol' => 'https'` and your proxy's IP/subnet in `'trusted_proxies'` in Nextcloud's `config/config.php`.
+2. In Nextcloud **Personal settings → Security → App passwords**, create a dedicated app password for Etched (recommended over your main password, especially with 2FA).
+3. Use your WebDAV URL: `https://cloud.example.com/remote.php/dav/files/USERNAME/` (or a dedicated subfolder such as `.../EtchedSync/`).
 
 ## License & Credits
 
