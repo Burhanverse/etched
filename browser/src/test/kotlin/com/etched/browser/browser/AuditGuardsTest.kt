@@ -113,4 +113,14 @@ class AuditGuardsTest {
             }
         }
     }
+
+    @Test
+    fun `sync job service does not require undeclared boot permission`() {
+        val root = repoRoot()
+        val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
+        val jobSvc = File(root, "app/src/main/kotlin/com/etched/browser/EtchedSyncJobService.kt").readText()
+        if (jobSvc.contains("setPersisted(true)")) {
+            assertTrue(manifest.contains("RECEIVE_BOOT_COMPLETED"))
+        }
+    }
 }

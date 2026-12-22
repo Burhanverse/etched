@@ -40,7 +40,6 @@ class EtchedSyncJobService : JobService() {
             )
                 .setPeriodic(SyncTriggerPolicy.PERIODIC_INTERVAL_MS)
                 .setRequiresBatteryNotLow(true)
-                .setPersisted(true)
                 .build()
             runCatching { scheduler.schedule(info) }
         }
