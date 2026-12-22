@@ -107,6 +107,18 @@ interface EngineSessionListener {
         isPrivate: Boolean,
         candidates: List<FaviconCandidate>,
     ) {}
+
+    fun onExtensionNewTabSession(
+        url: String,
+        isPrivate: Boolean,
+        active: Boolean,
+        pinned: Boolean,
+        session: EngineTabSession,
+    ) {}
+
+    fun onExtensionCloseTab(tabId: String) {}
+
+    fun onExtensionUpdateTab(tabId: String, update: ExtensionTabUpdate) {}
 }
 
 interface ExtensionsController {
@@ -115,8 +127,14 @@ interface ExtensionsController {
     val activePopupTitle: StateFlow<String?>
     val installEvents: StateFlow<ExtensionInstallEvent?>
         get() = kotlinx.coroutines.flow.MutableStateFlow(null)
+    val tabActions: StateFlow<Map<String, Map<String, ExtensionActionState>>>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+    val extensionProcessDisabled: StateFlow<Boolean>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     fun clearInstallEvent() {}
+
+    fun restartExtensionProcess() {}
 
     fun refresh()
 
@@ -137,6 +155,8 @@ interface ExtensionsController {
     fun openOptions(id: String)
 
     fun triggerAction(id: String)
+
+    fun triggerAction(id: String, tabId: String?) = triggerAction(id)
 
     fun dismissPopup()
 }

@@ -161,6 +161,8 @@ fun CommandSheet(
     faviconFor: (String) -> Bitmap? = { null },
     faviconStateFor: (String, Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     extensionIcons: Map<String, Bitmap> = emptyMap(),
+    tabActions: Map<String, com.etched.browser.engineapi.ExtensionActionState> = emptyMap(),
+    onOpenExtensionDetail: (String) -> Unit = {},
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
     onOpenDownload: (DownloadItem) -> Unit = {},
@@ -697,6 +699,25 @@ fun CommandSheet(
                                 } else {
                                     userExts.forEachIndexed { i, ext ->
                                         val notAllowedPrivate = state.isPrivate && !ext.allowedInPrivate
+                                        val baseAction = if (ext.hasAction) {
+                                            com.etched.browser.engineapi.ExtensionActionState(
+                                                title = ext.actionTitle,
+                                                badgeText = ext.badgeText,
+                                                badgeBackgroundColor = ext.badgeBackgroundColor,
+                                                badgeTextColor = ext.badgeTextColor,
+                                                enabled = ext.actionEnabled,
+                                                isPageAction = ext.hasPageAction,
+                                            )
+                                        } else {
+                                            null
+                                        }
+                                        val resolvedAction = com.etched.browser.engineapi.ExtensionStateReducer.resolveActionForTab(
+                                            baseAction,
+                                            tabActions[ext.id],
+                                        )
+                                        val effectiveEnabled = resolvedAction?.enabled != false
+                                        val effectiveBadge = resolvedAction?.badgeText ?: ext.badgeText
+                                        val effectiveTitle = resolvedAction?.title ?: ext.actionTitle
                                         val containers = listOf(
                                             scheme.primaryContainer,
                                             scheme.secondaryContainer,
@@ -717,12 +738,14 @@ fun CommandSheet(
                                                     .etchedCombinedClickable(
                                                         shape = RoundedCornerShape(16.dp),
                                                         onClickLabel = ext.name,
+                                                        onLongClickLabel = "Extension actions",
+                                                        onLongClick = { extMenuTarget = ext.id },
                                                         onClick = {
                                                             when {
                                                                 notAllowedPrivate || !ext.enabled -> {
                                                                     onOpenExtensionOptions(ext.id)
                                                                 }
-                                                                ext.hasAction -> {
+                                                                ext.hasAction && effectiveEnabled -> {
                                                                     onDismiss()
                                                                     onTriggerExtensionAction(ext.id)
                                                                 }
@@ -780,13 +803,37 @@ fun CommandSheet(
                                                             notAllowedPrivate -> "Not available in private tabs"
                                                             ext.installError != null -> "Failed to load"
                                                             !ext.enabled -> "Disabled"
-                                                            else -> ext.badgeText ?: "Enabled"
+                                                            !effectiveEnabled -> "Unavailable on this page"
+                                                            !effectiveTitle.isNullOrBlank() -> effectiveTitle
+                                                            else -> effectiveBadge ?: "Enabled"
                                                         },
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = scheme.onSurfaceVariant,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
+                                                }
+                                                if (!effectiveBadge.isNullOrBlank() && ext.enabled && !notAllowedPrivate) {
+                                                    val badgeBg = resolvedAction?.badgeBackgroundColor?.let {
+                                                        androidx.compose.ui.graphics.Color(it)
+                                                    } ?: scheme.primaryContainer
+                                                    val badgeFg = resolvedAction?.badgeTextColor?.let {
+                                                        androidx.compose.ui.graphics.Color(it)
+                                                    } ?: scheme.onPrimaryContainer
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(start = 6.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(badgeBg)
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = effectiveBadge,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = badgeFg,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
                                                 }
                                                 Spacer(Modifier.width(8.dp))
                                                 androidx.compose.material3.Switch(
@@ -844,7 +891,7 @@ fun CommandSheet(
                                             add(
                                                 EtchedMenuOption(
                                                     id = "options",
-                                                    label = "Options",
+                                                    label = "Settings",
                                                     icon = SolarIcons.SETTINGS,
                                                     onClick = {
                                                         onDismiss()
@@ -853,6 +900,25 @@ fun CommandSheet(
                                                 ),
                                             )
                                         }
+                                        add(
+                                            EtchedMenuOption(
+                                                id = "permissions",
+                                                label = "Permissions",
+                                                icon = SolarIcons.SHIELD,
+                                                onClick = {
+                                                    onDismiss()
+                                                    onOpenExtensionDetail(menuExt.id)
+                                                },
+                                            ),
+                                        )
+                                        add(
+                                            EtchedMenuOption(
+                                                id = "toggle_enabled",
+                                                label = if (menuExt.enabled) "Disable" else "Enable",
+                                                icon = SolarIcons.EXTENSIONS,
+                                                onClick = { onSetExtensionEnabled(menuExt.id, !menuExt.enabled) },
+                                            ),
+                                        )
                                         add(
                                             EtchedMenuOption(
                                                 id = "remove",

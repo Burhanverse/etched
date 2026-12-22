@@ -5,18 +5,27 @@ package com.etched.browser.coreui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -25,17 +34,23 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedChipTone
 import com.etched.browser.coreui.components.EtchedEmptyState
@@ -46,9 +61,11 @@ import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.components.EtchedStatusChip
 import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.components.EtchedTonalField
+import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedSheet
+import dev.chrisbanes.haze.hazeSource
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.ExtensionInstallPrompt
@@ -61,6 +78,9 @@ fun ExtensionsScreen(
     extensions: List<ExtensionInfo>,
     glassEnabled: Boolean = true,
     initialExtensionId: String? = null,
+    extensionProcessDisabled: Boolean = false,
+    onRestartExtensionProcess: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     onSetEnabled: (String, Boolean) -> Unit,
@@ -103,6 +123,7 @@ fun ExtensionsScreen(
             onTriggerAction = { onTriggerAction(selectedExt.id) },
             onOpenOptions = { onOpenOptions(selectedExt.id) },
             onUpdate = { onUpdate(selectedExt.id) },
+            onOpenUrl = onOpenUrl,
             onRemove = {
                 onRemove(selectedExt.id)
                 selectedExtensionId = null
@@ -117,6 +138,28 @@ fun ExtensionsScreen(
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
+        if (extensionProcessDisabled) {
+            EtchedCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "Extension process paused",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.error,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Gecko paused extension spawning after repeated crashes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onRestartExtensionProcess,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Restart extensions")
+                }
+            }
+        }
         EtchedCard(glassEnabled = glassEnabled) {
             EtchedRow(
                 icon = SolarIcons.GLOBE,
@@ -253,6 +296,7 @@ private fun ExtensionDetailPage(
     onTriggerAction: () -> Unit,
     onOpenOptions: () -> Unit,
     onUpdate: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
     onRemove: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -368,6 +412,36 @@ private fun ExtensionDetailPage(
                 showChevron = true,
                 onClick = onUpdate,
             )
+            if (!ext.amoListingUrl.isNullOrBlank()) {
+                EtchedRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "View on Firefox Add-ons",
+                    summary = "Open add-on listing page",
+                    showChevron = true,
+                    onClick = { onOpenUrl(ext.amoListingUrl.orEmpty()) },
+                )
+            }
+            val grantedPerms = remember(ext.permissions, ext.origins, ext.grantedOptionalPermissions) {
+                (ext.permissions + ext.origins + ext.grantedOptionalPermissions)
+                    .distinct()
+                    .map { ExtensionPermissionLabels.describe(it) }
+            }
+            if (grantedPerms.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Permissions",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                grantedPerms.take(10).forEach { desc ->
+                    Text(
+                        text = "• $desc",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = onRemove,
@@ -427,9 +501,13 @@ fun ExtensionInstallPromptDialog(
         if (allPerms.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "This add-on can:",
+                    text = if (prompt.kind == ExtensionPromptKind.UPDATE) {
+                        "New permissions requested:"
+                    } else {
+                        "This add-on can:"
+                    },
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.primary,
+                    color = if (prompt.kind == ExtensionPromptKind.UPDATE) scheme.tertiary else scheme.primary,
                 )
                 allPerms.take(8).forEach { desc ->
                     Text(
@@ -489,6 +567,137 @@ fun ExtensionInstallPromptDialog(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
                 Text(confirmLabel)
+            }
+        }
+    }
+}
+
+/**
+ * Interactive glass sheet hosting a WebExtension popup or inline options GeckoSession.
+ * Drag-to-dismiss is scoped strictly to the header bar so web content scrolling inside
+ * the GeckoView never conflicts with sheet dismissal.
+ */
+@Composable
+fun ExtensionPopupSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val maxHeight = (config.screenHeightDp * 0.84f).dp
+    val layerId = remember { "ext_popup_sheet" }
+    val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
+    val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
+        id = layerId,
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        source = com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(sheetHaze),
+    )
+    val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
+        layerId = layerId,
+        kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
+        zOrder = layerEntry.zOrder,
+        sequence = layerEntry.sequence,
+    )
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
+    com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
+        onDismiss()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(sheetHaze),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scheme.scrim.copy(alpha = com.etched.browser.coreui.theme.EtchedMotion.SCRIM_ALPHA))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+
+        com.etched.browser.coreui.theme.GlassSurface(
+            hazeState = resolvedBackdrop.hazeState,
+            hasHazeSource = resolvedBackdrop.hasHazeSource,
+            backdropSnapshot = resolvedBackdrop.snapshot,
+            backdropState = resolvedBackdrop.backdropState,
+            glassEnabled = resolvedBackdrop.glassEnabled,
+            glassIntensity = resolvedBackdrop.glassIntensity,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            elevated = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(min = 320.dp, max = maxHeight)
+                .imePadding()
+                .graphicsLayer { translationY = offsetY },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                offsetY = (offsetY + delta).coerceAtLeast(0f)
+                            },
+                            onDragStopped = { velocity ->
+                                if (offsetY > 180f || velocity > 700f) {
+                                    onDismiss()
+                                } else {
+                                    offsetY = 0f
+                                }
+                            },
+                        )
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.EXTENSIONS,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surfaceVariant.copy(alpha = 0.55f))
+                            .etchedClickable(CircleShape, onClickLabel = "Close") { onDismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.CLOSE,
+                            contentDescription = "Close",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(min = 260.dp, max = maxHeight - 64.dp),
+                ) {
+                    content()
+                }
             }
         }
     }

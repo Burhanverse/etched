@@ -763,6 +763,74 @@ class TabManager(
         openNewTab(url, isPrivate, source = InputSource.WEB_NAVIGATION)
     }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
+
+    override fun onExtensionNewTabSession(
+        url: String,
+        isPrivate: Boolean,
+        active: Boolean,
+        pinned: Boolean,
+        session: EngineTabSession,
+    ) {
+        runOnMain {
+            val id = session.tabId
+            val cleanUrl = url.ifBlank { "about:blank" }
+            val title = if (cleanUrl == "about:blank") "New Tab" else UrlParser.displayHost(cleanUrl)
+            val rec = TabRecord(
+                id = id,
+                url = cleanUrl,
+                title = title,
+                lastActiveEpochMs = System.currentTimeMillis(),
+                pinned = pinned,
+                isPrivate = isPrivate,
+            )
+            liveSessions[id] = session
+            _tabs.value = _tabs.value + rec
+            _runtimeStates.value = _runtimeStates.value + (
+                id to TabRuntimeState(
+                    tabId = id,
+                    url = cleanUrl,
+                    title = title,
+                    isPrivate = isPrivate,
+                )
+            )
+            if (active) {
+                selectTab(id)
+            }
+            schedulePersistTabs()
+        }
+    }
+
+    override fun onExtensionCloseTab(tabId: String) {
+        runOnMain {
+            closeTab(tabId)
+        }
+    }
+
+    override fun onExtensionUpdateTab(
+        tabId: String,
+        update: com.etched.browser.engineapi.ExtensionTabUpdate,
+    ) {
+        runOnMain {
+            val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return@runOnMain
+            if (update.pinned != null && rec.pinned != update.pinned) {
+                togglePinTab(tabId)
+            }
+            val nextUrl = update.url?.trim()
+            if (!nextUrl.isNullOrEmpty()) {
+                val classified = UrlParser.classify(nextUrl, currentSearchEngine(), InputSource.WEB_NAVIGATION)
+                if (classified is UrlClassification.Url) {
+                    loadUrlInTab(tabId, classified.url)
+                }
+            }
+            if (update.active == true) {
+                selectTab(tabId)
+            }
+        }
+    }
+
     override fun onDownloadRequested(url: String, fileName: String, totalBytes: Long) {
         onDownload(url, fileName, totalBytes)
     }

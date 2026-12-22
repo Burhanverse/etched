@@ -75,6 +75,8 @@ data class ShellSecurityState(
     val syncingRemoteIds: Set<String> = emptySet(),
     val activePopupTitle: String?,
     val extensionIcons: Map<String, Bitmap> = emptyMap(),
+    val tabActions: Map<String, Map<String, com.etched.browser.engineapi.ExtensionActionState>> = emptyMap(),
+    val extensionProcessDisabled: Boolean = false,
 )
 
 /** Dynamic theming, backdrop snapshots, and startup safe-mode banner state for the shell. */
@@ -233,6 +235,7 @@ data class ShellSecurityCallbacks(
     val onTriggerExtensionAction: (String) -> Unit,
     val onRemoveExtension: (String) -> Unit,
     val onDismissPopup: () -> Unit,
+    val onRestartExtensionProcess: () -> Unit = {},
 )
 
 /** Media controls, PiP transitions, cast route selection, link peek, and web prompt callbacks. */

@@ -85,6 +85,21 @@ data class TabRuntimeState(
     val isFullscreen: Boolean = false,
 )
 
+data class ExtensionActionState(
+    val title: String? = null,
+    val badgeText: String? = null,
+    val badgeBackgroundColor: Int? = null,
+    val badgeTextColor: Int? = null,
+    val enabled: Boolean = true,
+    val isPageAction: Boolean = false,
+)
+
+data class ExtensionTabUpdate(
+    val active: Boolean? = null,
+    val pinned: Boolean? = null,
+    val url: String? = null,
+)
+
 data class ExtensionInfo(
     val id: String,
     val name: String,
@@ -100,6 +115,16 @@ data class ExtensionInfo(
     val installError: String? = null,
     val baseUrl: String? = null,
     val openOptionsPageInTab: Boolean = true,
+    val permissions: List<String> = emptyList(),
+    val origins: List<String> = emptyList(),
+    val optionalPermissions: List<String> = emptyList(),
+    val grantedOptionalPermissions: List<String> = emptyList(),
+    val amoListingUrl: String? = null,
+    val actionTitle: String? = null,
+    val badgeBackgroundColor: Int? = null,
+    val badgeTextColor: Int? = null,
+    val actionEnabled: Boolean = true,
+    val hasPageAction: Boolean = false,
 )
 
 data class ExtensionInstallPrompt(

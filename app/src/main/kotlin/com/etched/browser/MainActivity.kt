@@ -679,6 +679,16 @@ class MainActivity : ComponentActivity() {
         engine.onOpenExtensionOptionsPage = { extId, url ->
             runOnUiThread { openExtensionOptions(extId, url) }
         }
+        engine.onClearExtensionHistory = { sinceMs ->
+            BgExecutors.io.execute {
+                if (sinceMs <= 0L) placesDb.clearHistory() else placesDb.clearHistorySince(sinceMs)
+                val updated = placesDb.listHistory()
+                runOnUiThread { historyState = updated }
+            }
+        }
+        engine.onClearExtensionDownloads = {
+            downloadManagerInstance?.clearFinished()
+        }
         engine.onExternalUriRequested = { uri ->
             runOnUiThread { pendingExternalUri = uri }
         }
@@ -934,6 +944,18 @@ class MainActivity : ComponentActivity() {
             val filterConfig by filterRuleStore.config.collectAsState()
             val syncingRemoteIds by filterRuleStore.syncingListIds.collectAsState()
             val popupTitle by engine.extensions.activePopupTitle.collectAsState()
+            val tabActions by engine.extensions.tabActions.collectAsState()
+            val extensionProcessDisabled by engine.extensions.extensionProcessDisabled.collectAsState()
+            LaunchedEffect(extensionProcessDisabled) {
+                if (extensionProcessDisabled) {
+                    toastController.show(
+                        message = "Extensions paused",
+                        actionLabel = "Restart",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
+                        onAction = { engine.extensions.restartExtensionProcess() },
+                    )
+                }
+            }
             val peekState by engine.peekState.collectAsState()
             val mediaState by engine.media.state.collectAsState()
             val activeWebPrompt by engine.activeWebPrompt.collectAsState()
@@ -1253,6 +1275,8 @@ class MainActivity : ComponentActivity() {
                     syncingRemoteIds = syncingRemoteIds,
                     activePopupTitle = popupTitle,
                     extensionIcons = extensionIcons,
+                    tabActions = tabActions,
+                    extensionProcessDisabled = extensionProcessDisabled,
                 ),
                 visualState = ShellVisualState(
                     paletteOverride = displayedPalette,
@@ -1915,12 +1939,15 @@ class MainActivity : ComponentActivity() {
         onUpdateExtension = { id -> engine.extensions.update(id) },
         onOpenExtensionOptions = { id -> openExtensionOptions(id) },
         onRefreshExtensions = { engine.extensions.refresh() },
-        onTriggerExtensionAction = { id -> engine.extensions.triggerAction(id) },
+        onTriggerExtensionAction = { id ->
+            engine.extensions.triggerAction(id, tabManager.selectedTabId.value)
+        },
         onRemoveExtension = { id -> engine.extensions.uninstall(id) },
         onDismissPopup = {
             engine.clearPopupView()
             engine.extensions.dismissPopup()
         },
+        onRestartExtensionProcess = { engine.extensions.restartExtensionProcess() },
     )
 
     private fun buildMediaPromptsCallbacks(
