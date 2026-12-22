@@ -43,5 +43,6 @@ object OverlayRegistry {
         RegisteredOverlay("translate_offer_banner", "TranslateOfferBanner", "Banner", "Browser", "screens/TranslateOfferBanner.kt", BackdropLayerKind.BANNER),
         RegisteredOverlay("update_sheet", "UpdateSheet", "BottomSheet", "Browser", "screens/UpdateSheet.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("update_banner", "UpdateBanner", "Banner", "Browser", "screens/UpdateBanner.kt", BackdropLayerKind.BANNER),
+        RegisteredOverlay("extension_popup_sheet", "ExtensionPopupSheet", "Sheet", "Extensions", "screens/ExtensionsScreen.kt", BackdropLayerKind.SHEET),
     )
 }

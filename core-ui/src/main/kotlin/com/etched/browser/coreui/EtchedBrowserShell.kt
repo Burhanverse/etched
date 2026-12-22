@@ -2681,6 +2681,14 @@ private fun ShellOverlayScreensLayer(
                 extensions = securityState.extensions,
                 glassEnabled = settings.glassEnabled,
                 initialExtensionId = ui.initialExtensionDetailId,
+                extensionProcessDisabled = securityState.extensionProcessDisabled,
+                onRestartExtensionProcess = securityCallbacks.onRestartExtensionProcess,
+                onOpenUrl = { url ->
+                    ui.initialExtensionDetailId = null
+                    ui.overlay = EtchedOverlay.NONE
+                    navCallbacks.onNewTab(tabState.currentState.isPrivate)
+                    navCallbacks.onNavigate(url)
+                },
                 onInstallUBlock = securityCallbacks.onInstallUBlock,
                 onInstallUrl = securityCallbacks.onInstallExtensionUrl,
                 onSetEnabled = securityCallbacks.onSetExtensionEnabled,
@@ -2873,6 +2881,11 @@ private fun ShellMenuOverlay(
         faviconFor = navCallbacks.faviconFor,
         faviconStateFor = navCallbacks.faviconStateFor,
         extensionIcons = securityState.extensionIcons,
+        tabActions = securityState.tabActions[currentState.tabId].orEmpty(),
+        onOpenExtensionDetail = { id ->
+            ui.initialExtensionDetailId = id
+            ui.overlay = EtchedOverlay.EXTENSIONS
+        },
         onDeleteHistory = navCallbacks.onDeleteHistory,
         onOpenSystemDownloads = downloadCallbacks.onOpenSystemDownloads,
         onOpenDownload = downloadCallbacks.onOpenCompletedDownload,
@@ -3166,15 +3179,11 @@ private fun ShellFloatingSheetsLayer(
 
     val popupTitle = securityState.activePopupTitle
     if (popupTitle != null) {
-        EtchedSheet(
+        com.etched.browser.coreui.screens.ExtensionPopupSheet(
             title = popupTitle,
-            icon = SolarIcons.EXTENSIONS,
             onDismiss = securityCallbacks.onDismissPopup,
-            maxHeightFraction = 0.78f,
         ) {
-            Box(modifier = Modifier.fillMaxWidth().height(380.dp)) {
-                popupContentSlot()
-            }
+            popupContentSlot()
         }
     }
 }
