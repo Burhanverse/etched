@@ -189,6 +189,8 @@ object SyncDebugHarness {
                 "midwrite_verify" -> runMidwriteVerify(context, syncManager, placesDb, settingsStore)
                 "privacy" -> runPrivacyTest(context, syncManager, placesDb)
                 "bench5k" -> runBench5k(context, syncManager, placesDb, settingsStore)
+                "repro_reinstall_seed" -> runReproReinstallSeed(context, syncManager, placesDb)
+                "repro_reinstall_restore" -> runReproReinstallRestore(context, syncManager, placesDb)
             }
         }
     }
@@ -635,5 +637,107 @@ object SyncDebugHarness {
         Runtime.getRuntime().gc()
         val msg = "seedMs=$seedMs pushMs=$pushMs pullMs=$pullMs totalSyncMs=${pushMs + pullMs} countA=$countA countB=$countB"
         File(context.filesDir, "sync_bench5k.txt").writeText(msg)
+    }
+
+    private fun runReproReinstallSeed(
+        context: Context,
+        mgr: EtchedSyncManager,
+        db: HistoryBookmarkDb,
+    ) {
+        val dir = File(context.filesDir, "sync_repro_folder")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val uri = Uri.fromFile(dir)
+        val offL = CountDownLatch(1)
+        mgr.turnOff(deleteRemote = false) { offL.countDown() }
+        offL.await(10, TimeUnit.SECONDS)
+
+        val log = StringBuilder()
+        val pass = "Repro-Pass-99!"
+        val sL = CountDownLatch(1)
+        var setupErr: String? = null
+        mgr.completeSetup(uri, pass) { res -> setupErr = res.exceptionOrNull()?.message; sL.countDown() }
+        sL.await(30, TimeUnit.SECONDS)
+        mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+        log.appendLine("seed_setup_ok=${setupErr == null} devId=${mgr.deviceId()}")
+
+        db.addBookmark("https://repro1.example/", "R1", "Work/Projects")
+        db.addBookmark("https://repro2.example/", "R2", "Work/Projects")
+        db.addBookmark("https://repro3.example/", "R3", "Reading")
+        db.addShortcut(ShortcutRecord.create("RS1", "https://rs1.example/", System.currentTimeMillis()))
+        db.addShortcut(ShortcutRecord.create("RS2", "https://rs2.example/", System.currentTimeMillis()))
+        db.recordVisit("https://rh1.example/", "RH1")
+        db.recordVisit("https://rh2.example/", "RH2")
+        db.recordVisit("https://rh3.example/", "RH3")
+
+        val syncL = CountDownLatch(1)
+        mgr.syncNow { syncL.countDown() }
+        syncL.await(30, TimeUnit.SECONDS)
+
+        // Also add 1 bookmark and immediately call onAppBackground(false) (within <10 min)
+        db.addBookmark("https://repro4-bg.example/", "R4 BG", "Reading")
+        mgr.onAppBackground(clearOnExitEnabled = false)
+        Thread.sleep(1500)
+
+        log.appendLine("seed_bm=${db.listBookmarks().size} seed_sc=${db.listShortcuts().size} seed_hist=${db.listHistory(50).size}")
+        dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).path }.forEach { f ->
+            log.appendLine("file:${f.relativeTo(dir).path}:${f.length()}")
+        }
+        File(context.filesDir, "sync_repro_seed.txt").writeText(log.toString())
+    }
+
+    private fun runReproReinstallRestore(
+        context: Context,
+        mgr: EtchedSyncManager,
+        db: HistoryBookmarkDb,
+    ) {
+        val dir = File(context.filesDir, "sync_repro_folder")
+        val log = StringBuilder()
+        val pass = "Repro-Pass-99!"
+
+        // Case A: pick parent folder (sync_repro_folder)
+        val inspectParentL = CountDownLatch(1)
+        var inspectParent: com.etched.browser.browser.sync.SyncFolderInspectResult? = null
+        mgr.inspectFolder(Uri.fromFile(dir)) { inspectParent = it; inspectParentL.countDown() }
+        inspectParentL.await(15, TimeUnit.SECONDS)
+        log.appendLine("caseA_inspect: hasExisting=${inspectParent?.hasExistingVault} err=${inspectParent?.error}")
+
+        val joinAL = CountDownLatch(1)
+        var joinAErr: String? = null
+        mgr.completeSetup(Uri.fromFile(dir), pass) { joinAErr = it.exceptionOrNull()?.message; joinAL.countDown() }
+        joinAL.await(30, TimeUnit.SECONDS)
+        log.appendLine("caseA_after_join: err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} bm=${db.listBookmarks().size} sc=${db.listShortcuts().size} hist=${db.listHistory(50).size}")
+
+        // Now turn History toggle ON + syncNow (fresh install defaults history=false)
+        mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
+        val histSyncL = CountDownLatch(1)
+        mgr.syncNow { histSyncL.countDown() }
+        histSyncL.await(30, TimeUnit.SECONDS)
+        log.appendLine("caseA_after_hist_toggle: hist=${db.listHistory(50).size} bm=${db.listBookmarks().size}")
+
+        // Turn off without deleting remote, then Case B: pick EtchedSync directly
+        val offL = CountDownLatch(1)
+        mgr.turnOff(deleteRemote = false) { offL.countDown() }
+        offL.await(10, TimeUnit.SECONDS)
+        db.writableDatabase.delete("bookmarks", null, null)
+        db.writableDatabase.delete("bookmark_folders", null, null)
+        db.writableDatabase.delete("shortcuts", null, null)
+        db.writableDatabase.delete("history", null, null)
+
+        val etchedSyncDir = File(dir, "EtchedSync")
+        val inspectSelfL = CountDownLatch(1)
+        var inspectSelf: com.etched.browser.browser.sync.SyncFolderInspectResult? = null
+        mgr.inspectFolder(Uri.fromFile(etchedSyncDir)) { inspectSelf = it; inspectSelfL.countDown() }
+        inspectSelfL.await(15, TimeUnit.SECONDS)
+        log.appendLine("caseB_inspect_EtchedSync: hasExisting=${inspectSelf?.hasExistingVault} err=${inspectSelf?.error}")
+
+        val joinBL = CountDownLatch(1)
+        var joinBErr: String? = null
+        mgr.completeSetup(Uri.fromFile(etchedSyncDir), pass) { joinBErr = it.exceptionOrNull()?.message; joinBL.countDown() }
+        joinBL.await(30, TimeUnit.SECONDS)
+        val nestedCreated = File(etchedSyncDir, "EtchedSync").exists()
+        log.appendLine("caseB_after_join: err=$joinBErr nestedCreated=$nestedCreated bm=${db.listBookmarks().size} sc=${db.listShortcuts().size}")
+
+        File(context.filesDir, "sync_repro_restore.txt").writeText(log.toString())
     }
 }
