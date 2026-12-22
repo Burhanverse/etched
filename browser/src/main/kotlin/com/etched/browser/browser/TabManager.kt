@@ -763,6 +763,10 @@ class TabManager(
         openNewTab(url, isPrivate, source = InputSource.WEB_NAVIGATION)
     }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
+
     override fun onExtensionNewTabSession(
         url: String,
         isPrivate: Boolean,
@@ -770,7 +774,7 @@ class TabManager(
         pinned: Boolean,
         session: EngineTabSession,
     ) {
-        mainHandler.post {
+        runOnMain {
             val id = session.tabId
             val cleanUrl = url.ifBlank { "about:blank" }
             val title = if (cleanUrl == "about:blank") "New Tab" else UrlParser.displayHost(cleanUrl)
@@ -800,7 +804,7 @@ class TabManager(
     }
 
     override fun onExtensionCloseTab(tabId: String) {
-        mainHandler.post {
+        runOnMain {
             closeTab(tabId)
         }
     }
@@ -809,8 +813,8 @@ class TabManager(
         tabId: String,
         update: com.etched.browser.engineapi.ExtensionTabUpdate,
     ) {
-        mainHandler.post {
-            val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return@post
+        runOnMain {
+            val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return@runOnMain
             if (update.pinned != null && rec.pinned != update.pinned) {
                 togglePinTab(tabId)
             }

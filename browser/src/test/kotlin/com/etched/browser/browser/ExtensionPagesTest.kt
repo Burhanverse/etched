@@ -210,4 +210,44 @@ class ExtensionPagesTest {
         assertFalse(ThemeColorResolver.isSpecialOrInternalPage(extUrl))
         assertFalse(ThemeColorResolver.shouldPersistHostColor(extUrl, isPrivate = false))
     }
+
+    @Test
+    fun extensionTabDelegateCreatesUpdatesAndClosesTabs() {
+        val dir = tempFolder.newFolder("ext-tabs")
+        val engine = FakeEngine()
+        val mgr = TabManager(engine, TabStore(dir), ThumbnailStore(dir), BrowserSettingsStore(memoryPrefs()))
+        val extSession = FakeSession("ext-tab-1")
+
+        mgr.onExtensionNewTabSession(
+            url = "https://example.org/welcome",
+            isPrivate = false,
+            active = true,
+            pinned = true,
+            session = extSession,
+        )
+        val created = mgr.tabs.value.firstOrNull { it.id == "ext-tab-1" }
+        assertTrue(created != null)
+        assertTrue(created!!.pinned)
+        assertEquals("ext-tab-1", mgr.selectedTabId.value)
+
+        mgr.onExtensionUpdateTab(
+            "ext-tab-1",
+            com.etched.browser.engineapi.ExtensionTabUpdate(
+                pinned = false,
+                url = "https://example.org/updated",
+            ),
+        )
+        assertFalse(mgr.tabs.value.first { it.id == "ext-tab-1" }.pinned)
+        assertTrue(extSession.loadedUrls.contains("https://example.org/updated"))
+
+        // Unsafe javascript: scheme in updateTab must be ignored.
+        mgr.onExtensionUpdateTab(
+            "ext-tab-1",
+            com.etched.browser.engineapi.ExtensionTabUpdate(url = "javascript:alert(1)"),
+        )
+        assertFalse(extSession.loadedUrls.any { it.startsWith("javascript:") })
+
+        mgr.onExtensionCloseTab("ext-tab-1")
+        assertTrue(mgr.tabs.value.none { it.id == "ext-tab-1" })
+    }
 }
