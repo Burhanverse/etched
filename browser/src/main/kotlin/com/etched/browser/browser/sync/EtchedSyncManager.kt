@@ -24,11 +24,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class SyncBackendKind {
-    FOLDER,
-    WEBDAV,
-}
-
 enum class SyncStatusKind {
     OFF,
     READY,

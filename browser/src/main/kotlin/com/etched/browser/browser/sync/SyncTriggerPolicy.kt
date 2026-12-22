@@ -12,6 +12,8 @@ object SyncTriggerPolicy {
     const val APP_BACKGROUND_MIN_GAP_MS = 10L * 60L * 1000L
     const val CHANGE_DEBOUNCE_MS = 15_000L
     const val JOB_ID = 7301
+    const val JOB_ID_FOLDER = 7301
+    const val JOB_ID_WEBDAV = 7302
 
     fun shouldSyncOnAppStart(
         configured: Boolean,

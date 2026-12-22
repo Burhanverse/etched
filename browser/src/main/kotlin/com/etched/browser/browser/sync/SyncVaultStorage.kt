@@ -161,6 +161,33 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             ?: throw SyncStorageException.VaultCorrupt("Sync vault metadata is invalid.")
     }
 
+    /**
+     * Initializes an empty backend with an existing vault's [meta] (same vaultId, salt, keyCheck).
+     * Returns false without overwriting if vault metadata already exists on this backend.
+     */
+    fun createVaultWithExistingMeta(meta: VaultMeta): Boolean {
+        val res = resolveFolder(backend)
+        cachedResolution = res
+        if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
+            throw SyncStorageException.FolderUnavailable(res.error ?: "Choose the EtchedSync folder or its parent folder.")
+        }
+        val root = rootDir()
+        if (root.isNotEmpty()) backend.mkdirs(root)
+        val metaPath = vaultMetaPath()
+        val metaBytes = meta.toJson().toString().toByteArray(Charsets.UTF_8)
+        val created = backend.writeBytesIfAbsent(metaPath, metaBytes)
+        if (!created) return false
+        val verify = backend.readBytes(metaPath)
+        if (verify == null || verify.size != metaBytes.size || SyncIds.sha256Hex(verify) != SyncIds.sha256Hex(metaBytes)) {
+            throw SyncStorageException.WriteFailed("Verification failed for $VAULT_META_NAME")
+        }
+        cachedResolution = VaultFolderResolution(
+            kind = if (root.isEmpty()) VaultFolderKind.EXISTING_AT_ROOT else VaultFolderKind.EXISTING_IN_PARENT,
+            rootPrefix = root,
+        )
+        return true
+    }
+
     fun replaceVaultMetaAtomic(newMeta: VaultMeta) {
         val root = rootDir()
         if (root.isNotEmpty()) backend.mkdirs(root)
