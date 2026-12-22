@@ -39,4 +39,9 @@
 - **Source:** [github.com/jhaiian/ClintGecko](https://github.com/jhaiian/ClintGecko) (c) jhaiian
 - **License:** GNU General Public License v3.0 (`GPL-3.0`)
 - **Notice:** Download engine and on-device translation controller logic adapted into Etched under GPL-3.0; no ClintGecko branding included.
+
+## Petal Folder Sync Logic (adapted)
+- **Source:** [github.com/shreyagarwal72/petal](https://github.com/shreyagarwal72/petal)
+- **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
+- **Notice:** Folder-based encrypted sync flow adapted into Etched under GPL-3.0-or-later; no Petal branding included.
 Tab layout icons (cover/grid/list/stack) - original geometric vectors drawn for Etched, 2026.

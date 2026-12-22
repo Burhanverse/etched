@@ -40,3 +40,8 @@
 - **Usage:** Download-manager engine logic (`browser/.../download/`, `engine-gecko/GeckoDownloadTransport.kt`, `DownloadServices.kt`) and on-device page translation controller logic (`engine-api/TranslationModels.kt`, `engine-gecko/GeckoTranslationController.kt`, `browser/TranslationController.kt`) ported and adapted into Etched; files carry an "Adapted from ClintGecko (c) jhaiian, GPL-3.0" header. No ClintGecko name, logo, strings, branding, Compose UI, Mega, or streaming code was copied.
 
 - **Tab layout icons** (`ic_solar_layout_cover/grid/list/stack.xml`): original minimal geometric vectors drawn for Etched (2026), simple shapes only; no upstream artwork copied.
+
+## Petal Folder Sync Logic (adapted)
+- **Source:** `https://github.com/shreyagarwal72/petal`
+- **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
+- **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, or single-file snapshot format was copied.
