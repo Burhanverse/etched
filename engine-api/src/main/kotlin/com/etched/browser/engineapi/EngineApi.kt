@@ -13,6 +13,8 @@ interface EngineTabSession {
 
     fun loadReplacingHistory(url: String) = load(url)
 
+    fun seedRestoredUrl(url: String) {}
+
     val pageTranslation: PageTranslationController
         get() = NoOpPageTranslationController
 
@@ -53,6 +55,8 @@ interface EngineSessionListener {
     fun onFirstContentfulPaint(tabId: String)
 
     fun onOpenNewTab(url: String, isPrivate: Boolean)
+
+    fun onOpenExtensionTab(url: String, isPrivate: Boolean) = onOpenNewTab(url, isPrivate)
 
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
 

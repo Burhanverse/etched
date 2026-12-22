@@ -12,6 +12,7 @@ enum class InputSource {
     SHARE_IN,
     EXTERNAL_INTENT,
     WEB_NAVIGATION,
+    EXTENSION,
     PASTE_AND_GO,
 }
 
@@ -270,13 +271,33 @@ object UrlParser {
         url: String,
         fromUserGesture: Boolean = false,
         isDirectNavigation: Boolean = false,
+        triggerUri: String? = null,
+        currentPageUrl: String? = null,
+        extensionSessionOrigin: String? = null,
     ): Boolean {
         val compact = url.filterNot { it <= ' ' || it == '\u007F' }.lowercase()
         if (compact.isEmpty()) return false
         if (compact.startsWith("http://") || compact.startsWith("https://")) return true
         if (compact == "about:blank" || compact == "about:empty") return true
-        if (compact.startsWith("moz-extension://") ||
-            compact.startsWith("file:") ||
+        if (compact.startsWith("moz-extension://")) {
+            if (isDirectNavigation) return true
+            val targetOrigin = extensionOrigin(compact) ?: return false
+            val cleanTrigger = triggerUri?.trim().orEmpty()
+            if (cleanTrigger.isNotEmpty()) {
+                return isExtensionPage(cleanTrigger) && extensionOrigin(cleanTrigger) == targetOrigin
+            }
+            if (extensionSessionOrigin != null && extensionSessionOrigin == targetOrigin) {
+                return true
+            }
+            if (currentPageUrl != null &&
+                isExtensionPage(currentPageUrl) &&
+                extensionOrigin(currentPageUrl) == targetOrigin
+            ) {
+                return true
+            }
+            return false
+        }
+        if (compact.startsWith("file:") ||
             compact.startsWith("data:") ||
             compact.startsWith("blob:")
         ) {
