@@ -134,7 +134,11 @@ class EtchedSyncManager(
     private val mutex = Mutex()
     private val clock = HybridLogicalClock(deviceId(), nowMs)
 
-    @Volatile private var rerunRequested = false
+    private val rerunLock = Any()
+    private var isSyncRunning = false
+    private var rerunRequested = false
+    private var rerunOnlyKind: SyncBackendKind? = null
+    private val pendingDoneCallbacks = ArrayList<() -> Unit>()
     @Volatile private var debounceJob: Job? = null
     @Volatile private var initialized = false
     @Volatile private var pendingDifferentVault: PendingDifferentVault? = null
@@ -478,8 +482,7 @@ class EtchedSyncManager(
         }
         initIfEnabled()
         scope.launch {
-            runSyncInternal()
-            onDone?.invoke()
+            runSyncInternal(onDone = onDone)
         }
     }
 
@@ -490,8 +493,7 @@ class EtchedSyncManager(
         }
         initIfEnabled()
         scope.launch {
-            runSyncInternal(onlyKind = kind)
-            onDone?.invoke()
+            runSyncInternal(onlyKind = kind, onDone = onDone)
         }
     }
 
@@ -512,9 +514,10 @@ class EtchedSyncManager(
                 enabledBackendKinds()
             }
             if (targets.isNotEmpty() && _uiState.value.autoSync && keyVault.hasStoredKey()) {
-                runSyncInternal(onlyKind = kind)
+                runSyncInternal(onlyKind = kind, onDone = onDone)
+            } else {
+                onDone()
             }
-            onDone()
         }
     }
 
@@ -1275,40 +1278,94 @@ class EtchedSyncManager(
     private suspend fun runSyncInternal(
         isInitialJoin: Boolean = false,
         onlyKind: SyncBackendKind? = null,
+        onDone: (() -> Unit)? = null,
     ) {
-        if (!mutex.tryLock()) {
-            rerunRequested = true
-            return
-        }
-        val targets = if (onlyKind != null) {
-            listOf(onlyKind).filter { prefs.getBoolean(bKey(it, "enabled"), false) }
-        } else {
-            enabledBackendKinds()
-        }
-        if (targets.isEmpty()) {
-            mutex.unlock()
-            return
-        }
-
-        val loaded = keyVault.loadMasterKey()
-        if (loaded.status != KeyVaultLoadResult.OK || loaded.masterKey == null || loaded.vaultId.isNullOrBlank()) {
-            for (kind in targets) {
-                setBackendUiStatus(
-                    kind,
-                    SyncStatusKind.NEEDS_PASSPHRASE,
-                    errorMessage = "Enter your sync passphrase to resume.",
-                )
+        synchronized(rerunLock) {
+            if (isSyncRunning) {
+                rerunRequested = true
+                rerunOnlyKind = when {
+                    rerunOnlyKind == null || onlyKind == null -> null
+                    rerunOnlyKind == onlyKind -> onlyKind
+                    else -> null
+                }
+                if (onDone != null) pendingDoneCallbacks.add(onDone)
+                return
             }
-            _uiState.value = deriveUiState()
-            mutex.unlock()
+            isSyncRunning = true
+            if (onDone != null) pendingDoneCallbacks.add(onDone)
+        }
+        if (!mutex.tryLock()) {
+            val toFire: List<() -> Unit>
+            synchronized(rerunLock) {
+                rerunRequested = true
+                isSyncRunning = false
+                toFire = pendingDoneCallbacks.toList()
+                pendingDoneCallbacks.clear()
+            }
+            toFire.forEach { it() }
             return
         }
 
+        var activeOnlyKind = onlyKind
+        var activeInitialJoin = isInitialJoin
+        while (true) {
+            val targets = if (activeOnlyKind != null) {
+                listOf(activeOnlyKind).filter { prefs.getBoolean(bKey(it, "enabled"), false) }
+            } else {
+                enabledBackendKinds()
+            }
+            if (targets.isEmpty()) break
+
+            val loaded = keyVault.loadMasterKey()
+            if (loaded.status != KeyVaultLoadResult.OK || loaded.masterKey == null || loaded.vaultId.isNullOrBlank()) {
+                for (kind in targets) {
+                    setBackendUiStatus(
+                        kind,
+                        SyncStatusKind.NEEDS_PASSPHRASE,
+                        errorMessage = "Enter your sync passphrase to resume.",
+                    )
+                }
+                _uiState.value = deriveUiState()
+                break
+            }
+
+            runSyncCycle(targets, loaded.vaultId, loaded.masterKey, activeInitialJoin)
+
+            val next = synchronized(rerunLock) {
+                if (rerunRequested) {
+                    rerunRequested = false
+                    val k = rerunOnlyKind
+                    rerunOnlyKind = null
+                    k to true
+                } else {
+                    null
+                }
+            } ?: break
+            activeOnlyKind = next.first
+            activeInitialJoin = false
+        }
+
+        val toFire: List<() -> Unit>
+        synchronized(rerunLock) {
+            isSyncRunning = false
+            rerunRequested = false
+            rerunOnlyKind = null
+            toFire = pendingDoneCallbacks.toList()
+            pendingDoneCallbacks.clear()
+        }
+        mutex.unlock()
+        toFire.forEach { it() }
+    }
+
+    private suspend fun runSyncCycle(
+        targets: List<SyncBackendKind>,
+        vaultId: String,
+        masterKey: ByteArray,
+        isInitialJoin: Boolean,
+    ) {
         val pullOutcomes = ArrayList<BackendPullOutcome>()
         try {
             val now = nowMs()
-            val vaultId = loaded.vaultId
-            val masterKey = loaded.masterKey
             val devId = deviceId()
 
             _uiState.value = deriveUiState(syncing = true, syncingKinds = targets.toSet())
@@ -1565,11 +1622,6 @@ class EtchedSyncManager(
             for (outcome in pullOutcomes) {
                 (outcome.backend as? AutoCloseable)?.let { runCatching { it.close() } }
             }
-            mutex.unlock()
-        }
-        if (rerunRequested) {
-            rerunRequested = false
-            scope.launch { runSyncInternal() }
         }
     }
 
