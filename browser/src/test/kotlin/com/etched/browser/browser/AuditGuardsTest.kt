@@ -91,4 +91,26 @@ class AuditGuardsTest {
         val wrapper = File(root, "gradle/wrapper/gradle-wrapper.properties").readText()
         assertTrue(wrapper.contains("distributionSha256Sum="))
     }
+
+    @Test
+    fun `sync package uses zero network classes and logs no secrets`() {
+        val root = repoRoot()
+        val syncDir = File(root, "browser/src/main/kotlin/com/etched/browser/browser/sync")
+        assertTrue(syncDir.isDirectory)
+        val forbidden = listOf(
+            "java.net.",
+            "javax.net.",
+            "okhttp",
+            "HttpURLConnection",
+            "ServerSocket",
+            "GeckoWebExecutor",
+            "android.util.Log",
+        )
+        for (file in syncDir.walkTopDown().filter { it.isFile && it.extension == "kt" }) {
+            val text = file.readText()
+            for (token in forbidden) {
+                assertFalse("${file.name} must not reference $token", text.contains(token))
+            }
+        }
+    }
 }
