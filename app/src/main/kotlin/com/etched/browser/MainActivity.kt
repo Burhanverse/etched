@@ -2178,7 +2178,21 @@ class MainActivity : ComponentActivity() {
 
     private fun openExtensionOptions(extensionId: String, explicitUrl: String? = null): Boolean {
         val ext = engine.extensions.extensions.value.firstOrNull { it.id == extensionId }
+        val isPrivate = tabManager.currentState()?.isPrivate == true
         if (ext == null) {
+            val fallbackUrl = explicitUrl?.trim()
+            if (!fallbackUrl.isNullOrBlank() && com.etched.browser.engineapi.UrlParser.isExtensionPage(fallbackUrl)) {
+                if (isPrivate) {
+                    toastController.show(
+                        message = "Extension isn't allowed in private tabs",
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                        isError = true,
+                    )
+                    return false
+                }
+                tabManager.openDirectUrl(fallbackUrl, isPrivate = false, reuseBlankCurrent = true)
+                return true
+            }
             toastController.show(
                 message = "Extension not found",
                 kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
@@ -2194,19 +2208,22 @@ class MainActivity : ComponentActivity() {
             )
             return false
         }
-        val url = (explicitUrl?.takeIf { it.isNotBlank() } ?: ext.optionsPageUrl)?.trim()
-        if (url.isNullOrBlank()) {
+        if (isPrivate && !ext.allowedInPrivate) {
             toastController.show(
-                message = "${ext.name} has no options page",
+                message = "${ext.name} isn't allowed in private tabs",
                 kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
                 isError = true,
             )
             return false
         }
-        val isPrivate = tabManager.currentState()?.isPrivate == true
-        if (isPrivate && !ext.allowedInPrivate) {
+        if (!ext.openOptionsPageInTab && explicitUrl.isNullOrBlank()) {
+            engine.extensions.openOptions(extensionId)
+            return true
+        }
+        val url = (explicitUrl?.takeIf { it.isNotBlank() } ?: ext.optionsPageUrl)?.trim()
+        if (url.isNullOrBlank()) {
             toastController.show(
-                message = "${ext.name} isn't allowed in private tabs",
+                message = "${ext.name} has no options page",
                 kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
                 isError = true,
             )

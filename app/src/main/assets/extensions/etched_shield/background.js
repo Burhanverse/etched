@@ -70,6 +70,13 @@ connectNative();
 
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {
+    if (
+      (details.url && details.url.startsWith("moz-extension:")) ||
+      (details.originUrl && details.originUrl.startsWith("moz-extension:")) ||
+      (details.documentUrl && details.documentUrl.startsWith("moz-extension:"))
+    ) {
+      return {};
+    }
     if (details.type === "main_frame") return {};
     const pageHost = hostOf(details.originUrl || details.documentUrl || "");
     if (pageHost && domainMatches(pageHost, allowlistedHosts)) return {};

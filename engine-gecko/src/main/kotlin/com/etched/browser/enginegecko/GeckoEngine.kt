@@ -109,13 +109,13 @@ class GeckoEngine(
     private val extensionsManager = GeckoExtensionsManager(
         context = appContext,
         runtimeProvider = { runtime },
-        onOpenTab = { url -> activeListener?.onOpenNewTab(url, false) },
+        onOpenTab = { url -> activeListener?.onOpenExtensionTab(url, false) },
         onOpenOptions = { extId, url ->
             val handler = onOpenExtensionOptionsPage
             if (handler != null) {
                 handler(extId, url)
             } else if (url.isNotBlank()) {
-                activeListener?.onOpenNewTab(url, false)
+                activeListener?.onOpenExtensionTab(url, false)
             }
         },
         onAttachPopup = { session ->
@@ -139,10 +139,17 @@ class GeckoEngine(
                 BuiltInExtensions.ETCHED_THEME.id -> attachThemeMessageDelegate(ext)
             }
         },
-        onCreateTabSession = { url, isPrivate, active, pinned, geckoSession ->
+        onCreateTabSession = { url, isPrivate, active, pinned, geckoSession, extensionOrigin ->
             val listener = activeListener ?: return@GeckoExtensionsManager
             val tabId = java.util.UUID.randomUUID().toString()
-            val wrapper = createSessionInternal(tabId, isPrivate, listener, existingSession = geckoSession)
+            val wrapper = createSessionInternal(
+                tabId = tabId,
+                isPrivate = isPrivate,
+                listener = listener,
+                existingSession = geckoSession,
+                initialUrl = url,
+                initialExtensionOrigin = extensionOrigin,
+            )
             listener.onExtensionNewTabSession(url, isPrivate, active, pinned, wrapper)
         },
         onCloseTabSession = { tabId ->
@@ -1510,6 +1517,8 @@ class GeckoEngine(
         isPrivate: Boolean,
         listener: EngineSessionListener,
         existingSession: GeckoSession?,
+        initialUrl: String = "about:blank",
+        initialExtensionOrigin: String? = null,
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
@@ -1520,6 +1529,8 @@ class GeckoEngine(
             viewTokenProvider = { mainViewToken },
             isPrivate = isPrivate,
             existingSession = existingSession,
+            initialUrl = initialUrl,
+            initialExtensionOrigin = initialExtensionOrigin,
             isDebug = isDebug,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
             useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
@@ -2381,6 +2392,7 @@ class GeckoEngine(
     override fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean) {
         val rt = runtime ?: return
         val gecko = (session as? GeckoSessionWrapper)?.session ?: return
+        if (!gecko.isOpen) return
         rt.webExtensionController.setTabActive(gecko, active)
     }
 
@@ -2444,6 +2456,8 @@ private class GeckoSessionWrapper(
     private val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
     existingSession: GeckoSession? = null,
+    initialUrl: String = "about:blank",
+    initialExtensionOrigin: String? = null,
     private val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
@@ -2481,7 +2495,9 @@ private class GeckoSessionWrapper(
     )
     override val pageTranslation: com.etched.browser.engineapi.PageTranslationController
         get() = translationController
-    private var lastUrl: String = "about:blank"
+    private var lastUrl: String = initialUrl.ifBlank { "about:blank" }
+    private var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
+    private var userStopped = false
     val currentUrl: String get() = lastUrl
 
     fun themeHost(): String = UrlParser.displayHost(lastUrl)
@@ -2618,6 +2634,7 @@ private class GeckoSessionWrapper(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
+                userStopped = false
                 isPageLoading = true
                 currentScrollY = 0
                 onScrollChangedCallback(tabId, 0, 0)
@@ -2648,6 +2665,11 @@ private class GeckoSessionWrapper(
                 isPageLoading = false
                 isRestoringSession = false
                 lastDispatchedLoadUrl = null
+                if (!success && !userStopped && UrlParser.isExtensionPage(lastUrl)) {
+                    listener.onStateChanged(tabId) {
+                        if (it.errorMessage == null) it.copy(errorMessage = "Unable to load extension page.") else it
+                    }
+                }
                 listener.onPageLoadEvent(
                     tabId,
                     com.etched.browser.engineapi.PageLoadEvent(
@@ -3125,7 +3147,10 @@ private class GeckoSessionWrapper(
                     translationController.reset()
                 }
                 lastUrl = cleanUrl
-                listener.onStateChanged(tabId) { it.copy(url = cleanUrl) }
+                if (!UrlParser.isExtensionPage(cleanUrl)) {
+                    extensionSessionOrigin = null
+                }
+                listener.onStateChanged(tabId) { it.copy(url = cleanUrl, errorMessage = null) }
                 listener.onPageLoadEvent(
                     tabId,
                     com.etched.browser.engineapi.PageLoadEvent(
@@ -3169,6 +3194,9 @@ private class GeckoSessionWrapper(
                     url = request.uri,
                     fromUserGesture = request.hasUserGesture,
                     isDirectNavigation = request.isDirectNavigation,
+                    triggerUri = request.triggerUri,
+                    currentPageUrl = lastUrl,
+                    extensionSessionOrigin = extensionSessionOrigin,
                 )
                 return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
@@ -3177,7 +3205,11 @@ private class GeckoSessionWrapper(
                 session: GeckoSession,
                 uri: String,
             ): GeckoResult<GeckoSession> {
-                listener.onOpenNewTab(uri, isPrivate)
+                if (UrlParser.isExtensionPage(lastUrl)) {
+                    listener.onOpenExtensionTab(uri, isPrivate)
+                } else {
+                    listener.onOpenNewTab(uri, isPrivate)
+                }
                 return GeckoResult.fromValue(null)
             }
 
@@ -3597,6 +3629,13 @@ private class GeckoSessionWrapper(
         }
     }
 
+    override fun seedRestoredUrl(url: String) {
+        if (UrlParser.isExtensionPage(url)) {
+            lastUrl = url
+            extensionSessionOrigin = UrlParser.extensionOrigin(url)
+        }
+    }
+
     override fun load(url: String, allowDataUri: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (com.etched.browser.engineapi.EngineIdentityRules.shouldSkipDuplicateLoad(
@@ -3611,8 +3650,12 @@ private class GeckoSessionWrapper(
         }
         lastDispatchedLoadUrl = url
         lastDispatchedLoadAtMs = now
+        userStopped = false
         isPageLoading = true
         lastUrl = url
+        if (UrlParser.isExtensionPage(url)) {
+            extensionSessionOrigin = UrlParser.extensionOrigin(url)
+        }
         if (allowDataUri || url.startsWith("data:", ignoreCase = true)) {
             session.load(
                 GeckoSession.Loader()
@@ -3628,8 +3671,12 @@ private class GeckoSessionWrapper(
         val now = SystemClock.elapsedRealtime()
         lastDispatchedLoadUrl = url
         lastDispatchedLoadAtMs = now
+        userStopped = false
         isPageLoading = true
         lastUrl = url
+        if (UrlParser.isExtensionPage(url)) {
+            extensionSessionOrigin = UrlParser.extensionOrigin(url)
+        }
         session.load(
             GeckoSession.Loader()
                 .uri(url)
@@ -3660,11 +3707,13 @@ private class GeckoSessionWrapper(
     override fun goForward() = session.goForward()
 
     override fun reload() {
+        userStopped = false
         lastDispatchedLoadUrl = null
         session.reload()
     }
 
     override fun stop() {
+        userStopped = true
         listener.onPageLoadEvent(
             tabId,
             com.etched.browser.engineapi.PageLoadEvent(
