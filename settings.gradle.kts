@@ -24,6 +24,7 @@ rootProject.name = "etched"
 include(":engine-api")
 include(":engine-gecko")
 include(":browser")
+include(":sync-online")
 include(":core-ui")
 include(":app")
 if (file("harness").exists()) {

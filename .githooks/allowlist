@@ -5,6 +5,7 @@ browser/
 core-ui/
 engine-api/
 engine-gecko/
+sync-online/
 LICENSES.md
 SECURITY.md
 assets/icon.svg

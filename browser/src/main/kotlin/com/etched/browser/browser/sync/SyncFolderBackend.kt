@@ -11,10 +11,15 @@ import java.io.ByteArrayOutputStream
 
 sealed class SyncStorageException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class PermissionLost(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
+    class AuthFailed(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
     class FolderUnavailable(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
     class StillSyncing(message: String) : SyncStorageException(message)
     class WriteFailed(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
     class VaultCorrupt(message: String) : SyncStorageException(message)
+    class RateLimited(message: String, val retryAfterSeconds: Long? = null, cause: Throwable? = null) :
+        SyncStorageException(message, cause)
+    class StorageFull(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
+    class PreconditionFailed(message: String, cause: Throwable? = null) : SyncStorageException(message, cause)
 }
 
 data class SyncFileEntry(
@@ -22,18 +27,25 @@ data class SyncFileEntry(
     val isDirectory: Boolean,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
+    val etag: String? = null,
 )
 
 /**
- * Abstraction over SAF document trees and test/simulator folder backends.
+ * Abstraction over SAF document trees, WebDAV servers, and test/simulator backends.
  * Paths are relative to the root sync folder (e.g. "EtchedSync/vault.meta.esync").
  */
 interface SyncFolderBackend {
+    val requiresNetwork: Boolean get() = false
     fun folderDisplayName(): String?
     fun list(dirPath: String): List<SyncFileEntry>
     fun stat(filePath: String): SyncFileEntry?
     fun readBytes(filePath: String, maxBytes: Int = MAX_READ_BYTES): ByteArray?
     fun writeBytes(filePath: String, bytes: ByteArray)
+    fun writeBytesIfAbsent(filePath: String, bytes: ByteArray): Boolean {
+        if (stat(filePath) != null) return false
+        writeBytes(filePath, bytes)
+        return true
+    }
     fun rename(filePath: String, newName: String): Boolean
     fun delete(filePath: String): Boolean
     fun mkdirs(dirPath: String)

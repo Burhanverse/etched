@@ -117,7 +117,22 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         val vaultId = UUID.randomUUID().toString()
         val (meta, masterKey) = SyncCrypto.createVaultMeta(passphrase, vaultId, nowMs, iterations)
         val metaBytes = meta.toJson().toString().toByteArray(Charsets.UTF_8)
-        writeVerifiedAtomic(root, VAULT_META_NAME, metaBytes)
+        val created = backend.writeBytesIfAbsent(metaPath, metaBytes)
+        if (!created) {
+            // Another device created vault.meta concurrently; re-read and verify instead of overwriting.
+            val concurrent = readVaultMeta()
+                ?: throw SyncStorageException.WriteFailed("Could not verify existing vault metadata.")
+            val concurrentKey = SyncCrypto.verifyPassphrase(concurrent, passphrase) ?: return null
+            cachedResolution = VaultFolderResolution(
+                kind = if (root.isEmpty()) VaultFolderKind.EXISTING_AT_ROOT else VaultFolderKind.EXISTING_IN_PARENT,
+                rootPrefix = root,
+            )
+            return concurrent to concurrentKey
+        }
+        val verify = backend.readBytes(metaPath)
+        if (verify == null || verify.size != metaBytes.size || SyncIds.sha256Hex(verify) != SyncIds.sha256Hex(metaBytes)) {
+            throw SyncStorageException.WriteFailed("Verification failed for $VAULT_META_NAME")
+        }
         cachedResolution = VaultFolderResolution(
             kind = if (root.isEmpty()) VaultFolderKind.EXISTING_AT_ROOT else VaultFolderKind.EXISTING_IN_PARENT,
             rootPrefix = root,

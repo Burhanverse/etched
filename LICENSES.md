@@ -45,3 +45,8 @@
 - **Source:** `https://github.com/shreyagarwal72/petal`
 - **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
 - **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, or single-file snapshot format was copied.
+
+## OkHttp & Okio
+- **Artifacts:** `com.squareup.okhttp3:okhttp:4.12.0`, `com.squareup.okio:okio:3.6.0` (transitive)
+- **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/square/okhttp
