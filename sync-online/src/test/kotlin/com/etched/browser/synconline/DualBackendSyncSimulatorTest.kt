@@ -34,7 +34,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 
-private class MemoryFolderBackend(
+internal class MemoryFolderBackend(
     @Volatile var offline: Boolean = false,
 ) : SyncFolderBackend {
     override val requiresNetwork: Boolean = false
