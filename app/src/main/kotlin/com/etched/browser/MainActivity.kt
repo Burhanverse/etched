@@ -1797,7 +1797,9 @@ class MainActivity : ComponentActivity() {
                             val all = placesDb.listProfiles()
                             runOnUiThread {
                                 profilesListState = all
-                                switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+                                if (settingsStore.state.value.activeProfileId == profileId) {
+                                    switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+                                }
                                 toastController.show("Profile deleted", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                             }
                         }
@@ -2044,12 +2046,12 @@ class MainActivity : ComponentActivity() {
                                 ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
                             val activeCtx = loadedProfiles.firstOrNull { it.id == savedActive }?.contextId ?: savedActive
                             placesDb.activeProfileId = savedActive
-                            tabManager.activeProfileId = savedActive
-                            tabManager.profileContextIdResolver = { pid ->
-                                profilesListState.firstOrNull { it.id == pid }?.contextId ?: pid
-                            }
                             runOnUiThread {
                                 profilesListState = loadedProfiles
+                                tabManager.profileContextIdResolver = { pid ->
+                                    profilesListState.firstOrNull { it.id == pid }?.contextId ?: pid
+                                }
+                                tabManager.activeProfileId = savedActive
                                 engine.sitePermissions.setActiveContext(activeCtx)
                             }
                         }
