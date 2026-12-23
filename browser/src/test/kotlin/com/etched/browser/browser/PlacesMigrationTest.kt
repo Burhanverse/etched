@@ -167,4 +167,34 @@ class PlacesMigrationTest {
         assertEquals("🏠", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'default';"))
         assertEquals("🇮🇳", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'work';"))
     }
+
+    @Test
+    fun v7DatabaseMigratesToV8AddingWebAppsTableAndIsolatingProfiles() {
+        val dbFile = tempFolder.newFile("places_v7.db")
+        val setupSql = buildString {
+            PlacesSchema.V7_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', '', 0, 5000);\n")
+            append("PRAGMA user_version = 7;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V8_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        // Same start_url can exist separately in default and work, never duplicated within one profile.
+        runSqlite(
+            dbFile,
+            """
+            INSERT INTO web_apps VALUES ('w_def', 'default', 'App', 'App', 'https://app.example/', 'https://app.example/', 'https://app.example', 'standalone', 'any', NULL, NULL, '', 100, 100);
+            INSERT INTO web_apps VALUES ('w_wrk', 'work', 'App', 'App', 'https://app.example/', 'https://app.example/', 'https://app.example', 'standalone', 'any', NULL, NULL, '', 200, 200);
+            """.trimIndent(),
+        )
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM web_apps;"))
+        // Deleting 'work' profile removes only 'work' web apps.
+        runSqlite(dbFile, "DELETE FROM web_apps WHERE profile_id = 'work';")
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM web_apps WHERE profile_id = 'default';"))
+    }
 }

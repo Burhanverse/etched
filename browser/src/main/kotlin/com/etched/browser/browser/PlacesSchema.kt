@@ -8,7 +8,7 @@ package com.etched.browser.browser
  * shared between the runtime database helper and real-SQLite migration tests.
  */
 object PlacesSchema {
-    const val SCHEMA_VERSION = 7
+    const val SCHEMA_VERSION = 8
     const val ACTIVE_FILTER = "deleted = 0"
     const val DEFAULT_PROFILE_ID = "default"
 
@@ -160,5 +160,29 @@ object PlacesSchema {
 
     val V7_MIGRATION_DDL: List<String> = listOf(
         "ALTER TABLE profiles ADD COLUMN emoji TEXT NOT NULL DEFAULT ''",
+    )
+
+    val V8_CREATE_STATEMENTS: List<String> = V7_CREATE_STATEMENTS + listOf(
+        "CREATE TABLE IF NOT EXISTS web_apps (id TEXT PRIMARY KEY, " +
+            "profile_id TEXT NOT NULL DEFAULT 'default', name TEXT NOT NULL, " +
+            "short_name TEXT NOT NULL, start_url TEXT NOT NULL, scope TEXT NOT NULL, " +
+            "origin TEXT NOT NULL, display TEXT NOT NULL DEFAULT 'standalone', " +
+            "orientation TEXT NOT NULL DEFAULT 'any', theme_color INTEGER, " +
+            "background_color INTEGER, icon_path TEXT NOT NULL DEFAULT '', " +
+            "created_at INTEGER NOT NULL DEFAULT 0, last_launched_at INTEGER NOT NULL DEFAULT 0, " +
+            "UNIQUE (profile_id, start_url))",
+        "CREATE INDEX IF NOT EXISTS idx_web_apps_profile ON web_apps(profile_id, last_launched_at DESC)",
+    )
+
+    val V8_MIGRATION_DDL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS web_apps (id TEXT PRIMARY KEY, " +
+            "profile_id TEXT NOT NULL DEFAULT 'default', name TEXT NOT NULL, " +
+            "short_name TEXT NOT NULL, start_url TEXT NOT NULL, scope TEXT NOT NULL, " +
+            "origin TEXT NOT NULL, display TEXT NOT NULL DEFAULT 'standalone', " +
+            "orientation TEXT NOT NULL DEFAULT 'any', theme_color INTEGER, " +
+            "background_color INTEGER, icon_path TEXT NOT NULL DEFAULT '', " +
+            "created_at INTEGER NOT NULL DEFAULT 0, last_launched_at INTEGER NOT NULL DEFAULT 0, " +
+            "UNIQUE (profile_id, start_url))",
+        "CREATE INDEX IF NOT EXISTS idx_web_apps_profile ON web_apps(profile_id, last_launched_at DESC)",
     )
 }

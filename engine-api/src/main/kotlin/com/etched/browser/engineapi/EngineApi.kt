@@ -112,6 +112,13 @@ interface EngineSessionListener {
         candidates: List<FaviconCandidate>,
     ) {}
 
+    fun onWebAppManifest(
+        tabId: String,
+        pageUrl: String,
+        isPrivate: Boolean,
+        manifestJson: String,
+    ) {}
+
     fun onExtensionNewTabSession(
         url: String,
         isPrivate: Boolean,
