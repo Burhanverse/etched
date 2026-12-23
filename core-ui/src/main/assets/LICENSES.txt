@@ -40,10 +40,10 @@
 - **License:** GNU General Public License v3.0 (`GPL-3.0`)
 - **Notice:** Download engine and on-device translation controller logic adapted into Etched under GPL-3.0; no ClintGecko branding included.
 
-## Petal Folder Sync Logic (adapted)
+## Petal Folder Sync & Web App Shortcut Logic (adapted)
 - **Source:** [github.com/shreyagarwal72/petal](https://github.com/shreyagarwal72/petal)
 - **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
-- **Notice:** Folder-based encrypted sync flow adapted into Etched under GPL-3.0-or-later; no Petal branding included.
+- **Notice:** Folder-based encrypted sync flow and pinned adaptive web-app shortcut helper adapted into Etched under GPL-3.0-or-later; no Petal branding included.
 
 ## OkHttp & Okio
 - **Artifacts:** `com.squareup.okhttp3:okhttp:5.5.0`, `com.squareup.okio:okio:3.18.2`

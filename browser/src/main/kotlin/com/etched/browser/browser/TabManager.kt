@@ -132,6 +132,9 @@ class TabManager(
     private val _undoBannerTab = MutableStateFlow<TabRecord?>(null)
     val undoBannerTab: StateFlow<TabRecord?> = _undoBannerTab.asStateFlow()
 
+    private val _webAppManifests = MutableStateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>>(emptyMap())
+    val webAppManifests: StateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>> = _webAppManifests.asStateFlow()
+
     var translationController: TranslationController? = null
 
     fun sessionPageTranslation(tabId: String): com.etched.browser.engineapi.PageTranslationController? =
@@ -516,6 +519,7 @@ class TabManager(
 
     override fun onPageNavigationStarted(tabId: String, url: String) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        _webAppManifests.value = _webAppManifests.value - tabId
         themeResolver?.onNavigationStarted(tabId, url, isPrivate)
     }
 
@@ -623,6 +627,7 @@ class TabManager(
     }
 
     private fun evictTabState(tabId: String, deleteDiskState: Boolean) {
+        _webAppManifests.value = _webAppManifests.value - tabId
         onTabThemeClosed(tabId)
         themeResolver?.onTabClosed(tabId)
         bottomBarStore?.onTabClosed(tabId)
@@ -874,6 +879,20 @@ class TabManager(
         mainHandler.post { onLinkLongPressCallback(request) }
     }
 
+    override fun onWebAppManifest(
+        tabId: String,
+        pageUrl: String,
+        isPrivate: Boolean,
+        manifestJson: String,
+    ) {
+        if (isPrivate) return
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.isPrivate) return
+        val validated = WebAppManifestValidator.validate(manifestJson, pageUrl, tab.title) ?: return
+        if (!validated.isInstallable) return
+        _webAppManifests.value = _webAppManifests.value + (tabId to validated)
+    }
+
     override fun onFaviconCandidates(
         tabId: String,
         pageUrl: String,
@@ -966,6 +985,7 @@ class TabManager(
         }
         _closedTabs.value = _closedTabs.value.filterNot { it.record.profileId == profileId }
         _archivedTabs.value = _archivedTabs.value.filterNot { it.profileId == profileId }
+        _webAppManifests.value = _webAppManifests.value.filterKeys { it !in toCloseIds }
         if (_undoBannerTab.value?.profileId == profileId) _undoBannerTab.value = null
         BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
         if (activeProfileId == profileId) {

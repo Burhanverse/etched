@@ -2805,6 +2805,12 @@ private class GeckoSessionWrapper(
             }
 
             override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) {
+                if (!isPrivate && lastUrl.startsWith("http", ignoreCase = true)) {
+                    val rawJson = runCatching { manifest.toString() }.getOrNull()
+                    if (!rawJson.isNullOrBlank() && rawJson.length <= 64 * 1024) {
+                        listener.onWebAppManifest(tabId, lastUrl, isPrivate, rawJson)
+                    }
+                }
                 val iconsArr = manifest.optJSONArray("icons")
                 if (iconsArr != null && iconsArr.length() > 0) {
                     val manifestIcons = ArrayList<com.etched.browser.engineapi.FaviconCandidate>(iconsArr.length())
