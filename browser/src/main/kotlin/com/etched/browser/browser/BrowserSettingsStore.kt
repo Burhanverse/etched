@@ -145,6 +145,9 @@ data class BrowserSettings(
         com.etched.browser.browser.updater.UpdateChannel.STABLE,
     val updaterAllowMetered: Boolean = false,
     val updaterNotifyOnLaunch: Boolean = true,
+    /** Local-only multi-profile settings (never synced across devices). */
+    val singleProfileMode: Boolean = true,
+    val activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -406,6 +409,9 @@ class BrowserSettingsStore internal constructor(
         }.getOrDefault(com.etched.browser.browser.updater.UpdateChannel.STABLE),
         updaterAllowMetered = prefs.getBoolean("updater_allow_metered", false),
         updaterNotifyOnLaunch = prefs.getBoolean("updater_notify_on_launch", true),
+        singleProfileMode = prefs.getBoolean("single_profile_mode", true),
+        activeProfileId = prefs.getString("active_profile_id", com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+            ?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     )
 
     /**
@@ -525,6 +531,8 @@ class BrowserSettingsStore internal constructor(
             .putString("updater_channel", next.updaterChannel.name)
             .putBoolean("updater_allow_metered", next.updaterAllowMetered)
             .putBoolean("updater_notify_on_launch", next.updaterNotifyOnLaunch)
+            .putBoolean("single_profile_mode", next.singleProfileMode)
+            .putString("active_profile_id", next.activeProfileId)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

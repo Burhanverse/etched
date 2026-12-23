@@ -167,6 +167,10 @@ interface ExtensionsController {
 
 interface StorageClearController {
     fun clear(options: Set<ClearDataOption>, onComplete: () -> Unit)
+
+    fun clearForContext(contextId: String, onComplete: () -> Unit = {}) {
+        onComplete()
+    }
 }
 
 interface EngineSettingsController {
@@ -220,6 +224,10 @@ interface SitePermissionsController {
     fun refresh()
 
     fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean)
+
+    fun setActiveContext(contextId: String?) {}
+
+    fun clearContext(contextId: String) {}
 }
 
 interface BrowserEngine {
@@ -298,6 +306,13 @@ interface BrowserEngine {
         isPrivate: Boolean,
         listener: EngineSessionListener,
     ): EngineTabSession
+
+    fun createSession(
+        tabId: String,
+        isPrivate: Boolean,
+        listener: EngineSessionListener,
+        contextId: String?,
+    ): EngineTabSession = createSession(tabId, isPrivate, listener)
 
     fun attachSession(session: EngineTabSession?)
 

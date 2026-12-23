@@ -738,32 +738,72 @@ class GeckoEngine(
         }
     }
 
+    @Volatile private var activeContextId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+
+    private fun permKey(origin: String, type: SitePermissionType, contextId: String? = activeContextId): String {
+        val host = UrlParser.displayHost(origin).ifBlank { origin }
+        val ctx = contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        return if (ctx == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+            "${host}|${type.name}"
+        } else {
+            "${ctx}|${host}|${type.name}"
+        }
+    }
+
     override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
         override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
         override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
 
         override fun refresh() {
-            _sitePermissions.value = readSavedPermissions()
+            _sitePermissions.value = readSavedPermissions(activeContextId)
         }
 
         override fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean) {
-            val host = UrlParser.displayHost(origin).ifBlank { origin }
-            permPrefs.edit().putBoolean("${host}|${type.name}", allowed).apply()
-            _sitePermissions.value = readSavedPermissions()
+            permPrefs.edit().putBoolean(permKey(origin, type, activeContextId), allowed).apply()
+            _sitePermissions.value = readSavedPermissions(activeContextId)
+        }
+
+        override fun setActiveContext(contextId: String?) {
+            activeContextId = contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            _sitePermissions.value = readSavedPermissions(activeContextId)
+        }
+
+        override fun clearContext(contextId: String) {
+            val clean = contextId.trim()
+            if (clean.isEmpty() || clean == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
+            val prefix = "$clean|"
+            val edit = permPrefs.edit()
+            permPrefs.all.keys.filter { it.startsWith(prefix) }.forEach { edit.remove(it) }
+            edit.apply()
+            if (activeContextId == clean) {
+                activeContextId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            }
+            _sitePermissions.value = readSavedPermissions(activeContextId)
         }
     }
 
-    private fun readSavedPermissions(): List<SitePermissionRecord> =
-        permPrefs.all.mapNotNull { (key, value) ->
+    private fun readSavedPermissions(contextId: String = activeContextId): List<SitePermissionRecord> {
+        val isDefault = contextId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        val prefix = "$contextId|"
+        return permPrefs.all.mapNotNull { (key, value) ->
+            if (value !is Boolean) return@mapNotNull null
             val parts = key.split('|')
-            if (parts.size != 2 || value !is Boolean) return@mapNotNull null
-            val type = runCatching { SitePermissionType.valueOf(parts[1]) }.getOrNull() ?: return@mapNotNull null
-            SitePermissionRecord(parts[0], type, value)
+            val (origin, typeStr) = when {
+                isDefault && parts.size == 2 -> parts[0] to parts[1]
+                !isDefault && parts.size == 3 && key.startsWith(prefix) -> parts[1] to parts[2]
+                else -> return@mapNotNull null
+            }
+            val type = runCatching { SitePermissionType.valueOf(typeStr) }.getOrNull() ?: return@mapNotNull null
+            SitePermissionRecord(origin, type, value)
         }.sortedBy { it.origin }
+    }
 
-    private fun lookupSavedPermission(origin: String, type: SitePermissionType): Boolean? {
-        val host = UrlParser.displayHost(origin).ifBlank { origin }
-        val key = "${host}|${type.name}"
+    private fun lookupSavedPermission(
+        origin: String,
+        type: SitePermissionType,
+        contextId: String? = activeContextId,
+    ): Boolean? {
+        val key = permKey(origin, type, contextId)
         return if (permPrefs.contains(key)) permPrefs.getBoolean(key, false) else null
     }
 
@@ -792,6 +832,17 @@ class GeckoEngine(
                 return
             }
             rt.storageController.clearData(flags).accept({ onComplete() }, { onComplete() })
+        }
+
+        override fun clearForContext(contextId: String, onComplete: () -> Unit) {
+            val rt = runtime
+            val clean = contextId.trim()
+            if (rt == null || clean.isEmpty()) {
+                onComplete()
+                return
+            }
+            runCatching { rt.storageController.clearDataForSessionContext(clean) }
+            onComplete()
         }
     }
 
@@ -1510,7 +1561,26 @@ class GeckoEngine(
         tabId: String,
         isPrivate: Boolean,
         listener: EngineSessionListener,
-    ): EngineTabSession = createSessionInternal(tabId, isPrivate, listener, existingSession = null)
+    ): EngineTabSession = createSessionInternal(
+        tabId = tabId,
+        isPrivate = isPrivate,
+        listener = listener,
+        existingSession = null,
+        contextId = if (isPrivate) null else activeContextId,
+    )
+
+    override fun createSession(
+        tabId: String,
+        isPrivate: Boolean,
+        listener: EngineSessionListener,
+        contextId: String?,
+    ): EngineTabSession = createSessionInternal(
+        tabId = tabId,
+        isPrivate = isPrivate,
+        listener = listener,
+        existingSession = null,
+        contextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: activeContextId),
+    )
 
     private fun createSessionInternal(
         tabId: String,
@@ -1519,15 +1589,18 @@ class GeckoEngine(
         existingSession: GeckoSession?,
         initialUrl: String = "about:blank",
         initialExtensionOrigin: String? = null,
+        contextId: String? = null,
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
+        val resolvedContextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: activeContextId)
         val token = nextSessionToken++
         return GeckoSessionWrapper(
             tabId = tabId,
             sessionToken = token,
             viewTokenProvider = { mainViewToken },
             isPrivate = isPrivate,
+            contextId = resolvedContextId,
             existingSession = existingSession,
             initialUrl = initialUrl,
             initialExtensionOrigin = initialExtensionOrigin,
@@ -1655,7 +1728,7 @@ class GeckoEngine(
                         val v = if (isPrivate) {
                             privateSessionPermissions["$originKey|${t.name}"]
                         } else {
-                            lookupSavedPermission(originKey, t)
+                            lookupSavedPermission(originKey, t, resolvedContextId)
                         }
                         v?.let { t to it }
                     }
@@ -1670,7 +1743,12 @@ class GeckoEngine(
                             if (isPrivate) {
                                 types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
                             } else {
-                                types.forEach { t -> sitePermissions.setPermission(originKey, t, allow) }
+                                types.forEach { t ->
+                                    permPrefs.edit().putBoolean(permKey(originKey, t, resolvedContextId), allow).apply()
+                                }
+                                if (resolvedContextId == activeContextId) {
+                                    _sitePermissions.value = readSavedPermissions(activeContextId)
+                                }
                                 recordPermissionRadar(displayOrigin, types, allow)
                             }
                             onDecision(allow)
@@ -2455,6 +2533,7 @@ private class GeckoSessionWrapper(
     val sessionToken: Long,
     private val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
+    val contextId: String? = null,
     existingSession: GeckoSession? = null,
     initialUrl: String = "about:blank",
     initialExtensionOrigin: String? = null,
@@ -2617,11 +2696,14 @@ private class GeckoSessionWrapper(
             session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
             wireDelegates()
         } else {
-            val settings = GeckoSessionSettings.Builder()
+            val builder = GeckoSessionSettings.Builder()
                 .usePrivateMode(isPrivate)
                 .suspendMediaWhenInactive(suspendMediaWhenInactive)
                 .useTrackingProtection(useTrackingProtection)
-                .build()
+            if (!isPrivate && !contextId.isNullOrBlank()) {
+                builder.contextId(contextId)
+            }
+            val settings = builder.build()
             session = GeckoSession(settings)
             session.settings.userAgentOverride = UserAgentPolicy.sessionOverride()
             wireDelegates()

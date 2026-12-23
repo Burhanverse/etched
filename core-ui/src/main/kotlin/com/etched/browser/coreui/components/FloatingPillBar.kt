@@ -24,7 +24,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
+import com.etched.browser.coreui.overlays.AnchoredRectPx
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +55,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -115,6 +123,11 @@ fun FloatingPillBar(
     suppressProgressBar: Boolean = false,
     downloadProgress: Float? = null,
     isPrivate: Boolean,
+    activeProfile: com.etched.browser.engineapi.ProfileInfo? = null,
+    showProfileIndicator: Boolean = false,
+    onLongPressProfiles: (() -> Unit)? = null,
+    onTabButtonBoundsChanged: (AnchoredRectPx) -> Unit = {},
+    tabButtonFocusRequester: FocusRequester? = null,
     searchEngineName: String = "DuckDuckGo",
     searchEngine: SearchEngine = SearchEngine.BUILT_IN.first(),
     extensions: List<ExtensionInfo> = emptyList(),
@@ -861,8 +874,14 @@ fun FloatingPillBar(
         }
         }
 
-        // 3. Right-of-center: Tab Count Pill ([1])
-        Box(modifier = Modifier.size(48.dp)) {
+        // 3. Right-of-center: Tab Count Pill ([1]) with optional non-Default profile tint & corner badge
+        Box(
+            modifier = Modifier.size(48.dp)
+                .onGloballyPositioned { coords ->
+                    val b = coords.boundsInRoot()
+                    onTabButtonBoundsChanged(AnchoredRectPx(b.left, b.top, b.right, b.bottom))
+                },
+        ) {
             if (circleGlassAlpha > 0.001f) {
                 GlassSurface(
                     hazeState = hazeState,
@@ -881,35 +900,75 @@ fun FloatingPillBar(
                 ) {}
             }
             val tabCountLabel = tabCount.coerceAtLeast(1)
+            val badgeProfile = if (showProfileIndicator && !isPrivate && activeProfile != null && !activeProfile.isDefault) {
+                activeProfile
+            } else {
+                null
+            }
+            val profilePalette = com.etched.browser.coreui.screens.profileAccentColors()
+            val surfaceIsDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val counterTint = if (badgeProfile != null) {
+                val (rawBg, rawFg) = profilePalette[badgeProfile.colorIndex.mod(profilePalette.size)]
+                val bgLum = rawBg.luminance()
+                val highContrast = if (surfaceIsDark) {
+                    if (bgLum >= 0.28f) rawBg else rawFg
+                } else {
+                    if (bgLum <= 0.55f) rawBg else rawFg
+                }
+                highContrast
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            val counterDescription = if (badgeProfile != null) {
+                "Tabs, $tabCountLabel, profile ${badgeProfile.name}"
+            } else {
+                "$tabCountLabel open tabs"
+            }
+            val longClickAction = onLongPressProfiles ?: onLongPressTabs
+            val longClickLabel = if (onLongPressProfiles != null) "Switch profile" else "Reopen closed tab"
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (tabButtonFocusRequester != null) Modifier.focusRequester(tabButtonFocusRequester) else Modifier)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$tabCountLabel open tabs"
+                        contentDescription = counterDescription
                     }
                     .etchedCombinedClickable(
                         shape = CircleShape,
                         onClick = onOpenTabSwitcher,
-                        onLongClick = onLongPressTabs,
+                        onLongClick = longClickAction,
                         onClickLabel = "Open Tabs",
-                        onLongClickLabel = "Reopen closed tab",
+                        onLongClickLabel = longClickLabel,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 SolarIcon(
                     icon = SolarIcons.OUTLINE_TABS,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = counterTint,
                     modifier = Modifier.size(24.dp),
                 )
                 Text(
-                    text = tabCount.coerceAtLeast(1).toString(),
+                    text = tabCountLabel.toString(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (badgeProfile != null) counterTint else MaterialTheme.colorScheme.onSurface,
                 )
+            }
+            if (badgeProfile != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .zIndex(1f),
+                ) {
+                    com.etched.browser.coreui.screens.ProfileAvatar(
+                        profile = badgeProfile,
+                        size = 17.dp,
+                    )
+                }
             }
         }
 

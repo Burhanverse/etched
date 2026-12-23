@@ -76,4 +76,95 @@ class PlacesMigrationTest {
         assertTrue(!dump.contains(secretUrl))
         assertTrue(!dump.contains(secretTitle))
     }
+
+    @Test
+    fun v5DatabaseMigratesToV6PreservingRowsAndIsolatingProfiles() {
+        val dbFile = tempFolder.newFile("places_v5.db")
+        val setupSql = buildString {
+            PlacesSchema.V5_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO bookmarks VALUES ('https://shared.example/', 'Default BM', 1000, 'Work', 'bm_1', 'fld_1', 'a0', '1000:0:d', 0);\n")
+            append("INSERT INTO history VALUES ('https://shared.example/', 'Default Hist', 2000, 4, '2000:0:d', 0);\n")
+            append("INSERT INTO shortcuts VALUES ('sc_def', 'Default SC', 'https://shared.example/', NULL, 0, 1000, 'sc_1', 'a0', '1000:0:d', 0);\n")
+            append("INSERT INTO bookmark_folders VALUES ('fld_1', 'Work', NULL, 'a0', '1000:0:d', 0);\n")
+            append("PRAGMA user_version = 5;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V6_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        // Default profile exists and every v5 row survives under profile_id = 'default'.
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles WHERE id = 'default' AND is_default = 1;"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks WHERE profile_id = 'default' AND url = 'https://shared.example/';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM history WHERE profile_id = 'default' AND visit_count = 4;"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts WHERE profile_id = 'default' AND id = 'sc_def';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmark_folders WHERE profile_id = 'default' AND id = 'fld_1';"))
+
+        // Second profile ('work') stores the exact same URL independently without colliding.
+        runSqlite(
+            dbFile,
+            """
+            INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', 0, 5000);
+            INSERT INTO bookmarks VALUES ('work', 'https://shared.example/', 'Work BM', 3000, '', '', NULL, 'a0', '3000:0:l', 0);
+            INSERT INTO history VALUES ('work', 'https://shared.example/', 'Work Hist', 4000, 1, '4000:0:l', 0);
+            INSERT INTO shortcuts VALUES ('sc_work', 'work', 'Work SC', 'https://shared.example/', NULL, 0, 3000, '', 'a0', '3000:0:l', 0);
+            """.trimIndent(),
+        )
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks;"))
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM history;"))
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts;"))
+        // Sync query locked to 'default' never sees 'work' rows.
+        assertEquals("Default BM", runSqlite(dbFile, "SELECT title FROM bookmarks WHERE profile_id = 'default' AND deleted = 0;"))
+
+        // Deleting 'work' wipes only 'work' rows and leaves 'default' untouched.
+        runSqlite(
+            dbFile,
+            """
+            DELETE FROM bookmarks WHERE profile_id = 'work';
+            DELETE FROM history WHERE profile_id = 'work';
+            DELETE FROM shortcuts WHERE profile_id = 'work';
+            DELETE FROM profiles WHERE id = 'work' AND is_default = 0;
+            """.trimIndent(),
+        )
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks WHERE profile_id = 'default';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM history WHERE profile_id = 'default';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts WHERE profile_id = 'default';"))
+        assertEquals("0", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles WHERE id = 'work';"))
+    }
+
+    @Test
+    fun v6DatabaseMigratesToV7AddingEmojiColumnAndPreservingProfiles() {
+        val dbFile = tempFolder.newFile("places_v6.db")
+        val setupSql = buildString {
+            PlacesSchema.V6_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', 0, 5000);\n")
+            append("PRAGMA user_version = 6;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V7_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles;"))
+        assertEquals("''", runSqlite(dbFile, "SELECT quote(emoji) FROM profiles WHERE id = 'default';"))
+        assertEquals("briefcase", runSqlite(dbFile, "SELECT icon FROM profiles WHERE id = 'work';"))
+        assertEquals("''", runSqlite(dbFile, "SELECT quote(emoji) FROM profiles WHERE id = 'work';"))
+
+        // Update Default & Work with custom icon + emoji including multi-codepoint flag / skin tone.
+        runSqlite(
+            dbFile,
+            """
+            UPDATE profiles SET icon = 'home', emoji = '🏠' WHERE id = 'default';
+            UPDATE profiles SET icon = 'star', emoji = '🇮🇳' WHERE id = 'work';
+            """.trimIndent(),
+        )
+        assertEquals("🏠", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'default';"))
+        assertEquals("🇮🇳", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'work';"))
+    }
 }

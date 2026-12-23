@@ -114,6 +114,44 @@ class MainActivity : ComponentActivity() {
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
     private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
     private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
+    private var profilesListState by mutableStateOf(
+        listOf(
+            com.etched.browser.engineapi.ProfileInfo(
+                id = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                name = "Default",
+                contextId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                isDefault = true,
+            ),
+        ),
+    )
+
+    private fun switchActiveProfile(profileId: String) {
+        val target = profilesListState.firstOrNull { it.id == profileId } ?: return
+        placesDb.activeProfileId = target.id
+        tabManager.activeProfileId = target.id
+        engine.sitePermissions.setActiveContext(target.contextId)
+        settingsStore.update { it.copy(activeProfileId = target.id) }
+        // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
+        bookmarksState = emptyList()
+        historyState = emptyList()
+        shortcutsState = emptyList()
+        suggestionProvider?.clearCache()
+        tabManager.clearUndoBanner()
+        toastController.dismiss()
+        tabManager.switchActiveProfile(target.id)
+        BgExecutors.io.execute {
+            val b = placesDb.listBookmarks()
+            val h = placesDb.listHistory(50)
+            val s = placesDb.listShortcuts()
+            runOnUiThread {
+                if (placesDb.activeProfileId == target.id) {
+                    bookmarksState = b
+                    historyState = h
+                    shortcutsState = s
+                }
+            }
+        }
+    }
     private val webDavCredentialStore by lazy {
         com.etched.browser.synconline.AndroidKeyStoreWebDavCredentialStore(applicationContext)
     }
@@ -125,7 +163,11 @@ class MainActivity : ComponentActivity() {
             settingsStore = settingsStore,
             openTabsProvider = {
                 tabManager.tabs.value
-                    .filter { !it.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url) }
+                    .filter {
+                        !it.isPrivate &&
+                            it.profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID &&
+                            com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url)
+                    }
                     .map {
                         com.etched.browser.browser.sync.SyncOpenTab(
                             url = it.url,
@@ -602,7 +644,9 @@ class MainActivity : ComponentActivity() {
     private fun exportBookmarksTo(uri: Uri) {
         BgExecutors.io.execute {
             val ok = runCatching {
-                val html = BookmarksHtml.export(placesDb.listBookmarks())
+                val html = BookmarksHtml.export(
+                    placesDb.listBookmarksForProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+                )
                 val stream = contentResolver.openOutputStream(uri, "wt")
                     ?: throw java.io.IOException("Unable to open output stream")
                 stream.use { it.write(html.toByteArray()) }
@@ -1702,7 +1746,13 @@ class MainActivity : ComponentActivity() {
                     onSetDeviceName = { name -> syncManager.setDeviceName(name) },
                     onSendTabToDevice = { devId ->
                         val st = tabManager.currentState()
-                        if (st != null && !st.isPrivate) {
+                        val isDefaultProfile = settingsStore.state.value.activeProfileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+                        if (!isDefaultProfile) {
+                            toastController.show(
+                                "Send to device is available only in the Default profile",
+                                kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                            )
+                        } else if (st != null && !st.isPrivate) {
                             syncManager.sendTabToDevice(devId, st.url, st.title)
                             toastController.show("Sent to device", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                         }
@@ -1722,6 +1772,57 @@ class MainActivity : ComponentActivity() {
                     onClearPendingFolder = {
                         pendingSyncTreeUri = null
                         pendingSyncInspect = null
+                    },
+                ),
+                profilesState = com.etched.browser.coreui.screens.ShellProfilesState(
+                    profiles = profilesListState,
+                    activeProfileId = settings.activeProfileId,
+                    singleProfileMode = settings.singleProfileMode,
+                ),
+                profilesCallbacks = com.etched.browser.coreui.screens.ShellProfilesCallbacks(
+                    onSwitchProfile = { profileId ->
+                        switchActiveProfile(profileId)
+                    },
+                    onCreateProfile = { name, colorIdx, icon, emoji ->
+                        BgExecutors.io.execute {
+                            val created = placesDb.createProfile(name, colorIdx, icon, emoji)
+                            val all = placesDb.listProfiles()
+                            runOnUiThread {
+                                profilesListState = all
+                                if (settingsStore.state.value.singleProfileMode) {
+                                    settingsStore.update { it.copy(singleProfileMode = false) }
+                                }
+                                switchActiveProfile(created.id)
+                            }
+                        }
+                    },
+                    onRenameProfile = { profileId, name, colorIdx, icon, emoji ->
+                        BgExecutors.io.execute {
+                            placesDb.updateProfile(profileId, name, colorIdx, icon, emoji)
+                            val all = placesDb.listProfiles()
+                            runOnUiThread { profilesListState = all }
+                        }
+                    },
+                    onDeleteProfile = { profileId ->
+                        if (profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return@ShellProfilesCallbacks
+                        val targetCtx = profilesListState.firstOrNull { it.id == profileId }?.contextId ?: profileId
+                        tabManager.purgeProfileTabs(profileId)
+                        engine.storage.clearForContext(targetCtx)
+                        engine.sitePermissions.clearContext(targetCtx)
+                        BgExecutors.io.execute {
+                            placesDb.deleteProfileData(profileId)
+                            val all = placesDb.listProfiles()
+                            runOnUiThread {
+                                profilesListState = all
+                                if (settingsStore.state.value.activeProfileId == profileId) {
+                                    switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+                                }
+                                toastController.show("Profile deleted", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                            }
+                        }
+                    },
+                    onSetSingleProfileMode = { enabled ->
+                        settingsStore.update { it.copy(singleProfileMode = enabled) }
                     },
                 ),
                 aboutInfo = EtchedAboutInfo(
@@ -1955,6 +2056,22 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
+                        BgExecutors.io.execute {
+                            val loadedProfiles = placesDb.listProfiles()
+                            val savedActive = settingsStore.state.value.activeProfileId
+                                .takeIf { id -> loadedProfiles.any { it.id == id } }
+                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+                            val activeCtx = loadedProfiles.firstOrNull { it.id == savedActive }?.contextId ?: savedActive
+                            placesDb.activeProfileId = savedActive
+                            runOnUiThread {
+                                profilesListState = loadedProfiles
+                                tabManager.profileContextIdResolver = { pid ->
+                                    profilesListState.firstOrNull { it.id == pid }?.contextId ?: pid
+                                }
+                                tabManager.activeProfileId = savedActive
+                                engine.sitePermissions.setActiveContext(activeCtx)
+                            }
+                        }
                         if (syncManager.isEnabledFast) syncManager.initIfEnabled()
                         if (BuildConfig.DEBUG && intent != null) {
                             dispatchDebugSyncIntent(intent)

@@ -100,6 +100,7 @@ enum class SettingsDestination {
     ETCHED_XT,
     DOWNLOADS,
     TRANSLATION,
+    PROFILES,
     SYNC,
     SITE_SETTINGS,
     DATA_STORAGE,
@@ -161,6 +162,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("onboarding", "Show Onboarding", "welcome setup", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Replay intro" }),
     SearchableSetting("about", "About Etched", "version geckoview licenses changelog debug", SettingsDestination.ABOUT, "About", { _, _ -> "Version & diagnostics" }),
     SearchableSetting("sync", "Sync", "folder passphrase devices bookmarks history tabs send", SettingsDestination.SYNC, "Sync", { _, _ -> "Encrypted folder sync" }),
+    SearchableSetting("profiles", "Profiles", "profile work personal cookies isolated context switch", SettingsDestination.PROFILES, "Profiles", { _, _ -> "Separate browsing spaces" }),
     SearchableSetting("default_browser", "Default browser", "system default apps browser", SettingsDestination.MAIN, "Settings", { _, _ -> "System default apps" }),
     SearchableSetting("glass_audit", "Glass Audit", "overlay dialog sheet menu snackbar audit", SettingsDestination.GLASS_AUDIT, "Glass Audit", { _, _ -> "Overlay kit preview" }),
 )
@@ -225,6 +227,8 @@ fun SettingsScreen(
     updaterCallbacks: com.etched.browser.coreui.ShellUpdaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(),
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
+    profilesState: ShellProfilesState = ShellProfilesState(),
+    profilesCallbacks: ShellProfilesCallbacks = ShellProfilesCallbacks(),
     onOpenUpdateSheet: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -252,6 +256,7 @@ fun SettingsScreen(
             downloadsCount = downloads.size,
             hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
             syncState = syncState,
+            profilesState = profilesState,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             onNavigate = { dest, itemId ->
@@ -356,6 +361,12 @@ fun SettingsScreen(
             onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME) },
             onBack = { page = SettingsDestination.MAIN },
         )
+        SettingsDestination.PROFILES -> ProfilesSettingsScreen(
+            profilesState = profilesState,
+            callbacks = profilesCallbacks,
+            glassEnabled = settings.glassEnabled,
+            onBack = { page = SettingsDestination.MAIN },
+        )
         SettingsDestination.SYNC -> SyncSettingsScreen(
             syncState = syncState,
             callbacks = syncCallbacks,
@@ -433,6 +444,7 @@ private fun SettingsMainPage(
     downloadsCount: Int,
     hasPendingUpdate: Boolean = false,
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
+    profilesState: ShellProfilesState = ShellProfilesState(),
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onNavigate: (SettingsDestination, String?) -> Unit,
@@ -529,6 +541,7 @@ private fun SettingsMainPage(
                 Triple(SolarIcons.EXTENSIONS, "Extensions", extSummary) to SettingsDestination.EXTENSIONS,
                 Triple(SolarIcons.DOWNLOAD, "Downloads", downloadsSummary) to SettingsDestination.DOWNLOADS,
                 Triple(SolarIcons.GLOBE, "Translation", com.etched.browser.engineapi.TranslationProvider.fromId(settings.translationDefaultProvider).displayName) to SettingsDestination.TRANSLATION,
+                Triple(SolarIcons.PROFILES, "Profiles", if (profilesState.profiles.size > 1) "${profilesState.profiles.size} profiles" else "Default") to SettingsDestination.PROFILES,
                 Triple(SolarIcons.RELOAD, "Sync", if (syncState.enabled) "On" else "Off") to SettingsDestination.SYNC,
                 Triple(SolarIcons.LOCK, "Site settings", siteSummary) to SettingsDestination.SITE_SETTINGS,
                 Triple(SolarIcons.TRASH, "Data & storage", "Cache & site data") to SettingsDestination.DATA_STORAGE,
