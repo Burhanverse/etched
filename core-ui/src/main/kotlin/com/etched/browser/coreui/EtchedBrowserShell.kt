@@ -325,6 +325,8 @@ fun EtchedBrowserShell(
     syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(),
     profilesState: com.etched.browser.coreui.screens.ShellProfilesState = com.etched.browser.coreui.screens.ShellProfilesState(),
     profilesCallbacks: com.etched.browser.coreui.screens.ShellProfilesCallbacks = com.etched.browser.coreui.screens.ShellProfilesCallbacks(),
+    webAppsState: com.etched.browser.coreui.screens.ShellWebAppsState = com.etched.browser.coreui.screens.ShellWebAppsState(),
+    webAppsCallbacks: com.etched.browser.coreui.screens.ShellWebAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(),
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
@@ -751,6 +753,8 @@ fun EtchedBrowserShell(
                         syncCallbacks = syncCallbacks,
                         profilesState = profilesState,
                         profilesCallbacks = profilesCallbacks,
+                        webAppsState = webAppsState,
+                        webAppsCallbacks = webAppsCallbacks,
                         showUpdateSheet = showUpdateSheet,
                         onOpenUpdateSheet = {
                             if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
@@ -2748,6 +2752,8 @@ private fun ShellOverlayScreensLayer(
     syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
     profilesState: com.etched.browser.coreui.screens.ShellProfilesState = com.etched.browser.coreui.screens.ShellProfilesState(),
     profilesCallbacks: com.etched.browser.coreui.screens.ShellProfilesCallbacks = com.etched.browser.coreui.screens.ShellProfilesCallbacks(),
+    webAppsState: com.etched.browser.coreui.screens.ShellWebAppsState = com.etched.browser.coreui.screens.ShellWebAppsState(),
+    webAppsCallbacks: com.etched.browser.coreui.screens.ShellWebAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(),
     translationCallbacks: ShellTranslationCallbacks,
     showTranslateSheet: Boolean,
     onOpenTranslate: () -> Unit,
@@ -2762,6 +2768,13 @@ private fun ShellOverlayScreensLayer(
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
+    webAppsState.pendingInstall?.let { pending ->
+        com.etched.browser.coreui.screens.WebAppInstallDialog(
+            pending = pending,
+            onConfirm = webAppsCallbacks.onConfirmInstall,
+            onDismiss = webAppsCallbacks.onDismissInstall,
+        )
+    }
     when (ui.overlay) {
         EtchedOverlay.NONE,
         EtchedOverlay.OMNIBOX,
@@ -2781,6 +2794,8 @@ private fun ShellOverlayScreensLayer(
             syncState = syncState,
             syncCallbacks = syncCallbacks,
             onOpenTranslate = onOpenTranslate,
+            webAppsState = webAppsState,
+            webAppsCallbacks = webAppsCallbacks,
             navCallbacks = navCallbacks,
             downloadCallbacks = downloadCallbacks,
             securityCallbacks = securityCallbacks,
@@ -2803,6 +2818,8 @@ private fun ShellOverlayScreensLayer(
                 syncCallbacks = syncCallbacks,
                 profilesState = profilesState,
                 profilesCallbacks = profilesCallbacks,
+                webAppsState = webAppsState,
+                webAppsCallbacks = webAppsCallbacks,
                 onOpenUpdateSheet = onOpenUpdateSheet,
                 toastController = toastController,
                 navCallbacks = navCallbacks,
@@ -2965,6 +2982,8 @@ private fun ShellMenuOverlay(
     translationCallbacks: ShellTranslationCallbacks,
     syncState: com.etched.browser.browser.sync.SyncUiState,
     syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
+    webAppsState: com.etched.browser.coreui.screens.ShellWebAppsState = com.etched.browser.coreui.screens.ShellWebAppsState(),
+    webAppsCallbacks: com.etched.browser.coreui.screens.ShellWebAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(),
     onOpenTranslate: () -> Unit,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
@@ -3068,6 +3087,13 @@ private fun ShellMenuOverlay(
             ui.settingsPageOverride = SettingsDestination.MAIN
             ui.overlay = EtchedOverlay.SETTINGS
         },
+        canInstallWebApp = !currentState.isPrivate && webAppsState.currentTabManifest?.isInstallable == true,
+        installedWebAppName = if (!currentState.isPrivate) webAppsState.currentTabInstalledApp?.name else null,
+        onInstallWebApp = webAppsCallbacks.onRequestInstall,
+        onOpenInstalledWebApp = {
+            webAppsState.currentTabInstalledApp?.let { webAppsCallbacks.onLaunchApp(it.id) }
+        },
+        onAddHomeShortcut = webAppsCallbacks.onAddHomeShortcut,
     )
 }
 
@@ -3086,6 +3112,8 @@ private fun ShellSettingsOverlay(
     syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks,
     profilesState: com.etched.browser.coreui.screens.ShellProfilesState = com.etched.browser.coreui.screens.ShellProfilesState(),
     profilesCallbacks: com.etched.browser.coreui.screens.ShellProfilesCallbacks = com.etched.browser.coreui.screens.ShellProfilesCallbacks(),
+    webAppsState: com.etched.browser.coreui.screens.ShellWebAppsState = com.etched.browser.coreui.screens.ShellWebAppsState(),
+    webAppsCallbacks: com.etched.browser.coreui.screens.ShellWebAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(),
     onOpenUpdateSheet: () -> Unit,
     toastController: GlassToastController,
     navCallbacks: ShellNavigationCallbacks,
@@ -3172,6 +3200,8 @@ private fun ShellSettingsOverlay(
         syncCallbacks = syncCallbacks,
         profilesState = profilesState,
         profilesCallbacks = profilesCallbacks,
+        webAppsState = webAppsState,
+        webAppsCallbacks = webAppsCallbacks,
         onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )

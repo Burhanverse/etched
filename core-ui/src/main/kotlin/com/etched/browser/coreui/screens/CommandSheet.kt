@@ -197,6 +197,11 @@ fun CommandSheet(
     onReopenClosed: () -> Unit,
     onOpenSitePanel: () -> Unit,
     onOpenSettings: () -> Unit,
+    canInstallWebApp: Boolean = false,
+    installedWebAppName: String? = null,
+    onInstallWebApp: () -> Unit = {},
+    onOpenInstalledWebApp: () -> Unit = {},
+    onAddHomeShortcut: () -> Unit = {},
     initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
@@ -1267,6 +1272,60 @@ fun CommandSheet(
                 }
 
                 Spacer(Modifier.height(14.dp))
+
+                if (!state.isPrivate && (state.url.startsWith("https://") || state.url.startsWith("http://"))) {
+                    val label = when {
+                        installedWebAppName != null -> "Open $installedWebAppName"
+                        canInstallWebApp -> "Install app"
+                        else -> "Add to Home screen"
+                    }
+                    val icon = when {
+                        installedWebAppName != null -> SolarIcons.PHONE
+                        canInstallWebApp -> SolarIcons.DOWNLOAD
+                        else -> SolarIcons.ADD
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(tokens.dockFill)
+                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = label) {
+                                onDismiss()
+                                when {
+                                    installedWebAppName != null -> onOpenInstalledWebApp()
+                                    canInstallWebApp -> onInstallWebApp()
+                                    else -> onAddHomeShortcut()
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SolarIcon(
+                            icon = icon,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SolarIcon(
+                            icon = SolarIcons.CHEVRON_RIGHT,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 // Bottom Dock: 64dp tall, 32dp radius, glass, 16dp side margin, 6 equal 48dp buttons
                 val hasActiveExtensionBadge = extensions.any {
