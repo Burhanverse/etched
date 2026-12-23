@@ -41,6 +41,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Standalone Web App shell: unexported; launched via MainActivity by stored ID only. -->
+        <activity
+            android:name=".WebAppActivity"
+            android:documentLaunchMode="intoExisting"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustNothing"
+            android:enableOnBackInvokedCallback="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection"
+            android:supportsPictureInPicture="true"
+            android:exported="false" />
+
         <service
             android:name=".MediaPlaybackService"
             android:exported="false"

@@ -136,7 +136,7 @@ class HistoryBookmarkDb(
         writableDatabase.update("profiles", cv, "id = ?", arrayOf(profileId))
     }
 
-    /** Deletes a non-default profile and ALL its local rows (bookmarks, history, shortcuts, folders). */
+    /** Deletes a non-default profile and ALL its local rows (bookmarks, history, shortcuts, folders, web apps). */
     fun deleteProfileData(profileId: String): Boolean {
         if (profileId == PlacesSchema.DEFAULT_PROFILE_ID) return false
         val db = writableDatabase
@@ -146,12 +146,93 @@ class HistoryBookmarkDb(
             db.delete("history", "profile_id = ?", arrayOf(profileId))
             db.delete("shortcuts", "profile_id = ?", arrayOf(profileId))
             db.delete("bookmark_folders", "profile_id = ?", arrayOf(profileId))
+            db.delete("web_apps", "profile_id = ?", arrayOf(profileId))
             val removed = db.delete("profiles", "id = ? AND is_default = 0", arrayOf(profileId))
             db.setTransactionSuccessful()
             return removed > 0
         } finally {
             db.endTransaction()
         }
+    }
+
+    // --- Local-only Installable Web Apps CRUD (never synced) ---
+
+    fun listWebAppsForProfile(profileId: String): List<com.etched.browser.engineapi.WebAppRecord> =
+        queryWebApps("profile_id = ?", arrayOf(profileId))
+
+    fun listAllWebApps(): List<com.etched.browser.engineapi.WebAppRecord> =
+        queryWebApps(null, null)
+
+    fun getWebAppById(id: String): com.etched.browser.engineapi.WebAppRecord? =
+        queryWebApps("id = ?", arrayOf(id)).firstOrNull()
+
+    fun findWebAppByStartUrl(profileId: String, startUrl: String): com.etched.browser.engineapi.WebAppRecord? =
+        queryWebApps("profile_id = ? AND start_url = ?", arrayOf(profileId, startUrl)).firstOrNull()
+
+    fun insertWebApp(record: com.etched.browser.engineapi.WebAppRecord) {
+        val cv = ContentValues().apply {
+            put("id", record.id)
+            put("profile_id", record.profileId)
+            put("name", record.name.take(WebAppManifestValidator.MAX_NAME_CHARS))
+            put("short_name", record.shortName.take(WebAppManifestValidator.MAX_NAME_CHARS))
+            put("start_url", record.startUrl)
+            put("scope", record.scope)
+            put("origin", record.origin)
+            put("display", record.display.raw)
+            put("orientation", record.orientation.raw)
+            if (record.themeColorArgb != null) put("theme_color", record.themeColorArgb) else putNull("theme_color")
+            if (record.backgroundColorArgb != null) put("background_color", record.backgroundColorArgb) else putNull("background_color")
+            put("icon_path", record.iconPath)
+            put("created_at", record.createdAtMs)
+            put("last_launched_at", record.lastLaunchedAtMs)
+        }
+        writableDatabase.insertWithOnConflict("web_apps", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun touchWebAppLaunched(id: String, nowMs: Long = System.currentTimeMillis()) {
+        val cv = ContentValues().apply { put("last_launched_at", nowMs) }
+        writableDatabase.update("web_apps", cv, "id = ?", arrayOf(id))
+    }
+
+    fun deleteWebApp(id: String): Boolean =
+        writableDatabase.delete("web_apps", "id = ?", arrayOf(id)) > 0
+
+    private fun queryWebApps(
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ): List<com.etched.browser.engineapi.WebAppRecord> {
+        val out = ArrayList<com.etched.browser.engineapi.WebAppRecord>()
+        readableDatabase.query(
+            "web_apps",
+            arrayOf(
+                "id", "profile_id", "name", "short_name", "start_url", "scope", "origin",
+                "display", "orientation", "theme_color", "background_color", "icon_path",
+                "created_at", "last_launched_at",
+            ),
+            selection, selectionArgs, null, null, "last_launched_at DESC, created_at DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    com.etched.browser.engineapi.WebAppRecord(
+                        id = c.getString(0),
+                        profileId = c.getString(1),
+                        name = c.getString(2),
+                        shortName = c.getString(3),
+                        startUrl = c.getString(4),
+                        scope = c.getString(5),
+                        origin = c.getString(6),
+                        display = com.etched.browser.engineapi.WebAppDisplayMode.fromRaw(c.getString(7)),
+                        orientation = com.etched.browser.engineapi.WebAppOrientation.fromRaw(c.getString(8)),
+                        themeColorArgb = if (c.isNull(9)) null else c.getInt(9),
+                        backgroundColorArgb = if (c.isNull(10)) null else c.getInt(10),
+                        iconPath = c.getString(11).orEmpty(),
+                        createdAtMs = c.getLong(12),
+                        lastLaunchedAtMs = c.getLong(13),
+                    ),
+                )
+            }
+        }
+        return out
     }
 
     private fun nextHlc(): String =
@@ -294,7 +375,7 @@ class HistoryBookmarkDb(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        PlacesSchema.V7_CREATE_STATEMENTS.forEach { db.execSQL(it) }
+        PlacesSchema.V8_CREATE_STATEMENTS.forEach { db.execSQL(it) }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -326,6 +407,9 @@ class HistoryBookmarkDb(
         }
         if (oldVersion < 7) {
             PlacesSchema.V7_MIGRATION_DDL.forEach { db.execSQL(it) }
+        }
+        if (oldVersion < 8) {
+            PlacesSchema.V8_MIGRATION_DDL.forEach { db.execSQL(it) }
         }
     }
 

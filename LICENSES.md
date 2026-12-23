@@ -41,10 +41,10 @@
 
 - **Tab layout icons** (`ic_solar_layout_cover/grid/list/stack.xml`): original minimal geometric vectors drawn for Etched (2026), simple shapes only; no upstream artwork copied.
 
-## Petal Folder Sync Logic (adapted)
+## Petal Folder Sync & Web App Shortcut Logic (adapted)
 - **Source:** `https://github.com/shreyagarwal72/petal`
 - **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
-- **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, or single-file snapshot format was copied.
+- **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) and pinned adaptive web-app shortcut creation (`browser/.../WebAppShortcuts.kt`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, Android Components, or single-file snapshot format was copied.
 
 ## OkHttp & Okio
 - **Artifacts:** `com.squareup.okhttp3:okhttp:5.5.0`, `com.squareup.okio:okio:3.18.2` (transitive via Ktor OkHttp engine)
