@@ -364,7 +364,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         val manifestSha = SyncIds.sha256Hex(encryptedManifest)
 
         // ONLY AFTER the new manifest is committed, delete old sequence files and any leftover .tmp files.
-        val liveNames = stagedCollections.map { it.first.fileName }.toSet() + manifestName
+        val liveNames = stagedCollections.map { it.first.fileName }.toSet() + manifestName + DeviceBackupSnapshot.BACKUP_FILE_NAME
         for (old in existingEntries) {
             if (old.isDirectory) continue
             if (old.name in liveNames) continue
@@ -373,6 +373,56 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             }
         }
         return manifestSha
+    }
+
+    /**
+     * Encrypts and atomically stores the per-device full backup snapshot at
+     * `devices/<deviceId>/backup.esync` using a dedicated AAD collection name.
+     */
+    fun writeDeviceBackup(
+        vaultId: String,
+        masterKey: ByteArray,
+        snapshot: DeviceBackupSnapshot,
+    ) {
+        val devDir = "${devicesDir()}/${snapshot.deviceId}"
+        backend.mkdirs(devDir)
+        val plain = DeviceBackupCodec.encode(snapshot)
+        val aad = SyncAad(
+            vaultId = vaultId,
+            schemaVersion = SyncConstants.SCHEMA_VERSION,
+            collection = DeviceBackupSnapshot.BACKUP_COLLECTION,
+            deviceId = snapshot.deviceId,
+            seq = DeviceBackupSnapshot.BACKUP_SEQ,
+        )
+        val encrypted = SyncCrypto.encryptBlob(plain, masterKey, aad)
+        writeVerifiedAtomic(devDir, DeviceBackupSnapshot.BACKUP_FILE_NAME, encrypted)
+    }
+
+    /**
+     * Reads and authenticates `devices/<deviceId>/backup.esync`, or returns null if absent
+     * (older vaults without snapshots) or unreadable.
+     */
+    fun readDeviceBackup(
+        vaultId: String,
+        masterKey: ByteArray,
+        deviceId: String,
+    ): DeviceBackupSnapshot? {
+        val path = "${devicesDir()}/$deviceId/${DeviceBackupSnapshot.BACKUP_FILE_NAME}"
+        val stat = backend.stat(path) ?: return null
+        if (stat.sizeBytes <= 0L) return null
+        val bytes = backend.readBytes(path) ?: return null
+        if (bytes.isEmpty()) return null
+        val aad = SyncAad(
+            vaultId = vaultId,
+            schemaVersion = SyncConstants.SCHEMA_VERSION,
+            collection = DeviceBackupSnapshot.BACKUP_COLLECTION,
+            deviceId = deviceId,
+            seq = DeviceBackupSnapshot.BACKUP_SEQ,
+        )
+        val plain = runCatching { SyncCrypto.decryptBlob(bytes, masterKey, aad) }.getOrNull() ?: return null
+        val decoded = DeviceBackupCodec.decode(plain) ?: return null
+        if (decoded.vaultId != vaultId || decoded.deviceId != deviceId) return null
+        return decoded
     }
 
     fun readPeers(
@@ -610,6 +660,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         val candidates = ArrayList<RestoreDeviceCandidate>(deviceDirs.size)
         for (dir in deviceDirs) {
             val manifest = readDeviceManifest(vaultId, masterKey, dir.name) ?: continue
+            val backup = readDeviceBackup(vaultId, masterKey, dir.name)
             val maxSeq = maxOf(manifest.seq, highestSeqForDevice(dir.name))
             val matched = !localDeviceIdHash.isNullOrBlank() &&
                 !manifest.deviceIdHash.isNullOrBlank() &&
@@ -622,10 +673,21 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
                     maxSeq = maxSeq,
                     deviceIdHash = manifest.deviceIdHash,
                     installId = manifest.installId,
-                    syncToggles = manifest.syncToggles,
-                    lastTabs = manifest.lastTabs,
-                    extensions = manifest.extensions,
+                    syncToggles = backup?.syncToggles ?: manifest.syncToggles,
+                    lastTabs = if (backup != null && backup.openTabs.isNotEmpty()) {
+                        backup.openTabs.map { SyncOpenTab(it.url, it.title, it.lastActiveMs) }
+                    } else {
+                        manifest.lastTabs
+                    },
+                    extensions = if (backup != null && backup.extensions.isNotEmpty()) {
+                        backup.extensions
+                    } else {
+                        manifest.extensions
+                    },
                     isCurrentPhoneMatch = matched,
+                    hasFullBackup = backup != null,
+                    backedUpAtMs = backup?.backedUpAtMs ?: 0L,
+                    profileCount = backup?.profiles?.size ?: 0,
                 ),
             )
         }

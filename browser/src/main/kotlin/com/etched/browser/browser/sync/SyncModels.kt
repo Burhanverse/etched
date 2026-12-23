@@ -230,6 +230,9 @@ data class RestoreDeviceCandidate(
     val lastTabs: List<SyncOpenTab> = emptyList(),
     val extensions: List<SyncExtensionEntry> = emptyList(),
     val isCurrentPhoneMatch: Boolean = false,
+    val hasFullBackup: Boolean = false,
+    val backedUpAtMs: Long = 0L,
+    val profileCount: Int = 0,
 )
 
 data class RestoreDevicePrompt(
@@ -241,6 +244,8 @@ data class RestoreDevicePrompt(
     val historyCount: Int = 0,
     val tabCount: Int = 0,
     val lastSyncMs: Long = 0L,
+    val hasFullBackup: Boolean = false,
+    val backedUpAtMs: Long = 0L,
     val isRestoring: Boolean = false,
     val error: String? = null,
 )
