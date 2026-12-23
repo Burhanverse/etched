@@ -74,6 +74,9 @@ data class SyncUiState(
         SyncBackendKind.WEBDAV to BackendSyncState(SyncBackendKind.WEBDAV),
     ),
     val differentVaultPrompt: DifferentVaultPrompt? = null,
+    val restorePrompt: RestoreDevicePrompt? = null,
+    val extensionRestorePrompt: List<SyncExtensionEntry> = emptyList(),
+    val noticeMessage: String? = null,
 ) {
     fun backendState(kind: SyncBackendKind): BackendSyncState =
         backends[kind] ?: BackendSyncState(kind)
@@ -88,6 +91,15 @@ private data class PendingDifferentVault(
     val folderName: String,
     val otherMeta: VaultMeta,
     val unlockedSnapshot: SyncLocalSnapshot? = null,
+)
+
+private data class PendingRestoreJoin(
+    val targetKind: SyncBackendKind,
+    val treeUri: Uri?,
+    val folderName: String,
+    val meta: VaultMeta,
+    val masterKey: ByteArray,
+    val candidates: List<RestoreDeviceCandidate>,
 )
 
 private data class BackendPullOutcome(
@@ -123,6 +135,10 @@ class EtchedSyncManager(
     private val onlineBackendFactory: (() -> SyncFolderBackend?)? = null,
     private val hasNetwork: () -> Boolean = { true },
     private val onClearOnlineCredentials: () -> Unit = {},
+    private val androidIdProvider: () -> String? = { null },
+    private val extensionsProvider: () -> List<SyncExtensionEntry> = { emptyList() },
+    private val installedExtensionIdsProvider: () -> Set<String> = { emptySet() },
+    private val onRestoreTabsLazily: (List<SyncOpenTab>) -> Unit = {},
     private val nowMs: () -> Long = System::currentTimeMillis,
     prefsName: String = PREFS_NAME,
     private val pbkdf2Iterations: Int = SyncCrypto.PBKDF2_ITERATIONS,
@@ -132,7 +148,7 @@ class EtchedSyncManager(
         appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val clock = HybridLogicalClock(deviceId(), nowMs)
+    @Volatile private var clock = HybridLogicalClock(deviceId(), nowMs)
 
     private val rerunLock = Any()
     private var isSyncRunning = false
@@ -142,6 +158,8 @@ class EtchedSyncManager(
     @Volatile private var debounceJob: Job? = null
     @Volatile private var initialized = false
     @Volatile private var pendingDifferentVault: PendingDifferentVault? = null
+    @Volatile private var pendingRestoreJoin: PendingRestoreJoin? = null
+    @Volatile private var pendingTabsToRestore: List<SyncOpenTab> = emptyList()
 
     private val _uiState = MutableStateFlow(readInitialState())
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
@@ -157,6 +175,29 @@ class EtchedSyncManager(
         prefs.edit().putString(KEY_DEVICE_ID, created).apply()
         return created
     }
+
+    fun installId(): String {
+        val existing = prefs.getString(KEY_INSTALL_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_INSTALL_ID, created).apply()
+        return created
+    }
+
+    private fun computeLocalDeviceIdHash(vaultId: String, masterKey: ByteArray): String? {
+        val raw = runCatching { androidIdProvider()?.trim() }.getOrNull() ?: return null
+        if (raw.isEmpty()) return null
+        return runCatching { SyncCrypto.computeDeviceIdHmac(masterKey, vaultId, raw) }.getOrNull()
+    }
+
+    private fun currentSyncToggles(st: SyncUiState = _uiState.value): SyncToggles = SyncToggles(
+        bookmarks = st.syncBookmarks,
+        shortcuts = st.syncShortcuts,
+        settings = st.syncSettings,
+        history = st.syncHistory,
+        openTabs = st.syncOpenTabs,
+        autoSync = st.autoSync,
+    )
 
     private fun defaultDeviceName(): String {
         val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Device"
@@ -277,6 +318,9 @@ class EtchedSyncManager(
             incomingTabs = parseInbox(prefs.getString(KEY_INCOMING_TABS, null)),
             backends = backends,
             differentVaultPrompt = _uiStateOrNull()?.differentVaultPrompt,
+            restorePrompt = _uiStateOrNull()?.restorePrompt,
+            extensionRestorePrompt = _uiStateOrNull()?.extensionRestorePrompt.orEmpty(),
+            noticeMessage = _uiStateOrNull()?.noticeMessage,
         )
     }
 
@@ -421,7 +465,7 @@ class EtchedSyncManager(
                 lastSyncMs = bs.lastSyncMs,
                 nowMs = now,
             )
-            scheduledDue || (st.autoSync && bs.pendingLocalChanges)
+            scheduledDue || (st.autoSync && (bs.pendingLocalChanges || st.syncOpenTabs))
         }
         if (anyDue) {
             debounceJob?.cancel()
@@ -713,33 +757,40 @@ class EtchedSyncManager(
                     val opened = storage.openOrCreateVault(pass.toCharArray(), nowMs(), pbkdf2Iterations)
                         ?: throw IllegalArgumentException("Incorrect passphrase for this sync vault.")
                     val (meta, masterKey) = opened
-                    keyVault.saveMasterKey(meta.vaultId, masterKey)
-                    placesDb.rekeySyncIdsForVault(meta.vaultId)
-                    placesDb.syncEnabled = true
-                    placesDb.syncVaultId = meta.vaultId
-                    placesDb.hlcProvider = { clock.tick().encode() }
-                    val editor = prefs.edit()
-                        .putBoolean(KEY_DUAL_MIGRATED, true)
-                        .putBoolean(KEY_ENABLED, true)
-                        .putString(KEY_BACKEND_KIND, kind.name)
-                        .putString(KEY_VAULT_ID, meta.vaultId)
-                        .putString(KEY_CURRENT_VAULT_META_JSON, meta.toJson().toString())
-                        .putBoolean(bKey(kind, "enabled"), true)
-                        .putString(bKey(kind, "folder_name"), folderName)
-                        .putString(bKey(kind, "status"), SyncStatusKind.READY.name)
-                        .putString(bKey(kind, "status_msg"), if (existedBefore) "Restoring sync data…" else "Sync enabled")
-                        .remove(bKey(kind, "error_msg"))
-                        .remove(bKey(kind, "peer_cursors"))
-                        .remove(bKey(kind, "pending_meta_json"))
-                        .remove(bKey(kind, "stale_pull_first"))
-                        .putBoolean(bKey(kind, "pending_changes"), true)
-                    if (kind == SyncBackendKind.FOLDER && treeUri != null) {
-                        editor.putString(KEY_TREE_URI, treeUri.toString())
+                    if (existedBefore) {
+                        val localHash = computeLocalDeviceIdHash(meta.vaultId, masterKey)
+                        val candidates = storage.scanDeviceCandidates(meta.vaultId, masterKey, localHash)
+                        if (candidates.isNotEmpty()) {
+                            val matched = candidates.firstOrNull { it.isCurrentPhoneMatch }
+                            pendingRestoreJoin = PendingRestoreJoin(
+                                targetKind = kind,
+                                treeUri = treeUri,
+                                folderName = folderName,
+                                meta = meta,
+                                masterKey = masterKey,
+                                candidates = candidates,
+                            )
+                            _uiState.value = _uiState.value.copy(
+                                restorePrompt = RestoreDevicePrompt(
+                                    vaultId = meta.vaultId,
+                                    folderName = folderName,
+                                    matchedCandidate = matched,
+                                    candidates = candidates,
+                                ),
+                            )
+                            return@withBackend
+                        }
                     }
-                    editor.apply()
-                    initialized = true
-                    _uiState.value = deriveUiState()
-                    refreshSchedule()
+                    finalizeInitialVaultJoin(
+                        kind = kind,
+                        treeUri = treeUri,
+                        folderName = folderName,
+                        meta = meta,
+                        masterKey = masterKey,
+                        existedBefore = existedBefore,
+                        restoredCandidate = null,
+                        remoteMaxSeq = 0L,
+                    )
                     shouldRunSync = true
                     isInitialJoin = existedBefore || kind == SyncBackendKind.WEBDAV
                 } else {
@@ -811,6 +862,184 @@ class EtchedSyncManager(
             onResult(Result.failure(e))
         } catch (_: Exception) {
             onResult(Result.failure(IllegalStateException("Couldn't set up Sync.")))
+        }
+    }
+
+    private fun finalizeInitialVaultJoin(
+        kind: SyncBackendKind,
+        treeUri: Uri?,
+        folderName: String,
+        meta: VaultMeta,
+        masterKey: ByteArray,
+        existedBefore: Boolean,
+        restoredCandidate: RestoreDeviceCandidate?,
+        remoteMaxSeq: Long,
+    ) {
+        val editor = prefs.edit()
+            .putBoolean(KEY_DUAL_MIGRATED, true)
+            .putBoolean(KEY_ENABLED, true)
+            .putString(KEY_BACKEND_KIND, kind.name)
+            .putString(KEY_VAULT_ID, meta.vaultId)
+            .putString(KEY_CURRENT_VAULT_META_JSON, meta.toJson().toString())
+            .putBoolean(bKey(kind, "enabled"), true)
+            .putString(bKey(kind, "folder_name"), folderName)
+            .putString(bKey(kind, "status"), SyncStatusKind.READY.name)
+            .putString(bKey(kind, "status_msg"), if (existedBefore) "Restoring sync data…" else "Sync enabled")
+            .remove(bKey(kind, "error_msg"))
+            .remove(bKey(kind, "peer_cursors"))
+            .remove(bKey(kind, "pending_meta_json"))
+            .remove(bKey(kind, "stale_pull_first"))
+            .putBoolean(bKey(kind, "pending_changes"), true)
+            .putString(KEY_INSTALL_ID, installId())
+        if (kind == SyncBackendKind.FOLDER && treeUri != null) {
+            editor.putString(KEY_TREE_URI, treeUri.toString())
+        }
+
+        var notice: String? = null
+        var missingExts: List<SyncExtensionEntry> = emptyList()
+        if (restoredCandidate != null) {
+            editor.putString(KEY_DEVICE_ID, restoredCandidate.deviceId)
+            editor.putString(KEY_DEVICE_NAME, restoredCandidate.deviceName)
+            editor.putLong(bKey(kind, "local_seq"), maxOf(restoredCandidate.maxSeq, remoteMaxSeq))
+            restoredCandidate.syncToggles?.let { t ->
+                editor.putBoolean(KEY_SYNC_BOOKMARKS, t.bookmarks)
+                    .putBoolean(KEY_SYNC_SHORTCUTS, t.shortcuts)
+                    .putBoolean(KEY_SYNC_SETTINGS, t.settings)
+                    .putBoolean(KEY_SYNC_HISTORY, t.history)
+                    .putBoolean(KEY_SYNC_TABS, t.openTabs)
+                    .putBoolean(KEY_AUTO_SYNC, t.autoSync)
+            }
+            if (restoredCandidate.syncToggles?.openTabs == false) {
+                notice = "Open-tab sync was off on this backup, so tabs couldn't be restored."
+                pendingTabsToRestore = emptyList()
+            } else if (restoredCandidate.lastTabs.isNotEmpty()) {
+                pendingTabsToRestore = restoredCandidate.lastTabs
+            }
+            val installedIds = runCatching { installedExtensionIdsProvider() }.getOrDefault(emptySet())
+            missingExts = restoredCandidate.extensions.filter {
+                SyncAmoPolicy.isAllowedAmoListingUrl(it.amoListingUrl) && it.id !in installedIds
+            }
+            // Drop the restored device from cached peer devices so it never shows as a ghost "other device".
+            val filteredPeers = parseCachedDevices(prefs.getString(KEY_DEVICES_CACHE, null))
+                .filterNot { it.deviceId == restoredCandidate.deviceId }
+            editor.putString(KEY_DEVICES_CACHE, encodeCachedDevicesJson(filteredPeers))
+            clock = HybridLogicalClock(restoredCandidate.deviceId, nowMs)
+        } else {
+            val freshId = UUID.randomUUID().toString()
+            editor.putString(KEY_DEVICE_ID, freshId)
+            editor.putLong(bKey(kind, "local_seq"), 0L)
+            clock = HybridLogicalClock(freshId, nowMs)
+        }
+        editor.apply()
+
+        keyVault.saveMasterKey(meta.vaultId, masterKey)
+        placesDb.rekeySyncIdsForVault(meta.vaultId)
+        placesDb.syncEnabled = true
+        placesDb.syncVaultId = meta.vaultId
+        placesDb.hlcProvider = { clock.tick().encode() }
+        initialized = true
+        _uiState.value = deriveUiState().copy(
+            restorePrompt = null,
+            extensionRestorePrompt = missingExts,
+            noticeMessage = notice,
+        )
+        refreshSchedule()
+    }
+
+    fun confirmRestoreDevice(selectedDeviceId: String?, onResult: (Result<Unit>) -> Unit) {
+        scope.launch {
+            val pending = pendingRestoreJoin
+            if (pending == null) {
+                onResult(Result.failure(IllegalStateException("No pending restore choice.")))
+                return@launch
+            }
+            val candidate = selectedDeviceId?.let { id -> pending.candidates.firstOrNull { it.deviceId == id } }
+            var remoteMaxSeq = candidate?.maxSeq ?: 0L
+            if (candidate != null) {
+                val backend = when (pending.targetKind) {
+                    SyncBackendKind.FOLDER -> pending.treeUri?.let { runCatching { backendFactory(it) }.getOrNull() }
+                    SyncBackendKind.WEBDAV -> onlineBackendFactory?.invoke()
+                }
+                if (backend != null) {
+                    runCatching {
+                        withBackend(backend) { b ->
+                            remoteMaxSeq = maxOf(remoteMaxSeq, SyncVaultStorage(b).highestSeqForDevice(candidate.deviceId))
+                        }
+                    }
+                }
+            }
+            pendingRestoreJoin = null
+            finalizeInitialVaultJoin(
+                kind = pending.targetKind,
+                treeUri = pending.treeUri,
+                folderName = pending.folderName,
+                meta = pending.meta,
+                masterKey = pending.masterKey,
+                existedBefore = true,
+                restoredCandidate = candidate,
+                remoteMaxSeq = remoteMaxSeq,
+            )
+            // Pull and merge ALL devices (including our own restored device directory!) before pushing anything.
+            runSyncInternal(
+                isInitialJoin = true,
+                onlyKind = pending.targetKind,
+                includeOwnDeviceOnPull = candidate != null,
+            )
+            val tabs = pendingTabsToRestore
+            pendingTabsToRestore = emptyList()
+            if (tabs.isNotEmpty()) {
+                onRestoreTabsLazily(tabs)
+            }
+            onResult(Result.success(Unit))
+        }
+    }
+
+    fun cancelRestoreJoin() {
+        pendingRestoreJoin = null
+        pendingTabsToRestore = emptyList()
+        _uiState.value = _uiState.value.copy(restorePrompt = null)
+    }
+
+    fun clearExtensionRestorePrompt() {
+        _uiState.value = _uiState.value.copy(extensionRestorePrompt = emptyList())
+    }
+
+    fun clearNoticeMessage() {
+        _uiState.value = _uiState.value.copy(noticeMessage = null)
+    }
+
+    fun removeDevice(targetDeviceId: String, onDone: (Result<Unit>) -> Unit) {
+        scope.launch {
+            if (targetDeviceId.isBlank() || targetDeviceId == deviceId()) {
+                onDone(Result.failure(IllegalArgumentException("Cannot remove this active device.")))
+                return@launch
+            }
+            var anyDeleted = false
+            var lastError: Exception? = null
+            for (kind in enabledBackendKinds()) {
+                val backend = resolveBackend(kind) ?: continue
+                if (backend.requiresNetwork && !hasNetwork()) {
+                    (backend as? AutoCloseable)?.let { runCatching { it.close() } }
+                    continue
+                }
+                try {
+                    withBackend(backend) { b -> SyncVaultStorage(b).deleteDeviceDirectory(targetDeviceId) }
+                    val cursors = loadPeerCursors(kind).toMutableMap()
+                    if (cursors.remove(targetDeviceId) != null) savePeerCursors(kind, cursors)
+                    anyDeleted = true
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            val remainingPeers = parseCachedDevices(prefs.getString(KEY_DEVICES_CACHE, null))
+                .filterNot { it.deviceId == targetDeviceId }
+            saveCachedDevices(remainingPeers)
+            _uiState.value = deriveUiState()
+            if (anyDeleted || lastError == null) {
+                onDone(Result.success(Unit))
+            } else {
+                onDone(Result.failure(lastError))
+            }
         }
     }
 
@@ -1278,6 +1507,7 @@ class EtchedSyncManager(
     private suspend fun runSyncInternal(
         isInitialJoin: Boolean = false,
         onlyKind: SyncBackendKind? = null,
+        includeOwnDeviceOnPull: Boolean = false,
         onDone: (() -> Unit)? = null,
     ) {
         synchronized(rerunLock) {
@@ -1329,7 +1559,7 @@ class EtchedSyncManager(
                 break
             }
 
-            runSyncCycle(targets, loaded.vaultId, loaded.masterKey, activeInitialJoin)
+            runSyncCycle(targets, loaded.vaultId, loaded.masterKey, activeInitialJoin, includeOwnDeviceOnPull && activeInitialJoin)
 
             val next = synchronized(rerunLock) {
                 if (rerunRequested) {
@@ -1362,11 +1592,16 @@ class EtchedSyncManager(
         vaultId: String,
         masterKey: ByteArray,
         isInitialJoin: Boolean,
+        includeOwnDeviceOnPull: Boolean = false,
     ) {
         val pullOutcomes = ArrayList<BackendPullOutcome>()
         try {
             val now = nowMs()
-            val devId = deviceId()
+            var devId = deviceId()
+            val myInstallId = installId()
+            val localDeviceIdHash = computeLocalDeviceIdHash(vaultId, masterKey)
+            var cloneReregistered = false
+            var maxObservedOwnSeq = 0L
 
             _uiState.value = deriveUiState(syncing = true, syncingKinds = targets.toSet())
 
@@ -1440,11 +1675,39 @@ class EtchedSyncManager(
 
                     prefs.edit().putString(KEY_CURRENT_VAULT_META_JSON, remoteMeta.toJson().toString()).apply()
 
+                    // Clone safety: if our deviceId was claimed by a newer installId, re-register as new without losing data.
+                    val ownRemote = storage.readDeviceManifest(vaultId, masterKey, devId)
+                    val localLastSync = prefs.getLong(bKey(kind, "last_sync_ms"), 0L)
+                    if (!cloneReregistered &&
+                        ownRemote != null &&
+                        !ownRemote.installId.isNullOrBlank() &&
+                        ownRemote.installId != myInstallId &&
+                        ownRemote.updatedAtMs >= localLastSync
+                    ) {
+                        val newDevId = UUID.randomUUID().toString()
+                        val resetEditor = prefs.edit().putString(KEY_DEVICE_ID, newDevId)
+                        for (k in SyncBackendKind.entries) {
+                            resetEditor.putLong(bKey(k, "local_seq"), 0L)
+                            resetEditor.remove(bKey(k, "peer_cursors"))
+                        }
+                        resetEditor.apply()
+                        clock = HybridLogicalClock(newDevId, nowMs)
+                        devId = newDevId
+                        cloneReregistered = true
+                        maxObservedOwnSeq = 0L
+                        _uiState.value = _uiState.value.copy(
+                            noticeMessage = "This install was re-registered as a new device to avoid conflicts.",
+                        )
+                    } else if (!cloneReregistered) {
+                        maxObservedOwnSeq = maxOf(maxObservedOwnSeq, storage.highestSeqForDevice(devId))
+                    }
+
                     val lastSyncMs = prefs.getLong(bKey(kind, "last_sync_ms"), 0L)
                     val isStale = DualSyncPolicy.isStale(lastSyncMs, now) ||
                         prefs.getBoolean(bKey(kind, "stale_pull_first"), false)
                     val cursors = loadPeerCursors(kind).toMutableMap()
-                    val peerResults = storage.readPeers(vaultId, masterKey, devId, cursors)
+                    val skipIdOnPull = if (includeOwnDeviceOnPull) "" else devId
+                    val peerResults = storage.readPeers(vaultId, masterKey, skipIdOnPull, if (includeOwnDeviceOnPull) emptyMap() else cursors)
 
                     var rollback = false
                     var corrupt = false
@@ -1453,7 +1716,9 @@ class EtchedSyncManager(
                         when (peer.status) {
                             PeerReadStatus.OK -> {
                                 val data = peer.data ?: continue
-                                cursors[peer.deviceId] = PeerCursor(data.seq, data.manifestSha256)
+                                if (peer.deviceId != devId) {
+                                    cursors[peer.deviceId] = PeerCursor(data.seq, data.manifestSha256)
+                                }
                             }
                             PeerReadStatus.ROLLBACK_DETECTED -> rollback = true
                             PeerReadStatus.CORRUPT_SKIPPED -> corrupt = true
@@ -1507,7 +1772,7 @@ class EtchedSyncManager(
                 seenInboxIds = seenInboxIds,
             )
             for (peer in allPeerResults) {
-                if (peer.status != PeerReadStatus.OK) continue
+                if (peer.status != PeerReadStatus.OK || peer.deviceId == devId) continue
                 val data = peer.data ?: continue
                 val existing = cachedPeers[peer.deviceId]
                 if (existing == null || data.device.lastSeenMs >= existing.lastSeenMs) {
@@ -1553,7 +1818,11 @@ class EtchedSyncManager(
                         )
                         continue
                     }
-                    val nextSeq = prefs.getLong(bKey(outcome.kind, "local_seq"), 0L) + 1L
+                    val localSeq = prefs.getLong(bKey(outcome.kind, "local_seq"), 0L)
+                    val nextSeq = maxOf(localSeq, maxObservedOwnSeq) + 1L
+                    val allowedExtensions = runCatching { extensionsProvider() }.getOrDefault(emptyList())
+                        .filter { SyncAmoPolicy.isAllowedAmoListingUrl(it.amoListingUrl) }
+                        .take(SyncConstants.MAX_EXTENSIONS)
                     outcome.storage.writeDeviceCommit(
                         vaultId = vaultId,
                         masterKey = masterKey,
@@ -1564,6 +1833,10 @@ class EtchedSyncManager(
                         snapshot = merged,
                         includeHistory = st.syncHistory,
                         includeTabs = st.syncOpenTabs,
+                        deviceIdHash = localDeviceIdHash,
+                        installId = myInstallId,
+                        syncToggles = currentSyncToggles(st),
+                        extensions = allowedExtensions,
                     )
                     savePeerCursors(outcome.kind, outcome.updatedCursors)
                     prefs.edit()
@@ -1782,7 +2055,7 @@ class EtchedSyncManager(
         prefs.edit().putStringSet(KEY_SEEN_INBOX_IDS, ids.toList().takeLast(500).toSet()).apply()
     }
 
-    private fun saveCachedDevices(devices: List<SyncRemoteDevice>) {
+    private fun encodeCachedDevicesJson(devices: List<SyncRemoteDevice>): String {
         val arr = JSONArray()
         for (d in devices) {
             val tabsArr = JSONArray()
@@ -1797,7 +2070,11 @@ class EtchedSyncManager(
                     .put("tabs", tabsArr),
             )
         }
-        prefs.edit().putString(KEY_DEVICES_CACHE, arr.toString()).apply()
+        return arr.toString()
+    }
+
+    private fun saveCachedDevices(devices: List<SyncRemoteDevice>) {
+        prefs.edit().putString(KEY_DEVICES_CACHE, encodeCachedDevicesJson(devices)).apply()
     }
 
     private fun parseCachedDevices(raw: String?): List<SyncRemoteDevice> {
@@ -1833,6 +2110,7 @@ class EtchedSyncManager(
         const val KEY_VAULT_ID = "sync_vault_id"
         const val KEY_CURRENT_VAULT_META_JSON = "sync_current_vault_meta_json"
         const val KEY_DEVICE_ID = "sync_device_id"
+        const val KEY_INSTALL_ID = "sync_install_id"
         const val KEY_DEVICE_NAME = "sync_device_name"
         const val KEY_LAST_SYNC_MS = "sync_last_sync_ms"
         const val KEY_LAST_HLC = "sync_last_hlc"
