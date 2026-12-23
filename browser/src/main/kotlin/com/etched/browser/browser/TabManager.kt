@@ -370,11 +370,14 @@ class TabManager(
         engine.cancelPromptsForTab(tabId)
         if (_selectedTabId.value == tabId) {
             engine.detachSession()
-            val next = remaining.lastOrNull { it.isPrivate == rec.isPrivate } ?: remaining.firstOrNull()
+            val next = ProfileTabRules.nextTabAfterClose(remaining, rec)
             if (next != null) {
                 selectTab(next.id)
             } else {
+                val prevProfile = activeProfileId
+                if (!rec.isPrivate) activeProfileId = rec.profileId
                 openNewTab("about:blank", rec.isPrivate)
+                if (!rec.isPrivate) activeProfileId = prevProfile
             }
         }
 
@@ -399,7 +402,7 @@ class TabManager(
     }
 
     fun closeAllTabs(isPrivate: Boolean) {
-        val ids = _tabs.value.filter { it.isPrivate == isPrivate }.map { it.id }
+        val ids = ProfileTabRules.tabsToCloseAll(_tabs.value, activeProfileId, isPrivate)
         for (id in ids) {
             closeTab(id)
         }
@@ -930,9 +933,7 @@ class TabManager(
 
     fun switchActiveProfile(profileId: String) {
         activeProfileId = profileId
-        val target = _tabs.value
-            .filter { !it.isPrivate && it.profileId == profileId }
-            .maxByOrNull { it.lastActiveEpochMs }
+        val target = ProfileTabRules.targetTabForProfileSwitch(_tabs.value, profileId)
         if (target != null) {
             selectTab(target.id)
         } else {
