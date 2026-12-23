@@ -44,6 +44,7 @@ class FakeWebDavServer(
     @Volatile var honourIfNoneMatch = true
     @Volatile var omitEtags = false
     @Volatile var forceStatusOnce: Pair<String, Int>? = null
+    @Volatile var forceStatusQueue: java.util.concurrent.ConcurrentLinkedQueue<Int> = java.util.concurrent.ConcurrentLinkedQueue()
     @Volatile var forceRetryAfterHeader: String? = null
     @Volatile var redirectCrossHostPath: String? = null
     @Volatile var delayMs: Long = 0L
@@ -124,6 +125,14 @@ class FakeWebDavServer(
         val expected = "Basic " + Base64.getEncoder().encodeToString("$requiredUser:$requiredPass".toByteArray(Charsets.UTF_8))
         if (auth != expected) {
             ex.sendResponseHeaders(401, -1)
+            ex.close()
+            return
+        }
+
+        val queuedStatus = forceStatusQueue.poll()
+        if (queuedStatus != null) {
+            forceRetryAfterHeader?.let { ex.responseHeaders.set("Retry-After", it) }
+            ex.sendResponseHeaders(queuedStatus, -1)
             ex.close()
             return
         }
@@ -508,5 +517,69 @@ class WebDavSyncBackendTest {
         assertTrue(testRes.ok)
         assertTrue(testRes.hasExistingVault)
         assertTrue(testRes.message.contains("Existing sync data found"))
+    }
+
+    @Test
+    fun pingWakesHealthyAndHibernatingServerWithRetries() {
+        val fastBackend = WebDavSyncBackend(
+            WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+            allowLoopbackHttpForTests = true,
+            pingMaxAttempts = 3,
+            pingRetryDelayMs = 1L,
+        )
+        try {
+            // Healthy server: single PROPFIND depth 0
+            synchronized(server.requestLog) { server.requestLog.clear() }
+            fastBackend.ping()
+            val healthyReqs = synchronized(server.requestLog) { server.requestLog.toList() }
+            assertEquals(1, healthyReqs.size)
+            assertEquals("PROPFIND /dav", healthyReqs.first())
+
+            // Hibernating server returns 503 then 502 then succeeds on 3rd attempt
+            synchronized(server.requestLog) { server.requestLog.clear() }
+            server.forceStatusQueue.add(503)
+            server.forceStatusQueue.add(502)
+            fastBackend.ping()
+            val wakeReqs = synchronized(server.requestLog) { server.requestLog.toList() }
+            assertEquals(3, wakeReqs.size)
+
+            // Persistent 503 fails after pingMaxAttempts
+            synchronized(server.requestLog) { server.requestLog.clear() }
+            server.forceStatusQueue.addAll(listOf(503, 503, 503, 503))
+            assertTrue(runCatching { fastBackend.ping() }.exceptionOrNull() is SyncStorageException.FolderUnavailable)
+            assertEquals(3, synchronized(server.requestLog) { server.requestLog.size })
+            server.forceStatusQueue.clear()
+
+            // Non-transient 401 fails fast without retrying
+            val badAuth = WebDavSyncBackend(
+                WebDavConfig(server.baseUrl, "alice", "wrong-pass"),
+                allowLoopbackHttpForTests = true,
+                pingMaxAttempts = 3,
+                pingRetryDelayMs = 1L,
+            )
+            try {
+                synchronized(server.requestLog) { server.requestLog.clear() }
+                assertTrue(runCatching { badAuth.ping() }.exceptionOrNull() is SyncStorageException.AuthFailed)
+                assertEquals(1, synchronized(server.requestLog) { server.requestLog.size })
+            } finally {
+                badAuth.close()
+            }
+
+            // Rate limit 429 fails fast without retrying
+            synchronized(server.requestLog) { server.requestLog.clear() }
+            server.forceStatusOnce = "*" to 429
+            assertTrue(runCatching { fastBackend.ping() }.exceptionOrNull() is SyncStorageException.RateLimited)
+            assertEquals(1, synchronized(server.requestLog) { server.requestLog.size })
+
+            // Cross-host redirect is blocked and never retried
+            synchronized(server.requestLog) { server.requestLog.clear() }
+            server.redirectCrossHostPath = "/dav"
+            assertTrue(runCatching { fastBackend.ping() }.exceptionOrNull() is SyncStorageException.FolderUnavailable)
+            assertEquals(1, synchronized(server.requestLog) { server.requestLog.size })
+            assertEquals(0, server.authHeaderSeenOnCrossHost.get())
+            server.redirectCrossHostPath = null
+        } finally {
+            fastBackend.close()
+        }
     }
 }

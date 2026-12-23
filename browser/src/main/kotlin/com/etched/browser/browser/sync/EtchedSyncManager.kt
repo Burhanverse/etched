@@ -1393,6 +1393,8 @@ class EtchedSyncManager(
 
                 var keptOpen = false
                 try {
+                    // Wake remote providers that hibernate or sleep between syncs (no-op for local folders).
+                    backend.ping()
                     val storage = SyncVaultStorage(backend)
                     var remoteMeta = storage.readVaultMeta()
                     if (remoteMeta == null) {

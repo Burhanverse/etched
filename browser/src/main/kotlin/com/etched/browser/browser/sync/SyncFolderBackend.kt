@@ -37,6 +37,11 @@ data class SyncFileEntry(
 interface SyncFolderBackend {
     val requiresNetwork: Boolean get() = false
     fun folderDisplayName(): String?
+    /**
+     * Lightweight wake-up ping executed before syncing remote backends that may hibernate
+     * or sleep between syncs. Local folder backends do nothing.
+     */
+    fun ping() {}
     fun list(dirPath: String): List<SyncFileEntry>
     fun stat(filePath: String): SyncFileEntry?
     fun readBytes(filePath: String, maxBytes: Int = MAX_READ_BYTES): ByteArray?

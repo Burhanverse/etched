@@ -57,6 +57,8 @@ class WebDavSyncBackend(
     private val readTimeoutMs: Long = 30_000L,
     private val writeTimeoutMs: Long = 30_000L,
     private val callTimeoutMs: Long = 60_000L,
+    private val pingMaxAttempts: Int = DEFAULT_PING_MAX_ATTEMPTS,
+    private val pingRetryDelayMs: Long = DEFAULT_PING_RETRY_DELAY_MS,
 ) : SyncFolderBackend, AutoCloseable {
 
     override val requiresNetwork: Boolean = true
@@ -134,6 +136,56 @@ class WebDavSyncBackend(
 
     override fun close() {
         runCatching { httpClient.close() }
+    }
+
+    override fun ping() {
+        val attempts = pingMaxAttempts.coerceAtLeast(1)
+        val res = davResource("", asCollection = true)
+        var lastError: SyncStorageException? = null
+        for (attempt in 1..attempts) {
+            try {
+                runBlocking {
+                    res.propfind(0, WebDAV.ResourceType).collect { }
+                }
+                return
+            } catch (e: Throwable) {
+                val mapped = mapThrowable(e, isWrite = false)
+                lastError = mapped
+                if (attempt >= attempts || !isTransientPingFailure(e)) {
+                    throw mapped
+                }
+                val retryAfterSec = (e as? ServiceUnavailableException)
+                    ?.retryAfter
+                    ?.let(WebDavUrlRules::parseRetryAfterSeconds)
+                if (retryAfterSec != null && retryAfterSec > MAX_PING_RETRY_AFTER_SEC) {
+                    throw SyncStorageException.FolderUnavailable(
+                        "Server is waking up. Retry in ${retryAfterSec}s.",
+                        e,
+                    )
+                }
+                val delayMs = maxOf(
+                    pingRetryDelayMs * attempt,
+                    (retryAfterSec ?: 0L) * 1000L,
+                )
+                if (delayMs > 0L) {
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw SyncStorageException.FolderUnavailable("Sync ping interrupted.")
+                    }
+                }
+            }
+        }
+        throw lastError ?: SyncStorageException.FolderUnavailable("Could not reach the WebDAV server.")
+    }
+
+    private fun isTransientPingFailure(t: Throwable): Boolean = when (t) {
+        is HttpException -> t.statusCode == 502 || t.statusCode == 503 || t.statusCode == 504
+        is SSLException -> false
+        is SocketTimeoutException -> true
+        is IOException -> t.message?.contains("redirect", ignoreCase = true) != true
+        else -> t.javaClass.simpleName.contains("Timeout", ignoreCase = true)
     }
 
     fun testConnection(): WebDavTestResult {
@@ -492,5 +544,8 @@ class WebDavSyncBackend(
     companion object {
         private const val MAX_CACHE_ENTRIES = 64
         private const val MAX_CACHED_FILE_BYTES = 64 * 1024
+        private const val DEFAULT_PING_MAX_ATTEMPTS = 3
+        private const val DEFAULT_PING_RETRY_DELAY_MS = 1_500L
+        private const val MAX_PING_RETRY_AFTER_SEC = 15L
     }
 }
