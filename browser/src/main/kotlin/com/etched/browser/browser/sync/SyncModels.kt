@@ -26,6 +26,9 @@ object SyncConstants {
     const val MAX_TITLE_LEN = 256
     const val MAX_FOLDER_NAME_LEN = 128
     const val MAX_DEVICE_NAME_LEN = 48
+    const val MAX_EXTENSIONS = 50
+    const val MAX_EXT_ID_LEN = 128
+    const val MAX_EXT_NAME_LEN = 96
 }
 
 object SyncIds {
@@ -200,6 +203,75 @@ data class SyncDeviceInfo(
     val lastSeenMs: Long,
     val schemaVersion: Int = SyncConstants.SCHEMA_VERSION,
 )
+
+data class SyncToggles(
+    val bookmarks: Boolean = true,
+    val shortcuts: Boolean = true,
+    val settings: Boolean = true,
+    val history: Boolean = false,
+    val openTabs: Boolean = false,
+    val autoSync: Boolean = true,
+)
+
+data class SyncExtensionEntry(
+    val id: String,
+    val name: String,
+    val amoListingUrl: String,
+)
+
+data class RestoreDeviceCandidate(
+    val deviceId: String,
+    val deviceName: String,
+    val lastSeenMs: Long,
+    val maxSeq: Long,
+    val deviceIdHash: String? = null,
+    val installId: String? = null,
+    val syncToggles: SyncToggles? = null,
+    val lastTabs: List<SyncOpenTab> = emptyList(),
+    val extensions: List<SyncExtensionEntry> = emptyList(),
+    val isCurrentPhoneMatch: Boolean = false,
+)
+
+data class RestoreDevicePrompt(
+    val vaultId: String,
+    val folderName: String,
+    val matchedCandidate: RestoreDeviceCandidate? = null,
+    val candidates: List<RestoreDeviceCandidate> = emptyList(),
+    val isRestoring: Boolean = false,
+    val error: String? = null,
+)
+
+/**
+ * Strict AMO-only policy for syncing and restoring user-installed extensions.
+ * Rejects non-HTTPS URLs, foreign hosts, embedded credentials, and invalid slugs.
+ */
+object SyncAmoPolicy {
+    private val SLUG_REGEX = Regex("^[a-zA-Z0-9._-]+$")
+
+    fun isAllowedAmoListingUrl(rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.length > 512) return false
+        if (!trimmed.startsWith("https://addons.mozilla.org/")) return false
+        val rest = trimmed.removePrefix("https://addons.mozilla.org/")
+        if (rest.contains('?') || rest.contains('#') || rest.contains('@') || rest.contains('\\')) return false
+        val parts = rest.split('/').filter { it.isNotEmpty() }
+        val addonIdx = parts.indexOf("addon")
+        return addonIdx >= 0 && addonIdx + 1 < parts.size && SLUG_REGEX.matches(parts[addonIdx + 1])
+    }
+
+    fun extractSlug(amoListingUrl: String): String? {
+        if (!isAllowedAmoListingUrl(amoListingUrl)) return null
+        val rest = amoListingUrl.trim().removePrefix("https://addons.mozilla.org/")
+        val parts = rest.split('/').filter { it.isNotEmpty() }
+        val addonIdx = parts.indexOf("addon")
+        return if (addonIdx >= 0 && addonIdx + 1 < parts.size) parts[addonIdx + 1] else null
+    }
+
+    fun deriveAmoInstallUrl(amoListingUrl: String): String? {
+        val slug = extractSlug(amoListingUrl) ?: return null
+        return "https://addons.mozilla.org/firefox/downloads/latest/$slug/latest.xpi"
+    }
+}
 
 data class SyncLocalSnapshot(
     val folders: List<SyncBookmarkFolder> = emptyList(),

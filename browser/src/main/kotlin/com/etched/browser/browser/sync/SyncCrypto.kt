@@ -173,6 +173,28 @@ object SyncCrypto {
         return expandMac.doFinal().copyOf(32)
     }
 
+    /**
+     * Computes `HMAC-SHA256(subkey(masterKey, vaultId, "device_id"), rawDeviceId)` as lowercase hex.
+     * Raw device identifiers are never stored, serialized, or logged.
+     */
+    fun computeDeviceIdHmac(masterKey: ByteArray, vaultId: String, rawDeviceId: String): String {
+        val clean = rawDeviceId.trim()
+        require(clean.isNotEmpty()) { "rawDeviceId must not be blank" }
+        val key = deriveSubkey(masterKey, vaultId, "device_id")
+        val mac = Mac.getInstance("HmacSHA256").apply {
+            init(SecretKeySpec(key, "HmacSHA256"))
+        }
+        val digest = mac.doFinal(clean.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xff
+            sb.append(HEX[v ushr 4]).append(HEX[v and 0x0f])
+        }
+        return sb.toString()
+    }
+
+    private const val HEX = "0123456789abcdef"
+
     fun createVaultMeta(
         passphrase: CharArray,
         vaultId: String,

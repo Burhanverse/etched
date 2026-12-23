@@ -21,6 +21,11 @@ data class DeviceManifest(
     val seq: Long,
     val updatedAtMs: Long,
     val files: List<ManifestCollectionEntry>,
+    val deviceIdHash: String? = null,
+    val installId: String? = null,
+    val syncToggles: SyncToggles? = null,
+    val lastTabs: List<SyncOpenTab> = emptyList(),
+    val extensions: List<SyncExtensionEntry> = emptyList(),
 )
 
 /**
@@ -82,7 +87,7 @@ object SyncSerializer {
                     .put("sha256", f.sha256),
             )
         }
-        return JSONObject()
+        val root = JSONObject()
             .put("schemaVersion", manifest.schemaVersion)
             .put("vaultId", manifest.vaultId)
             .put("deviceId", manifest.deviceId)
@@ -90,8 +95,47 @@ object SyncSerializer {
             .put("seq", manifest.seq)
             .put("updatedAtMs", manifest.updatedAtMs)
             .put("files", filesArr)
-            .toString()
-            .toByteArray(Charsets.UTF_8)
+        manifest.deviceIdHash?.takeIf { it.length == 64 }?.let { root.put("deviceIdHash", it) }
+        manifest.installId?.takeIf { it.isNotBlank() }?.let { root.put("installId", it.take(96)) }
+        manifest.syncToggles?.let { t ->
+            root.put(
+                "syncToggles",
+                JSONObject()
+                    .put("bookmarks", t.bookmarks)
+                    .put("shortcuts", t.shortcuts)
+                    .put("settings", t.settings)
+                    .put("history", t.history)
+                    .put("openTabs", t.openTabs)
+                    .put("autoSync", t.autoSync),
+            )
+        }
+        if (manifest.lastTabs.isNotEmpty()) {
+            val tabsArr = JSONArray()
+            for (tab in manifest.lastTabs.take(SyncConstants.MAX_OPEN_TABS)) {
+                if (!SyncIds.isAllowedSyncUrl(tab.url)) continue
+                tabsArr.put(
+                    JSONObject()
+                        .put("url", tab.url.take(SyncConstants.MAX_URL_LEN))
+                        .put("title", tab.title.take(SyncConstants.MAX_TITLE_LEN))
+                        .put("lastActiveMs", tab.lastActiveMs),
+                )
+            }
+            if (tabsArr.length() > 0) root.put("lastTabs", tabsArr)
+        }
+        if (manifest.extensions.isNotEmpty()) {
+            val extArr = JSONArray()
+            for (ext in manifest.extensions.take(SyncConstants.MAX_EXTENSIONS)) {
+                if (ext.id.isBlank() || !SyncAmoPolicy.isAllowedAmoListingUrl(ext.amoListingUrl)) continue
+                extArr.put(
+                    JSONObject()
+                        .put("id", ext.id.take(SyncConstants.MAX_EXT_ID_LEN))
+                        .put("name", ext.name.take(SyncConstants.MAX_EXT_NAME_LEN))
+                        .put("amoUrl", ext.amoListingUrl.trim()),
+                )
+            }
+            if (extArr.length() > 0) root.put("extensions", extArr)
+        }
+        return root.toString().toByteArray(Charsets.UTF_8)
     }
 
     fun decodeManifest(bytes: ByteArray): DeviceManifest? {
@@ -118,7 +162,69 @@ object SyncSerializer {
             if (fn.isBlank() || col.isBlank() || sz <= 0L || sha.length != 64) return null
             files.add(ManifestCollectionEntry(fn, col, sz, sha))
         }
-        return DeviceManifest(schema, vaultId, deviceId, deviceName, seq, updatedAtMs, files)
+        val rawHash = if (o.has("deviceIdHash") && !o.isNull("deviceIdHash")) {
+            o.optString("deviceIdHash", "").lowercase().takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        } else {
+            null
+        }
+        val installId = if (o.has("installId") && !o.isNull("installId")) {
+            o.optString("installId", "").take(96).ifBlank { null }
+        } else {
+            null
+        }
+        val toggles = o.optJSONObject("syncToggles")?.let { t ->
+            SyncToggles(
+                bookmarks = t.optBoolean("bookmarks", true),
+                shortcuts = t.optBoolean("shortcuts", true),
+                settings = t.optBoolean("settings", true),
+                history = t.optBoolean("history", false),
+                openTabs = t.optBoolean("openTabs", false),
+                autoSync = t.optBoolean("autoSync", true),
+            )
+        }
+        val lastTabsArr = o.optJSONArray("lastTabs")
+        val lastTabs = if (lastTabsArr != null) {
+            val list = ArrayList<SyncOpenTab>(minOf(lastTabsArr.length(), SyncConstants.MAX_OPEN_TABS))
+            for (i in 0 until minOf(lastTabsArr.length(), SyncConstants.MAX_OPEN_TABS)) {
+                val ti = lastTabsArr.optJSONObject(i) ?: continue
+                val url = ti.optString("url", "").trim()
+                if (!SyncIds.isAllowedSyncUrl(url)) continue
+                val title = cleanText(ti.optString("title", ""), SyncConstants.MAX_TITLE_LEN).ifBlank { url.take(SyncConstants.MAX_TITLE_LEN) }
+                list.add(SyncOpenTab(url, title, ti.optLong("lastActiveMs", 0L).coerceAtLeast(0L)))
+            }
+            list
+        } else {
+            emptyList()
+        }
+        val extArr = o.optJSONArray("extensions")
+        val extensions = if (extArr != null) {
+            val list = ArrayList<SyncExtensionEntry>(minOf(extArr.length(), SyncConstants.MAX_EXTENSIONS))
+            for (i in 0 until minOf(extArr.length(), SyncConstants.MAX_EXTENSIONS)) {
+                val ei = extArr.optJSONObject(i) ?: continue
+                val id = cleanText(ei.optString("id", ""), SyncConstants.MAX_EXT_ID_LEN)
+                val amoUrl = ei.optString("amoUrl", "").trim()
+                if (id.isBlank() || !SyncAmoPolicy.isAllowedAmoListingUrl(amoUrl)) continue
+                val name = cleanText(ei.optString("name", ""), SyncConstants.MAX_EXT_NAME_LEN).ifBlank { id }
+                list.add(SyncExtensionEntry(id, name, amoUrl))
+            }
+            list
+        } else {
+            emptyList()
+        }
+        return DeviceManifest(
+            schemaVersion = schema,
+            vaultId = vaultId,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            seq = seq,
+            updatedAtMs = updatedAtMs,
+            files = files,
+            deviceIdHash = rawHash,
+            installId = installId,
+            syncToggles = toggles,
+            lastTabs = lastTabs,
+            extensions = extensions,
+        )
     }
 
     fun encodeBookmarksPayload(

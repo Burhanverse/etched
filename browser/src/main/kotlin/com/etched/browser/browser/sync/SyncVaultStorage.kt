@@ -32,6 +32,10 @@ data class PeerDeviceData(
     val snapshot: SyncLocalSnapshot,
     val openTabs: List<SyncOpenTab>,
     val incomingSentTabs: List<SyncSentTab>,
+    val deviceIdHash: String? = null,
+    val installId: String? = null,
+    val syncToggles: SyncToggles? = null,
+    val extensions: List<SyncExtensionEntry> = emptyList(),
 )
 
 data class PeerReadResult(
@@ -250,6 +254,10 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         snapshot: SyncLocalSnapshot,
         includeHistory: Boolean,
         includeTabs: Boolean,
+        deviceIdHash: String? = null,
+        installId: String? = null,
+        syncToggles: SyncToggles? = null,
+        extensions: List<SyncExtensionEntry> = emptyList(),
     ): String {
         val devDir = "${devicesDir()}/$deviceId"
         backend.mkdirs(devDir)
@@ -337,6 +345,11 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             seq = seq,
             updatedAtMs = nowMs,
             files = stagedCollections.map { it.first },
+            deviceIdHash = deviceIdHash,
+            installId = installId,
+            syncToggles = syncToggles,
+            lastTabs = if (includeTabs) snapshot.openTabs.take(SyncConstants.MAX_OPEN_TABS) else emptyList(),
+            extensions = extensions.take(SyncConstants.MAX_EXTENSIONS),
         )
         val manifestAad = SyncAad(
             vaultId = vaultId,
@@ -520,7 +533,105 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
                 snapshot = snapshot,
                 openTabs = openTabs,
                 incomingSentTabs = incomingSent,
+                deviceIdHash = manifest.deviceIdHash,
+                installId = manifest.installId,
+                syncToggles = manifest.syncToggles,
+                extensions = manifest.extensions,
             ),
+        )
+    }
+
+    /**
+     * Reads only the highest verified `manifest.<seq>.esync` for [deviceId], or null if missing/unreadable.
+     * Used for clone detection and sequence continuation without downloading collection payloads.
+     */
+    fun readDeviceManifest(
+        vaultId: String,
+        masterKey: ByteArray,
+        deviceId: String,
+    ): DeviceManifest? {
+        val devDir = "${devicesDir()}/$deviceId"
+        val entries = backend.list(devDir)
+        var bestEntry: SyncFileEntry? = null
+        var bestSeq = -1L
+        for (entry in entries) {
+            if (entry.isDirectory) continue
+            val match = VALID_FILE_REGEX.matchEntire(entry.name) ?: continue
+            if (match.groupValues[1] != "manifest") continue
+            val seq = match.groupValues[2].toLongOrNull() ?: continue
+            if (seq > bestSeq) {
+                bestSeq = seq
+                bestEntry = entry
+            }
+        }
+        val manifestEntry = bestEntry ?: return null
+        if (manifestEntry.sizeBytes == 0L) return null
+        val bytes = backend.readBytes("$devDir/${manifestEntry.name}") ?: return null
+        if (bytes.isEmpty()) return null
+        val aad = SyncAad(
+            vaultId = vaultId,
+            schemaVersion = SyncConstants.SCHEMA_VERSION,
+            collection = "manifest",
+            deviceId = deviceId,
+            seq = bestSeq,
+        )
+        val plain = runCatching { SyncCrypto.decryptBlob(bytes, masterKey, aad) }.getOrNull() ?: return null
+        val manifest = SyncSerializer.decodeManifest(plain) ?: return null
+        if (manifest.vaultId != vaultId || manifest.deviceId != deviceId || manifest.seq != bestSeq) return null
+        return manifest
+    }
+
+    /**
+     * Returns the highest sequence number present in `devices/<deviceId>/` (including manifest and
+     * collection files) so a restored device always continues strictly above any existing commit.
+     */
+    fun highestSeqForDevice(deviceId: String): Long {
+        val devDir = "${devicesDir()}/$deviceId"
+        var maxSeq = 0L
+        for (entry in backend.list(devDir)) {
+            if (entry.isDirectory) continue
+            val match = VALID_FILE_REGEX.matchEntire(entry.name) ?: continue
+            val seq = match.groupValues[2].toLongOrNull() ?: continue
+            if (seq > maxSeq) maxSeq = seq
+        }
+        return maxSeq
+    }
+
+    /**
+     * Scans all device directories using only their latest encrypted manifest to find restore candidates.
+     * Matches [localDeviceIdHash] when present; ignores corrupt/partial devices without failing.
+     */
+    fun scanDeviceCandidates(
+        vaultId: String,
+        masterKey: ByteArray,
+        localDeviceIdHash: String? = null,
+    ): List<RestoreDeviceCandidate> {
+        val deviceDirs = backend.list(devicesDir()).filter { it.isDirectory }
+        val candidates = ArrayList<RestoreDeviceCandidate>(deviceDirs.size)
+        for (dir in deviceDirs) {
+            val manifest = readDeviceManifest(vaultId, masterKey, dir.name) ?: continue
+            val maxSeq = maxOf(manifest.seq, highestSeqForDevice(dir.name))
+            val matched = !localDeviceIdHash.isNullOrBlank() &&
+                !manifest.deviceIdHash.isNullOrBlank() &&
+                manifest.deviceIdHash == localDeviceIdHash
+            candidates.add(
+                RestoreDeviceCandidate(
+                    deviceId = manifest.deviceId,
+                    deviceName = manifest.deviceName,
+                    lastSeenMs = manifest.updatedAtMs,
+                    maxSeq = maxSeq,
+                    deviceIdHash = manifest.deviceIdHash,
+                    installId = manifest.installId,
+                    syncToggles = manifest.syncToggles,
+                    lastTabs = manifest.lastTabs,
+                    extensions = manifest.extensions,
+                    isCurrentPhoneMatch = matched,
+                ),
+            )
+        }
+        return candidates.sortedWith(
+            compareByDescending<RestoreDeviceCandidate> { it.isCurrentPhoneMatch }
+                .thenByDescending { it.lastSeenMs },
         )
     }
 
