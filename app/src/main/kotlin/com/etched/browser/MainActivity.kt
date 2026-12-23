@@ -131,15 +131,24 @@ class MainActivity : ComponentActivity() {
         tabManager.activeProfileId = target.id
         engine.sitePermissions.setActiveContext(target.contextId)
         settingsStore.update { it.copy(activeProfileId = target.id) }
+        // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
+        bookmarksState = emptyList()
+        historyState = emptyList()
+        shortcutsState = emptyList()
+        suggestionProvider?.clearCache()
+        tabManager.clearUndoBanner()
+        toastController.dismiss()
         tabManager.switchActiveProfile(target.id)
         BgExecutors.io.execute {
             val b = placesDb.listBookmarks()
             val h = placesDb.listHistory(50)
             val s = placesDb.listShortcuts()
             runOnUiThread {
-                bookmarksState = b
-                historyState = h
-                shortcutsState = s
+                if (placesDb.activeProfileId == target.id) {
+                    bookmarksState = b
+                    historyState = h
+                    shortcutsState = s
+                }
             }
         }
     }
@@ -635,7 +644,9 @@ class MainActivity : ComponentActivity() {
     private fun exportBookmarksTo(uri: Uri) {
         BgExecutors.io.execute {
             val ok = runCatching {
-                val html = BookmarksHtml.export(placesDb.listBookmarks())
+                val html = BookmarksHtml.export(
+                    placesDb.listBookmarksForProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+                )
                 val stream = contentResolver.openOutputStream(uri, "wt")
                     ?: throw java.io.IOException("Unable to open output stream")
                 stream.use { it.write(html.toByteArray()) }
@@ -1735,7 +1746,13 @@ class MainActivity : ComponentActivity() {
                     onSetDeviceName = { name -> syncManager.setDeviceName(name) },
                     onSendTabToDevice = { devId ->
                         val st = tabManager.currentState()
-                        if (st != null && !st.isPrivate) {
+                        val isDefaultProfile = settingsStore.state.value.activeProfileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+                        if (!isDefaultProfile) {
+                            toastController.show(
+                                "Send to device is available only in the Default profile",
+                                kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                            )
+                        } else if (st != null && !st.isPrivate) {
                             syncManager.sendTabToDevice(devId, st.url, st.title)
                             toastController.show("Sent to device", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                         }
