@@ -500,7 +500,7 @@ fun ProfilesSettingsScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Each profile keeps separate cookies, site storage, history, bookmarks, shortcuts, and site permissions. Private tabs stay in memory only and never persist. Extensions are shared across all profiles. Only the Default profile syncs — other profiles stay local on this device.",
+                text = "Each profile keeps separate cookies, site storage, history, bookmarks, shortcuts, recently closed tabs, archived tabs, web apps, and site permissions. Private tabs stay in memory only and never persist.\n\nShared globally (no per-profile engine API or OS-shared): extensions, translation language exclusions, downloads & notifications, favicon cache, text zoom, and global Clear data (cookies/cache/site data). Only the Default profile syncs and exports bookmarks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )

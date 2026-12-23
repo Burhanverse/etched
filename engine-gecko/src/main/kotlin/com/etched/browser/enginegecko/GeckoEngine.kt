@@ -826,7 +826,9 @@ class GeckoEngine(
             if (ClearDataOption.CACHE in options) flags = flags or StorageController.ClearFlags.ALL_CACHES
             if (ClearDataOption.SITE_DATA in options) flags = flags or StorageController.ClearFlags.SITE_DATA
             if (ClearDataOption.SITE_SETTINGS in options) flags = flags or StorageController.ClearFlags.SITE_SETTINGS
-            if (ClearDataOption.HISTORY in options) flags = flags or StorageController.ClearFlags.ALL
+            // ClearDataOption.HISTORY is stored per profile in HistoryBookmarkDb; GeckoView
+            // has no history-only clear flag, so do not map it to ClearFlags.ALL (which wipes
+            // cookies, DOM storage, caches, and permissions across all profiles).
             if (flags == 0L) {
                 onComplete()
                 return

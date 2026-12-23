@@ -38,7 +38,7 @@ class TabManager(
     private val thumbnails: ThumbnailStore,
     private val settings: BrowserSettingsStore,
     private val onFirstContentPaint: () -> Unit = {},
-    private val onVisitRecorded: (url: String, title: String) -> Unit = { _, _ -> },
+    private val onVisitRecorded: (profileId: String, url: String, title: String) -> Unit = { _, _, _ -> },
     private val onDownload: (url: String, fileName: String, bytes: Long) -> Unit = { _, _, _ -> },
     private val onLinkLongPressCallback: (LinkPeekRequest) -> Unit = {},
     private val onExternalDownloadCallback: (com.etched.browser.engineapi.ExternalDownloadRequest) -> Unit = {},
@@ -761,7 +761,8 @@ class TabManager(
             rec.title = next.title
             if (changed) schedulePersistTabs()
             if (!rec.isPrivate && !next.isLoading && !UrlParser.isExcludedFromHistory(next.url)) {
-                BgExecutors.io.execute { onVisitRecorded(next.url, next.title) }
+                val visitProfileId = rec.profileId
+                BgExecutors.io.execute { onVisitRecorded(visitProfileId, next.url, next.title) }
             }
         }
     }
@@ -813,6 +814,7 @@ class TabManager(
                 lastActiveEpochMs = System.currentTimeMillis(),
                 pinned = pinned,
                 isPrivate = isPrivate,
+                profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeProfileId,
             )
             liveSessions[id] = session
             _tabs.value = _tabs.value + rec

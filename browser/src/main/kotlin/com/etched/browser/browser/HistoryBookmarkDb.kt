@@ -33,13 +33,9 @@ class HistoryBookmarkDb(
     @Volatile var onLocalChange: (() -> Unit)? = null
     @Volatile var syncEnabled: Boolean = false
     @Volatile var syncVaultId: String? = null
-    /** Active browsing profile ID. Sync reads/writes are strictly locked to DEFAULT_PROFILE_ID. */
-    @Volatile var activeProfileId: String = PlacesSchema.DEFAULT_PROFILE_ID
 
-    private fun isDefaultProfile(): Boolean = activeProfileId == PlacesSchema.DEFAULT_PROFILE_ID
-
-    private fun notifyDefaultProfileChanged() {
-        if (isDefaultProfile()) onLocalChange?.invoke()
+    private fun notifyDefaultProfileChanged(profileId: String) {
+        if (profileId == PlacesSchema.DEFAULT_PROFILE_ID) onLocalChange?.invoke()
     }
 
     // --- Profile CRUD ---
@@ -238,8 +234,8 @@ class HistoryBookmarkDb(
     private fun nextHlc(): String =
         hlcProvider?.invoke() ?: HlcTimestamp(System.currentTimeMillis(), 0, "local").encode()
 
-    private fun recordTombstone(db: SQLiteDatabase, kind: String, syncId: String, hlc: String) {
-        if (!isDefaultProfile() || !syncEnabled || syncVaultId.isNullOrBlank() || syncId.isBlank()) return
+    private fun recordTombstone(db: SQLiteDatabase, profileId: String, kind: String, syncId: String, hlc: String) {
+        if (profileId != PlacesSchema.DEFAULT_PROFILE_ID || !syncEnabled || syncVaultId.isNullOrBlank() || syncId.isBlank()) return
         val cv = ContentValues().apply {
             put("kind", kind)
             put("sync_id", syncId)
@@ -299,11 +295,11 @@ class HistoryBookmarkDb(
         }
     }
 
-    fun createBookmarkFolder(name: String, parentId: String? = null): String {
+    fun createBookmarkFolder(profileId: String, name: String, parentId: String? = null): String {
         val id = "fld_" + UUID.randomUUID().toString()
         val cv = ContentValues().apply {
             put("id", id)
-            put("profile_id", activeProfileId)
+            put("profile_id", profileId)
             put("name", name.trim())
             if (parentId != null) put("parent_id", parentId) else putNull("parent_id")
             put("order_key", FractionalOrderKey.initial(0))
@@ -311,11 +307,11 @@ class HistoryBookmarkDb(
             put("deleted", 0)
         }
         writableDatabase.insertWithOnConflict("bookmark_folders", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
         return id
     }
 
-    fun renameBookmarkFolder(folderId: String, newName: String) {
+    fun renameBookmarkFolder(profileId: String, folderId: String, newName: String) {
         val clean = newName.trim()
         if (clean.isEmpty()) return
         val hlc = nextHlc()
@@ -326,52 +322,51 @@ class HistoryBookmarkDb(
                 put("name", clean)
                 put("hlc", hlc)
             }
-            db.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(activeProfileId, folderId))
+            db.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, folderId))
             val bcv = ContentValues().apply { put("folder", clean) }
-            db.update("bookmarks", bcv, "profile_id = ? AND folder_id = ? AND deleted = 0", arrayOf(activeProfileId, folderId))
+            db.update("bookmarks", bcv, "profile_id = ? AND folder_id = ? AND deleted = 0", arrayOf(profileId, folderId))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun moveBookmarkFolder(folderId: String, newParentId: String?) {
+    fun moveBookmarkFolder(profileId: String, folderId: String, newParentId: String?) {
         val cv = ContentValues().apply {
             if (newParentId != null) put("parent_id", newParentId) else putNull("parent_id")
             put("hlc", nextHlc())
         }
-        writableDatabase.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(activeProfileId, folderId))
-        notifyDefaultProfileChanged()
+        writableDatabase.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, folderId))
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun deleteBookmarkFolder(folderId: String) {
-        val pid = activeProfileId
+    fun deleteBookmarkFolder(profileId: String, folderId: String) {
         val db = writableDatabase
         val hlc = nextHlc()
         db.beginTransaction()
         try {
             var parentId: String? = null
-            db.query("bookmark_folders", arrayOf("parent_id"), "profile_id = ? AND id = ?", arrayOf(pid, folderId), null, null, null, "1").use { c ->
+            db.query("bookmark_folders", arrayOf("parent_id"), "profile_id = ? AND id = ?", arrayOf(profileId, folderId), null, null, null, "1").use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) parentId = c.getString(0)
             }
             val childCv = ContentValues().apply {
                 if (parentId != null) put("parent_id", parentId) else putNull("parent_id")
                 put("hlc", hlc)
             }
-            db.update("bookmark_folders", childCv, "profile_id = ? AND parent_id = ?", arrayOf(pid, folderId))
+            db.update("bookmark_folders", childCv, "profile_id = ? AND parent_id = ?", arrayOf(profileId, folderId))
             val bmCv = ContentValues().apply {
                 if (parentId != null) put("folder_id", parentId) else putNull("folder_id")
                 put("hlc", hlc)
             }
-            db.update("bookmarks", bmCv, "profile_id = ? AND folder_id = ?", arrayOf(pid, folderId))
-            db.delete("bookmark_folders", "profile_id = ? AND id = ?", arrayOf(pid, folderId))
-            recordTombstone(db, "folder", folderId, hlc)
+            db.update("bookmarks", bmCv, "profile_id = ? AND folder_id = ?", arrayOf(profileId, folderId))
+            db.delete("bookmark_folders", "profile_id = ? AND id = ?", arrayOf(profileId, folderId))
+            recordTombstone(db, profileId, "folder", folderId, hlc)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -462,8 +457,7 @@ class HistoryBookmarkDb(
         db.execSQL("UPDATE history SET hlc = ? WHERE hlc = ''", arrayOf<Any>(nowHlc))
     }
 
-    private fun ensureFolderPathLocked(db: SQLiteDatabase, folderPath: String, hlc: String): String? {
-        val pid = activeProfileId
+    private fun ensureFolderPathLocked(db: SQLiteDatabase, profileId: String, folderPath: String, hlc: String): String? {
         val segments = folderPath.split('/').map { it.trim() }.filter { it.isNotEmpty() }
         if (segments.isEmpty()) return null
         var parentId: String? = null
@@ -471,12 +465,12 @@ class HistoryBookmarkDb(
             val existingId = if (parentId == null) {
                 db.rawQuery(
                     "SELECT id FROM bookmark_folders WHERE profile_id = ? AND name = ? AND parent_id IS NULL AND deleted = 0 LIMIT 1",
-                    arrayOf(pid, seg),
+                    arrayOf(profileId, seg),
                 ).use { if (it.moveToFirst()) it.getString(0) else null }
             } else {
                 db.rawQuery(
                     "SELECT id FROM bookmark_folders WHERE profile_id = ? AND name = ? AND parent_id = ? AND deleted = 0 LIMIT 1",
-                    arrayOf(pid, seg, parentId),
+                    arrayOf(profileId, seg, parentId),
                 ).use { if (it.moveToFirst()) it.getString(0) else null }
             }
             if (existingId != null) {
@@ -485,7 +479,7 @@ class HistoryBookmarkDb(
                 val id = "fld_${UUID.randomUUID().toString().replace("-", "")}"
                 val cv = ContentValues().apply {
                     put("id", id)
-                    put("profile_id", pid)
+                    put("profile_id", profileId)
                     put("name", seg)
                     if (parentId != null) put("parent_id", parentId) else putNull("parent_id")
                     put("order_key", FractionalOrderKey.initial(0))
@@ -493,26 +487,25 @@ class HistoryBookmarkDb(
                     put("deleted", 0)
                 }
                 db.insert("bookmark_folders", null, cv)
-                clearTombstone(db, "folder", id)
+                if (profileId == PlacesSchema.DEFAULT_PROFILE_ID) clearTombstone(db, "folder", id)
                 parentId = id
             }
         }
         return parentId
     }
 
-    fun addBookmark(url: String, title: String, folder: String = "") {
+    fun addBookmark(profileId: String, url: String, title: String, folder: String = "") {
         if (url.isBlank() || url == "about:blank") return
-        val pid = activeProfileId
         val cleanFolder = folder.trim()
         val hlc = nextHlc()
         val vid = syncVaultId
-        val syncId = if (pid == PlacesSchema.DEFAULT_PROFILE_ID && vid != null) SyncIds.bookmarkSyncId(vid, url) else ""
+        val syncId = if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && vid != null) SyncIds.bookmarkSyncId(vid, url) else ""
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val folderId = ensureFolderPathLocked(db, cleanFolder, hlc)
+            val folderId = ensureFolderPathLocked(db, profileId, cleanFolder, hlc)
             val cv = ContentValues().apply {
-                put("profile_id", pid)
+                put("profile_id", profileId)
                 put("url", url)
                 put("title", title.ifBlank { url })
                 put("created_at", System.currentTimeMillis())
@@ -528,12 +521,11 @@ class HistoryBookmarkDb(
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     /** Bulk import; existing active URLs keep their entry (no duplicates). Returns rows added. */
-    fun importBookmarks(items: List<BookmarkRecord>): Int {
-        val pid = activeProfileId
+    fun importBookmarks(profileId: String, items: List<BookmarkRecord>): Int {
         val db = writableDatabase
         val hlc = nextHlc()
         var added = 0
@@ -543,11 +535,11 @@ class HistoryBookmarkDb(
                 if (b.url.isBlank()) return@forEach
                 val existsActive = db.rawQuery(
                     "SELECT 1 FROM bookmarks WHERE profile_id = ? AND url = ? AND deleted = 0 LIMIT 1",
-                    arrayOf(pid, b.url),
+                    arrayOf(profileId, b.url),
                 ).use { it.moveToFirst() }
                 if (existsActive) return@forEach
                 val cv = ContentValues().apply {
-                    put("profile_id", pid)
+                    put("profile_id", profileId)
                     put("url", b.url)
                     put("title", b.title.ifBlank { b.url })
                     put("created_at", if (b.createdAtEpochMs > 0) b.createdAtEpochMs else System.currentTimeMillis())
@@ -561,70 +553,66 @@ class HistoryBookmarkDb(
         } finally {
             db.endTransaction()
         }
-        if (added > 0) notifyDefaultProfileChanged()
+        if (added > 0) notifyDefaultProfileChanged(profileId)
         return added
     }
 
-    fun setBookmarkFolder(url: String, folder: String) {
-        val pid = activeProfileId
+    fun setBookmarkFolder(profileId: String, url: String, folder: String) {
         val cleanFolder = folder.trim()
         val hlc = nextHlc()
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val folderId = ensureFolderPathLocked(db, cleanFolder, hlc)
+            val folderId = ensureFolderPathLocked(db, profileId, cleanFolder, hlc)
             val cv = ContentValues().apply {
                 put("folder", cleanFolder)
                 if (folderId != null) put("folder_id", folderId) else putNull("folder_id")
                 put("hlc", hlc)
             }
-            db.update("bookmarks", cv, "profile_id = ? AND url = ? AND deleted = 0", arrayOf(pid, url))
+            db.update("bookmarks", cv, "profile_id = ? AND url = ? AND deleted = 0", arrayOf(profileId, url))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun removeBookmark(url: String) {
-        val pid = activeProfileId
+    fun removeBookmark(profileId: String, url: String) {
         val db = writableDatabase
         val hlc = nextHlc()
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            db.delete("bookmarks", "profile_id = ? AND url = ?", arrayOf(pid, url))
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
-                recordTombstone(db, "bookmark", SyncIds.bookmarkSyncId(vid, url), hlc)
+            db.delete("bookmarks", "profile_id = ? AND url = ?", arrayOf(profileId, url))
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
+                recordTombstone(db, profileId, "bookmark", SyncIds.bookmarkSyncId(vid, url), hlc)
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun updateBookmarkTitle(url: String, title: String) {
+    fun updateBookmarkTitle(profileId: String, url: String, title: String) {
         val clean = title.trim()
         if (clean.isEmpty()) return
         val cv = ContentValues().apply {
             put("title", clean)
             put("hlc", nextHlc())
         }
-        writableDatabase.update("bookmarks", cv, "profile_id = ? AND url = ? AND deleted = 0", arrayOf(activeProfileId, url))
-        notifyDefaultProfileChanged()
+        writableDatabase.update("bookmarks", cv, "profile_id = ? AND url = ? AND deleted = 0", arrayOf(profileId, url))
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun isBookmarked(url: String): Boolean {
+    fun isBookmarked(profileId: String, url: String): Boolean {
         readableDatabase.rawQuery(
             "SELECT 1 FROM bookmarks WHERE profile_id = ? AND url = ? AND deleted = 0 LIMIT 1",
-            arrayOf(activeProfileId, url),
+            arrayOf(profileId, url),
         ).use {
             return it.moveToFirst()
         }
     }
-
-    fun listBookmarks(): List<BookmarkRecord> = listBookmarksForProfile(activeProfileId)
 
     fun listBookmarksForProfile(profileId: String): List<BookmarkRecord> {
         val out = ArrayList<BookmarkRecord>()
@@ -640,10 +628,9 @@ class HistoryBookmarkDb(
         return out
     }
 
-    fun recordVisit(url: String, title: String) {
+    fun recordVisit(profileId: String, url: String, title: String) {
         if (com.etched.browser.engineapi.UrlParser.isExcludedFromHistory(url)) return
         if (TranslationUrlPolicy.isWebProxyUrl(url)) return
-        val pid = activeProfileId
         val now = System.currentTimeMillis()
         val hlc = nextHlc()
         val db = writableDatabase
@@ -652,20 +639,20 @@ class HistoryBookmarkDb(
                 "ON CONFLICT(profile_id, url) DO UPDATE SET title = excluded.title, " +
                 "visited_at = excluded.visited_at, visit_count = CASE WHEN history.deleted = 1 THEN 1 ELSE visit_count + 1 END, " +
                 "hlc = excluded.hlc, deleted = 0",
-            arrayOf<Any>(pid, url, title.ifBlank { url }, now, hlc),
+            arrayOf<Any>(profileId, url, title.ifBlank { url }, now, hlc),
         )
         val vid = syncVaultId
-        if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
+        if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
             clearTombstone(db, "history", SyncIds.historySyncId(vid, url))
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun listHistory(limit: Int = 50): List<HistoryRecord> {
+    fun listHistory(profileId: String, limit: Int = 50): List<HistoryRecord> {
         val out = ArrayList<HistoryRecord>()
         readableDatabase.query(
             "history", arrayOf("url", "title", "visited_at", "visit_count"),
-            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(activeProfileId),
+            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(profileId),
             null, null, "visited_at DESC", "$limit",
         ).use { c ->
             while (c.moveToNext()) {
@@ -675,10 +662,10 @@ class HistoryBookmarkDb(
         return out
     }
 
-    fun getHistoryEntry(url: String): HistoryRecord? {
+    fun getHistoryEntry(profileId: String, url: String): HistoryRecord? {
         readableDatabase.query(
             "history", arrayOf("url", "title", "visited_at", "visit_count"),
-            "profile_id = ? AND url = ? AND deleted = 0", arrayOf(activeProfileId, url),
+            "profile_id = ? AND url = ? AND deleted = 0", arrayOf(profileId, url),
             null, null, null, "1",
         ).use { c ->
             return if (c.moveToFirst()) {
@@ -687,10 +674,10 @@ class HistoryBookmarkDb(
         }
     }
 
-    fun restoreHistory(record: HistoryRecord) {
+    fun restoreHistory(profileId: String, record: HistoryRecord) {
         if (com.etched.browser.engineapi.UrlParser.isExcludedFromHistory(record.url)) return
         val cv = ContentValues().apply {
-            put("profile_id", activeProfileId)
+            put("profile_id", profileId)
             put("url", record.url)
             put("title", record.title.ifBlank { record.url })
             put("visited_at", record.visitedAtEpochMs)
@@ -699,45 +686,43 @@ class HistoryBookmarkDb(
             put("deleted", 0)
         }
         writableDatabase.insertWithOnConflict("history", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun deleteHistory(url: String) {
-        val pid = activeProfileId
+    fun deleteHistory(profileId: String, url: String) {
         val db = writableDatabase
         val hlc = nextHlc()
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            db.delete("history", "profile_id = ? AND url = ?", arrayOf(pid, url))
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
-                recordTombstone(db, "history", SyncIds.historySyncId(vid, url), hlc)
+            db.delete("history", "profile_id = ? AND url = ?", arrayOf(profileId, url))
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
+                recordTombstone(db, profileId, "history", SyncIds.historySyncId(vid, url), hlc)
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun clearHistorySince(cutoffEpochMs: Long) {
-        val pid = activeProfileId
+    fun clearHistorySince(profileId: String, cutoffEpochMs: Long) {
         val hlc = nextHlc()
         val db = writableDatabase
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
                 val urls = ArrayList<String>()
                 db.query(
                     "history", arrayOf("url"), "profile_id = ? AND visited_at >= ?",
-                    arrayOf(pid, cutoffEpochMs.toString()), null, null, null,
+                    arrayOf(profileId, cutoffEpochMs.toString()), null, null, null,
                 ).use { c ->
                     while (c.moveToNext()) urls.add(c.getString(0))
                 }
                 for (u in urls) {
                     if (SyncIds.isAllowedSyncUrl(u)) {
-                        recordTombstone(db, "history", SyncIds.historySyncId(vid, u), hlc)
+                        recordTombstone(db, profileId, "history", SyncIds.historySyncId(vid, u), hlc)
                     }
                 }
                 if (cutoffEpochMs <= 0L) {
@@ -749,22 +734,21 @@ class HistoryBookmarkDb(
                     db.insertWithOnConflict("history_clears", null, clr, SQLiteDatabase.CONFLICT_REPLACE)
                 }
             }
-            db.delete("history", "profile_id = ? AND visited_at >= ?", arrayOf(pid, cutoffEpochMs.toString()))
+            db.delete("history", "profile_id = ? AND visited_at >= ?", arrayOf(profileId, cutoffEpochMs.toString()))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun clearHistory() {
-        val pid = activeProfileId
+    fun clearHistory(profileId: String) {
         val hlc = nextHlc()
         val db = writableDatabase
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
                 val clr = ContentValues().apply {
                     put("id", UUID.randomUUID().toString())
                     put("cleared_before_ms", System.currentTimeMillis())
@@ -772,21 +756,21 @@ class HistoryBookmarkDb(
                 }
                 db.insertWithOnConflict("history_clears", null, clr, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            db.delete("history", "profile_id = ?", arrayOf(pid))
+            db.delete("history", "profile_id = ?", arrayOf(profileId))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     // --- User shortcuts (homepage tiles; never written for private-tab pages) ---
 
-    fun listShortcuts(): List<ShortcutRecord> {
+    fun listShortcuts(profileId: String): List<ShortcutRecord> {
         val out = ArrayList<ShortcutRecord>()
         readableDatabase.query(
             "shortcuts", arrayOf("id", "title", "url", "color", "position", "created_at"),
-            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(activeProfileId),
+            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(profileId),
             null, null, "position ASC, created_at ASC",
         ).use { c ->
             while (c.moveToNext()) {
@@ -806,20 +790,19 @@ class HistoryBookmarkDb(
     }
 
     /** Inserts at the end; returns false when the URL already has an active shortcut. */
-    fun addShortcut(record: ShortcutRecord): Boolean {
-        val pid = activeProfileId
+    fun addShortcut(profileId: String, record: ShortcutRecord): Boolean {
         val existsActive = readableDatabase.rawQuery(
             "SELECT 1 FROM shortcuts WHERE profile_id = ? AND url = ? AND deleted = 0 LIMIT 1",
-            arrayOf(pid, record.url),
+            arrayOf(profileId, record.url),
         ).use { it.moveToFirst() }
         if (existsActive) return false
         val position = readableDatabase.rawQuery(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM shortcuts WHERE profile_id = ? AND deleted = 0",
-            arrayOf(pid),
+            arrayOf(profileId),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         val cv = ContentValues().apply {
             put("id", record.id)
-            put("profile_id", pid)
+            put("profile_id", profileId)
             put("title", record.title)
             put("url", record.url)
             if (record.colorArgb != null) put("color", record.colorArgb) else putNull("color")
@@ -832,69 +815,67 @@ class HistoryBookmarkDb(
         val inserted = writableDatabase.insertWithOnConflict(
             "shortcuts", null, cv, SQLiteDatabase.CONFLICT_REPLACE,
         ) != -1L
-        if (inserted) notifyDefaultProfileChanged()
+        if (inserted) notifyDefaultProfileChanged(profileId)
         return inserted
     }
 
-    fun updateShortcut(id: String, title: String, url: String, colorArgb: Int?) {
+    fun updateShortcut(profileId: String, id: String, title: String, url: String, colorArgb: Int?) {
         val cv = ContentValues().apply {
             put("title", title)
             put("url", url)
             if (colorArgb != null) put("color", colorArgb) else putNull("color")
             put("hlc", nextHlc())
         }
-        writableDatabase.update("shortcuts", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(activeProfileId, id))
-        notifyDefaultProfileChanged()
+        writableDatabase.update("shortcuts", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, id))
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun removeShortcut(id: String) {
-        val pid = activeProfileId
+    fun removeShortcut(profileId: String, id: String) {
         val db = writableDatabase
         val hlc = nextHlc()
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
-                db.query("shortcuts", arrayOf("url"), "profile_id = ? AND id = ?", arrayOf(pid, id), null, null, null, "1").use { c ->
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank()) {
+                db.query("shortcuts", arrayOf("url"), "profile_id = ? AND id = ?", arrayOf(profileId, id), null, null, null, "1").use { c ->
                     if (c.moveToFirst()) {
                         val url = c.getString(0)
                         if (SyncIds.isAllowedSyncUrl(url)) {
-                            recordTombstone(db, "shortcut", SyncIds.shortcutSyncId(vid, url), hlc)
+                            recordTombstone(db, profileId, "shortcut", SyncIds.shortcutSyncId(vid, url), hlc)
                         }
                     }
                 }
             }
-            db.delete("shortcuts", "profile_id = ? AND id = ?", arrayOf(pid, id))
+            db.delete("shortcuts", "profile_id = ? AND id = ?", arrayOf(profileId, id))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
-    fun removeShortcutByUrl(url: String) {
-        val pid = activeProfileId
+    fun removeShortcutByUrl(profileId: String, url: String) {
         val db = writableDatabase
         val hlc = nextHlc()
         val vid = syncVaultId
         db.beginTransaction()
         try {
-            db.delete("shortcuts", "profile_id = ? AND url = ?", arrayOf(pid, url))
-            if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
-                recordTombstone(db, "shortcut", SyncIds.shortcutSyncId(vid, url), hlc)
+            db.delete("shortcuts", "profile_id = ? AND url = ?", arrayOf(profileId, url))
+            if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
+                recordTombstone(db, profileId, "shortcut", SyncIds.shortcutSyncId(vid, url), hlc)
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     /** Re-inserts a removed shortcut at its original position (undo). */
-    fun restoreShortcut(record: ShortcutRecord) {
+    fun restoreShortcut(profileId: String, record: ShortcutRecord) {
         val cv = ContentValues().apply {
             put("id", record.id)
-            put("profile_id", activeProfileId)
+            put("profile_id", profileId)
             put("title", record.title)
             put("url", record.url)
             if (record.colorArgb != null) put("color", record.colorArgb) else putNull("color")
@@ -905,12 +886,11 @@ class HistoryBookmarkDb(
             put("deleted", 0)
         }
         writableDatabase.insertWithOnConflict("shortcuts", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     /** Persists the full ordering (ids in display order), renumbering positions. */
-    fun reorderShortcuts(orderedIds: List<String>) {
-        val pid = activeProfileId
+    fun reorderShortcuts(profileId: String, orderedIds: List<String>) {
         val hlc = nextHlc()
         val db = writableDatabase
         db.beginTransaction()
@@ -921,19 +901,18 @@ class HistoryBookmarkDb(
                     put("order_key", FractionalOrderKey.initial(index))
                     put("hlc", hlc)
                 }
-                db.update("shortcuts", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(pid, id))
+                db.update("shortcuts", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, id))
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        notifyDefaultProfileChanged()
+        notifyDefaultProfileChanged(profileId)
     }
 
     /** One-time seed (e.g. migrating pinned shortcuts); no-op when active rows exist. */
-    fun seedShortcutsIfEmpty(items: List<ShortcutRecord>) {
-        val pid = activeProfileId
-        val count = readableDatabase.rawQuery("SELECT COUNT(*) FROM shortcuts WHERE profile_id = ? AND deleted = 0", arrayOf(pid))
+    fun seedShortcutsIfEmpty(profileId: String, items: List<ShortcutRecord>) {
+        val count = readableDatabase.rawQuery("SELECT COUNT(*) FROM shortcuts WHERE profile_id = ? AND deleted = 0", arrayOf(profileId))
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         if (count > 0) return
         val hlc = nextHlc()
@@ -943,7 +922,7 @@ class HistoryBookmarkDb(
             items.forEachIndexed { index, item ->
                 val cv = ContentValues().apply {
                     put("id", item.id)
-                    put("profile_id", pid)
+                    put("profile_id", profileId)
                     put("title", item.title)
                     put("url", item.url)
                     if (item.colorArgb != null) put("color", item.colorArgb) else putNull("color")
@@ -962,10 +941,9 @@ class HistoryBookmarkDb(
     }
 
     /** Deletes only active rows whose URL is a search-results page; returns rows removed. */
-    fun clearSearchHistory(): Int {
-        val pid = activeProfileId
+    fun clearSearchHistory(profileId: String): Int {
         val urls = ArrayList<String>()
-        readableDatabase.query("history", arrayOf("url"), "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(pid), null, null, null).use { c ->
+        readableDatabase.query("history", arrayOf("url"), "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(profileId), null, null, null).use { c ->
             while (c.moveToNext()) urls.add(c.getString(0))
         }
         val hlc = nextHlc()
@@ -976,9 +954,9 @@ class HistoryBookmarkDb(
         try {
             for (url in urls) {
                 if (com.etched.browser.engineapi.isSearchResultUrl(url)) {
-                    db.delete("history", "profile_id = ? AND url = ?", arrayOf(pid, url))
-                    if (pid == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
-                        recordTombstone(db, "history", SyncIds.historySyncId(vid, url), hlc)
+                    db.delete("history", "profile_id = ? AND url = ?", arrayOf(profileId, url))
+                    if (profileId == PlacesSchema.DEFAULT_PROFILE_ID && syncEnabled && !vid.isNullOrBlank() && SyncIds.isAllowedSyncUrl(url)) {
+                        recordTombstone(db, profileId, "history", SyncIds.historySyncId(vid, url), hlc)
                     }
                     removed++
                 }
@@ -987,7 +965,7 @@ class HistoryBookmarkDb(
         } finally {
             db.endTransaction()
         }
-        if (removed > 0) notifyDefaultProfileChanged()
+        if (removed > 0) notifyDefaultProfileChanged(profileId)
         return removed
     }
 
@@ -1187,7 +1165,7 @@ class HistoryBookmarkDb(
                 for (f in folders) {
                     if (f.deleted) {
                         db.delete("bookmark_folders", "id = ?", arrayOf(f.id))
-                        recordTombstone(db, "folder", f.id, f.updatedAt.encode())
+                        recordTombstone(db, PlacesSchema.DEFAULT_PROFILE_ID, "folder", f.id, f.updatedAt.encode())
                     } else {
                         clearTombstone(db, "folder", f.id)
                         val cv = ContentValues().apply {
@@ -1206,7 +1184,7 @@ class HistoryBookmarkDb(
                     for (bm in bookmarks) {
                         if (bm.deleted) {
                             db.delete("bookmarks", "profile_id = 'default' AND sync_id = ?", arrayOf(bm.id))
-                            recordTombstone(db, "bookmark", bm.id, bm.updatedAt.encode())
+                            recordTombstone(db, PlacesSchema.DEFAULT_PROFILE_ID, "bookmark", bm.id, bm.updatedAt.encode())
                         } else {
                             clearTombstone(db, "bookmark", bm.id)
                             val folderName = bm.folderId?.let { startId ->
@@ -1241,7 +1219,7 @@ class HistoryBookmarkDb(
                 shortcuts.forEachIndexed { idx, sc ->
                     if (sc.deleted) {
                         db.delete("shortcuts", "profile_id = 'default' AND (sync_id = ? OR id = ?)", arrayOf(sc.id, sc.id))
-                        recordTombstone(db, "shortcut", sc.id, sc.updatedAt.encode())
+                        recordTombstone(db, PlacesSchema.DEFAULT_PROFILE_ID, "shortcut", sc.id, sc.updatedAt.encode())
                     } else {
                         clearTombstone(db, "shortcut", sc.id)
                         val cv = ContentValues().apply {
@@ -1281,7 +1259,7 @@ class HistoryBookmarkDb(
                             }
                             matchingUrls.forEach { db.delete("history", "profile_id = 'default' AND url = ?", arrayOf(it)) }
                         }
-                        if (tid.isNotEmpty()) recordTombstone(db, "history", tid, h.updatedAt.encode())
+                        if (tid.isNotEmpty()) recordTombstone(db, PlacesSchema.DEFAULT_PROFILE_ID, "history", tid, h.updatedAt.encode())
                     } else {
                         val tid = h.syncId.ifBlank {
                             if (!vid.isNullOrBlank()) SyncIds.historySyncId(vid, h.url) else ""
