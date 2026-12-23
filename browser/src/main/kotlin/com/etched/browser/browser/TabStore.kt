@@ -54,6 +54,7 @@ class TabStore(private val filesDir: File) {
                     put("lastActive", t.lastActiveEpochMs)
                     put("pinned", t.pinned)
                     put("desktop", t.desktopMode)
+                    put("profileId", t.profileId)
                 },
             )
         }
@@ -91,6 +92,7 @@ class TabStore(private val filesDir: File) {
                     put("lastActive", c.record.lastActiveEpochMs)
                     put("pinned", c.record.pinned)
                     put("desktop", c.record.desktopMode)
+                    put("profileId", c.record.profileId)
                     put("closedAt", c.closedAtEpochMs)
                     put("state", c.sessionState ?: JSONObject.NULL)
                 },
@@ -132,6 +134,8 @@ class TabStore(private val filesDir: File) {
                         pinned = o.optBoolean("pinned", false),
                         desktopMode = o.optBoolean("desktop", false),
                         isPrivate = false,
+                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                     ),
                 )
             }
@@ -156,6 +160,8 @@ class TabStore(private val filesDir: File) {
                     pinned = o.optBoolean("pinned", false),
                     desktopMode = o.optBoolean("desktop", false),
                     isPrivate = false,
+                    profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                        ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                 )
                 val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }
                 list.add(ClosedTabRecord(rec, st, o.optLong("closedAt", 0L)))

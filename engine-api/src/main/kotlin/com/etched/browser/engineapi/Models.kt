@@ -3,6 +3,18 @@
 
 package com.etched.browser.engineapi
 
+const val DEFAULT_PROFILE_ID = "default"
+
+data class ProfileInfo(
+    val id: String,
+    val name: String,
+    val contextId: String,
+    val colorIndex: Int = 0,
+    val icon: String = "user",
+    val isDefault: Boolean = false,
+    val createdAtMs: Long = 0L,
+)
+
 data class TabRecord(
     val id: String,
     var url: String,
@@ -12,6 +24,8 @@ data class TabRecord(
     val isPrivate: Boolean = false,
     /** Per-tab desktop-site flag (persisted for non-private tabs only). */
     var desktopMode: Boolean = false,
+    /** Owning profile ID (default = "default"; private tabs are never persisted). */
+    val profileId: String = DEFAULT_PROFILE_ID,
 )
 
 data class ClosedTabRecord(

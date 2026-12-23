@@ -8,8 +8,9 @@ package com.etched.browser.browser
  * shared between the runtime database helper and real-SQLite migration tests.
  */
 object PlacesSchema {
-    const val SCHEMA_VERSION = 5
+    const val SCHEMA_VERSION = 6
     const val ACTIVE_FILTER = "deleted = 0"
+    const val DEFAULT_PROFILE_ID = "default"
 
     val V4_CREATE_STATEMENTS: List<String> = listOf(
         "CREATE TABLE bookmarks (url TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, " +
@@ -63,5 +64,88 @@ object PlacesSchema {
         "CREATE INDEX IF NOT EXISTS idx_history_active ON history(deleted, visited_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_shortcuts_active ON shortcuts(deleted, position ASC, created_at ASC)",
         "CREATE INDEX IF NOT EXISTS idx_folders_active ON bookmark_folders(deleted, order_key ASC)",
+    )
+
+    val V6_CREATE_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
+            "context_id TEXT UNIQUE NOT NULL, color_index INTEGER NOT NULL DEFAULT 0, " +
+            "icon TEXT NOT NULL DEFAULT 'user', is_default INTEGER NOT NULL DEFAULT 0, " +
+            "created_at INTEGER NOT NULL DEFAULT 0)",
+        "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, is_default, created_at) " +
+            "VALUES ('default', 'Default', 'default', 0, 'user', 1, 0)",
+        "CREATE TABLE bookmarks (profile_id TEXT NOT NULL DEFAULT 'default', url TEXT NOT NULL, " +
+            "title TEXT NOT NULL, created_at INTEGER NOT NULL, folder TEXT NOT NULL DEFAULT '', " +
+            "sync_id TEXT NOT NULL DEFAULT '', folder_id TEXT, order_key TEXT NOT NULL DEFAULT '', " +
+            "hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY (profile_id, url))",
+        "CREATE TABLE history (profile_id TEXT NOT NULL DEFAULT 'default', url TEXT NOT NULL, " +
+            "title TEXT NOT NULL, visited_at INTEGER NOT NULL, visit_count INTEGER NOT NULL DEFAULT 1, " +
+            "hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY (profile_id, url))",
+        "CREATE TABLE IF NOT EXISTS shortcuts (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL DEFAULT 'default', " +
+            "title TEXT NOT NULL, url TEXT NOT NULL, color INTEGER, position INTEGER NOT NULL DEFAULT 0, " +
+            "created_at INTEGER NOT NULL DEFAULT 0, sync_id TEXT NOT NULL DEFAULT '', " +
+            "order_key TEXT NOT NULL DEFAULT '', hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "UNIQUE (profile_id, url))",
+        "CREATE TABLE IF NOT EXISTS bookmark_folders (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL DEFAULT 'default', " +
+            "name TEXT NOT NULL, parent_id TEXT, order_key TEXT NOT NULL DEFAULT '', " +
+            "hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS history_clears (id TEXT PRIMARY KEY, cleared_before_ms INTEGER NOT NULL, hlc TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS sync_tombstones (kind TEXT NOT NULL, sync_id TEXT NOT NULL, hlc TEXT NOT NULL, PRIMARY KEY (kind, sync_id))",
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_active ON bookmarks(profile_id, deleted, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_sync ON bookmarks(profile_id, sync_id)",
+        "CREATE INDEX IF NOT EXISTS idx_history_active ON history(profile_id, deleted, visited_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_shortcuts_active ON shortcuts(profile_id, deleted, position ASC, created_at ASC)",
+        "CREATE INDEX IF NOT EXISTS idx_folders_active ON bookmark_folders(profile_id, deleted, order_key ASC)",
+    )
+
+    val V6_MIGRATION_DDL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
+            "context_id TEXT UNIQUE NOT NULL, color_index INTEGER NOT NULL DEFAULT 0, " +
+            "icon TEXT NOT NULL DEFAULT 'user', is_default INTEGER NOT NULL DEFAULT 0, " +
+            "created_at INTEGER NOT NULL DEFAULT 0)",
+        "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, is_default, created_at) " +
+            "VALUES ('default', 'Default', 'default', 0, 'user', 1, 0)",
+        // Rebuild bookmarks with composite PK (profile_id, url) preserving every v5 row under 'default'.
+        "CREATE TABLE bookmarks_v6 (profile_id TEXT NOT NULL DEFAULT 'default', url TEXT NOT NULL, " +
+            "title TEXT NOT NULL, created_at INTEGER NOT NULL, folder TEXT NOT NULL DEFAULT '', " +
+            "sync_id TEXT NOT NULL DEFAULT '', folder_id TEXT, order_key TEXT NOT NULL DEFAULT '', " +
+            "hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY (profile_id, url))",
+        "INSERT INTO bookmarks_v6 (profile_id, url, title, created_at, folder, sync_id, folder_id, order_key, hlc, deleted) " +
+            "SELECT 'default', url, title, created_at, folder, sync_id, folder_id, order_key, hlc, deleted FROM bookmarks",
+        "DROP TABLE bookmarks",
+        "ALTER TABLE bookmarks_v6 RENAME TO bookmarks",
+        // Rebuild history with composite PK (profile_id, url).
+        "CREATE TABLE history_v6 (profile_id TEXT NOT NULL DEFAULT 'default', url TEXT NOT NULL, " +
+            "title TEXT NOT NULL, visited_at INTEGER NOT NULL, visit_count INTEGER NOT NULL DEFAULT 1, " +
+            "hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY (profile_id, url))",
+        "INSERT INTO history_v6 (profile_id, url, title, visited_at, visit_count, hlc, deleted) " +
+            "SELECT 'default', url, title, visited_at, visit_count, hlc, deleted FROM history",
+        "DROP TABLE history",
+        "ALTER TABLE history_v6 RENAME TO history",
+        // Rebuild shortcuts with UNIQUE (profile_id, url).
+        "CREATE TABLE shortcuts_v6 (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL DEFAULT 'default', " +
+            "title TEXT NOT NULL, url TEXT NOT NULL, color INTEGER, position INTEGER NOT NULL DEFAULT 0, " +
+            "created_at INTEGER NOT NULL DEFAULT 0, sync_id TEXT NOT NULL DEFAULT '', " +
+            "order_key TEXT NOT NULL DEFAULT '', hlc TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, " +
+            "UNIQUE (profile_id, url))",
+        "INSERT INTO shortcuts_v6 (id, profile_id, title, url, color, position, created_at, sync_id, order_key, hlc, deleted) " +
+            "SELECT id, 'default', title, url, color, position, created_at, sync_id, order_key, hlc, deleted FROM shortcuts",
+        "DROP TABLE shortcuts",
+        "ALTER TABLE shortcuts_v6 RENAME TO shortcuts",
+        // Add profile_id column to bookmark_folders.
+        "ALTER TABLE bookmark_folders ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'default'",
+        "DROP INDEX IF EXISTS idx_bookmarks_active",
+        "DROP INDEX IF EXISTS idx_bookmarks_sync",
+        "DROP INDEX IF EXISTS idx_history_active",
+        "DROP INDEX IF EXISTS idx_shortcuts_active",
+        "DROP INDEX IF EXISTS idx_folders_active",
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_active ON bookmarks(profile_id, deleted, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_sync ON bookmarks(profile_id, sync_id)",
+        "CREATE INDEX IF NOT EXISTS idx_history_active ON history(profile_id, deleted, visited_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_shortcuts_active ON shortcuts(profile_id, deleted, position ASC, created_at ASC)",
+        "CREATE INDEX IF NOT EXISTS idx_folders_active ON bookmark_folders(profile_id, deleted, order_key ASC)",
     )
 }

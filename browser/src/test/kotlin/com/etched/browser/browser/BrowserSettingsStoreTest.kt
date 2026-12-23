@@ -147,6 +147,8 @@ class BrowserSettingsStoreTest {
             updaterChannel = com.etched.browser.browser.updater.UpdateChannel.BETA,
             updaterAllowMetered = true,
             updaterNotifyOnLaunch = false,
+            singleProfileMode = false,
+            activeProfileId = "prof_work",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.

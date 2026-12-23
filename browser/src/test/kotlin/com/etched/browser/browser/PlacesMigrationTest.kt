@@ -76,4 +76,62 @@ class PlacesMigrationTest {
         assertTrue(!dump.contains(secretUrl))
         assertTrue(!dump.contains(secretTitle))
     }
+
+    @Test
+    fun v5DatabaseMigratesToV6PreservingRowsAndIsolatingProfiles() {
+        val dbFile = tempFolder.newFile("places_v5.db")
+        val setupSql = buildString {
+            PlacesSchema.V5_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO bookmarks VALUES ('https://shared.example/', 'Default BM', 1000, 'Work', 'bm_1', 'fld_1', 'a0', '1000:0:d', 0);\n")
+            append("INSERT INTO history VALUES ('https://shared.example/', 'Default Hist', 2000, 4, '2000:0:d', 0);\n")
+            append("INSERT INTO shortcuts VALUES ('sc_def', 'Default SC', 'https://shared.example/', NULL, 0, 1000, 'sc_1', 'a0', '1000:0:d', 0);\n")
+            append("INSERT INTO bookmark_folders VALUES ('fld_1', 'Work', NULL, 'a0', '1000:0:d', 0);\n")
+            append("PRAGMA user_version = 5;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V6_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        // Default profile exists and every v5 row survives under profile_id = 'default'.
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles WHERE id = 'default' AND is_default = 1;"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks WHERE profile_id = 'default' AND url = 'https://shared.example/';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM history WHERE profile_id = 'default' AND visit_count = 4;"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts WHERE profile_id = 'default' AND id = 'sc_def';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmark_folders WHERE profile_id = 'default' AND id = 'fld_1';"))
+
+        // Second profile ('work') stores the exact same URL independently without colliding.
+        runSqlite(
+            dbFile,
+            """
+            INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', 0, 5000);
+            INSERT INTO bookmarks VALUES ('work', 'https://shared.example/', 'Work BM', 3000, '', '', NULL, 'a0', '3000:0:l', 0);
+            INSERT INTO history VALUES ('work', 'https://shared.example/', 'Work Hist', 4000, 1, '4000:0:l', 0);
+            INSERT INTO shortcuts VALUES ('sc_work', 'work', 'Work SC', 'https://shared.example/', NULL, 0, 3000, '', 'a0', '3000:0:l', 0);
+            """.trimIndent(),
+        )
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks;"))
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM history;"))
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts;"))
+        // Sync query locked to 'default' never sees 'work' rows.
+        assertEquals("Default BM", runSqlite(dbFile, "SELECT title FROM bookmarks WHERE profile_id = 'default' AND deleted = 0;"))
+
+        // Deleting 'work' wipes only 'work' rows and leaves 'default' untouched.
+        runSqlite(
+            dbFile,
+            """
+            DELETE FROM bookmarks WHERE profile_id = 'work';
+            DELETE FROM history WHERE profile_id = 'work';
+            DELETE FROM shortcuts WHERE profile_id = 'work';
+            DELETE FROM profiles WHERE id = 'work' AND is_default = 0;
+            """.trimIndent(),
+        )
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM bookmarks WHERE profile_id = 'default';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM history WHERE profile_id = 'default';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts WHERE profile_id = 'default';"))
+        assertEquals("0", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles WHERE id = 'work';"))
+    }
 }
