@@ -125,7 +125,11 @@ class MainActivity : ComponentActivity() {
             settingsStore = settingsStore,
             openTabsProvider = {
                 tabManager.tabs.value
-                    .filter { !it.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url) }
+                    .filter {
+                        !it.isPrivate &&
+                            it.profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID &&
+                            com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url)
+                    }
                     .map {
                         com.etched.browser.browser.sync.SyncOpenTab(
                             url = it.url,

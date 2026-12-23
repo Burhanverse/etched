@@ -110,6 +110,8 @@ class TabManager(
     }
 
     @Volatile var onNonPrivateTabsChanged: (() -> Unit)? = null
+    @Volatile var activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+    @Volatile var profileContextIdResolver: (String) -> String? = { it }
     private var lastNonPrivateTabsSignature: String = ""
 
     private val _tabs = MutableStateFlow<List<TabRecord>>(emptyList())
@@ -669,7 +671,8 @@ class TabManager(
     }
 
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
-        val session = engine.createSession(rec.id, rec.isPrivate, this)
+        val ctxId = if (rec.isPrivate) null else profileContextIdResolver(rec.profileId)
+        val session = engine.createSession(rec.id, rec.isPrivate, this, ctxId)
         val wantDesktop = !UrlParser.isExtensionPage(rec.url) &&
             (rec.desktopMode || settings.state.value.desktopByDefault)
         if (wantDesktop) {
@@ -925,9 +928,47 @@ class TabManager(
         return newRecords.size
     }
 
+    fun switchActiveProfile(profileId: String) {
+        activeProfileId = profileId
+        val target = _tabs.value
+            .filter { !it.isPrivate && it.profileId == profileId }
+            .maxByOrNull { it.lastActiveEpochMs }
+        if (target != null) {
+            selectTab(target.id)
+        } else {
+            openNewTab(defaultNewTabUrl(), isPrivate = false)
+        }
+    }
+
+    /** Closes and removes all non-private tabs owned by [profileId] and deletes their saved states. */
+    fun purgeProfileTabs(profileId: String) {
+        if (profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
+        val toClose = _tabs.value.filter { !it.isPrivate && it.profileId == profileId }
+        val toCloseIds = toClose.map { it.id }.toSet()
+        for (rec in toClose) {
+            liveSessions.remove(rec.id)?.close()
+            latestStates.remove(rec.id)
+            store.deleteState(rec.id)
+        }
+        _tabs.value = _tabs.value.filterNot { it.id in toCloseIds }
+        _runtimeStates.value = _runtimeStates.value.filterKeys { it !in toCloseIds }
+        _closedTabs.value = _closedTabs.value.filterNot { it.record.profileId == profileId }
+        if (activeProfileId == profileId) {
+            switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+        } else if (_selectedTabId.value in toCloseIds) {
+            val fallback = _tabs.value.lastOrNull { !it.isPrivate }
+            if (fallback != null) selectTab(fallback.id) else openNewTab(defaultNewTabUrl(), isPrivate = false)
+        }
+        schedulePersistTabs()
+        persistClosedAsync()
+    }
+
     private fun computeNonPrivateTabsSignature(list: List<TabRecord>): String = buildString {
         for (t in list) {
-            if (!t.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(t.url)) {
+            if (!t.isPrivate &&
+                t.profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID &&
+                com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(t.url)
+            ) {
                 append(t.url).append('\u0000').append(t.title).append('\n')
             }
         }
@@ -960,6 +1001,7 @@ class TabManager(
         lastActiveEpochMs = System.currentTimeMillis(),
         pinned = false,
         isPrivate = isPrivate,
+        profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeProfileId,
     )
 
     companion object {
