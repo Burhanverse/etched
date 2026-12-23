@@ -2809,6 +2809,9 @@ private fun ShellOverlayScreensLayer(
             OnboardingScreen(
                 glassEnabled = settings.glassEnabled,
                 onInstallUBlock = securityCallbacks.onInstallUBlock,
+                syncState = syncState,
+                syncCallbacks = syncCallbacks,
+                onImportBookmarks = navCallbacks.onImportBookmarks,
                 onFinish = {
                     navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                     ui.overlay = EtchedOverlay.NONE

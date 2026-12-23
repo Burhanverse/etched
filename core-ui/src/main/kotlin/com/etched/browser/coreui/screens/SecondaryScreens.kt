@@ -1116,11 +1116,15 @@ fun ClearDataScreen(
 fun OnboardingScreen(
     glassEnabled: Boolean = true,
     onInstallUBlock: ((Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit) -> Unit,
+    syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
+    syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
+    onImportBookmarks: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
     var step by remember { mutableIntStateOf(0) }
     var uBlockStatus by remember { mutableStateOf("Tap") }
     val scheme = MaterialTheme.colorScheme
+    val totalSteps = 4
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
@@ -1176,7 +1180,7 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                repeat(3) { idx ->
+                repeat(totalSteps) { idx ->
                     val active = idx == step
                     Box(
                         modifier = Modifier
@@ -1195,7 +1199,7 @@ fun OnboardingScreen(
                 modifier = Modifier.width(80.dp).height(48.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                if (step < 2) {
+                if (step < totalSteps - 1) {
                     GlassSurface(
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
@@ -1291,6 +1295,16 @@ fun OnboardingScreen(
                     }
                 }
                 1 -> {
+                    OnboardingRestoreStep(
+                        syncState = syncState,
+                        callbacks = syncCallbacks,
+                        glassEnabled = glassEnabled,
+                        onImportBookmarks = onImportBookmarks,
+                        onStartFresh = { step = 2 },
+                        onRestoreComplete = { step = 2 },
+                    )
+                }
+                2 -> {
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -1408,14 +1422,14 @@ fun OnboardingScreen(
 
         // Bottom primary CTA
         Button(
-            onClick = { if (step < 2) step++ else onFinish() },
+            onClick = { if (step < totalSteps - 1) step++ else onFinish() },
             shape = CircleShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp),
         ) {
             Text(
-                text = if (step == 0) "Get Started" else if (step < 2) "Continue" else "Start Browsing",
+                text = if (step == 0) "Get Started" else if (step < totalSteps - 1) "Continue" else "Start Browsing",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             )
         }

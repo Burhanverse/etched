@@ -1629,6 +1629,34 @@ class MainActivity : ComponentActivity() {
                         pendingWebDavConfig = null
                         syncManager.cancelRestoreJoin()
                     },
+                    onPreviewFolderRestore = { pass, cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.previewExistingVaultForRestore(
+                                kind = com.etched.browser.browser.sync.SyncBackendKind.FOLDER,
+                                treeUri = uri,
+                                passphrase = pass,
+                            ) { res ->
+                                runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                            }
+                        }
+                    },
+                    onPreviewWebDavRestore = { pass, cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.previewExistingVaultForRestore(
+                                kind = com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                treeUri = null,
+                                passphrase = pass,
+                            ) { res ->
+                                runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                            }
+                        }
+                    },
                     onInstallRestoredExtensions = { list ->
                         syncManager.clearExtensionRestorePrompt()
                         val validUrls = list.mapNotNull {

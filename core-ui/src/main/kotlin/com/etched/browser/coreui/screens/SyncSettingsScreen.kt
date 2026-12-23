@@ -78,6 +78,8 @@ data class ShellSyncCallbacks(
     val onCancelDifferentVault: () -> Unit = {},
     val onConfirmRestoreDevice: (deviceId: String?, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onCancelRestoreJoin: () -> Unit = {},
+    val onPreviewFolderRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onPreviewWebDavRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onInstallRestoredExtensions: (List<SyncExtensionEntry>) -> Unit = {},
     val onDismissExtensionRestore: () -> Unit = {},
     val onClearNotice: () -> Unit = {},
