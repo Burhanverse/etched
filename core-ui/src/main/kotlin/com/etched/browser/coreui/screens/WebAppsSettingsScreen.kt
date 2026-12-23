@@ -81,6 +81,8 @@ data class ShellWebAppsCallbacks(
     val onAddHomeShortcut: () -> Unit = {},
     val onLaunchApp: (appId: String) -> Unit = {},
     val onUninstallApp: (appId: String) -> Unit = {},
+    val onRefreshIcon: (appId: String) -> Unit = {},
+    val onRefreshAllIcons: () -> Unit = {},
 )
 
 @Composable
@@ -195,11 +197,43 @@ fun WebAppsSettingsScreen(
         onBack = onBack,
     ) {
         SettingsGlassCard(glassEnabled = glassEnabled) {
-            Text(
-                text = "Installed apps",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.primary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Installed apps",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                if (webAppsState.installedApps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(scheme.primaryContainer.copy(alpha = 0.55f))
+                            .etchedClickable(RoundedCornerShape(20.dp), onClickLabel = "Refresh all app icons") {
+                                callbacks.onRefreshAllIcons()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.RELOAD,
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Refresh icons",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Web apps run in their own window using the profile that installed them. They stay local on this device and are not synced.",
@@ -266,6 +300,22 @@ fun WebAppsSettingsScreen(
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .etchedClickable(CircleShape, onClickLabel = "Refresh icon for ${app.name}") {
+                                    callbacks.onRefreshIcon(app.id)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.RELOAD,
+                                contentDescription = "Refresh icon for ${app.name}",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                         Box(

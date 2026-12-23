@@ -134,6 +134,10 @@ class TabManager(
 
     private val _webAppManifests = MutableStateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>>(emptyMap())
     val webAppManifests: StateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>> = _webAppManifests.asStateFlow()
+    private val pageFaviconCandidates = HashMap<String, List<com.etched.browser.engineapi.FaviconCandidate>>()
+
+    fun pageIconCandidates(tabId: String): List<com.etched.browser.engineapi.FaviconCandidate> =
+        pageFaviconCandidates[tabId].orEmpty()
 
     var translationController: TranslationController? = null
 
@@ -520,6 +524,7 @@ class TabManager(
     override fun onPageNavigationStarted(tabId: String, url: String) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
         _webAppManifests.value = _webAppManifests.value - tabId
+        pageFaviconCandidates.remove(tabId)
         themeResolver?.onNavigationStarted(tabId, url, isPrivate)
     }
 
@@ -628,6 +633,7 @@ class TabManager(
 
     private fun evictTabState(tabId: String, deleteDiskState: Boolean) {
         _webAppManifests.value = _webAppManifests.value - tabId
+        pageFaviconCandidates.remove(tabId)
         onTabThemeClosed(tabId)
         themeResolver?.onTabClosed(tabId)
         bottomBarStore?.onTabClosed(tabId)
@@ -902,10 +908,14 @@ class TabManager(
         candidates: List<com.etched.browser.engineapi.FaviconCandidate>,
     ) {
         val rec = _tabs.value.firstOrNull { it.id == tabId }
+        val effectivePrivate = rec?.isPrivate ?: isPrivate
+        if (!effectivePrivate && candidates.isNotEmpty()) {
+            pageFaviconCandidates[tabId] = candidates.take(16)
+        }
         faviconStore?.onCandidatesDiscovered(
             pageUrl = pageUrl,
             candidates = candidates,
-            isPrivate = rec?.isPrivate ?: isPrivate,
+            isPrivate = effectivePrivate,
         )
     }
 
