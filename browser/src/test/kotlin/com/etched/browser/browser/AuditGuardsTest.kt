@@ -20,7 +20,7 @@ class AuditGuardsTest {
     }
 
     private fun mainKotlinFiles(root: File): List<File> =
-        listOf("engine-api", "engine-gecko", "browser", "core-ui", "app").flatMap { mod ->
+        listOf("engine-api", "engine-gecko", "browser", "sync-online", "core-ui", "app").flatMap { mod ->
             val srcDir = File(root, "$mod/src/main")
             if (!srcDir.isDirectory) emptyList()
             else srcDir.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.toList()
@@ -90,5 +90,61 @@ class AuditGuardsTest {
         assertTrue(File(root, "SECURITY.md").isFile)
         val wrapper = File(root, "gradle/wrapper/gradle-wrapper.properties").readText()
         assertTrue(wrapper.contains("distributionSha256Sum="))
+    }
+
+    @Test
+    fun `sync package uses zero network classes and logs no secrets`() {
+        val root = repoRoot()
+        val syncDir = File(root, "browser/src/main/kotlin/com/etched/browser/browser/sync")
+        assertTrue(syncDir.isDirectory)
+        val forbidden = listOf(
+            "java.net.",
+            "javax.net.",
+            "okhttp",
+            "io.ktor.",
+            "dav4jvm",
+            "HttpURLConnection",
+            "ServerSocket",
+            "GeckoWebExecutor",
+            "android.util.Log",
+        )
+        for (file in syncDir.walkTopDown().filter { it.isFile && it.extension == "kt" }) {
+            val text = file.readText()
+            for (token in forbidden) {
+                assertFalse("${file.name} must not reference $token", text.contains(token))
+            }
+        }
+    }
+
+    @Test
+    fun `webdav client dependencies stay isolated to sync-online module`() {
+        val root = repoRoot()
+        val otherMods = listOf("engine-api", "engine-gecko", "browser", "core-ui", "app")
+        val forbidden = listOf("import io.ktor.", "import at.bitfire.dav4jvm", "import okhttp3.")
+        for (mod in otherMods) {
+            val srcDir = File(root, "$mod/src/main")
+            if (!srcDir.isDirectory) continue
+            for (file in srcDir.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }) {
+                val text = file.readText()
+                for (token in forbidden) {
+                    assertFalse("${file.name} in :$mod must not contain $token", text.contains(token))
+                }
+            }
+        }
+        val syncOnlineDir = File(root, "sync-online/src/main")
+        assertTrue(syncOnlineDir.isDirectory)
+        for (file in syncOnlineDir.walkTopDown().filter { it.isFile && it.extension == "kt" }) {
+            assertFalse("${file.name} in :sync-online must not call android.util.Log", file.readText().contains("android.util.Log"))
+        }
+    }
+
+    @Test
+    fun `sync job service does not require undeclared boot permission`() {
+        val root = repoRoot()
+        val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
+        val jobSvc = File(root, "app/src/main/kotlin/com/etched/browser/EtchedSyncJobService.kt").readText()
+        if (jobSvc.contains("setPersisted(true)")) {
+            assertTrue(manifest.contains("RECEIVE_BOOT_COMPLETED"))
+        }
     }
 }

@@ -127,6 +127,7 @@ private enum class SheetSubDrawer {
     HISTORY,
     DOWNLOADS,
     EXTENSIONS,
+    SEND_TO_DEVICE,
 }
 
 @Composable
@@ -148,6 +149,8 @@ fun CommandSheet(
     onReloadOrStop: () -> Unit,
     onCopyLink: () -> Unit,
     onShare: () -> Unit,
+    syncDevices: List<com.etched.browser.browser.sync.SyncRemoteDevice> = emptyList(),
+    onSendToDevice: (String) -> Unit = {},
     onToggleBookmark: () -> Unit,
     isShortcut: Boolean = false,
     onToggleShortcut: () -> Unit = {},
@@ -419,6 +422,7 @@ fun CommandSheet(
                         SheetSubDrawer.HISTORY -> "History"
                         SheetSubDrawer.DOWNLOADS -> "Downloads"
                         SheetSubDrawer.EXTENSIONS -> "Extensions"
+                        SheetSubDrawer.SEND_TO_DEVICE -> "Send to device"
                         SheetSubDrawer.MAIN -> ""
                     }
                     EtchedHeaderBar(
@@ -937,6 +941,44 @@ fun CommandSheet(
                                     )
                                 }
                             }
+                            SheetSubDrawer.SEND_TO_DEVICE -> {
+                                val scheme = MaterialTheme.colorScheme
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Arrives as fast as your sync folder updates.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                    )
+                                    syncDevices.forEach { dev ->
+                                        EtchedNavRow(
+                                            icon = SolarIcons.PHONE,
+                                            title = "Send to ${dev.name}",
+                                            value = state.title.ifBlank { state.url }.take(28),
+                                            glassEnabled = glassEnabled,
+                                            onClick = {
+                                                onSendToDevice(dev.deviceId)
+                                                onDismiss()
+                                            },
+                                        )
+                                    }
+                                    EtchedNavRow(
+                                        icon = SolarIcons.LINEAR_SHARE,
+                                        title = "Share via other apps",
+                                        value = "System",
+                                        glassEnabled = glassEnabled,
+                                        onClick = {
+                                            onShare()
+                                            onDismiss()
+                                        },
+                                    )
+                                }
+                            }
                             SheetSubDrawer.MAIN -> {}
                         }
                     }
@@ -1282,8 +1324,15 @@ fun CommandSheet(
                         icon = SolarIcons.LINEAR_SHARE,
                         contentDescription = "Share",
                         onClick = {
-                            onShare()
-                            onDismiss()
+                            val canSend = syncDevices.isNotEmpty() &&
+                                !state.isPrivate &&
+                                com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(state.url)
+                            if (canSend) {
+                                drawer = SheetSubDrawer.SEND_TO_DEVICE
+                            } else {
+                                onShare()
+                                onDismiss()
+                            }
                         },
                     )
                     DockButton(

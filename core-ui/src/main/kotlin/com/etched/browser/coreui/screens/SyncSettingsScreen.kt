@@ -1,0 +1,1274 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from Petal (https://github.com/shreyagarwal72/petal), GPL-3.0-or-later
+
+package com.etched.browser.coreui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.sync.BackendSyncState
+import com.etched.browser.browser.sync.DifferentVaultPrompt
+import com.etched.browser.browser.sync.EtchedSyncManager
+import com.etched.browser.browser.sync.PassphraseStrength
+import com.etched.browser.browser.sync.RestoreDeviceCandidate
+import com.etched.browser.browser.sync.RestoreDevicePrompt
+import com.etched.browser.browser.sync.SyncBackendKind
+import com.etched.browser.browser.sync.SyncCrypto
+import com.etched.browser.browser.sync.SyncExtensionEntry
+import com.etched.browser.browser.sync.SyncFolderInspectResult
+import com.etched.browser.browser.sync.SyncRemoteDevice
+import com.etched.browser.browser.sync.SyncStatusKind
+import com.etched.browser.browser.sync.SyncUiState
+import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.icons.SolarIcon
+import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedDialog
+import com.etched.browser.coreui.theme.EtchedThemeTokens
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+internal const val SYNC_TURN_OFF_WARNING =
+    "Bookmarks, shortcuts, and history on this device stay intact, and remote sync files are left untouched. Turning Sync off and back on later can restore items that were deleted on other devices while Sync was off."
+
+data class SyncWebDavTestUiResult(
+    val ok: Boolean,
+    val hasExistingVault: Boolean = false,
+    val message: String,
+)
+
+data class ShellSyncCallbacks(
+    val onSetBackendKind: (SyncBackendKind) -> Unit = {},
+    val onPickFolder: () -> Unit = {},
+    val onCompleteSetup: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onAttachFolder: (onDone: (String?) -> Unit) -> Unit = { cb -> cb(null) },
+    val onTestWebDav: (url: String, username: String, password: String, onDone: (SyncWebDavTestUiResult) -> Unit) -> Unit = { _, _, _, cb ->
+        cb(SyncWebDavTestUiResult(false, message = "WebDAV unavailable"))
+    },
+    val onCompleteWebDavSetup: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onAttachWebDav: (onDone: (String?) -> Unit) -> Unit = { cb -> cb(null) },
+    val onUnlockPassphrase: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onUnlockDifferentVault: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onConfirmMergeDifferentVault: (onDone: (String?) -> Unit) -> Unit = { cb -> cb(null) },
+    val onCancelDifferentVault: () -> Unit = {},
+    val onConfirmRestoreDevice: (deviceId: String?, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onCancelRestoreJoin: () -> Unit = {},
+    val onPreviewFolderRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onPreviewWebDavRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onInstallRestoredExtensions: (List<SyncExtensionEntry>) -> Unit = {},
+    val onDismissExtensionRestore: () -> Unit = {},
+    val onClearNotice: () -> Unit = {},
+    val onRemoveDevice: (deviceId: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onChangePassphrase: (oldPass: String, newPass: String, onDone: (String?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
+    val onSyncNow: () -> Unit = {},
+    val onSetToggle: (key: String, value: Boolean) -> Unit = { _, _ -> },
+    val onSetDeviceName: (name: String) -> Unit = {},
+    val onSendTabToDevice: (deviceId: String) -> Unit = {},
+    val onConsumeIncomingTab: (id: String) -> Unit = {},
+    val onDismissIncomingTab: (id: String) -> Unit = {},
+    val onDisconnectBackend: (kind: SyncBackendKind, deleteRemote: Boolean, onDone: (String?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
+    val onTurnOff: (deleteRemote: Boolean, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val pendingFolderInspect: SyncFolderInspectResult? = null,
+    val onClearPendingFolder: () -> Unit = {},
+)
+
+@Composable
+fun SyncSettingsScreen(
+    syncState: SyncUiState,
+    callbacks: ShellSyncCallbacks,
+    glassEnabled: Boolean,
+    onOpenUrlInNewTab: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var showChangePassDialog by remember { mutableStateOf(false) }
+    var showDeviceNameDialog by remember { mutableStateOf(false) }
+    var disconnectTarget by remember { mutableStateOf<SyncBackendKind?>(null) }
+    var deleteRemoteTarget by remember { mutableStateOf<SyncBackendKind?>(null) }
+    var removeDeviceTarget by remember { mutableStateOf<SyncRemoteDevice?>(null) }
+    var unlockPass by remember { mutableStateOf("") }
+    var unlockErr by remember { mutableStateOf<String?>(null) }
+    var reconnectWebDavForm by remember { mutableStateOf(false) }
+
+    val anyEnabled = syncState.anyEnabled
+    val folderState = syncState.backendState(SyncBackendKind.FOLDER)
+    val webDavState = syncState.backendState(SyncBackendKind.WEBDAV)
+
+    SettingsPageScaffold(
+        title = "Sync",
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        syncState.noticeMessage?.let { notice ->
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SyncSecondaryPillButton("OK", onClick = callbacks.onClearNotice)
+                }
+            }
+        }
+        if (!anyEnabled) {
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "End-to-end encrypted sync",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Enable Folder sync, WebDAV sync, or both at the same time as replicas of one encrypted vault.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            // Shared Sync now + passphrase unlock if needed
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (syncState.syncing) "Syncing…" else (syncState.statusMessage ?: "Sync ready"),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                        val activeCount = listOf(folderState.enabled, webDavState.enabled).count { it }
+                        Text(
+                            text = "$activeCount ${if (activeCount == 1) "replica" else "replicas"} active · Last synced ${formatSyncTime(syncState.lastSyncMs)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.size(8.dp))
+                    if (syncState.status != SyncStatusKind.NEEDS_PASSPHRASE) {
+                        SyncPrimaryPillButton(
+                            label = if (syncState.syncing) "Syncing…" else "Sync now",
+                            enabled = !syncState.syncing,
+                            onClick = callbacks.onSyncNow,
+                        )
+                    }
+                }
+                if (syncState.status == SyncStatusKind.NEEDS_PASSPHRASE) {
+                    Spacer(Modifier.height(10.dp))
+                    SyncPassphraseField(
+                        value = unlockPass,
+                        onValueChange = { unlockPass = it; unlockErr = null },
+                        placeholder = "Enter sync passphrase",
+                    )
+                    if (unlockErr != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(unlockErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SyncPrimaryPillButton(
+                        label = "Unlock Sync",
+                        enabled = unlockPass.length >= SyncCrypto.MIN_PASSPHRASE_LENGTH,
+                    ) {
+                        callbacks.onUnlockPassphrase(unlockPass) { err ->
+                            unlockErr = err
+                            if (err == null) unlockPass = ""
+                        }
+                    }
+                }
+            }
+        }
+
+        // Independent Folder replica card
+        SyncFolderBackendCard(
+            state = folderState,
+            hasActiveVault = anyEnabled,
+            pendingFolder = callbacks.pendingFolderInspect,
+            glassEnabled = glassEnabled,
+            onPickFolder = callbacks.onPickFolder,
+            onClearPendingFolder = callbacks.onClearPendingFolder,
+            onCompleteSetup = callbacks.onCompleteSetup,
+            onAttachFolder = callbacks.onAttachFolder,
+            onFixAccess = callbacks.onPickFolder,
+            onDisconnect = { disconnectTarget = SyncBackendKind.FOLDER },
+            onDeleteRemote = { deleteRemoteTarget = SyncBackendKind.FOLDER },
+        )
+
+        // Independent WebDAV replica card
+        SyncWebDavBackendCard(
+            state = webDavState,
+            hasActiveVault = anyEnabled,
+            showReconnectForm = reconnectWebDavForm,
+            glassEnabled = glassEnabled,
+            onTestWebDav = callbacks.onTestWebDav,
+            onCompleteWebDavSetup = { pass, done ->
+                callbacks.onCompleteWebDavSetup(pass) { err ->
+                    if (err == null) reconnectWebDavForm = false
+                    done(err)
+                }
+            },
+            onAttachWebDav = { done ->
+                callbacks.onAttachWebDav { err ->
+                    if (err == null) reconnectWebDavForm = false
+                    done(err)
+                }
+            },
+            onFixAccess = { reconnectWebDavForm = true },
+            onDisconnect = { disconnectTarget = SyncBackendKind.WEBDAV },
+            onDeleteRemote = { deleteRemoteTarget = SyncBackendKind.WEBDAV },
+        )
+
+        if (anyEnabled) {
+            // Shared data toggles (history and open tabs off by default)
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "What to sync",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                SettingsSwitchRow(
+                    icon = SolarIcons.BOOKMARK,
+                    title = "Bookmarks & folders",
+                    summary = "Folders, order, and URLs",
+                    checked = syncState.syncBookmarks,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_SYNC_BOOKMARKS, it) },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Home shortcuts",
+                    summary = "Start page tiles",
+                    checked = syncState.syncShortcuts,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_SYNC_SHORTCUTS, it) },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.TUNING,
+                    title = "Settings",
+                    summary = "Appearance, search, privacy preferences",
+                    checked = syncState.syncSettings,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_SYNC_SETTINGS, it) },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.HISTORY,
+                    title = "History",
+                    summary = "Last 90 days · Off by default",
+                    checked = syncState.syncHistory,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_SYNC_HISTORY, it) },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.TABS,
+                    title = "Open tabs",
+                    summary = "Non-private tabs · Off by default",
+                    checked = syncState.syncOpenTabs,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_SYNC_TABS, it) },
+                )
+                SettingsSwitchRow(
+                    icon = SolarIcons.RELOAD,
+                    title = "Sync automatically",
+                    summary = "On start, background, edits, and every 6 hours",
+                    checked = syncState.autoSync,
+                    onCheckedChange = { callbacks.onSetToggle(EtchedSyncManager.KEY_AUTO_SYNC, it) },
+                )
+            }
+
+            // Devices list + editable this-device name
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "Devices",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                SettingsNavRow(
+                    icon = SolarIcons.PHONE,
+                    title = syncState.deviceName,
+                    summary = "This device · Tap to rename",
+                    onClick = { showDeviceNameDialog = true },
+                )
+                syncState.devices.forEach { dev ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.PHONE,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = dev.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = "Last seen ${formatSyncTime(dev.lastSeenMs)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .etchedClickable(
+                                    RoundedCornerShape(24.dp),
+                                    onClickLabel = "Remove ${dev.name}",
+                                ) { removeDeviceTarget = dev },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Remove device",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tabs from other devices
+            val remoteTabs = remember(syncState.devices) {
+                syncState.devices.flatMap { d -> d.openTabs.map { tab -> d.name to tab } }
+            }
+            if (remoteTabs.isNotEmpty()) {
+                SettingsGlassCard(glassEnabled = glassEnabled) {
+                    Text(
+                        text = "Tabs from other devices",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.primary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    remoteTabs.take(30).forEach { (devName, tab) ->
+                        SettingsNavRow(
+                            icon = SolarIcons.TABS,
+                            title = tab.title.ifBlank { tab.url },
+                            summary = devName,
+                            onClick = { onOpenUrlInNewTab(tab.url) },
+                        )
+                    }
+                }
+            }
+
+            // Vault actions
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Text(
+                    text = "Logins, cookies, passwords, and extension data never sync and do not come back after a reinstall. Send to device is as fast as your folder provider or server syncs. If you forget your passphrase, you must reset the vault and re-upload.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                SettingsNavRow(
+                    icon = SolarIcons.LOCK,
+                    title = "Change passphrase",
+                    summary = "Updates all active replicas; unreachable ones finish later",
+                    onClick = { showChangePassDialog = true },
+                )
+            }
+        }
+    }
+
+    if (showDeviceNameDialog) {
+        var draft by remember { mutableStateOf(syncState.deviceName) }
+        EtchedDialog(
+            title = "Rename this device",
+            confirmLabel = "Save",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                callbacks.onSetDeviceName(draft)
+                showDeviceNameDialog = false
+            },
+            onDismiss = { showDeviceNameDialog = false },
+            content = {
+                SyncPassphraseField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = "Device name",
+                    isPassword = false,
+                )
+            },
+        )
+    }
+
+    if (showChangePassDialog) {
+        var oldPass by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+        EtchedDialog(
+            title = "Change passphrase",
+            confirmLabel = "Update",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                callbacks.onChangePassphrase(oldPass, newPass) { msg ->
+                    if (msg == null) showChangePassDialog = false else err = msg
+                }
+            },
+            onDismiss = { showChangePassDialog = false },
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SyncPassphraseField(oldPass, { oldPass = it; err = null }, "Current passphrase")
+                    SyncPassphraseField(newPass, { newPass = it; err = null }, "New passphrase (min 8 chars)")
+                    if (err != null) {
+                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                }
+            },
+        )
+    }
+
+    disconnectTarget?.let { kind ->
+        val name = kind.uiLabel()
+        EtchedDialog(
+            title = "Disconnect $name sync?",
+            message = SYNC_TURN_OFF_WARNING,
+            confirmLabel = "Disconnect",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                disconnectTarget = null
+                callbacks.onDisconnectBackend(kind, false) {}
+            },
+            onDismiss = { disconnectTarget = null },
+        )
+    }
+
+    deleteRemoteTarget?.let { kind ->
+        val name = kind.uiLabel()
+        EtchedDialog(
+            title = "Delete $name remote data?",
+            message = "This permanently deletes EtchedSync from $name only. Other replicas and data on this phone stay intact.",
+            confirmLabel = "Delete & disconnect",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                deleteRemoteTarget = null
+                callbacks.onDisconnectBackend(kind, true) {}
+            },
+            onDismiss = { deleteRemoteTarget = null },
+        )
+    }
+
+    syncState.differentVaultPrompt?.let { prompt ->
+        DifferentVaultDialog(
+            prompt = prompt,
+            onUnlock = callbacks.onUnlockDifferentVault,
+            onConfirmMerge = callbacks.onConfirmMergeDifferentVault,
+            onCancel = callbacks.onCancelDifferentVault,
+        )
+    }
+
+    syncState.restorePrompt?.let { prompt ->
+        RestoreDeviceDialog(
+            prompt = prompt,
+            onRestore = callbacks.onConfirmRestoreDevice,
+            onCancel = callbacks.onCancelRestoreJoin,
+        )
+    }
+
+    if (syncState.extensionRestorePrompt.isNotEmpty() && syncState.restorePrompt == null) {
+        ExtensionRestoreDialog(
+            extensions = syncState.extensionRestorePrompt,
+            onInstallSelected = callbacks.onInstallRestoredExtensions,
+            onSkip = callbacks.onDismissExtensionRestore,
+        )
+    }
+
+    removeDeviceTarget?.let { dev ->
+        EtchedDialog(
+            title = "Remove ${dev.name}?",
+            message = "Removes this device entry from your active sync replicas. This phone and other devices stay intact.",
+            confirmLabel = "Remove device",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                removeDeviceTarget = null
+                callbacks.onRemoveDevice(dev.deviceId) {}
+            },
+            onDismiss = { removeDeviceTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun RestoreDeviceDialog(
+    prompt: RestoreDevicePrompt,
+    onRestore: (deviceId: String?, onDone: (String?) -> Unit) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var working by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val matched = prompt.matchedCandidate
+
+    if (matched != null) {
+        val tabNote = when {
+            matched.syncToggles?.openTabs == false -> "Open-tab sync was off, so tabs cannot be restored."
+            matched.lastTabs.isNotEmpty() -> "${matched.lastTabs.size} open ${if (matched.lastTabs.size == 1) "tab" else "tabs"} will reopen lazily."
+            else -> "No open tabs saved."
+        }
+        val extNote = if (matched.extensions.isNotEmpty()) {
+            " ${matched.extensions.size} AMO ${if (matched.extensions.size == 1) "extension" else "extensions"} will be offered after restore."
+        } else {
+            ""
+        }
+        EtchedDialog(
+            title = "Welcome back: restore this phone",
+            confirmLabel = if (working) "Restoring…" else "Restore this phone",
+            dismissLabel = "Set up as new",
+            onConfirm = {
+                if (working) return@EtchedDialog
+                working = true
+                err = null
+                onRestore(matched.deviceId) { msg ->
+                    working = false
+                    err = msg
+                }
+            },
+            onDismiss = {
+                if (working) return@EtchedDialog
+                working = true
+                onRestore(null) { msg ->
+                    working = false
+                    if (msg != null) err = msg else onCancel()
+                }
+            },
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${matched.deviceName} · Last seen ${formatSyncTime(matched.lastSeenMs)}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = "$tabNote$extNote Sync settings and device name will be restored. Logins, cookies, passwords, and extension data do not come back.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    if (!err.isNullOrBlank()) {
+                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                }
+            },
+        )
+    } else {
+        EtchedDialog(
+            title = "Choose a device to restore",
+            confirmLabel = if (working) "Setting up…" else "This is a new device",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                if (working) return@EtchedDialog
+                working = true
+                onRestore(null) { msg ->
+                    working = false
+                    err = msg
+                }
+            },
+            onDismiss = onCancel,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "No previous entry matched this phone. Pick one to restore its name, settings, and tabs, or set up as new. Logins, cookies, passwords, and extension data do not come back.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    prompt.candidates.take(8).forEach { cand ->
+                        RestoreCandidateRow(
+                            candidate = cand,
+                            enabled = !working,
+                            onClick = {
+                                working = true
+                                err = null
+                                onRestore(cand.deviceId) { msg ->
+                                    working = false
+                                    err = msg
+                                }
+                            },
+                        )
+                    }
+                    if (!err.isNullOrBlank()) {
+                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RestoreCandidateRow(
+    candidate: RestoreDeviceCandidate,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.dockFill)
+            .then(
+                if (enabled) {
+                    Modifier.etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Restore ${candidate.deviceName}", onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SolarIcon(
+            icon = SolarIcons.PHONE,
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(candidate.deviceName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+            val tabInfo = when {
+                candidate.syncToggles?.openTabs == false -> "Tab sync was off"
+                candidate.lastTabs.isNotEmpty() -> "${candidate.lastTabs.size} saved ${if (candidate.lastTabs.size == 1) "tab" else "tabs"}"
+                else -> "No saved tabs"
+            }
+            Text(
+                text = "Last seen ${formatSyncTime(candidate.lastSeenMs)} · $tabInfo",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExtensionRestoreDialog(
+    extensions: List<SyncExtensionEntry>,
+    onInstallSelected: (List<SyncExtensionEntry>) -> Unit,
+    onSkip: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    var selectedIds by remember(extensions) { mutableStateOf(extensions.map { it.id }.toSet()) }
+
+    EtchedDialog(
+        title = "Reinstall previous extensions?",
+        confirmLabel = "Install selected",
+        dismissLabel = "Skip",
+        onConfirm = {
+            onInstallSelected(extensions.filter { it.id in selectedIds })
+        },
+        onDismiss = onSkip,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Only add-ons from addons.mozilla.org are installed after you confirm. Logins, cookies, passwords, and extension data do not come back.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                extensions.take(20).forEach { ext ->
+                    val checked = ext.id in selectedIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.dockFill)
+                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = ext.name) {
+                                selectedIds = if (checked) selectedIds - ext.id else selectedIds + ext.id
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (checked) "✓" else "○",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (checked) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ext.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                            Text(ext.id, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SyncFolderBackendCard(
+    state: BackendSyncState,
+    hasActiveVault: Boolean,
+    pendingFolder: SyncFolderInspectResult?,
+    glassEnabled: Boolean,
+    onPickFolder: () -> Unit,
+    onClearPendingFolder: () -> Unit,
+    onCompleteSetup: (String, (String?) -> Unit) -> Unit,
+    onAttachFolder: ((String?) -> Unit) -> Unit,
+    onFixAccess: () -> Unit,
+    onDisconnect: () -> Unit,
+    onDeleteRemote: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var linking by remember { mutableStateOf(false) }
+    var linkErr by remember { mutableStateOf<String?>(null) }
+
+    SettingsGlassCard(glassEnabled = glassEnabled) {
+        BackendCardHeader(title = "Folder", state = state)
+        Spacer(Modifier.height(6.dp))
+        if (state.enabled) {
+            BackendActiveBody(
+                state = state,
+                fixLabel = if (state.status == SyncStatusKind.FOLDER_ACCESS_LOST) "Re-select folder" else null,
+                onFix = onFixAccess,
+                onDisconnect = onDisconnect,
+                onDeleteRemote = onDeleteRemote,
+            )
+        } else if (pendingFolder == null) {
+            Text(
+                text = "Syncthing, Nextcloud, Drive, SD card, or USB folder.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            SyncPrimaryPillButton(
+                label = if (hasActiveVault) "Add folder" else "Pick sync folder",
+                onClick = onPickFolder,
+            )
+        } else if (hasActiveVault) {
+            Text(
+                text = "Folder: ${pendingFolder.folderName}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+            )
+            Text(
+                text = when {
+                    pendingFolder.error != null -> pendingFolder.error.orEmpty()
+                    pendingFolder.isDifferentVault -> "Different sync vault found. Its files stay untouched unless you confirm merging."
+                    pendingFolder.hasExistingVault -> "Same sync vault found — ready to link."
+                    else -> "Empty folder — will be initialized with your current vault identity."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (pendingFolder.error != null) scheme.error else scheme.onSurfaceVariant,
+            )
+            if (linkErr != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(linkErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SyncPrimaryPillButton(
+                    label = when {
+                        linking -> "Checking…"
+                        pendingFolder.isDifferentVault -> "Inspect vault"
+                        else -> "Link folder"
+                    },
+                    enabled = !linking && pendingFolder.error == null && !pendingFolder.stillSyncing,
+                ) {
+                    linking = true
+                    linkErr = null
+                    onAttachFolder { err ->
+                        linking = false
+                        linkErr = err
+                    }
+                }
+                SyncSecondaryPillButton("Change folder") {
+                    linkErr = null
+                    onClearPendingFolder()
+                    onPickFolder()
+                }
+            }
+        } else {
+            SyncSetupPassphraseForm(
+                folder = pendingFolder,
+                onChangeFolder = {
+                    onClearPendingFolder()
+                    onPickFolder()
+                },
+                onCompleteSetup = onCompleteSetup,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncWebDavBackendCard(
+    state: BackendSyncState,
+    hasActiveVault: Boolean,
+    showReconnectForm: Boolean,
+    glassEnabled: Boolean,
+    onTestWebDav: (String, String, String, (SyncWebDavTestUiResult) -> Unit) -> Unit,
+    onCompleteWebDavSetup: (String, (String?) -> Unit) -> Unit,
+    onAttachWebDav: ((String?) -> Unit) -> Unit,
+    onFixAccess: () -> Unit,
+    onDisconnect: () -> Unit,
+    onDeleteRemote: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var webDavUrl by remember { mutableStateOf("") }
+    var webDavUser by remember { mutableStateOf("") }
+    var webDavPass by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<SyncWebDavTestUiResult?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    var linkErr by remember { mutableStateOf<String?>(null) }
+
+    SettingsGlassCard(glassEnabled = glassEnabled) {
+        BackendCardHeader(title = "WebDAV", state = state)
+        Spacer(Modifier.height(6.dp))
+        if (state.enabled && !showReconnectForm) {
+            BackendActiveBody(
+                state = state,
+                fixLabel = if (state.status == SyncStatusKind.FOLDER_ACCESS_LOST) "Reconnect WebDAV" else null,
+                onFix = onFixAccess,
+                onDisconnect = onDisconnect,
+                onDeleteRemote = onDeleteRemote,
+            )
+        } else {
+            val tested = testResult
+            if (tested?.ok == true) {
+                if (hasActiveVault) {
+                    Text(
+                        text = if (tested.hasExistingVault) {
+                            "Existing sync vault detected on server. Linking verifies whether it matches your active vault."
+                        } else {
+                            "Server ready — will initialize with your current vault identity."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    if (linkErr != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(linkErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SyncPrimaryPillButton(
+                            label = if (linking) "Linking…" else "Link WebDAV",
+                            enabled = !linking,
+                        ) {
+                            linking = true
+                            linkErr = null
+                            onAttachWebDav { err ->
+                                linking = false
+                                linkErr = err
+                            }
+                        }
+                        SyncSecondaryPillButton("Change server") {
+                            linkErr = null
+                            testResult = null
+                        }
+                    }
+                } else {
+                    SyncSetupPassphraseForm(
+                        folder = SyncFolderInspectResult(
+                            folderName = "WebDAV",
+                            hasExistingVault = tested.hasExistingVault,
+                        ),
+                        onChangeFolder = { testResult = null },
+                        onCompleteSetup = onCompleteWebDavSetup,
+                    )
+                }
+            } else {
+                Text(
+                    text = "Connect directly to Nextcloud, dufs, or any HTTPS WebDAV server.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                SyncPassphraseField(
+                    value = webDavUrl,
+                    onValueChange = { webDavUrl = it; testResult = null },
+                    placeholder = "https://cloud.example/remote.php/dav/files/user/",
+                    isPassword = false,
+                )
+                Spacer(Modifier.height(8.dp))
+                SyncPassphraseField(
+                    value = webDavUser,
+                    onValueChange = { webDavUser = it; testResult = null },
+                    placeholder = "Username",
+                    isPassword = false,
+                )
+                Spacer(Modifier.height(8.dp))
+                SyncPassphraseField(
+                    value = webDavPass,
+                    onValueChange = { webDavPass = it; testResult = null },
+                    placeholder = "Password or app password",
+                    isPassword = true,
+                )
+                if (tested != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = tested.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (tested.ok) scheme.primary else scheme.error,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                SyncPrimaryPillButton(
+                    label = if (testing) "Testing…" else "Test connection",
+                    enabled = !testing && webDavUrl.isNotBlank(),
+                ) {
+                    testing = true
+                    onTestWebDav(webDavUrl, webDavUser, webDavPass) { res ->
+                        testing = false
+                        testResult = res
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackendCardHeader(
+    title: String,
+    state: BackendSyncState,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.primary,
+        )
+        Text(
+            text = if (state.enabled) "On" else "Off",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (state.enabled) scheme.primary else scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BackendActiveBody(
+    state: BackendSyncState,
+    fixLabel: String?,
+    onFix: () -> Unit,
+    onDisconnect: () -> Unit,
+    onDeleteRemote: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val statusLine = when (state.status) {
+        SyncStatusKind.SYNCING -> "Syncing…"
+        SyncStatusKind.NEEDS_PASSPHRASE -> "Passphrase required"
+        SyncStatusKind.FOLDER_ACCESS_LOST -> "Access lost"
+        SyncStatusKind.STILL_SYNCING -> "Waiting for provider"
+        SyncStatusKind.ERROR -> "Needs attention"
+        else -> state.statusMessage ?: "Up to date"
+    }
+    val detailLine = state.errorMessage ?: buildString {
+        if (!state.folderName.isNullOrBlank()) append("${state.folderName} · ")
+        append("Last synced ${formatSyncTime(state.lastSyncMs)}")
+        if (state.pendingPassphraseUpdate) append(" · Passphrase update pending")
+    }
+    Text(
+        text = statusLine,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = scheme.onSurface,
+    )
+    Text(
+        text = detailLine,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (state.errorMessage != null) scheme.error else scheme.onSurfaceVariant,
+    )
+    if (fixLabel != null) {
+        Spacer(Modifier.height(10.dp))
+        SyncPrimaryPillButton(label = fixLabel, onClick = onFix)
+    }
+    Spacer(Modifier.height(6.dp))
+    SettingsNavRow(
+        icon = SolarIcons.OUTLINE_CLOSE,
+        title = "Disconnect",
+        summary = "Keep local data and remote files untouched",
+        onClick = onDisconnect,
+    )
+    SettingsNavRow(
+        icon = SolarIcons.TRASH,
+        title = "Delete remote data",
+        summary = "Erase encrypted vault on ${state.kind.uiLabel()} only",
+        onClick = onDeleteRemote,
+    )
+}
+
+@Composable
+private fun DifferentVaultDialog(
+    prompt: DifferentVaultPrompt,
+    onUnlock: (String, (String?) -> Unit) -> Unit,
+    onConfirmMerge: ((String?) -> Unit) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var passphrase by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    EtchedDialog(
+        title = "Different sync vault found",
+        confirmLabel = if (prompt.unlocked) "Merge into current vault" else "Unlock & preview",
+        dismissLabel = "Cancel",
+        onConfirm = {
+            if (working) return@EtchedDialog
+            working = true
+            err = null
+            if (prompt.unlocked) {
+                onConfirmMerge { msg ->
+                    working = false
+                    err = msg
+                }
+            } else {
+                onUnlock(passphrase) { msg ->
+                    working = false
+                    err = msg
+                }
+            }
+        },
+        onDismiss = onCancel,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!prompt.unlocked) {
+                    Text(
+                        text = "${prompt.folderName} holds a different vault. Enter its passphrase to preview its items before deciding. Its files stay untouched.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    SyncPassphraseField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it; err = null },
+                        placeholder = "Other vault passphrase",
+                    )
+                } else {
+                    Text(
+                        text = "Ready to merge into your current vault: ${prompt.bookmarkCount} bookmarks, ${prompt.folderCount} folders, ${prompt.shortcutCount} shortcuts, ${prompt.historyCount} history items. Files in ${prompt.folderName} will be left untouched.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                val displayErr = err ?: prompt.error
+                if (!displayErr.isNullOrBlank()) {
+                    Text(displayErr, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SyncSetupPassphraseForm(
+    folder: SyncFolderInspectResult,
+    onChangeFolder: () -> Unit,
+    onCompleteSetup: (String, (String?) -> Unit) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var passphrase by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+
+    Text(
+        text = "Target: ${folder.folderName}",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = scheme.onSurface,
+    )
+    Text(
+        text = when {
+            folder.error != null -> folder.error.orEmpty()
+            folder.stillSyncing -> "Sync data is still downloading — try again shortly."
+            folder.hasExistingVault -> "Existing sync data found: enter passphrase"
+            else -> "Create new sync vault — choose a passphrase (at least 8 characters). A forgotten passphrase means resetting the vault."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (folder.error != null) scheme.error else scheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(10.dp))
+    SyncPassphraseField(
+        value = passphrase,
+        onValueChange = { passphrase = it; errorMsg = null },
+        placeholder = if (folder.hasExistingVault) "Enter vault passphrase" else "Create passphrase",
+    )
+    val check = remember(passphrase) { SyncCrypto.evaluatePassphrase(passphrase.toCharArray()) }
+    if (passphrase.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        val strengthColor = when (check.strength) {
+            PassphraseStrength.STRONG -> scheme.primary
+            PassphraseStrength.FAIR -> scheme.onSurfaceVariant
+            PassphraseStrength.WEAK, PassphraseStrength.TOO_SHORT -> scheme.error
+        }
+        Text(check.hint, style = MaterialTheme.typography.bodySmall, color = strengthColor)
+    }
+    if (!folder.hasExistingVault) {
+        Spacer(Modifier.height(8.dp))
+        SyncPassphraseField(
+            value = confirmPass,
+            onValueChange = { confirmPass = it; errorMsg = null },
+            placeholder = "Confirm passphrase",
+        )
+    }
+    if (errorMsg != null) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = errorMsg.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.error,
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val canSubmit = !working && folder.error == null && !folder.stillSyncing && check.valid &&
+            (folder.hasExistingVault || passphrase == confirmPass)
+        SyncPrimaryPillButton(
+            label = when {
+                working -> "Setting up…"
+                folder.hasExistingVault -> "Restore & join"
+                else -> "Create new"
+            },
+            enabled = canSubmit,
+        ) {
+            working = true
+            onCompleteSetup(passphrase) { err ->
+                working = false
+                if (err != null) errorMsg = err else {
+                    passphrase = ""
+                    confirmPass = ""
+                }
+            }
+        }
+        SyncSecondaryPillButton("Change", onClick = onChangeFolder)
+    }
+}
+
+@Composable
+private fun SyncPrimaryPillButton(
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (enabled) scheme.primary else scheme.surfaceVariant)
+            .then(
+                if (enabled) {
+                    Modifier.etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onClick() }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = if (enabled) scheme.onPrimary else scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SyncSecondaryPillButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(scheme.surfaceVariant)
+            .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+    }
+}
+
+@Composable
+private fun SyncPassphraseField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.dockFill)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun SyncBackendKind.uiLabel(): String = when (this) {
+    SyncBackendKind.FOLDER -> "Folder"
+    SyncBackendKind.WEBDAV -> "WebDAV"
+}
+
+private fun formatSyncTime(epochMs: Long): String {
+    if (epochMs <= 0L) return "never"
+    return SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(epochMs))
+}

@@ -112,6 +112,123 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabManager: TabManager
     private lateinit var translationController: com.etched.browser.browser.TranslationController
     private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
+    private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
+    private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
+    private val webDavCredentialStore by lazy {
+        com.etched.browser.synconline.AndroidKeyStoreWebDavCredentialStore(applicationContext)
+    }
+    private var pendingWebDavConfig: com.etched.browser.synconline.WebDavConfig? = null
+    private val syncManager: com.etched.browser.browser.sync.EtchedSyncManager by lazy {
+        com.etched.browser.browser.sync.EtchedSyncManager(
+            context = applicationContext,
+            placesDb = placesDb,
+            settingsStore = settingsStore,
+            openTabsProvider = {
+                tabManager.tabs.value
+                    .filter { !it.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url) }
+                    .map {
+                        com.etched.browser.browser.sync.SyncOpenTab(
+                            url = it.url,
+                            title = it.title,
+                            lastActiveMs = it.lastActiveEpochMs,
+                        )
+                    }
+            },
+            onPlacesUpdated = {
+                BgExecutors.io.execute {
+                    val b = placesDb.listBookmarks()
+                    val h = placesDb.listHistory(50)
+                    val s = placesDb.listShortcuts()
+                    runOnUiThread {
+                        bookmarksState = b
+                        historyState = h
+                        shortcutsState = s
+                    }
+                }
+            },
+            onSettingsUpdated = {
+                runOnUiThread { applyEngineSettings() }
+            },
+            onScheduleBackends = { folderEnabled, webDavEnabled ->
+                EtchedSyncJobService.updateSchedule(
+                    applicationContext,
+                    folderEnabled = folderEnabled,
+                    webDavEnabled = webDavEnabled,
+                )
+            },
+            onRestoreSummary = { msg ->
+                runOnUiThread {
+                    toastController.show(msg, kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                }
+            },
+            onlineBackendFactory = {
+                val cfg = pendingWebDavConfig ?: webDavCredentialStore.load()
+                cfg?.let { com.etched.browser.synconline.WebDavSyncBackend(it) }
+            },
+            hasNetwork = {
+                val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                val net = cm?.activeNetwork
+                val caps = net?.let { cm.getNetworkCapabilities(it) }
+                caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            },
+            onClearOnlineCredentials = {
+                pendingWebDavConfig = null
+                webDavCredentialStore.clear()
+            },
+            androidIdProvider = {
+                runCatching {
+                    android.provider.Settings.Secure.getString(
+                        contentResolver,
+                        android.provider.Settings.Secure.ANDROID_ID,
+                    )
+                }.getOrNull()
+            },
+            extensionsProvider = {
+                runCatching {
+                    engine.extensions.extensions.value
+                        .filter { !com.etched.browser.engineapi.BuiltInExtensions.isBuiltIn(it) }
+                        .mapNotNull { ext ->
+                            val amo = ext.amoListingUrl
+                            if (com.etched.browser.browser.sync.SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                com.etched.browser.browser.sync.SyncExtensionEntry(
+                                    id = ext.id,
+                                    name = ext.name,
+                                    amoListingUrl = amo!!,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+            },
+            installedExtensionIdsProvider = {
+                runCatching { engine.extensions.extensions.value.map { it.id }.toSet() }.getOrDefault(emptySet())
+            },
+            onRestoreTabsLazily = { tabs ->
+                runOnUiThread {
+                    val count = tabManager.restoreTabsLazily(tabs)
+                    if (count > 0) {
+                        toastController.show(
+                            "Restored $count open ${if (count == 1) "tab" else "tabs"}",
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                        )
+                    }
+                }
+            },
+            backendFactory = { uri ->
+                if (BuildConfig.DEBUG && uri.scheme == "file") {
+                    runCatching {
+                        val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
+                        val instance = cls.getField("INSTANCE").get(null)
+                        val method = cls.getMethod("createDebugBackend", Uri::class.java)
+                        method.invoke(instance, uri) as? com.etched.browser.browser.sync.SyncFolderBackend
+                    }.getOrNull() ?: com.etched.browser.browser.sync.SafSyncFolderBackend(applicationContext, uri)
+                } else {
+                    com.etched.browser.browser.sync.SafSyncFolderBackend(applicationContext, uri)
+                }
+            },
+        )
+    }
 
     /** Bounded host LRU color cache + unified per-tab theme color resolver. */
     private val hostThemeCache by lazy { com.etched.browser.browser.HostThemeColorCache(applicationContext) }
@@ -469,6 +586,17 @@ class MainActivity : ComponentActivity() {
     private val importBookmarksLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importBookmarksFrom(uri)
+        }
+    private val syncFolderLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                pendingSyncTreeUri = uri
+                syncManager.inspectFolder(uri) { result ->
+                    runOnUiThread { pendingSyncInspect = result }
+                }
+            }
         }
 
     private fun exportBookmarksTo(uri: Uri) {
@@ -1247,6 +1375,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val syncUiState by syncManager.uiState.collectAsState()
+            val debugOpenSync = remember {
+                BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
+            }
             EtchedBrowserShell(
                 settings = settings,
                 tabState = ShellTabState(
@@ -1309,6 +1441,289 @@ class MainActivity : ComponentActivity() {
                 downloadCallbacks = downloadCallbacks,
                 securityCallbacks = securityCallbacks,
                 mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                syncState = syncUiState,
+                syncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(
+                    onSetBackendKind = { kind ->
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.setBackendKind(kind)
+                    },
+                    onPickFolder = { syncFolderLauncher.launch(null) },
+                    onTestWebDav = { rawUrl, user, pass, cb ->
+                        BgExecutors.io.execute {
+                            val normalized = com.etched.browser.synconline.WebDavUrlRules.normalizeBaseUrl(rawUrl)
+                            if (normalized == null) {
+                                runOnUiThread {
+                                    cb(
+                                        com.etched.browser.coreui.screens.SyncWebDavTestUiResult(
+                                            ok = false,
+                                            message = "Enter a valid https:// WebDAV URL without embedded credentials or query parameters.",
+                                        ),
+                                    )
+                                }
+                                return@execute
+                            }
+                            val cfg = com.etched.browser.synconline.WebDavConfig(normalized, user.trim(), pass)
+                            val res = try {
+                                com.etched.browser.synconline.WebDavSyncBackend(cfg).use { it.testConnection() }
+                            } catch (e: Exception) {
+                                com.etched.browser.synconline.WebDavTestResult(
+                                    ok = false,
+                                    message = e.message ?: "Could not connect to WebDAV server.",
+                                )
+                            }
+                            if (res.ok) {
+                                pendingWebDavConfig = cfg
+                            }
+                            runOnUiThread {
+                                cb(
+                                    com.etched.browser.coreui.screens.SyncWebDavTestUiResult(
+                                        ok = res.ok,
+                                        hasExistingVault = res.hasExistingVault,
+                                        message = res.message,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                    onCompleteWebDavSetup = { pass, cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.completeOnlineSetup(pass) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        val linked = syncManager.uiState.value.backendState(
+                                            com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                        ).enabled
+                                        if (linked) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "WebDAV setup failed.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onAttachWebDav = { cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.attachAdditionalBackend(
+                                com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                            ) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        val openedPrompt = res.getOrDefault(false)
+                                        if (!openedPrompt) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Could not link WebDAV.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onCompleteSetup = { pass, cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.completeSetup(uri, pass) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        pendingSyncTreeUri = null
+                                        pendingSyncInspect = null
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Setup failed.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onAttachFolder = { cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.attachAdditionalBackend(
+                                com.etched.browser.browser.sync.SyncBackendKind.FOLDER,
+                                treeUri = uri,
+                            ) { res ->
+                                runOnUiThread {
+                                    if (res.isSuccess) {
+                                        val openedPrompt = res.getOrDefault(false)
+                                        if (!openedPrompt) {
+                                            pendingSyncTreeUri = null
+                                            pendingSyncInspect = null
+                                        }
+                                        cb(null)
+                                    } else {
+                                        cb(res.exceptionOrNull()?.message ?: "Could not link folder.")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onUnlockPassphrase = { pass, cb ->
+                        syncManager.unlockWithPassphrase(pass) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onUnlockDifferentVault = { pass, cb ->
+                        syncManager.unlockDifferentVault(pass) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onConfirmMergeDifferentVault = { cb ->
+                        syncManager.confirmMergeDifferentVault { res ->
+                            runOnUiThread {
+                                if (res.isSuccess) {
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                    pendingWebDavConfig = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    onCancelDifferentVault = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.cancelDifferentVault()
+                    },
+                    onConfirmRestoreDevice = { selectedId, cb ->
+                        syncManager.confirmRestoreDevice(selectedId) { res ->
+                            runOnUiThread {
+                                if (res.isSuccess) {
+                                    pendingWebDavConfig?.let { cfg ->
+                                        if (syncManager.uiState.value.backendState(
+                                                com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                            ).enabled
+                                        ) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
+                                    }
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    onCancelRestoreJoin = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.cancelRestoreJoin()
+                    },
+                    onPreviewFolderRestore = { pass, cb ->
+                        val uri = pendingSyncTreeUri
+                        if (uri == null) {
+                            cb("Pick a sync folder first.")
+                        } else {
+                            syncManager.previewExistingVaultForRestore(
+                                kind = com.etched.browser.browser.sync.SyncBackendKind.FOLDER,
+                                treeUri = uri,
+                                passphrase = pass,
+                            ) { res ->
+                                runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                            }
+                        }
+                    },
+                    onPreviewWebDavRestore = { pass, cb ->
+                        val cfg = pendingWebDavConfig
+                        if (cfg == null) {
+                            cb("Test your WebDAV connection first.")
+                        } else {
+                            syncManager.previewExistingVaultForRestore(
+                                kind = com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                treeUri = null,
+                                passphrase = pass,
+                            ) { res ->
+                                runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                            }
+                        }
+                    },
+                    onInstallRestoredExtensions = { list ->
+                        syncManager.clearExtensionRestorePrompt()
+                        val validUrls = list.mapNotNull {
+                            com.etched.browser.browser.sync.SyncAmoPolicy.deriveAmoInstallUrl(it.amoListingUrl)
+                        }
+                        if (validUrls.isNotEmpty()) {
+                            fun installNext(idx: Int) {
+                                if (idx >= validUrls.size) return
+                                engine.extensions.installFromUrl(validUrls[idx]) {
+                                    runOnUiThread { installNext(idx + 1) }
+                                }
+                            }
+                            installNext(0)
+                        }
+                    },
+                    onDismissExtensionRestore = { syncManager.clearExtensionRestorePrompt() },
+                    onClearNotice = { syncManager.clearNoticeMessage() },
+                    onRemoveDevice = { devId, cb ->
+                        syncManager.removeDevice(devId) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onDisconnectBackend = { kind, deleteRemote, cb ->
+                        syncManager.disconnectBackend(kind, deleteRemote) { res ->
+                            runOnUiThread {
+                                if (kind == com.etched.browser.browser.sync.SyncBackendKind.FOLDER) {
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                } else {
+                                    pendingWebDavConfig = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    onChangePassphrase = { oldP, newP, cb ->
+                        syncManager.changePassphrase(oldP, newP) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
+                    onSyncNow = { syncManager.syncNow() },
+                    onSetToggle = { k, v -> syncManager.setToggle(k, v) },
+                    onSetDeviceName = { name -> syncManager.setDeviceName(name) },
+                    onSendTabToDevice = { devId ->
+                        val st = tabManager.currentState()
+                        if (st != null && !st.isPrivate) {
+                            syncManager.sendTabToDevice(devId, st.url, st.title)
+                            toastController.show("Sent to device", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                        }
+                    },
+                    onConsumeIncomingTab = { id -> syncManager.consumeIncomingTab(id) },
+                    onDismissIncomingTab = { id -> syncManager.dismissIncomingTab(id) },
+                    onTurnOff = { deleteRemote, cb ->
+                        syncManager.turnOff(deleteRemote) { res ->
+                            runOnUiThread {
+                                pendingSyncTreeUri = null
+                                pendingSyncInspect = null
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    pendingFolderInspect = pendingSyncInspect,
+                    onClearPendingFolder = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                    },
+                ),
                 aboutInfo = EtchedAboutInfo(
                     versionName = BuildConfig.VERSION_NAME,
                     versionCode = BuildConfig.VERSION_CODE,
@@ -1475,6 +1890,16 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
                 },
+                initialOverlay = if (debugOpenSync) {
+                    com.etched.browser.coreui.EtchedOverlay.SETTINGS
+                } else {
+                    null
+                },
+                initialSettingsPage = if (debugOpenSync) {
+                    com.etched.browser.coreui.screens.SettingsDestination.SYNC
+                } else {
+                    com.etched.browser.coreui.screens.SettingsDestination.MAIN
+                },
             )
 
             pendingApkOpen?.let { (apkItem, apkUri) ->
@@ -1522,6 +1947,18 @@ class MainActivity : ComponentActivity() {
                         tabManager.attachSelectedIfReady()
                         translationController.refreshRuntimeSupport()
                         updaterManager?.onAppIdleAfterFirstFrame()
+                        EtchedSyncJobService.activeManager = syncManager
+                        placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
+                        tabManager.onNonPrivateTabsChanged = {
+                            if (syncManager.isEnabledFast && syncManager.uiState.value.syncOpenTabs) {
+                                syncManager.onLocalDataChanged()
+                            }
+                        }
+                        settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
+                        if (syncManager.isEnabledFast) syncManager.initIfEnabled()
+                        if (BuildConfig.DEBUG && intent != null) {
+                            dispatchDebugSyncIntent(intent)
+                        }
                     }
                 }
                 return true
@@ -1529,9 +1966,30 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private fun dispatchDebugSyncIntent(intent: Intent) {
+        if (!BuildConfig.DEBUG) return
+        if (!intent.hasExtra("debug_sync_cmd") && !intent.hasExtra("debug_sync_ui")) return
+        runCatching {
+            val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
+            val instance = cls.getField("INSTANCE").get(null)
+            val method = cls.getMethod(
+                "handleDebugIntent",
+                Context::class.java,
+                Intent::class.java,
+                com.etched.browser.browser.sync.EtchedSyncManager::class.java,
+                HistoryBookmarkDb::class.java,
+                BrowserSettingsStore::class.java,
+            )
+            method.invoke(instance, applicationContext, intent, syncManager, placesDb, settingsStore)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleViewIntent(intent)
+        if (BuildConfig.DEBUG) {
+            dispatchDebugSyncIntent(intent)
+        }
     }
 
     private fun buildNavCallbacks(
@@ -2643,6 +3101,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         toastController.setForeground(true)
         updaterManager?.onAppForegrounded()
+        if (syncManager.isEnabledFast) syncManager.onAppStart()
         backdropLifecycle.onStart()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         runCatching {
@@ -2703,6 +3162,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         toastController.setForeground(false)
         updaterManager?.onAppBackgrounded(isChangingConfigurations)
+        if (!isChangingConfigurations && syncManager.isEnabledFast) {
+            syncManager.onAppBackground(clearOnExitEnabled = false)
+        }
         downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         crossWindowBlurListener?.let { listener ->

@@ -100,6 +100,7 @@ enum class SettingsDestination {
     ETCHED_XT,
     DOWNLOADS,
     TRANSLATION,
+    SYNC,
     SITE_SETTINGS,
     DATA_STORAGE,
     ETCHED_SHIELD,
@@ -159,6 +160,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("text_zoom", "Text Zoom", "font size accessibility", SettingsDestination.ADVANCED, "Advanced", { s, _ -> "${s.textZoomPercent}%" }),
     SearchableSetting("onboarding", "Show Onboarding", "welcome setup", SettingsDestination.ADVANCED, "Advanced", { _, _ -> "Replay intro" }),
     SearchableSetting("about", "About Etched", "version geckoview licenses changelog debug", SettingsDestination.ABOUT, "About", { _, _ -> "Version & diagnostics" }),
+    SearchableSetting("sync", "Sync", "folder passphrase devices bookmarks history tabs send", SettingsDestination.SYNC, "Sync", { _, _ -> "Encrypted folder sync" }),
     SearchableSetting("default_browser", "Default browser", "system default apps browser", SettingsDestination.MAIN, "Settings", { _, _ -> "System default apps" }),
     SearchableSetting("glass_audit", "Glass Audit", "overlay dialog sheet menu snackbar audit", SettingsDestination.GLASS_AUDIT, "Glass Audit", { _, _ -> "Overlay kit preview" }),
 )
@@ -221,6 +223,8 @@ fun SettingsScreen(
     onRemoveTranslationNeverSite: (String) -> Unit = {},
     updaterState: com.etched.browser.coreui.ShellUpdaterState = com.etched.browser.coreui.ShellUpdaterState(),
     updaterCallbacks: com.etched.browser.coreui.ShellUpdaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(),
+    syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
+    syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
     onOpenUpdateSheet: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -247,6 +251,7 @@ fun SettingsScreen(
             extensionCount = extensionCount,
             downloadsCount = downloads.size,
             hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
+            syncState = syncState,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             onNavigate = { dest, itemId ->
@@ -351,6 +356,13 @@ fun SettingsScreen(
             onClearSiteData = { onClearData(setOf(ClearDataOption.COOKIES, ClearDataOption.SITE_DATA), ClearTimeRange.ALL_TIME) },
             onBack = { page = SettingsDestination.MAIN },
         )
+        SettingsDestination.SYNC -> SyncSettingsScreen(
+            syncState = syncState,
+            callbacks = syncCallbacks,
+            glassEnabled = settings.glassEnabled,
+            onOpenUrlInNewTab = onOpenUrlInNewTab,
+            onBack = { page = SettingsDestination.MAIN },
+        )
         SettingsDestination.ETCHED_SHIELD -> EtchedShieldPage(
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
@@ -420,6 +432,7 @@ private fun SettingsMainPage(
     extensionCount: Int,
     downloadsCount: Int,
     hasPendingUpdate: Boolean = false,
+    syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onNavigate: (SettingsDestination, String?) -> Unit,
@@ -516,6 +529,7 @@ private fun SettingsMainPage(
                 Triple(SolarIcons.EXTENSIONS, "Extensions", extSummary) to SettingsDestination.EXTENSIONS,
                 Triple(SolarIcons.DOWNLOAD, "Downloads", downloadsSummary) to SettingsDestination.DOWNLOADS,
                 Triple(SolarIcons.GLOBE, "Translation", com.etched.browser.engineapi.TranslationProvider.fromId(settings.translationDefaultProvider).displayName) to SettingsDestination.TRANSLATION,
+                Triple(SolarIcons.RELOAD, "Sync", if (syncState.enabled) "On" else "Off") to SettingsDestination.SYNC,
                 Triple(SolarIcons.LOCK, "Site settings", siteSummary) to SettingsDestination.SITE_SETTINGS,
                 Triple(SolarIcons.TRASH, "Data & storage", "Cache & site data") to SettingsDestination.DATA_STORAGE,
                 Triple(SolarIcons.DESKTOP, "Advanced", "Zoom & developer") to SettingsDestination.ADVANCED,

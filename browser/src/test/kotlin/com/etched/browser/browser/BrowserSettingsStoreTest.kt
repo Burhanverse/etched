@@ -285,4 +285,38 @@ class BrowserSettingsStoreTest {
         store.migrateGpcDefaultOnce()
         assertEquals(true, store.state.value.gpcEnabled)
     }
+
+    @Test
+    fun installMarkerGuardsStaleBackupWithoutAffectingUpgradesOrUserData() {
+        val tmpDir = kotlin.io.path.createTempDirectory("etched_marker_test").toFile()
+        try {
+            // 1. Clean install receiving stale backup with onboarding_done=true -> resets onboarding only.
+            val staleMarker = java.io.File(tmpDir, "marker_stale")
+            val stalePrefs = FakeSharedPreferences().apply {
+                edit()
+                    .putBoolean("onboarding_done", true)
+                    .putBoolean("https_only", true)
+                    .apply()
+            }
+            val staleStore = BrowserSettingsStore(stalePrefs, installMarkerFile = staleMarker, isUpgradeInstall = false)
+            assertEquals(false, staleStore.state.value.onboardingCompleted)
+            assertEquals(true, staleStore.state.value.httpsOnly)
+            assertEquals(false, staleMarker.exists())
+
+            // Completing onboarding creates the marker.
+            staleStore.update { it.copy(onboardingCompleted = true) }
+            assertEquals(true, staleMarker.exists())
+
+            // 2. Upgrade from existing release with onboarding_done=true -> creates marker, never re-shows onboarding.
+            val upgradeMarker = java.io.File(tmpDir, "marker_upgrade")
+            val upgradePrefs = FakeSharedPreferences().apply {
+                edit().putBoolean("onboarding_done", true).apply()
+            }
+            val upgradeStore = BrowserSettingsStore(upgradePrefs, installMarkerFile = upgradeMarker, isUpgradeInstall = true)
+            assertEquals(true, upgradeStore.state.value.onboardingCompleted)
+            assertEquals(true, upgradeMarker.exists())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

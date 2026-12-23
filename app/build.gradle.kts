@@ -98,6 +98,7 @@ dependencies {
     implementation(project(":engine-api"))
     implementation(project(":engine-gecko"))
     implementation(project(":browser"))
+    implementation(project(":sync-online"))
     implementation(project(":core-ui"))
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))

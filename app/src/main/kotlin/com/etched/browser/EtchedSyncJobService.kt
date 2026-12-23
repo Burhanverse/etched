@@ -1,0 +1,66 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from Petal (https://github.com/shreyagarwal72/petal), GPL-3.0-or-later
+
+package com.etched.browser
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import com.etched.browser.browser.sync.EtchedSyncManager
+import com.etched.browser.browser.sync.SyncBackendKind
+import com.etched.browser.browser.sync.SyncTriggerPolicy
+
+class EtchedSyncJobService : JobService() {
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val manager = activeManager ?: return false
+        val kind = when (params.jobId) {
+            SyncTriggerPolicy.JOB_ID_FOLDER -> SyncBackendKind.FOLDER
+            SyncTriggerPolicy.JOB_ID_WEBDAV -> SyncBackendKind.WEBDAV
+            else -> null
+        }
+        manager.syncFromJob(kind) { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
+
+    companion object {
+        @Volatile
+        var activeManager: EtchedSyncManager? = null
+
+        fun updateSchedule(context: Context, folderEnabled: Boolean, webDavEnabled: Boolean) {
+            val app = context.applicationContext
+            val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
+            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_FOLDER, folderEnabled, requiresNetwork = false)
+            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_WEBDAV, webDavEnabled, requiresNetwork = true)
+        }
+
+        private fun scheduleOne(
+            app: Context,
+            scheduler: JobScheduler,
+            jobId: Int,
+            enabled: Boolean,
+            requiresNetwork: Boolean,
+        ) {
+            if (!enabled) {
+                runCatching { scheduler.cancel(jobId) }
+                return
+            }
+            val builder = JobInfo.Builder(
+                jobId,
+                ComponentName(app, EtchedSyncJobService::class.java),
+            )
+                .setPeriodic(SyncTriggerPolicy.PERIODIC_INTERVAL_MS)
+                .setRequiresBatteryNotLow(true)
+            if (requiresNetwork) {
+                builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            }
+            runCatching { scheduler.schedule(builder.build()) }
+        }
+    }
+}

@@ -40,3 +40,28 @@
 - **Usage:** Download-manager engine logic (`browser/.../download/`, `engine-gecko/GeckoDownloadTransport.kt`, `DownloadServices.kt`) and on-device page translation controller logic (`engine-api/TranslationModels.kt`, `engine-gecko/GeckoTranslationController.kt`, `browser/TranslationController.kt`) ported and adapted into Etched; files carry an "Adapted from ClintGecko (c) jhaiian, GPL-3.0" header. No ClintGecko name, logo, strings, branding, Compose UI, Mega, or streaming code was copied.
 
 - **Tab layout icons** (`ic_solar_layout_cover/grid/list/stack.xml`): original minimal geometric vectors drawn for Etched (2026), simple shapes only; no upstream artwork copied.
+
+## Petal Folder Sync Logic (adapted)
+- **Source:** `https://github.com/shreyagarwal72/petal`
+- **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
+- **Usage:** Folder-based end-to-end encrypted sync architecture (`browser/.../sync/`) adapted into Etched under GPL-3.0-or-later; no Petal name, logo, branding, password sync, or single-file snapshot format was copied.
+
+## OkHttp & Okio
+- **Artifacts:** `com.squareup.okhttp3:okhttp:5.5.0`, `com.squareup.okio:okio:3.18.2` (transitive via Ktor OkHttp engine)
+- **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/square/okhttp
+
+## dav4jvm
+- **Artifact:** `com.github.bitfireAT:dav4jvm:5.0.0` (via JitPack, `includeGroup("com.github.bitfireAT")`)
+- **License:** Mozilla Public License 2.0 (`MPL-2.0`)
+- **Source:** https://github.com/bitfireAT/dav4jvm
+
+## Ktor Client
+- **Artifacts:** `io.ktor:ktor-client-core:3.6.0`, `io.ktor:ktor-client-okhttp:3.6.0`
+- **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://github.com/ktorio/ktor
+
+## Transitive WebDAV Libraries (xpp3, Guava, SLF4J, SpotBugs Annotations)
+- **Artifacts:** `org.ogce:xpp3:1.1.6`, `com.google.guava:guava:33.7.2-jre`, `org.slf4j:slf4j-api:2.0.19`, `com.github.spotbugs:spotbugs-annotations:4.10.5`
+- **License:** Indiana University Extreme! Lab (BSD-style) / `Apache-2.0` / `MIT` / `LGPL-2.1-or-later`
+- **Source:** https://github.com/google/guava, https://www.slf4j.org/, https://github.com/spotbugs/spotbugs (transitive dependencies of `dav4jvm` inside `:sync-online`; `org.ogce:xpp3` is used in JVM unit tests only).
