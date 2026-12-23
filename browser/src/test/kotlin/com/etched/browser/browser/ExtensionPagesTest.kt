@@ -205,7 +205,7 @@ class ExtensionPagesTest {
             store = TabStore(dir),
             thumbnails = ThumbnailStore(dir),
             settings = BrowserSettingsStore(memoryPrefs()),
-            onVisitRecorded = { url, _ -> recorded += url },
+            onVisitRecorded = { _, url, _ -> recorded += url },
         )
         val extUrl = "moz-extension://12345678-1234-1234-1234-123456789abc/dashboard.html"
         val tabId = mgr.openNewTab(extUrl, isPrivate = false)

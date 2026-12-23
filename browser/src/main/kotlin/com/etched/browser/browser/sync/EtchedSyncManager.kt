@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.PlacesSchema
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2006,9 +2007,9 @@ class EtchedSyncManager(
     }
 
     private fun applyMergedToLocal(merged: SyncLocalSnapshot, st: SyncUiState, now: Long): Triple<Int, Int, Int> {
-        val beforeBmCount = if (st.syncBookmarks) placesDb.listBookmarks().size else 0
-        val beforeScCount = if (st.syncShortcuts) placesDb.listShortcuts().size else 0
-        val beforeHistCount = if (st.syncHistory) placesDb.listHistory(Int.MAX_VALUE).size else 0
+        val beforeBmCount = if (st.syncBookmarks) placesDb.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size else 0
+        val beforeScCount = if (st.syncShortcuts) placesDb.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID).size else 0
+        val beforeHistCount = if (st.syncHistory) placesDb.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, Int.MAX_VALUE).size else 0
 
         val enabledLastSync = enabledBackendKinds().map { prefs.getLong(bKey(it, "last_sync_ms"), 0L) }
         val tombstoneCutoff = DualSyncPolicy.safeTombstoneCutoffMs(enabledLastSync, now)
@@ -2023,9 +2024,9 @@ class EtchedSyncManager(
         if (st.syncBookmarks || st.syncShortcuts || st.syncHistory) {
             onPlacesUpdated()
         }
-        val restoredBm = if (st.syncBookmarks) (placesDb.listBookmarks().size - beforeBmCount).coerceAtLeast(0) else 0
-        val restoredSc = if (st.syncShortcuts) (placesDb.listShortcuts().size - beforeScCount).coerceAtLeast(0) else 0
-        val restoredHist = if (st.syncHistory) (placesDb.listHistory(Int.MAX_VALUE).size - beforeHistCount).coerceAtLeast(0) else 0
+        val restoredBm = if (st.syncBookmarks) (placesDb.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size - beforeBmCount).coerceAtLeast(0) else 0
+        val restoredSc = if (st.syncShortcuts) (placesDb.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID).size - beforeScCount).coerceAtLeast(0) else 0
+        val restoredHist = if (st.syncHistory) (placesDb.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, Int.MAX_VALUE).size - beforeHistCount).coerceAtLeast(0) else 0
 
         if (st.syncSettings && merged.settings.isNotEmpty()) {
             val updatedSettings = SyncSettingsPolicy.applyMergedSettings(settingsStore.state.value, merged.settings)

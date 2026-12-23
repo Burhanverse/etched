@@ -11,6 +11,7 @@ import android.os.Looper
 import com.etched.browser.EtchedSyncJobService
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.PlacesSchema
 import com.etched.browser.browser.sync.EtchedSyncManager
 import com.etched.browser.browser.sync.KeyVaultLoadResult
 import com.etched.browser.browser.sync.LoadedMasterKey
@@ -251,9 +252,9 @@ object SyncDebugHarness {
     }
 
     private fun runInspectDb(context: Context, placesDb: HistoryBookmarkDb) {
-        val bms = placesDb.listBookmarks()
-        val scs = placesDb.listShortcuts()
-        val hist = placesDb.listHistory(50)
+        val bms = placesDb.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID)
+        val scs = placesDb.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID)
+        val hist = placesDb.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 50)
         val flds = placesDb.listFoldersForSync(com.etched.browser.browser.sync.HlcTimestamp(1000L, 0, "chk"))
         val dbVer = placesDb.readableDatabase.version
         val sb = StringBuilder()
@@ -342,23 +343,23 @@ object SyncDebugHarness {
             mgrB.setToggle(EtchedSyncManager.KEY_SYNC_TABS, true)
 
             // 2. Bidirectional add/edit/delete/rename/move (bookmarks, nested folders, shortcuts, settings)
-            dbA.addBookmark("https://a1.example/", "A1", "Work/Projects")
-            dbA.addBookmark("https://a2.example/", "A2", "Personal/Projects")
-            dbA.addShortcut(ShortcutRecord.create("Shortcut A", "https://sc-a.example/", System.currentTimeMillis()))
+            dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://a1.example/", "A1", "Work/Projects")
+            dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://a2.example/", "A2", "Personal/Projects")
+            dbA.addShortcut(PlacesSchema.DEFAULT_PROFILE_ID, ShortcutRecord.create("Shortcut A", "https://sc-a.example/", System.currentTimeMillis()))
             settingsA.update { it.copy(httpsOnly = true, gpcEnabled = true) }
             mgrA.onUserSettingsChanged(setOf("httpsOnly", "gpcEnabled"))
 
-            dbB.addBookmark("https://b1.example/", "B1", "Reading")
-            dbB.addShortcut(ShortcutRecord.create("Shortcut B", "https://sc-b.example/", System.currentTimeMillis()))
+            dbB.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://b1.example/", "B1", "Reading")
+            dbB.addShortcut(PlacesSchema.DEFAULT_PROFILE_ID, ShortcutRecord.create("Shortcut B", "https://sc-b.example/", System.currentTimeMillis()))
 
             syncBlocking(mgrA)
             syncBlocking(mgrB)
             syncBlocking(mgrA)
 
-            val bmsA = dbA.listBookmarks()
-            val bmsB = dbB.listBookmarks()
-            val scsA = dbA.listShortcuts()
-            val scsB = dbB.listShortcuts()
+            val bmsA = dbA.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID)
+            val bmsB = dbB.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID)
+            val scsA = dbA.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID)
+            val scsB = dbB.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID)
             val addOk = bmsA.any { it.url == "https://b1.example/" } &&
                 bmsB.any { it.url == "https://a1.example/" && it.folder == "Work/Projects" } &&
                 bmsB.any { it.url == "https://a2.example/" && it.folder == "Personal/Projects" } &&
@@ -368,38 +369,38 @@ object SyncDebugHarness {
             record("4_bidirectional_add_nested_folders_settings", addOk, "bmsA=${bmsA.size},bmsB=${bmsB.size}")
 
             // Rename & move & delete
-            dbB.updateBookmarkTitle("https://a1.example/", "A1 Renamed")
-            dbB.setBookmarkFolder("https://a1.example/", "Archive")
-            dbA.removeBookmark("https://b1.example/")
+            dbB.updateBookmarkTitle(PlacesSchema.DEFAULT_PROFILE_ID, "https://a1.example/", "A1 Renamed")
+            dbB.setBookmarkFolder(PlacesSchema.DEFAULT_PROFILE_ID, "https://a1.example/", "Archive")
+            dbA.removeBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://b1.example/")
             syncBlocking(mgrB)
             syncBlocking(mgrA)
             syncBlocking(mgrB)
-            val afterMoveA = dbA.listBookmarks()
-            val afterMoveB = dbB.listBookmarks()
+            val afterMoveA = dbA.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID)
+            val afterMoveB = dbB.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID)
             val moveDelOk = afterMoveA.any { it.url == "https://a1.example/" && it.title == "A1 Renamed" && it.folder == "Archive" } &&
                 afterMoveA.none { it.url == "https://b1.example/" } &&
                 afterMoveB.none { it.url == "https://b1.example/" }
             record("5_rename_move_delete_both_ways", moveDelOk)
 
             // 3. History sync & clear history propagation
-            dbA.recordVisit("https://hist-a.example/", "Hist A")
+            dbA.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, "https://hist-a.example/", "Hist A")
             syncBlocking(mgrA)
             syncBlocking(mgrB)
-            val histSynced = dbB.listHistory(20).any { it.url == "https://hist-a.example/" }
-            dbB.clearHistory()
+            val histSynced = dbB.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 20).any { it.url == "https://hist-a.example/" }
+            dbB.clearHistory(PlacesSchema.DEFAULT_PROFILE_ID)
             syncBlocking(mgrB)
             syncBlocking(mgrA)
-            val histCleared = dbA.listHistory(20).none { it.url == "https://hist-a.example/" }
+            val histCleared = dbA.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 20).none { it.url == "https://hist-a.example/" }
             record("6_history_sync_and_clear", histSynced && histCleared)
 
             // 4. Offline edits while disconnected -> reconnect & converge
-            dbA.addBookmark("https://offline-a.example/", "Offline A", "")
-            dbB.addBookmark("https://offline-b.example/", "Offline B", "")
+            dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://offline-a.example/", "Offline A", "")
+            dbB.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://offline-b.example/", "Offline B", "")
             syncBlocking(mgrA)
             syncBlocking(mgrB)
             syncBlocking(mgrA)
-            val offlineOk = dbA.listBookmarks().any { it.url == "https://offline-b.example/" } &&
-                dbB.listBookmarks().any { it.url == "https://offline-a.example/" }
+            val offlineOk = dbA.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).any { it.url == "https://offline-b.example/" } &&
+                dbB.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).any { it.url == "https://offline-a.example/" }
             record("7_offline_edits_converge", offlineOk)
 
             // 5. Tabs from other devices & Send to device
@@ -446,7 +447,7 @@ object SyncDebugHarness {
             val remoteGone = !File(sharedDir, SyncVaultStorage.ROOT_DIR).exists()
             syncBlocking(mgrB)
             val peerSeesMissing = mgrB.uiState.value.status == SyncStatusKind.ERROR
-            val localIntact = dbA.listBookmarks().any { it.url == "https://offline-a.example/" }
+            val localIntact = dbA.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).any { it.url == "https://offline-a.example/" }
             record("12_turn_off_delete_remote", remoteGone && peerSeesMissing && localIntact)
         } catch (t: Throwable) {
             record("suite_exception", false, "${t.javaClass.simpleName}: ${t.message}")
@@ -476,13 +477,13 @@ object SyncDebugHarness {
         mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
         offLatch.await(10, TimeUnit.SECONDS)
 
-        dbA.addBookmark("https://seq1.example/", "Seq 1", "")
+        dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://seq1.example/", "Seq 1", "")
         val sLatch = CountDownLatch(1)
         mgrA.completeSetup(uri, "Midwrite-Pass-99!") { sLatch.countDown() }
         sLatch.await(30, TimeUnit.SECONDS)
 
         // Now trigger seq=2 write and pause right after manifest.2.esync.tmp is written
-        dbA.addBookmark("https://seq2.example/", "Seq 2", "")
+        dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://seq2.example/", "Seq 2", "")
         activeDelayPredicate = { path -> if (path.endsWith("manifest.2.esync.tmp")) 8000L else 0L }
         activeBeforeDelay = {
             File(context.filesDir, "sync_midwrite_state.txt").writeText("READY_FOR_KILL")
@@ -519,7 +520,7 @@ object SyncDebugHarness {
         val bLatch = CountDownLatch(1)
         mgrB.completeSetup(Uri.fromFile(sharedDir), "Midwrite-Pass-99!") { bLatch.countDown() }
         bLatch.await(30, TimeUnit.SECONDS)
-        val peerReadSeq1 = dbB.listBookmarks().any { it.url == "https://seq1.example/" }
+        val peerReadSeq1 = dbB.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).any { it.url == "https://seq1.example/" }
 
         // Now A syncs again cleanly and commits seq=2
         val aLatch = CountDownLatch(1)
@@ -547,10 +548,10 @@ object SyncDebugHarness {
         val offLatch = CountDownLatch(1)
         mgrA.turnOff(deleteRemote = false) { offLatch.countDown() }
         offLatch.await(10, TimeUnit.SECONDS)
-        dbA.recordVisit(url, title)
-        dbA.addBookmark(url, title, "")
-        dbA.removeBookmark(url)
-        dbA.clearHistory()
+        dbA.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, url, title)
+        dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, url, title, "")
+        dbA.removeBookmark(PlacesSchema.DEFAULT_PROFILE_ID, url)
+        dbA.clearHistory(PlacesSchema.DEFAULT_PROFILE_ID)
 
         // Case 2: Sync ON -> tombstone + clear_history (no URL/title in tombstones)
         val sharedDir = File(context.filesDir, "sync_privacy_shared")
@@ -559,10 +560,10 @@ object SyncDebugHarness {
         val sLatch = CountDownLatch(1)
         mgrA.completeSetup(Uri.fromFile(sharedDir), "Privacy-Pass-99!") { sLatch.countDown() }
         sLatch.await(30, TimeUnit.SECONDS)
-        dbA.recordVisit(url, title)
-        dbA.addBookmark(url, title, "")
-        dbA.removeBookmark(url)
-        dbA.clearHistory()
+        dbA.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, url, title)
+        dbA.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, url, title, "")
+        dbA.removeBookmark(PlacesSchema.DEFAULT_PROFILE_ID, url)
+        dbA.clearHistory(PlacesSchema.DEFAULT_PROFILE_ID)
 
         dbA.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
         File(context.filesDir, "sync_privacy_done.txt").writeText("DONE")
@@ -600,6 +601,7 @@ object SyncDebugHarness {
             for (i in 0 until 5000) {
                 val folder = "Folder${i % 20}"
                 val cv = android.content.ContentValues().apply {
+                    put("profile_id", PlacesSchema.DEFAULT_PROFILE_ID)
                     put("url", "https://bench.example/item/$i")
                     put("title", "Benchmark Bookmark $i")
                     put("folder", folder)
@@ -636,8 +638,8 @@ object SyncDebugHarness {
         bLatch.await(60, TimeUnit.SECONDS)
         val pullMs = (System.nanoTime() - tPull0) / 1_000_000L
 
-        val countA = dbA.listBookmarks().size
-        val countB = dbB.listBookmarks().size
+        val countA = dbA.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size
+        val countB = dbB.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size
         dbB.close()
         Runtime.getRuntime().gc()
         val msg = "seedMs=$seedMs pushMs=$pushMs pullMs=$pullMs totalSyncMs=${pushMs + pullMs} countA=$countA countB=$countB"
@@ -666,25 +668,25 @@ object SyncDebugHarness {
         mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
         log.appendLine("seed_setup_ok=${setupErr == null} devId=${mgr.deviceId()}")
 
-        db.addBookmark("https://repro1.example/", "R1", "Work/Projects")
-        db.addBookmark("https://repro2.example/", "R2", "Work/Projects")
-        db.addBookmark("https://repro3.example/", "R3", "Reading")
-        db.addShortcut(ShortcutRecord.create("RS1", "https://rs1.example/", System.currentTimeMillis()))
-        db.addShortcut(ShortcutRecord.create("RS2", "https://rs2.example/", System.currentTimeMillis()))
-        db.recordVisit("https://rh1.example/", "RH1")
-        db.recordVisit("https://rh2.example/", "RH2")
-        db.recordVisit("https://rh3.example/", "RH3")
+        db.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://repro1.example/", "R1", "Work/Projects")
+        db.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://repro2.example/", "R2", "Work/Projects")
+        db.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://repro3.example/", "R3", "Reading")
+        db.addShortcut(PlacesSchema.DEFAULT_PROFILE_ID, ShortcutRecord.create("RS1", "https://rs1.example/", System.currentTimeMillis()))
+        db.addShortcut(PlacesSchema.DEFAULT_PROFILE_ID, ShortcutRecord.create("RS2", "https://rs2.example/", System.currentTimeMillis()))
+        db.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, "https://rh1.example/", "RH1")
+        db.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, "https://rh2.example/", "RH2")
+        db.recordVisit(PlacesSchema.DEFAULT_PROFILE_ID, "https://rh3.example/", "RH3")
 
         val syncL = CountDownLatch(1)
         mgr.syncNow { syncL.countDown() }
         syncL.await(30, TimeUnit.SECONDS)
 
         // Also add 1 bookmark and immediately call onAppBackground(false) (within <10 min)
-        db.addBookmark("https://repro4-bg.example/", "R4 BG", "Reading")
+        db.addBookmark(PlacesSchema.DEFAULT_PROFILE_ID, "https://repro4-bg.example/", "R4 BG", "Reading")
         mgr.onAppBackground(clearOnExitEnabled = false)
         Thread.sleep(1500)
 
-        log.appendLine("seed_bm=${db.listBookmarks().size} seed_sc=${db.listShortcuts().size} seed_hist=${db.listHistory(50).size}")
+        log.appendLine("seed_bm=${db.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size} seed_sc=${db.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID).size} seed_hist=${db.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 50).size}")
         dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).path }.forEach { f ->
             log.appendLine("file:${f.relativeTo(dir).path}:${f.length()}")
         }
@@ -718,7 +720,7 @@ object SyncDebugHarness {
             mgr.confirmRestoreDevice(pickId) { joinAErr = it.exceptionOrNull()?.message; cL.countDown() }
             cL.await(30, TimeUnit.SECONDS)
         }
-        log.appendLine("caseA_after_join: matched=${promptA?.matchedCandidate != null} err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} histOn=${mgr.uiState.value.syncHistory} bm=${db.listBookmarks().size} sc=${db.listShortcuts().size} hist=${db.listHistory(50).size}")
+        log.appendLine("caseA_after_join: matched=${promptA?.matchedCandidate != null} err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} histOn=${mgr.uiState.value.syncHistory} bm=${db.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size} sc=${db.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID).size} hist=${db.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 50).size}")
 
         // Now turn History toggle ON (triggers syncNow + clears peer cursors); wait for completion
         mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
@@ -726,7 +728,7 @@ object SyncDebugHarness {
         val histSyncL = CountDownLatch(1)
         mgr.syncNow { histSyncL.countDown() }
         histSyncL.await(30, TimeUnit.SECONDS)
-        log.appendLine("caseA_after_hist_toggle: hist=${db.listHistory(50).size} bm=${db.listBookmarks().size}")
+        log.appendLine("caseA_after_hist_toggle: hist=${db.listHistory(PlacesSchema.DEFAULT_PROFILE_ID, 50).size} bm=${db.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size}")
 
         // Turn off without deleting remote, then Case B: pick EtchedSync directly
         val offL = CountDownLatch(1)
@@ -756,7 +758,7 @@ object SyncDebugHarness {
             cL.await(30, TimeUnit.SECONDS)
         }
         val nestedCreated = File(etchedSyncDir, "EtchedSync").exists()
-        log.appendLine("caseB_after_join: matched=${promptB?.matchedCandidate != null} err=$joinBErr nestedCreated=$nestedCreated bm=${db.listBookmarks().size} sc=${db.listShortcuts().size}")
+        log.appendLine("caseB_after_join: matched=${promptB?.matchedCandidate != null} err=$joinBErr nestedCreated=$nestedCreated bm=${db.listBookmarksForProfile(PlacesSchema.DEFAULT_PROFILE_ID).size} sc=${db.listShortcuts(PlacesSchema.DEFAULT_PROFILE_ID).size}")
 
         File(context.filesDir, "sync_repro_restore.txt").writeText(log.toString())
     }
