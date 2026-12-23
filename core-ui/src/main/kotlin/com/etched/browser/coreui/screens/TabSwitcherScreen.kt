@@ -77,7 +77,10 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
+import com.etched.browser.coreui.overlays.AnchoredRectPx
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -197,6 +200,8 @@ fun TabSwitcherScreen(
     }
     var showOverflow by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
+    var profileChipBounds by remember { mutableStateOf<AnchoredRectPx?>(null) }
+    val profileChipFocusRequester = remember { FocusRequester() }
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
 
@@ -227,6 +232,11 @@ fun TabSwitcherScreen(
     }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    LaunchedEffect(listState.isScrollInProgress, gridState.isScrollInProgress) {
+        if ((listState.isScrollInProgress || gridState.isScrollInProgress) && showProfileSheet) {
+            showProfileSheet = false
+        }
+    }
     LaunchedEffect(selectedTabId, privateFilter, showArchive, showRecentlyClosed) {
         if (!showArchive && !showRecentlyClosed) {
             val idx = filtered.indexOfFirst { it.id == selectedTabId }
@@ -315,6 +325,11 @@ fun TabSwitcherScreen(
                                 Box(
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
+                                        .focusRequester(profileChipFocusRequester)
+                                        .onGloballyPositioned { coords ->
+                                            val b = coords.boundsInRoot()
+                                            profileChipBounds = AnchoredRectPx(b.left, b.top, b.right, b.bottom)
+                                        }
                                         .semantics(mergeDescendants = true) {
                                             contentDescription = "Profile: ${activeProf.name}"
                                         }
@@ -1150,94 +1165,17 @@ fun TabSwitcherScreen(
             onDismiss = { showOverflow = false },
         )
         if (showProfileSheet && !privateFilter) {
-            com.etched.browser.coreui.overlays.EtchedSheet(
-                title = "Switch profile",
-                icon = SolarIcons.PROFILES,
+            ProfileAnchoredMenu(
+                anchorBounds = profileChipBounds,
+                preferAbove = false,
+                alignEndOfAnchor = false,
+                profilesState = profilesState,
+                tabCountsByProfile = countsByProfile,
+                onSwitchProfile = onSwitchProfile,
+                onManageProfiles = onManageProfiles,
+                anchorFocusRequester = profileChipFocusRequester,
                 onDismiss = { showProfileSheet = false },
-            ) {
-                val palette = profileAccentColors()
-                profilesState.profiles.forEach { profile ->
-                    val isActive = profile.id == profilesState.activeProfileId
-                    val tabCount = countsByProfile[profile.id] ?: 0
-                    val countLabel = if (tabCount == 1) "1 tab" else "$tabCount tabs"
-                    val (badgeColor, _) = palette[profile.colorIndex.mod(palette.size)]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isActive) badgeColor.copy(alpha = 0.14f) else Color.Transparent)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "Profile: ${profile.name}"
-                            }
-                            .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Switch to ${profile.name}") {
-                                showProfileSheet = false
-                                if (profile.id != profilesState.activeProfileId) {
-                                    onSwitchProfile(profile.id)
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        ProfileAvatar(profile = profile, size = 36.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = profile.name,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (profile.isDefault) "$countLabel · Default" else countLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (isActive) {
-                            SolarIcon(
-                                icon = SolarIcons.CHECK,
-                                contentDescription = "Active profile",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Manage profiles") {
-                            showProfileSheet = false
-                            onManageProfiles()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SolarIcon(
-                        icon = SolarIcons.PROFILES,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "Manage profiles",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            )
         }
     }
     }

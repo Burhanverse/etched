@@ -650,6 +650,7 @@ fun EtchedBrowserShell(
                     ShellViewportAndMediaLayer(
                         settings = settings,
                         tabState = tabState,
+                        profilesState = profilesState,
                         visualState = visualState,
                         mediaAndPromptsState = mediaAndPromptsState,
                         ui = ui,
@@ -670,6 +671,7 @@ fun EtchedBrowserShell(
                         settings = settings,
                         tabState = tabState,
                         profilesState = profilesState,
+                        profilesCallbacks = profilesCallbacks,
                         visualState = visualState,
                         ui = ui,
                         safeArea = safeArea,
@@ -1644,6 +1646,7 @@ private fun rememberShellSafeAreaState(
 private fun BoxScope.ShellViewportAndMediaLayer(
     settings: BrowserSettings,
     tabState: ShellTabState,
+    profilesState: com.etched.browser.coreui.screens.ShellProfilesState,
     visualState: ShellVisualState,
     mediaAndPromptsState: ShellMediaAndPromptsState,
     ui: ShellUiState,
@@ -1950,7 +1953,10 @@ private fun BoxScope.ShellViewportAndMediaLayer(
             searchEngineName = resolvedSearchEngine.name,
             bookmarks = tabState.bookmarks,
             history = tabState.history,
-            closedTabs = tabState.closedTabs,
+            closedTabs = com.etched.browser.browser.ProfileTabRules.visibleClosedTabs(
+                tabState.closedTabs,
+                profilesState.activeProfileId,
+            ),
             shortcuts = tabState.shortcuts,
             shortcutsRows = settings.homepageShortcutsRows,
             fillMostVisited = settings.homepageFillMostVisited,
@@ -1963,7 +1969,11 @@ private fun BoxScope.ShellViewportAndMediaLayer(
             onClearClosed = navCallbacks.onClearClosedTabs,
             homepageSettings = settings,
             onUpdateHomepageSettings = navCallbacks.onUpdateSettings,
-            pickerTabs = tabState.tabs.filter { !it.isPrivate },
+            pickerTabs = com.etched.browser.browser.ProfileTabRules.visibleTabs(
+                tabState.tabs,
+                profilesState.activeProfileId,
+                isPrivate = false,
+            ),
             faviconFor = navCallbacks.faviconFor,
             onAddShortcut = navCallbacks.onAddShortcut,
             onEditShortcut = navCallbacks.onEditShortcut,
@@ -2093,6 +2103,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
     settings: BrowserSettings,
     tabState: ShellTabState,
     profilesState: com.etched.browser.coreui.screens.ShellProfilesState,
+    profilesCallbacks: com.etched.browser.coreui.screens.ShellProfilesCallbacks,
     visualState: ShellVisualState,
     ui: ShellUiState,
     safeArea: ShellSafeAreaState,
@@ -2126,6 +2137,15 @@ private fun BoxScope.ShellChromeAndFindLayer(
         profilesState.activeProfileId,
         currentState.isPrivate,
     )
+    var showTabButtonProfileSheet by remember { mutableStateOf(false) }
+    var tabButtonBounds by remember { mutableStateOf<com.etched.browser.coreui.overlays.AnchoredRectPx?>(null) }
+    val tabButtonFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.POPUP,
+        enabled = showTabButtonProfileSheet,
+    ) {
+        showTabButtonProfileSheet = false
+    }
     val findOpen = ui.findUi.isOpen
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
@@ -2222,11 +2242,15 @@ private fun BoxScope.ShellChromeAndFindLayer(
                     }
                 },
                 isPrivate = currentState.isPrivate,
-                activeProfile = if (!currentState.isPrivate && !profilesState.activeProfile.isDefault) {
-                    profilesState.activeProfile
+                activeProfile = profilesState.activeProfile,
+                showProfileIndicator = profilesState.showSwitcher,
+                onLongPressProfiles = if (profilesState.showSwitcher && !currentState.isPrivate) {
+                    { showTabButtonProfileSheet = true }
                 } else {
                     null
                 },
+                onTabButtonBoundsChanged = { tabButtonBounds = it },
+                tabButtonFocusRequester = tabButtonFocusRequester,
                 searchEngineName = resolvedSearchEngine.name,
                 searchEngine = resolvedSearchEngine,
                 isTranslated = translationState.tabState.isTranslated,
@@ -2465,6 +2489,28 @@ private fun BoxScope.ShellChromeAndFindLayer(
         }
     }
 
+    if (showTabButtonProfileSheet && !currentState.isPrivate) {
+        val visibleClosedCount = com.etched.browser.browser.ProfileTabRules
+            .visibleClosedTabs(tabState.closedTabs, profilesState.activeProfileId)
+            .size
+        com.etched.browser.coreui.screens.ProfileAnchoredMenu(
+            anchorBounds = tabButtonBounds,
+            preferAbove = !isTopToolbar,
+            alignEndOfAnchor = true,
+            profilesState = profilesState,
+            tabCountsByProfile = com.etched.browser.browser.ProfileTabRules.nonPrivateCountsByProfile(tabState.tabs),
+            reopenClosedCount = visibleClosedCount,
+            onReopenClosedTab = { navCallbacks.onReopenClosed(null) },
+            onSwitchProfile = profilesCallbacks.onSwitchProfile,
+            onManageProfiles = {
+                ui.settingsPageOverride = com.etched.browser.coreui.screens.SettingsDestination.PROFILES
+                ui.overlay = EtchedOverlay.SETTINGS
+            },
+            anchorFocusRequester = tabButtonFocusRequester,
+            onDismiss = { showTabButtonProfileSheet = false },
+        )
+    }
+
     if (!hideChrome && settings.showDebugOverlay && ui.overlay == EtchedOverlay.NONE) {
         val rt = Runtime.getRuntime()
         val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
@@ -2621,8 +2667,14 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             settings = settings,
             tabs = tabState.tabs,
             selectedTabId = tabState.selectedTabId,
-            closedTabs = tabState.closedTabs,
-            archivedTabs = tabState.archivedTabs,
+            closedTabs = com.etched.browser.browser.ProfileTabRules.visibleClosedTabs(
+                tabState.closedTabs,
+                profilesState.activeProfileId,
+            ),
+            archivedTabs = com.etched.browser.browser.ProfileTabRules.visibleArchivedTabs(
+                tabState.archivedTabs,
+                profilesState.activeProfileId,
+            ),
             undoTab = tabState.undoTab,
             layoutMode = settings.tabLayout,
             profilesState = profilesState,
