@@ -111,15 +111,28 @@ object WebAppManifestValidator {
         return isUriInScope(uri, app.origin, scopePath(scopeUri))
     }
 
-    /** Picks the best raster icon candidate (prefers maskable PNG/WebP around 128–512 px). */
+    /**
+     * Picks the best raster icon candidate: prefers manifest icons >= 512 px (maskable first),
+     * then >= 192 px (maskable first), then >= 96 px, skipping SVG when no renderer is bundled.
+     */
     fun pickBestIcon(icons: List<WebAppIconCandidate>): WebAppIconCandidate? {
         if (icons.isEmpty()) return null
-        return icons.sortedWith(
-            compareByDescending<WebAppIconCandidate> { it.isMaskable }
-                .thenByDescending { it.type == "image/png" || it.type == "image/webp" }
-                .thenByDescending { if (it.sizePx in 128..512) it.sizePx else 0 }
-                .thenByDescending { it.sizePx },
-        ).firstOrNull()
+        return icons
+            .filter { it.type != "image/svg+xml" }
+            .sortedWith(
+                compareByDescending<WebAppIconCandidate> { sizeTier(it.sizePx) }
+                    .thenByDescending { it.isMaskable }
+                    .thenByDescending { it.type == "image/png" || it.type == "image/webp" }
+                    .thenByDescending { it.sizePx },
+            ).firstOrNull()
+    }
+
+    private fun sizeTier(sizePx: Int): Int = when {
+        sizePx >= 512 -> 3
+        sizePx >= 192 -> 2
+        sizePx >= 96 -> 1
+        sizePx == 0 -> 1 // unspecified size: test decoded bounds during fetch
+        else -> 0
     }
 
     private fun parseIcons(json: JSONObject, baseUri: URI): List<WebAppIconCandidate> {
