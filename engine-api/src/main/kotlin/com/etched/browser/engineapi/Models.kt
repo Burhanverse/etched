@@ -11,6 +11,7 @@ data class ProfileInfo(
     val contextId: String,
     val colorIndex: Int = 0,
     val icon: String = "user",
+    val emoji: String = "",
     val isDefault: Boolean = false,
     val createdAtMs: Long = 0L,
 )

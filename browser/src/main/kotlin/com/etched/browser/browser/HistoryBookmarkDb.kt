@@ -48,7 +48,7 @@ class HistoryBookmarkDb(
         val out = ArrayList<com.etched.browser.engineapi.ProfileInfo>()
         readableDatabase.query(
             "profiles",
-            arrayOf("id", "name", "context_id", "color_index", "icon", "is_default", "created_at"),
+            arrayOf("id", "name", "context_id", "color_index", "icon", "emoji", "is_default", "created_at"),
             null, null, null, null, "is_default DESC, created_at ASC",
         ).use { c ->
             while (c.moveToNext()) {
@@ -59,8 +59,9 @@ class HistoryBookmarkDb(
                         contextId = c.getString(2),
                         colorIndex = c.getInt(3),
                         icon = c.getString(4),
-                        isDefault = c.getInt(5) == 1,
-                        createdAtMs = c.getLong(6),
+                        emoji = c.getString(5).orEmpty(),
+                        isDefault = c.getInt(6) == 1,
+                        createdAtMs = c.getLong(7),
                     ),
                 )
             }
@@ -84,8 +85,11 @@ class HistoryBookmarkDb(
         name: String,
         colorIndex: Int = 1,
         icon: String = "user",
+        emoji: String = "",
     ): com.etched.browser.engineapi.ProfileInfo {
         val cleanName = name.trim().take(32).ifBlank { "Profile" }
+        val cleanIcon = icon.trim().take(24).ifBlank { "user" }
+        val cleanEmoji = com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(emoji)
         val id = "prof_" + UUID.randomUUID().toString().take(12)
         val contextId = id
         val now = System.currentTimeMillis()
@@ -94,7 +98,8 @@ class HistoryBookmarkDb(
             put("name", cleanName)
             put("context_id", contextId)
             put("color_index", colorIndex.coerceIn(0, 12))
-            put("icon", icon.take(24).ifBlank { "user" })
+            put("icon", cleanIcon)
+            put("emoji", cleanEmoji)
             put("is_default", 0)
             put("created_at", now)
         }
@@ -104,18 +109,29 @@ class HistoryBookmarkDb(
             name = cleanName,
             contextId = contextId,
             colorIndex = colorIndex.coerceIn(0, 12),
-            icon = icon.take(24).ifBlank { "user" },
+            icon = cleanIcon,
+            emoji = cleanEmoji,
             isDefault = false,
             createdAtMs = now,
         )
     }
 
-    fun updateProfile(profileId: String, name: String, colorIndex: Int) {
+    fun updateProfile(
+        profileId: String,
+        name: String,
+        colorIndex: Int,
+        icon: String? = null,
+        emoji: String? = null,
+    ) {
         val cleanName = name.trim().take(32)
         if (cleanName.isEmpty()) return
         val cv = ContentValues().apply {
             put("name", cleanName)
             put("color_index", colorIndex.coerceIn(0, 12))
+            if (icon != null) put("icon", icon.trim().take(24))
+            if (emoji != null) {
+                put("emoji", com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(emoji))
+            }
         }
         writableDatabase.update("profiles", cv, "id = ?", arrayOf(profileId))
     }
@@ -278,7 +294,7 @@ class HistoryBookmarkDb(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        PlacesSchema.V6_CREATE_STATEMENTS.forEach { db.execSQL(it) }
+        PlacesSchema.V7_CREATE_STATEMENTS.forEach { db.execSQL(it) }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -307,6 +323,9 @@ class HistoryBookmarkDb(
             } finally {
                 db.endTransaction()
             }
+        }
+        if (oldVersion < 7) {
+            PlacesSchema.V7_MIGRATION_DDL.forEach { db.execSQL(it) }
         }
     }
 

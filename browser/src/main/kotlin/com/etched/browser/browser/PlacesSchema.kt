@@ -8,7 +8,7 @@ package com.etched.browser.browser
  * shared between the runtime database helper and real-SQLite migration tests.
  */
 object PlacesSchema {
-    const val SCHEMA_VERSION = 6
+    const val SCHEMA_VERSION = 7
     const val ACTIVE_FILTER = "deleted = 0"
     const val DEFAULT_PROFILE_ID = "default"
 
@@ -147,5 +147,18 @@ object PlacesSchema {
         "CREATE INDEX IF NOT EXISTS idx_history_active ON history(profile_id, deleted, visited_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_shortcuts_active ON shortcuts(profile_id, deleted, position ASC, created_at ASC)",
         "CREATE INDEX IF NOT EXISTS idx_folders_active ON bookmark_folders(profile_id, deleted, order_key ASC)",
+    )
+
+    val V7_CREATE_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
+            "context_id TEXT UNIQUE NOT NULL, color_index INTEGER NOT NULL DEFAULT 0, " +
+            "icon TEXT NOT NULL DEFAULT 'user', emoji TEXT NOT NULL DEFAULT '', " +
+            "is_default INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)",
+        "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, emoji, is_default, created_at) " +
+            "VALUES ('default', 'Default', 'default', 0, 'user', '', 1, 0)",
+    ) + V6_CREATE_STATEMENTS.drop(2)
+
+    val V7_MIGRATION_DDL: List<String> = listOf(
+        "ALTER TABLE profiles ADD COLUMN emoji TEXT NOT NULL DEFAULT ''",
     )
 }

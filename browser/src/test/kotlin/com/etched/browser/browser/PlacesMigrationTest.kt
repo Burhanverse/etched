@@ -134,4 +134,37 @@ class PlacesMigrationTest {
         assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM shortcuts WHERE profile_id = 'default';"))
         assertEquals("0", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles WHERE id = 'work';"))
     }
+
+    @Test
+    fun v6DatabaseMigratesToV7AddingEmojiColumnAndPreservingProfiles() {
+        val dbFile = tempFolder.newFile("places_v6.db")
+        val setupSql = buildString {
+            PlacesSchema.V6_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', 0, 5000);\n")
+            append("PRAGMA user_version = 6;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V7_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        assertEquals("2", runSqlite(dbFile, "SELECT COUNT(*) FROM profiles;"))
+        assertEquals("''", runSqlite(dbFile, "SELECT quote(emoji) FROM profiles WHERE id = 'default';"))
+        assertEquals("briefcase", runSqlite(dbFile, "SELECT icon FROM profiles WHERE id = 'work';"))
+        assertEquals("''", runSqlite(dbFile, "SELECT quote(emoji) FROM profiles WHERE id = 'work';"))
+
+        // Update Default & Work with custom icon + emoji including multi-codepoint flag / skin tone.
+        runSqlite(
+            dbFile,
+            """
+            UPDATE profiles SET icon = 'home', emoji = '🏠' WHERE id = 'default';
+            UPDATE profiles SET icon = 'star', emoji = '🇮🇳' WHERE id = 'work';
+            """.trimIndent(),
+        )
+        assertEquals("🏠", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'default';"))
+        assertEquals("🇮🇳", runSqlite(dbFile, "SELECT emoji FROM profiles WHERE id = 'work';"))
+    }
 }
