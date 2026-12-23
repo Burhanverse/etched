@@ -780,6 +780,41 @@ class GeckoEngine(
             }
             _sitePermissions.value = readSavedPermissions(activeContextId)
         }
+
+        override fun exportAllPermissions(): Map<String, List<SitePermissionRecord>> {
+            val grouped = LinkedHashMap<String, MutableList<SitePermissionRecord>>()
+            for ((key, value) in permPrefs.all) {
+                if (value !is Boolean) continue
+                val parts = key.split('|')
+                val (ctx, origin, typeName) = when (parts.size) {
+                    3 -> Triple(parts[0], parts[1], parts[2])
+                    2 -> Triple(com.etched.browser.engineapi.DEFAULT_PROFILE_ID, parts[0], parts[1])
+                    else -> continue
+                }
+                val type = runCatching { SitePermissionType.valueOf(typeName) }.getOrNull() ?: continue
+                grouped.getOrPut(ctx) { ArrayList() }.add(
+                    SitePermissionRecord(origin = origin, type = type, allowed = value),
+                )
+            }
+            return grouped
+        }
+
+        override fun importPermissions(entries: Map<String, List<SitePermissionRecord>>): Int {
+            if (entries.isEmpty()) return 0
+            val edit = permPrefs.edit()
+            var count = 0
+            for ((ctx, records) in entries) {
+                val cleanCtx = ctx.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+                for (rec in records) {
+                    if (rec.origin.isBlank()) continue
+                    edit.putBoolean(permKey(rec.origin, rec.type, cleanCtx), rec.allowed)
+                    count++
+                }
+            }
+            edit.apply()
+            _sitePermissions.value = readSavedPermissions(activeContextId)
+            return count
+        }
     }
 
     private fun readSavedPermissions(contextId: String = activeContextId): List<SitePermissionRecord> {

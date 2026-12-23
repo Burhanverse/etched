@@ -82,6 +82,7 @@ data class ShellSyncCallbacks(
     val onPreviewWebDavRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onInstallRestoredExtensions: (List<SyncExtensionEntry>) -> Unit = {},
     val onDismissExtensionRestore: () -> Unit = {},
+    val onClearRestoreSummary: () -> Unit = {},
     val onClearNotice: () -> Unit = {},
     val onRemoveDevice: (deviceId: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onChangePassphrase: (oldPass: String, newPass: String, onDone: (String?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
@@ -170,8 +171,13 @@ fun SyncSettingsScreen(
                             color = scheme.onSurface,
                         )
                         val activeCount = listOf(folderState.enabled, webDavState.enabled).count { it }
+                        val backupPart = if (syncState.lastBackupMs > 0L) {
+                            " · Last backed up ${formatSyncTime(syncState.lastBackupMs)}"
+                        } else {
+                            ""
+                        }
                         Text(
-                            text = "$activeCount ${if (activeCount == 1) "replica" else "replicas"} active · Last synced ${formatSyncTime(syncState.lastSyncMs)}",
+                            text = "$activeCount ${if (activeCount == 1) "replica" else "replicas"} active · Last synced ${formatSyncTime(syncState.lastSyncMs)}$backupPart",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -500,7 +506,46 @@ fun SyncSettingsScreen(
         )
     }
 
-    if (syncState.extensionRestorePrompt.isNotEmpty() && syncState.restorePrompt == null) {
+    syncState.restoreSummary?.let { summary ->
+        EtchedDialog(
+            title = if (summary.usedFullSnapshot) "Restore complete" else "Sync restore complete",
+            confirmLabel = "Done",
+            dismissLabel = null,
+            onConfirm = callbacks.onClearRestoreSummary,
+            onDismiss = callbacks.onClearRestoreSummary,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (summary.restoredItems.isNotEmpty()) {
+                        Text(
+                            text = "Restored",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.primary,
+                        )
+                        summary.restoredItems.forEach { item ->
+                            Text("• $item", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                        }
+                    }
+                    if (summary.skippedItems.isNotEmpty()) {
+                        Text(
+                            text = "Skipped",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurfaceVariant,
+                        )
+                        summary.skippedItems.forEach { item ->
+                            Text("• $item", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(
+                        text = summary.excludedNotice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
+
+    if (syncState.extensionRestorePrompt.isNotEmpty() && syncState.restorePrompt == null && syncState.restoreSummary == null) {
         ExtensionRestoreDialog(
             extensions = syncState.extensionRestorePrompt,
             onInstallSelected = callbacks.onInstallRestoredExtensions,

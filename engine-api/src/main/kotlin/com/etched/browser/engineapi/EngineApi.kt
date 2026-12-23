@@ -235,6 +235,10 @@ interface SitePermissionsController {
     fun setActiveContext(contextId: String?) {}
 
     fun clearContext(contextId: String) {}
+
+    fun exportAllPermissions(): Map<String, List<SitePermissionRecord>> = emptyMap()
+
+    fun importPermissions(entries: Map<String, List<SitePermissionRecord>>): Int = 0
 }
 
 interface BrowserEngine {

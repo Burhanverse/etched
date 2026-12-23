@@ -183,6 +183,7 @@ class BrowserSettingsStore internal constructor(
     val state: StateFlow<BrowserSettings> = _state.asStateFlow()
 
     @Volatile var onUserAllowlistedSettingsChanged: ((Set<String>) -> Unit)? = null
+    @Volatile var onAnySettingsChanged: (() -> Unit)? = null
 
     init {
         migrateDefaultsV04Once()
@@ -439,17 +440,219 @@ class BrowserSettingsStore internal constructor(
         persistSettings(next)
     }
 
+    /**
+     * Exports all appearance and behaviour settings for encrypted per-device backup.
+     * Excludes local install/path/debug/consent flags (`onboardingCompleted`, `activeProfileId`,
+     * `downloadLocation`, `showDebugOverlay`, `pinnedShortcuts`, `translationYandexConsent`).
+     */
+    fun exportAllSettingsForBackup(): Map<String, String> {
+        val s = _state.value
+        val out = LinkedHashMap<String, String>()
+        out["accentIndex"] = s.accentIndex.toString()
+        out["useMaterialYou"] = s.useMaterialYou.toString()
+        out["matchActiveTabColors"] = s.matchActiveTabColors.toString()
+        out["statusBarFollowsPage"] = s.statusBarFollowsPage.toString()
+        out["glassEnabled"] = s.glassEnabled.toString()
+        out["glassIntensity"] = s.glassIntensity.toString()
+        out["exitOnBackAtHomepage"] = s.exitOnBackAtHomepage.toString()
+        out["themeMode"] = s.themeMode.name
+        out["tabLayout"] = s.tabLayout.name
+        out["tabLayoutExplicit"] = s.tabLayoutExplicit.toString()
+        out["trackingProtection"] = s.trackingProtection.name
+        out["cookieBlockingPolicy"] = s.cookieBlockingPolicy.name
+        out["dohMode"] = s.dohMode.name
+        out["dohProvider"] = s.dohProvider.name
+        out["dohCustomUrl"] = s.dohCustomUrl
+        out["httpsOnly"] = s.httpsOnly.toString()
+        out["gpcEnabled"] = s.gpcEnabled.toString()
+        out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
+        out["downloadAutoStart"] = s.downloadAutoStart.toString()
+        out["downloadUnmeteredOnly"] = s.downloadUnmeteredOnly.toString()
+        out["downloadGlobalSpeedLimitBytesPerSec"] = s.downloadGlobalSpeedLimitBytesPerSec.toString()
+        out["downloadMaxRetries"] = s.downloadMaxRetries.toString()
+        out["downloadManualParts"] = s.downloadManualParts.toString()
+        out["maxConcurrentDownloads"] = s.maxConcurrentDownloads.toString()
+        out["searchEngineId"] = s.searchEngineId
+        out["searchSuggestionsEnabled"] = s.searchSuggestionsEnabled.toString()
+        out["remoteSuggestionsEnabled"] = s.remoteSuggestionsEnabled.toString()
+        out["historySuggestionsEnabled"] = s.historySuggestionsEnabled.toString()
+        out["bookmarkSuggestionsEnabled"] = s.bookmarkSuggestionsEnabled.toString()
+        out["openTabSuggestionsEnabled"] = s.openTabSuggestionsEnabled.toString()
+        out["inlineAutocompleteEnabled"] = s.inlineAutocompleteEnabled.toString()
+        out["privateTabRemoteSuggestionsEnabled"] = s.privateTabRemoteSuggestionsEnabled.toString()
+        out["customSearchName"] = s.customSearchName
+        out["customSearchUrlTemplate"] = s.customSearchUrlTemplate
+        out["customSuggestUrlTemplate"] = s.customSuggestUrlTemplate
+        out["archiveAfterHours"] = s.archiveAfterHours.toString()
+        out["homepageShortcutsEnabled"] = s.homepageShortcutsEnabled.toString()
+        out["homepageRecentClosedEnabled"] = s.homepageRecentClosedEnabled.toString()
+        out["homepageShortcutsRows"] = s.homepageShortcutsRows.toString()
+        out["homepageFillMostVisited"] = s.homepageFillMostVisited.toString()
+        out["homepageShortcutsFirst"] = s.homepageShortcutsFirst.toString()
+        out["homepageRecentClosedCount"] = s.homepageRecentClosedCount.toString()
+        out["hiddenShortcutHosts"] = s.hiddenShortcutHosts.sorted().joinToString("\n")
+        out["toolbarPosition"] = s.toolbarPosition.name
+        out["edgeToEdgeWebsites"] = s.edgeToEdgeWebsites.toString()
+        out["edgeToEdgeSiteOverrides"] = s.edgeToEdgeSiteOverrides.entries
+            .sortedBy { it.key }
+            .joinToString("\n") { "${it.key}=${it.value}" }
+        out["pageExtendsUnderPill"] = s.pageExtendsUnderPill.toString()
+        out["bottomBarStyle"] = s.bottomBarStyle.name
+        out["immersiveScrolling"] = s.immersiveScrolling.name
+        out["pullToRefreshEnabled"] = s.pullToRefreshEnabled.toString()
+        out["restoreTabsOnLaunch"] = s.restoreTabsOnLaunch.toString()
+        out["closedTabHistoryLimit"] = s.closedTabHistoryLimit.toString()
+        out["newTabBehavior"] = s.newTabBehavior.name
+        out["undoCloseWindowSeconds"] = s.undoCloseWindowSeconds.toString()
+        out["desktopByDefault"] = s.desktopByDefault.toString()
+        out["forceDarkWeb"] = s.forceDarkWeb.toString()
+        out["textZoomPercent"] = s.textZoomPercent.toString()
+        out["backgroundAudioEnabled"] = s.backgroundAudioEnabled.toString()
+        out["translationOfferEnabled"] = s.translationOfferEnabled.toString()
+        out["translationDefaultProvider"] = s.translationDefaultProvider
+        out["translationTargetLanguage"] = s.translationTargetLanguage
+        out["translationWifiOnlyModels"] = s.translationWifiOnlyModels.toString()
+        out["updaterAutoCheckEnabled"] = s.updaterAutoCheckEnabled.toString()
+        out["updaterChannel"] = s.updaterChannel.name
+        out["updaterAllowMetered"] = s.updaterAllowMetered.toString()
+        out["updaterNotifyOnLaunch"] = s.updaterNotifyOnLaunch.toString()
+        out["singleProfileMode"] = s.singleProfileMode.toString()
+        return out
+    }
+
+    /**
+     * Restores validated appearance & behaviour settings from a device backup snapshot in one
+     * commit, preserving local install/path/debug/consent flags. Returns count of restored keys.
+     */
+    fun applyRestoredSnapshotSettings(values: Map<String, String>): Int {
+        if (values.isEmpty()) return 0
+        var s = _state.value
+        var applied = 0
+        fun boolVal(k: String): Boolean? = when (values[k]) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        fun intVal(k: String, range: IntRange): Int? = values[k]?.toIntOrNull()?.takeIf { it in range }
+
+        intVal("accentIndex", 0..32)?.let { s = s.copy(accentIndex = it); applied++ }
+        boolVal("useMaterialYou")?.let { s = s.copy(useMaterialYou = it); applied++ }
+        boolVal("matchActiveTabColors")?.let { s = s.copy(matchActiveTabColors = it); applied++ }
+        boolVal("statusBarFollowsPage")?.let { s = s.copy(statusBarFollowsPage = it); applied++ }
+        boolVal("glassEnabled")?.let { s = s.copy(glassEnabled = it); applied++ }
+        values["glassIntensity"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)?.let {
+            s = s.copy(glassIntensity = it); applied++
+        }
+        boolVal("exitOnBackAtHomepage")?.let { s = s.copy(exitOnBackAtHomepage = it); applied++ }
+        values["themeMode"]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(themeMode = it); applied++ }
+        values["tabLayout"]?.let { v -> TabLayoutMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(tabLayout = it); applied++ }
+        boolVal("tabLayoutExplicit")?.let { s = s.copy(tabLayoutExplicit = it); applied++ }
+        values["trackingProtection"]?.let { v -> TrackingProtectionLevel.entries.firstOrNull { it.name == v } }?.let { s = s.copy(trackingProtection = it); applied++ }
+        values["cookieBlockingPolicy"]?.let { v -> CookieBlockingPolicy.entries.firstOrNull { it.name == v } }?.let { s = s.copy(cookieBlockingPolicy = it); applied++ }
+        values["dohMode"]?.let { v -> DohMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(dohMode = it); applied++ }
+        values["dohProvider"]?.let { v -> DohProvider.entries.firstOrNull { it.name == v } }?.let { s = s.copy(dohProvider = it); applied++ }
+        values["dohCustomUrl"]?.takeIf {
+            it.isEmpty() || (com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it) && it.lowercase().startsWith("https://"))
+        }?.let { s = s.copy(dohCustomUrl = it); applied++ }
+        boolVal("httpsOnly")?.let { s = s.copy(httpsOnly = it); applied++ }
+        boolVal("gpcEnabled")?.let { s = s.copy(gpcEnabled = it); applied++ }
+        boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
+        boolVal("downloadAutoStart")?.let { s = s.copy(downloadAutoStart = it); applied++ }
+        boolVal("downloadUnmeteredOnly")?.let { s = s.copy(downloadUnmeteredOnly = it); applied++ }
+        values["downloadGlobalSpeedLimitBytesPerSec"]?.toLongOrNull()?.takeIf { it >= 0L }?.let {
+            s = s.copy(downloadGlobalSpeedLimitBytesPerSec = it); applied++
+        }
+        intVal("downloadMaxRetries", 0..20)?.let { s = s.copy(downloadMaxRetries = it); applied++ }
+        intVal("downloadManualParts", 0..16)?.let { s = s.copy(downloadManualParts = it); applied++ }
+        intVal("maxConcurrentDownloads", 1..10)?.let { s = s.copy(maxConcurrentDownloads = it); applied++ }
+        values["searchEngineId"]?.takeIf { it.length in 1..32 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }?.let {
+            s = s.copy(searchEngineId = it); applied++
+        }
+        boolVal("searchSuggestionsEnabled")?.let { s = s.copy(searchSuggestionsEnabled = it); applied++ }
+        boolVal("remoteSuggestionsEnabled")?.let { s = s.copy(remoteSuggestionsEnabled = it); applied++ }
+        boolVal("historySuggestionsEnabled")?.let { s = s.copy(historySuggestionsEnabled = it); applied++ }
+        boolVal("bookmarkSuggestionsEnabled")?.let { s = s.copy(bookmarkSuggestionsEnabled = it); applied++ }
+        boolVal("openTabSuggestionsEnabled")?.let { s = s.copy(openTabSuggestionsEnabled = it); applied++ }
+        boolVal("inlineAutocompleteEnabled")?.let { s = s.copy(inlineAutocompleteEnabled = it); applied++ }
+        boolVal("privateTabRemoteSuggestionsEnabled")?.let { s = s.copy(privateTabRemoteSuggestionsEnabled = it); applied++ }
+        values["customSearchName"]?.takeIf { it.length <= 64 }?.let { s = s.copy(customSearchName = it); applied++ }
+        values["customSearchUrlTemplate"]?.takeIf {
+            it.isEmpty() || (com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it) && it.contains("{searchTerms}"))
+        }?.let { s = s.copy(customSearchUrlTemplate = it); applied++ }
+        values["customSuggestUrlTemplate"]?.takeIf {
+            it.isEmpty() || (com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it) && it.contains("{searchTerms}"))
+        }?.let { s = s.copy(customSuggestUrlTemplate = it); applied++ }
+        intVal("archiveAfterHours", 1..720)?.let { s = s.copy(archiveAfterHours = it); applied++ }
+        boolVal("homepageShortcutsEnabled")?.let { s = s.copy(homepageShortcutsEnabled = it); applied++ }
+        boolVal("homepageRecentClosedEnabled")?.let { s = s.copy(homepageRecentClosedEnabled = it); applied++ }
+        intVal("homepageShortcutsRows", 1..3)?.let { s = s.copy(homepageShortcutsRows = it); applied++ }
+        boolVal("homepageFillMostVisited")?.let { s = s.copy(homepageFillMostVisited = it); applied++ }
+        boolVal("homepageShortcutsFirst")?.let { s = s.copy(homepageShortcutsFirst = it); applied++ }
+        intVal("homepageRecentClosedCount", 1..8)?.let { s = s.copy(homepageRecentClosedCount = it); applied++ }
+        values["hiddenShortcutHosts"]?.let { raw ->
+            val set = raw.lineSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.take(200).toSet()
+            s = s.copy(hiddenShortcutHosts = set); applied++
+        }
+        values["toolbarPosition"]?.let { v -> ToolbarPosition.entries.firstOrNull { it.name == v } }?.let { s = s.copy(toolbarPosition = it); applied++ }
+        boolVal("edgeToEdgeWebsites")?.let { s = s.copy(edgeToEdgeWebsites = it); applied++ }
+        values["edgeToEdgeSiteOverrides"]?.let { raw ->
+            val map = LinkedHashMap<String, Boolean>()
+            raw.lineSequence().take(500).forEach { line ->
+                val idx = line.indexOf('=')
+                if (idx > 0) {
+                    val host = normalizeSiteHost(line.substring(0, idx))
+                    val flag = line.substring(idx + 1).trim().toBooleanStrictOrNull()
+                    if (host.isNotEmpty() && flag != null) map[host] = flag
+                }
+            }
+            s = s.copy(edgeToEdgeSiteOverrides = map); applied++
+        }
+        boolVal("pageExtendsUnderPill")?.let { s = s.copy(pageExtendsUnderPill = it); applied++ }
+        values["bottomBarStyle"]?.let { v -> BottomBarStyle.entries.firstOrNull { it.name == v } }?.let { s = s.copy(bottomBarStyle = it); applied++ }
+        values["immersiveScrolling"]?.let { v -> ImmersiveScrollingMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(immersiveScrolling = it); applied++ }
+        boolVal("pullToRefreshEnabled")?.let { s = s.copy(pullToRefreshEnabled = it); applied++ }
+        boolVal("restoreTabsOnLaunch")?.let { s = s.copy(restoreTabsOnLaunch = it); applied++ }
+        intVal("closedTabHistoryLimit", 5..100)?.let { s = s.copy(closedTabHistoryLimit = it); applied++ }
+        values["newTabBehavior"]?.let { v -> NewTabBehavior.entries.firstOrNull { it.name == v } }?.let { s = s.copy(newTabBehavior = it); applied++ }
+        intVal("undoCloseWindowSeconds", 0..30)?.let { s = s.copy(undoCloseWindowSeconds = it); applied++ }
+        boolVal("desktopByDefault")?.let { s = s.copy(desktopByDefault = it); applied++ }
+        boolVal("forceDarkWeb")?.let { s = s.copy(forceDarkWeb = it); applied++ }
+        intVal("textZoomPercent", 50..200)?.let { s = s.copy(textZoomPercent = it); applied++ }
+        boolVal("backgroundAudioEnabled")?.let { s = s.copy(backgroundAudioEnabled = it); applied++ }
+        boolVal("translationOfferEnabled")?.let { s = s.copy(translationOfferEnabled = it); applied++ }
+        values["translationDefaultProvider"]?.takeIf { it == "on_device" || it == "yandex" }?.let {
+            s = s.copy(translationDefaultProvider = it); applied++
+        }
+        values["translationTargetLanguage"]?.takeIf { it.length <= 16 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }?.let {
+            s = s.copy(translationTargetLanguage = it); applied++
+        }
+        boolVal("translationWifiOnlyModels")?.let { s = s.copy(translationWifiOnlyModels = it); applied++ }
+        boolVal("updaterAutoCheckEnabled")?.let { s = s.copy(updaterAutoCheckEnabled = it); applied++ }
+        values["updaterChannel"]?.let { v ->
+            com.etched.browser.browser.updater.UpdateChannel.entries.firstOrNull { it.name == v }
+        }?.let { s = s.copy(updaterChannel = it); applied++ }
+        boolVal("updaterAllowMetered")?.let { s = s.copy(updaterAllowMetered = it); applied++ }
+        boolVal("updaterNotifyOnLaunch")?.let { s = s.copy(updaterNotifyOnLaunch = it); applied++ }
+        boolVal("singleProfileMode")?.let { s = s.copy(singleProfileMode = it); applied++ }
+
+        persistSettings(s)
+        return applied
+    }
+
     fun update(transform: (BrowserSettings) -> BrowserSettings) {
         val prev = _state.value
         val next = transform(prev)
         persistSettings(next)
-        val callback = onUserAllowlistedSettingsChanged
-        if (callback != null && prev != next) {
-            val changed = com.etched.browser.browser.sync.SyncSettingsPolicy.ALLOWED_KEYS.filterTo(LinkedHashSet()) { k ->
-                com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(prev, k) !=
-                    com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(next, k)
+        if (prev != next) {
+            onAnySettingsChanged?.invoke()
+            val callback = onUserAllowlistedSettingsChanged
+            if (callback != null) {
+                val changed = com.etched.browser.browser.sync.SyncSettingsPolicy.ALLOWED_KEYS.filterTo(LinkedHashSet()) { k ->
+                    com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(prev, k) !=
+                        com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(next, k)
+                }
+                if (changed.isNotEmpty()) callback(changed)
             }
-            if (changed.isNotEmpty()) callback(changed)
         }
     }
 

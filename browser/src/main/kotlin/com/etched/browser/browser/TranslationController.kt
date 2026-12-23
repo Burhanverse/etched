@@ -825,6 +825,25 @@ class TranslationController(
         }
     }
 
+    fun applyRestoredExclusions(
+        languageSettings: Map<String, String>,
+        neverSites: List<String>,
+        onDone: (Int) -> Unit = {},
+    ) {
+        scope.launch {
+            var count = 0
+            for ((code, name) in languageSettings) {
+                val setting = runCatching { TranslationLanguageSetting.valueOf(name) }.getOrNull() ?: continue
+                if (engine.setLanguageSetting(code, setting).isSuccess) count++
+            }
+            for (host in neverSites) {
+                if (host.isNotBlank() && engine.setNeverTranslateSite(host, true).isSuccess) count++
+            }
+            refreshSettingsLists()
+            onDone(count)
+        }
+    }
+
     fun downloadModel(code: String) {
         scope.launch {
             engine.downloadLanguageModel(code)

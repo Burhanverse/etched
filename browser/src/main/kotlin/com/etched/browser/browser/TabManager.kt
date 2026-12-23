@@ -959,6 +959,126 @@ class TabManager(
         return newRecords.size
     }
 
+    /**
+     * Restores a complete per-device open-tab snapshot across all profiles in exact order,
+     * preserving pinned, desktopMode, and active tab flags. All non-active tabs remain lazy
+     * (no live GeckoSession created until selected). Replaces an initial lone blank tab.
+     */
+    fun restoreFullTabsSnapshot(
+        tabsToRestore: List<com.etched.browser.browser.sync.BackupTabEntry>,
+        knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+        restoredActiveProfileId: String = activeProfileId,
+    ): Int {
+        if (tabsToRestore.isEmpty()) return 0
+        val sorted = tabsToRestore
+            .sortedBy { it.order }
+            .filter {
+                com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.url) ||
+                    it.url == "about:blank"
+            }
+            .take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_TABS)
+        if (sorted.isEmpty()) return 0
+
+        val currentNonPrivate = _tabs.value.filter { !it.isPrivate }
+        val isFreshLoneBlank = currentNonPrivate.size == 1 &&
+            (currentNonPrivate[0].url == "about:blank" || currentNonPrivate[0].url == "about:empty")
+        val existingPrivate = _tabs.value.filter { it.isPrivate }
+        val keptBase = if (isFreshLoneBlank) {
+            val droppedId = currentNonPrivate[0].id
+            liveSessions.remove(droppedId)?.close()
+            evictTabState(droppedId, deleteDiskState = true)
+            existingPrivate
+        } else {
+            _tabs.value
+        }
+
+        val seenByProfile = keptBase
+            .filter { !it.isPrivate }
+            .mapTo(HashSet()) { "${it.profileId}|${it.url}" }
+        val newRecords = ArrayList<TabRecord>(sorted.size)
+        val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
+        var targetActiveId: String? = null
+        var firstRestoredInActiveProfile: String? = null
+
+        for (item in sorted) {
+            val pid = if (item.profileId in knownProfileIds) item.profileId else com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            val key = "$pid|${item.url}"
+            if (item.url != "about:blank" && !seenByProfile.add(key)) continue
+            val rec = TabRecord(
+                id = UUID.randomUUID().toString(),
+                url = item.url,
+                title = item.title.ifBlank {
+                    if (item.url == "about:blank") "New Tab" else UrlParser.displayHost(item.url)
+                },
+                lastActiveEpochMs = item.lastActiveMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                pinned = item.pinned,
+                isPrivate = false,
+                desktopMode = item.desktopMode,
+                profileId = pid,
+            )
+            newRecords.add(rec)
+            newRuntime[rec.id] = TabRuntimeState(
+                tabId = rec.id,
+                url = rec.url,
+                title = rec.title,
+                isPrivate = false,
+                desktopMode = item.desktopMode,
+            )
+            if (item.isActive && pid == restoredActiveProfileId && targetActiveId == null) {
+                targetActiveId = rec.id
+            } else if (item.isActive && targetActiveId == null) {
+                targetActiveId = rec.id
+            }
+            if (pid == restoredActiveProfileId && firstRestoredInActiveProfile == null) {
+                firstRestoredInActiveProfile = rec.id
+            }
+        }
+        if (newRecords.isEmpty()) return 0
+
+        _tabs.value = keptBase + newRecords
+        _runtimeStates.value = newRuntime
+        activeProfileId = restoredActiveProfileId
+        val nextSelected = targetActiveId ?: firstRestoredInActiveProfile ?: newRecords.first().id
+        _selectedTabId.value = nextSelected
+        lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
+        schedulePersistTabs()
+        return newRecords.size
+    }
+
+    /**
+     * Restores recently closed non-private tabs per profile without duplicates.
+     */
+    fun restoreClosedTabsSnapshot(
+        items: List<com.etched.browser.browser.sync.BackupClosedTabEntry>,
+        knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+    ): Int {
+        if (items.isEmpty()) return 0
+        val existingKeys = _closedTabs.value.mapTo(HashSet()) { "${it.record.profileId}|${it.record.url}" }
+        val additions = ArrayList<ClosedTabRecord>()
+        for (item in items.take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_CLOSED_TABS)) {
+            if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
+            val pid = if (item.profileId in knownProfileIds) item.profileId else com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            if (!existingKeys.add("$pid|${item.url}")) continue
+            additions.add(
+                ClosedTabRecord(
+                    record = TabRecord(
+                        id = item.id.ifBlank { UUID.randomUUID().toString() },
+                        url = item.url,
+                        title = item.title.ifBlank { UrlParser.displayHost(item.url) },
+                        lastActiveEpochMs = item.closedAtMs,
+                        isPrivate = false,
+                        profileId = pid,
+                    ),
+                    sessionState = null,
+                    closedAtEpochMs = item.closedAtMs,
+                ),
+            )
+        }
+        if (additions.isEmpty()) return 0
+        _closedTabs.value = (additions + _closedTabs.value).take(100)
+        return additions.size
+    }
+
     fun switchActiveProfile(profileId: String) {
         activeProfileId = profileId
         val target = ProfileTabRules.targetTabForProfileSwitch(_tabs.value, profileId)
