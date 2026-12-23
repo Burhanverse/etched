@@ -329,6 +329,11 @@ object SyncDebugHarness {
             val sLatchB = CountDownLatch(1)
             mgrB.completeSetup(uri, pass1) { setupResB = it; sLatchB.countDown() }
             sLatchB.await(30, TimeUnit.SECONDS)
+            if (mgrB.uiState.value.restorePrompt != null) {
+                val cLatchB = CountDownLatch(1)
+                mgrB.confirmRestoreDevice(null) { setupResB = it; cLatchB.countDown() }
+                cLatchB.await(30, TimeUnit.SECONDS)
+            }
             record("3_join_device_b", setupResB?.isSuccess == true && mgrB.uiState.value.enabled)
 
             mgrA.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
@@ -706,7 +711,14 @@ object SyncDebugHarness {
         var joinAErr: String? = null
         mgr.completeSetup(Uri.fromFile(dir), pass) { joinAErr = it.exceptionOrNull()?.message; joinAL.countDown() }
         joinAL.await(30, TimeUnit.SECONDS)
-        log.appendLine("caseA_after_join: err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} bm=${db.listBookmarks().size} sc=${db.listShortcuts().size} hist=${db.listHistory(50).size}")
+        val promptA = mgr.uiState.value.restorePrompt
+        if (promptA != null) {
+            val pickId = promptA.matchedCandidate?.deviceId ?: promptA.candidates.firstOrNull()?.deviceId
+            val cL = CountDownLatch(1)
+            mgr.confirmRestoreDevice(pickId) { joinAErr = it.exceptionOrNull()?.message; cL.countDown() }
+            cL.await(30, TimeUnit.SECONDS)
+        }
+        log.appendLine("caseA_after_join: matched=${promptA?.matchedCandidate != null} err=$joinAErr status=${mgr.uiState.value.status} msg=${mgr.uiState.value.statusMessage} devices=${mgr.uiState.value.devices.size} histOn=${mgr.uiState.value.syncHistory} bm=${db.listBookmarks().size} sc=${db.listShortcuts().size} hist=${db.listHistory(50).size}")
 
         // Now turn History toggle ON (triggers syncNow + clears peer cursors); wait for completion
         mgr.setToggle(EtchedSyncManager.KEY_SYNC_HISTORY, true)
@@ -736,8 +748,15 @@ object SyncDebugHarness {
         var joinBErr: String? = null
         mgr.completeSetup(Uri.fromFile(etchedSyncDir), pass) { joinBErr = it.exceptionOrNull()?.message; joinBL.countDown() }
         joinBL.await(30, TimeUnit.SECONDS)
+        val promptB = mgr.uiState.value.restorePrompt
+        if (promptB != null) {
+            val pickId = promptB.matchedCandidate?.deviceId ?: promptB.candidates.firstOrNull()?.deviceId
+            val cL = CountDownLatch(1)
+            mgr.confirmRestoreDevice(pickId) { joinBErr = it.exceptionOrNull()?.message; cL.countDown() }
+            cL.await(30, TimeUnit.SECONDS)
+        }
         val nestedCreated = File(etchedSyncDir, "EtchedSync").exists()
-        log.appendLine("caseB_after_join: err=$joinBErr nestedCreated=$nestedCreated bm=${db.listBookmarks().size} sc=${db.listShortcuts().size}")
+        log.appendLine("caseB_after_join: matched=${promptB?.matchedCandidate != null} err=$joinBErr nestedCreated=$nestedCreated bm=${db.listBookmarks().size} sc=${db.listShortcuts().size}")
 
         File(context.filesDir, "sync_repro_restore.txt").writeText(log.toString())
     }

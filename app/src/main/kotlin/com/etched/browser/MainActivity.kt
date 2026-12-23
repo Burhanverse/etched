@@ -175,6 +175,46 @@ class MainActivity : ComponentActivity() {
                 pendingWebDavConfig = null
                 webDavCredentialStore.clear()
             },
+            androidIdProvider = {
+                runCatching {
+                    android.provider.Settings.Secure.getString(
+                        contentResolver,
+                        android.provider.Settings.Secure.ANDROID_ID,
+                    )
+                }.getOrNull()
+            },
+            extensionsProvider = {
+                runCatching {
+                    engine.extensions.extensions.value
+                        .filter { !com.etched.browser.engineapi.BuiltInExtensions.isBuiltIn(it) }
+                        .mapNotNull { ext ->
+                            val amo = ext.amoListingUrl
+                            if (com.etched.browser.browser.sync.SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                com.etched.browser.browser.sync.SyncExtensionEntry(
+                                    id = ext.id,
+                                    name = ext.name,
+                                    amoListingUrl = amo!!,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+            },
+            installedExtensionIdsProvider = {
+                runCatching { engine.extensions.extensions.value.map { it.id }.toSet() }.getOrDefault(emptySet())
+            },
+            onRestoreTabsLazily = { tabs ->
+                runOnUiThread {
+                    val count = tabManager.restoreTabsLazily(tabs)
+                    if (count > 0) {
+                        toastController.show(
+                            "Restored $count open ${if (count == 1) "tab" else "tabs"}",
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                        )
+                    }
+                }
+            },
             backendFactory = { uri ->
                 if (BuildConfig.DEBUG && uri.scheme == "file") {
                     runCatching {
@@ -1563,6 +1603,54 @@ class MainActivity : ComponentActivity() {
                         pendingWebDavConfig = null
                         syncManager.cancelDifferentVault()
                     },
+                    onConfirmRestoreDevice = { selectedId, cb ->
+                        syncManager.confirmRestoreDevice(selectedId) { res ->
+                            runOnUiThread {
+                                if (res.isSuccess) {
+                                    pendingWebDavConfig?.let { cfg ->
+                                        if (syncManager.uiState.value.backendState(
+                                                com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
+                                            ).enabled
+                                        ) {
+                                            webDavCredentialStore.save(cfg)
+                                            pendingWebDavConfig = null
+                                        }
+                                    }
+                                    pendingSyncTreeUri = null
+                                    pendingSyncInspect = null
+                                }
+                                cb(res.exceptionOrNull()?.message)
+                            }
+                        }
+                    },
+                    onCancelRestoreJoin = {
+                        pendingSyncTreeUri = null
+                        pendingSyncInspect = null
+                        pendingWebDavConfig = null
+                        syncManager.cancelRestoreJoin()
+                    },
+                    onInstallRestoredExtensions = { list ->
+                        syncManager.clearExtensionRestorePrompt()
+                        val validUrls = list.mapNotNull {
+                            com.etched.browser.browser.sync.SyncAmoPolicy.deriveAmoInstallUrl(it.amoListingUrl)
+                        }
+                        if (validUrls.isNotEmpty()) {
+                            fun installNext(idx: Int) {
+                                if (idx >= validUrls.size) return
+                                engine.extensions.installFromUrl(validUrls[idx]) {
+                                    runOnUiThread { installNext(idx + 1) }
+                                }
+                            }
+                            installNext(0)
+                        }
+                    },
+                    onDismissExtensionRestore = { syncManager.clearExtensionRestorePrompt() },
+                    onClearNotice = { syncManager.clearNoticeMessage() },
+                    onRemoveDevice = { devId, cb ->
+                        syncManager.removeDevice(devId) { res ->
+                            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+                        }
+                    },
                     onDisconnectBackend = { kind, deleteRemote, cb ->
                         syncManager.disconnectBackend(kind, deleteRemote) { res ->
                             runOnUiThread {
@@ -1833,6 +1921,11 @@ class MainActivity : ComponentActivity() {
                         updaterManager?.onAppIdleAfterFirstFrame()
                         EtchedSyncJobService.activeManager = syncManager
                         placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
+                        tabManager.onNonPrivateTabsChanged = {
+                            if (syncManager.isEnabledFast && syncManager.uiState.value.syncOpenTabs) {
+                                syncManager.onLocalDataChanged()
+                            }
+                        }
                         settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
                         if (syncManager.isEnabledFast) syncManager.initIfEnabled()
                         if (BuildConfig.DEBUG && intent != null) {

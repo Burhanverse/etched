@@ -35,9 +35,13 @@ import com.etched.browser.browser.sync.BackendSyncState
 import com.etched.browser.browser.sync.DifferentVaultPrompt
 import com.etched.browser.browser.sync.EtchedSyncManager
 import com.etched.browser.browser.sync.PassphraseStrength
+import com.etched.browser.browser.sync.RestoreDeviceCandidate
+import com.etched.browser.browser.sync.RestoreDevicePrompt
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncCrypto
+import com.etched.browser.browser.sync.SyncExtensionEntry
 import com.etched.browser.browser.sync.SyncFolderInspectResult
+import com.etched.browser.browser.sync.SyncRemoteDevice
 import com.etched.browser.browser.sync.SyncStatusKind
 import com.etched.browser.browser.sync.SyncUiState
 import com.etched.browser.coreui.components.etchedClickable
@@ -72,6 +76,12 @@ data class ShellSyncCallbacks(
     val onUnlockDifferentVault: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onConfirmMergeDifferentVault: (onDone: (String?) -> Unit) -> Unit = { cb -> cb(null) },
     val onCancelDifferentVault: () -> Unit = {},
+    val onConfirmRestoreDevice: (deviceId: String?, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    val onCancelRestoreJoin: () -> Unit = {},
+    val onInstallRestoredExtensions: (List<SyncExtensionEntry>) -> Unit = {},
+    val onDismissExtensionRestore: () -> Unit = {},
+    val onClearNotice: () -> Unit = {},
+    val onRemoveDevice: (deviceId: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onChangePassphrase: (oldPass: String, newPass: String, onDone: (String?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
     val onSyncNow: () -> Unit = {},
     val onSetToggle: (key: String, value: Boolean) -> Unit = { _, _ -> },
@@ -98,6 +108,7 @@ fun SyncSettingsScreen(
     var showDeviceNameDialog by remember { mutableStateOf(false) }
     var disconnectTarget by remember { mutableStateOf<SyncBackendKind?>(null) }
     var deleteRemoteTarget by remember { mutableStateOf<SyncBackendKind?>(null) }
+    var removeDeviceTarget by remember { mutableStateOf<SyncRemoteDevice?>(null) }
     var unlockPass by remember { mutableStateOf("") }
     var unlockErr by remember { mutableStateOf<String?>(null) }
     var reconnectWebDavForm by remember { mutableStateOf(false) }
@@ -111,6 +122,23 @@ fun SyncSettingsScreen(
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
+        syncState.noticeMessage?.let { notice ->
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SyncSecondaryPillButton("OK", onClick = callbacks.onClearNotice)
+                }
+            }
+        }
         if (!anyEnabled) {
             SettingsGlassCard(glassEnabled = glassEnabled) {
                 Text(
@@ -313,6 +341,23 @@ fun SyncSettingsScreen(
                                 color = scheme.onSurfaceVariant,
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .etchedClickable(
+                                    RoundedCornerShape(24.dp),
+                                    onClickLabel = "Remove ${dev.name}",
+                                ) { removeDeviceTarget = dev },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Remove device",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -343,7 +388,7 @@ fun SyncSettingsScreen(
             // Vault actions
             SettingsGlassCard(glassEnabled = glassEnabled) {
                 Text(
-                    text = "Send to device is as fast as your folder provider or server syncs. If you forget your passphrase, you must reset the vault and re-upload.",
+                    text = "Logins, cookies, passwords, and extension data never sync and do not come back after a reinstall. Send to device is as fast as your folder provider or server syncs. If you forget your passphrase, you must reset the vault and re-upload.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -444,6 +489,244 @@ fun SyncSettingsScreen(
             onCancel = callbacks.onCancelDifferentVault,
         )
     }
+
+    syncState.restorePrompt?.let { prompt ->
+        RestoreDeviceDialog(
+            prompt = prompt,
+            onRestore = callbacks.onConfirmRestoreDevice,
+            onCancel = callbacks.onCancelRestoreJoin,
+        )
+    }
+
+    if (syncState.extensionRestorePrompt.isNotEmpty() && syncState.restorePrompt == null) {
+        ExtensionRestoreDialog(
+            extensions = syncState.extensionRestorePrompt,
+            onInstallSelected = callbacks.onInstallRestoredExtensions,
+            onSkip = callbacks.onDismissExtensionRestore,
+        )
+    }
+
+    removeDeviceTarget?.let { dev ->
+        EtchedDialog(
+            title = "Remove ${dev.name}?",
+            message = "Removes this device entry from your active sync replicas. This phone and other devices stay intact.",
+            confirmLabel = "Remove device",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                removeDeviceTarget = null
+                callbacks.onRemoveDevice(dev.deviceId) {}
+            },
+            onDismiss = { removeDeviceTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun RestoreDeviceDialog(
+    prompt: RestoreDevicePrompt,
+    onRestore: (deviceId: String?, onDone: (String?) -> Unit) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var working by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val matched = prompt.matchedCandidate
+
+    if (matched != null) {
+        val tabNote = when {
+            matched.syncToggles?.openTabs == false -> "Open-tab sync was off, so tabs cannot be restored."
+            matched.lastTabs.isNotEmpty() -> "${matched.lastTabs.size} open ${if (matched.lastTabs.size == 1) "tab" else "tabs"} will reopen lazily."
+            else -> "No open tabs saved."
+        }
+        val extNote = if (matched.extensions.isNotEmpty()) {
+            " ${matched.extensions.size} AMO ${if (matched.extensions.size == 1) "extension" else "extensions"} will be offered after restore."
+        } else {
+            ""
+        }
+        EtchedDialog(
+            title = "Welcome back: restore this phone",
+            confirmLabel = if (working) "Restoring…" else "Restore this phone",
+            dismissLabel = "Set up as new",
+            onConfirm = {
+                if (working) return@EtchedDialog
+                working = true
+                err = null
+                onRestore(matched.deviceId) { msg ->
+                    working = false
+                    err = msg
+                }
+            },
+            onDismiss = {
+                if (working) return@EtchedDialog
+                working = true
+                onRestore(null) { msg ->
+                    working = false
+                    if (msg != null) err = msg else onCancel()
+                }
+            },
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${matched.deviceName} · Last seen ${formatSyncTime(matched.lastSeenMs)}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = "$tabNote$extNote Sync settings and device name will be restored. Logins, cookies, passwords, and extension data do not come back.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    if (!err.isNullOrBlank()) {
+                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                }
+            },
+        )
+    } else {
+        EtchedDialog(
+            title = "Choose a device to restore",
+            confirmLabel = if (working) "Setting up…" else "This is a new device",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                if (working) return@EtchedDialog
+                working = true
+                onRestore(null) { msg ->
+                    working = false
+                    err = msg
+                }
+            },
+            onDismiss = onCancel,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "No previous entry matched this phone. Pick one to restore its name, settings, and tabs, or set up as new. Logins, cookies, passwords, and extension data do not come back.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    prompt.candidates.take(8).forEach { cand ->
+                        RestoreCandidateRow(
+                            candidate = cand,
+                            enabled = !working,
+                            onClick = {
+                                working = true
+                                err = null
+                                onRestore(cand.deviceId) { msg ->
+                                    working = false
+                                    err = msg
+                                }
+                            },
+                        )
+                    }
+                    if (!err.isNullOrBlank()) {
+                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RestoreCandidateRow(
+    candidate: RestoreDeviceCandidate,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.dockFill)
+            .then(
+                if (enabled) {
+                    Modifier.etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Restore ${candidate.deviceName}", onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SolarIcon(
+            icon = SolarIcons.PHONE,
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(candidate.deviceName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+            val tabInfo = when {
+                candidate.syncToggles?.openTabs == false -> "Tab sync was off"
+                candidate.lastTabs.isNotEmpty() -> "${candidate.lastTabs.size} saved ${if (candidate.lastTabs.size == 1) "tab" else "tabs"}"
+                else -> "No saved tabs"
+            }
+            Text(
+                text = "Last seen ${formatSyncTime(candidate.lastSeenMs)} · $tabInfo",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExtensionRestoreDialog(
+    extensions: List<SyncExtensionEntry>,
+    onInstallSelected: (List<SyncExtensionEntry>) -> Unit,
+    onSkip: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    var selectedIds by remember(extensions) { mutableStateOf(extensions.map { it.id }.toSet()) }
+
+    EtchedDialog(
+        title = "Reinstall previous extensions?",
+        confirmLabel = "Install selected",
+        dismissLabel = "Skip",
+        onConfirm = {
+            onInstallSelected(extensions.filter { it.id in selectedIds })
+        },
+        onDismiss = onSkip,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Only add-ons from addons.mozilla.org are installed after you confirm. Logins, cookies, passwords, and extension data do not come back.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                extensions.take(20).forEach { ext ->
+                    val checked = ext.id in selectedIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.dockFill)
+                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = ext.name) {
+                                selectedIds = if (checked) selectedIds - ext.id else selectedIds + ext.id
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (checked) "✓" else "○",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (checked) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ext.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                            Text(ext.id, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
