@@ -237,6 +237,10 @@ data class RestoreDevicePrompt(
     val folderName: String,
     val matchedCandidate: RestoreDeviceCandidate? = null,
     val candidates: List<RestoreDeviceCandidate> = emptyList(),
+    val bookmarkCount: Int = 0,
+    val historyCount: Int = 0,
+    val tabCount: Int = 0,
+    val lastSyncMs: Long = 0L,
     val isRestoring: Boolean = false,
     val error: String? = null,
 )

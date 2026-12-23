@@ -946,6 +946,92 @@ class EtchedSyncManager(
         refreshSchedule()
     }
 
+    /**
+     * Strictly read-only existing-vault check used by onboarding restore.
+     * Never creates a new vault, never modifies remote files, and rejects wrong passphrases
+     * before reading any device manifests or collections.
+     */
+    fun previewExistingVaultForRestore(
+        kind: SyncBackendKind,
+        treeUri: Uri? = null,
+        passphrase: String,
+        onResult: (Result<RestoreDevicePrompt>) -> Unit,
+    ) {
+        scope.launch {
+            if (kind == SyncBackendKind.WEBDAV && !hasNetwork()) {
+                onResult(Result.failure(IllegalStateException("No internet connection. Connect and try again.")))
+                return@launch
+            }
+            val backend = when (kind) {
+                SyncBackendKind.FOLDER -> treeUri?.let { runCatching { backendFactory(it) }.getOrNull() }
+                SyncBackendKind.WEBDAV -> onlineBackendFactory?.invoke()
+            }
+            if (backend == null) {
+                val msg = if (kind == SyncBackendKind.WEBDAV) "Test your WebDAV connection first." else "Pick a sync folder first."
+                onResult(Result.failure(IllegalStateException(msg)))
+                return@launch
+            }
+            try {
+                val prompt = withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    val res = storage.resolution()
+                    if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
+                        throw SyncStorageException.FolderUnavailable(
+                            res.error ?: "Choose the EtchedSync folder or its parent folder.",
+                        )
+                    }
+                    if (!res.hasExistingVault) {
+                        throw SyncStorageException.FolderUnavailable("No existing sync data found here.")
+                    }
+                    val folderName = b.folderDisplayName() ?: if (kind == SyncBackendKind.WEBDAV) "WebDAV" else "Sync folder"
+                    val verified = storage.verifyExistingVault(passphrase.toCharArray())
+                        ?: throw IllegalArgumentException("Incorrect passphrase for this sync vault.")
+                    val (meta, masterKey) = verified
+                    val localHash = computeLocalDeviceIdHash(meta.vaultId, masterKey)
+                    val candidates = storage.scanDeviceCandidates(meta.vaultId, masterKey, localHash)
+                    val matched = candidates.firstOrNull { it.isCurrentPhoneMatch }
+                    val peers = storage.readPeers(meta.vaultId, masterKey, ownDeviceId = "", peerCursors = emptyMap())
+                    val remotes = peers.mapNotNull { if (it.status == PeerReadStatus.OK) it.data?.snapshot else null }
+                    val previewMerged = SyncMergeEngine.mergeAll(SyncLocalSnapshot(), remotes, SyncMergeState(), nowMs()).merged
+                    val tabCount = when {
+                        matched != null -> matched.lastTabs.size
+                        candidates.isNotEmpty() -> candidates.first().lastTabs.size
+                        else -> previewMerged.openTabs.size
+                    }
+                    val lastSync = candidates.maxOfOrNull { it.lastSeenMs } ?: 0L
+                    pendingRestoreJoin = PendingRestoreJoin(
+                        targetKind = kind,
+                        treeUri = treeUri,
+                        folderName = folderName,
+                        meta = meta,
+                        masterKey = masterKey,
+                        candidates = candidates,
+                    )
+                    RestoreDevicePrompt(
+                        vaultId = meta.vaultId,
+                        folderName = folderName,
+                        matchedCandidate = matched,
+                        candidates = candidates,
+                        bookmarkCount = previewMerged.bookmarks.count { !it.deleted },
+                        historyCount = previewMerged.history.count { !it.deleted },
+                        tabCount = tabCount,
+                        lastSyncMs = lastSync,
+                    )
+                }
+                _uiState.value = _uiState.value.copy(restorePrompt = prompt)
+                onResult(Result.success(prompt))
+            } catch (e: SyncStorageException) {
+                onResult(Result.failure(e))
+            } catch (e: IllegalArgumentException) {
+                onResult(Result.failure(e))
+            } catch (e: IllegalStateException) {
+                onResult(Result.failure(e))
+            } catch (_: Exception) {
+                onResult(Result.failure(IllegalStateException("Could not read sync data.")))
+            }
+        }
+    }
+
     fun confirmRestoreDevice(selectedDeviceId: String?, onResult: (Result<Unit>) -> Unit) {
         scope.launch {
             val pending = pendingRestoreJoin
