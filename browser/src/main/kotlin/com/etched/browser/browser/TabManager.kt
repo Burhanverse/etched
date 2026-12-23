@@ -428,6 +428,7 @@ class TabManager(
     fun undoLastClose() {
         val target = _undoBannerTab.value ?: return
         _undoBannerTab.value = null
+        if (!target.isPrivate && target.profileId != activeProfileId) return
         val pending = pendingCloses.remove(target.id)
         if (pending != null) {
             mainHandler.removeCallbacks(pending.timerRunnable)
@@ -440,18 +441,19 @@ class TabManager(
         }
     }
 
+    /** Clears any active undo-close banner (e.g. when switching profiles). */
+    fun clearUndoBanner() {
+        _undoBannerTab.value = null
+    }
+
     /**
-     * Tier 2 reopen from closed ring buffer.
+     * Tier 2 reopen from closed ring buffer, strictly scoped to the active profile.
      */
     fun reopenClosedTab(closedId: String? = null) {
         Trace.beginSection("etched.tab.reopen")
         try {
             val currentClosed = _closedTabs.value
-            val target = if (closedId != null) {
-                currentClosed.lastOrNull { it.record.id == closedId }
-            } else {
-                currentClosed.lastOrNull()
-            } ?: return
+            val target = ProfileTabRules.closedTabToReopen(currentClosed, activeProfileId, closedId) ?: return
 
             _closedTabs.value = currentClosed.filterNot { it.record.id == target.record.id }
             val rec = target.record.copy(lastActiveEpochMs = System.currentTimeMillis())
@@ -472,15 +474,17 @@ class TabManager(
         }
     }
 
-    /** Removes one entry from the closed ring buffer (homepage Recently closed). */
+    /** Removes one entry belonging to the active profile from the closed ring buffer. */
     fun removeClosedTab(closedId: String) {
-        _closedTabs.value = _closedTabs.value.filterNot { it.record.id == closedId }
+        val pid = activeProfileId
+        _closedTabs.value = _closedTabs.value.filterNot { it.record.id == closedId && it.record.profileId == pid }
         persistClosedAsync()
     }
 
-    /** Clears the whole closed ring buffer. */
+    /** Clears the closed ring buffer for the active profile only. */
     fun clearClosedTabs() {
-        _closedTabs.value = emptyList()
+        val pid = activeProfileId
+        _closedTabs.value = _closedTabs.value.filterNot { it.record.profileId == pid }
         persistClosedAsync()
     }
 
@@ -552,6 +556,7 @@ class TabManager(
         val stateStr = pending.serializedState ?: latestStates[tabId]
         pending.session?.close()
         evictTabState(tabId, deleteDiskState = false)
+        if (pending.record.isPrivate) return
 
         val entry = ClosedTabRecord(pending.record, stateStr, System.currentTimeMillis())
         val cap = settings.state.value.closedTabHistoryLimit.coerceIn(5, TabStore.MAX_CLOSED)
@@ -585,7 +590,7 @@ class TabManager(
             evictTabState(t.id, deleteDiskState = false)
         }
         val newRecords = toArchive.map {
-            ArchivedTabRecord(it.id, it.url, it.title, System.currentTimeMillis())
+            ArchivedTabRecord(it.id, it.url, it.title, System.currentTimeMillis(), profileId = it.profileId)
         }
         _archivedTabs.value = newRecords + _archivedTabs.value
         BgExecutors.io.execute {
@@ -595,15 +600,17 @@ class TabManager(
     }
 
     fun restoreArchivedTab(archiveId: String) {
-        val item = _archivedTabs.value.firstOrNull { it.id == archiveId } ?: return
-        _archivedTabs.value = _archivedTabs.value.filterNot { it.id == archiveId }
+        val pid = activeProfileId
+        val item = _archivedTabs.value.firstOrNull { it.id == archiveId && it.profileId == pid } ?: return
+        _archivedTabs.value = _archivedTabs.value.filterNot { it.id == archiveId && it.profileId == pid }
         BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
         openNewTab(item.url, isPrivate = false)
     }
 
     fun clearArchivedTabs() {
-        _archivedTabs.value = emptyList()
-        BgExecutors.io.execute { store.writeArchive(emptyList()) }
+        val pid = activeProfileId
+        _archivedTabs.value = _archivedTabs.value.filterNot { it.profileId == pid }
+        BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
     }
 
     fun saveThumbnail(tabId: String, bitmap: Bitmap) {
@@ -953,7 +960,14 @@ class TabManager(
         }
         _tabs.value = _tabs.value.filterNot { it.id in toCloseIds }
         _runtimeStates.value = _runtimeStates.value.filterKeys { it !in toCloseIds }
+        val removedClosed = _closedTabs.value.filter { it.record.profileId == profileId }
+        if (removedClosed.isNotEmpty()) {
+            BgExecutors.io.execute { removedClosed.forEach { store.deleteState(it.record.id) } }
+        }
         _closedTabs.value = _closedTabs.value.filterNot { it.record.profileId == profileId }
+        _archivedTabs.value = _archivedTabs.value.filterNot { it.profileId == profileId }
+        if (_undoBannerTab.value?.profileId == profileId) _undoBannerTab.value = null
+        BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
         if (activeProfileId == profileId) {
             switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
         } else if (_selectedTabId.value in toCloseIds) {

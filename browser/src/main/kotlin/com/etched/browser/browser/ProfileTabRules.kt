@@ -3,6 +3,8 @@
 
 package com.etched.browser.browser
 
+import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.TabRecord
 
 /**
@@ -63,4 +65,27 @@ object ProfileTabRules {
 
     /** Count of open private tabs. */
     fun privateTabCount(tabs: List<TabRecord>): Int = tabs.count { it.isPrivate }
+
+    /** Recently closed non-private tabs belonging strictly to [profileId]. */
+    fun visibleClosedTabs(
+        closedTabs: List<ClosedTabRecord>,
+        profileId: String,
+    ): List<ClosedTabRecord> = closedTabs.filter { !it.record.isPrivate && it.record.profileId == profileId }
+
+    /** Closed tab eligible to reopen inside [profileId] (optional [closedId] match). */
+    fun closedTabToReopen(
+        closedTabs: List<ClosedTabRecord>,
+        profileId: String,
+        closedId: String? = null,
+    ): ClosedTabRecord? = if (closedId != null) {
+        closedTabs.lastOrNull { !it.record.isPrivate && it.record.profileId == profileId && it.record.id == closedId }
+    } else {
+        closedTabs.lastOrNull { !it.record.isPrivate && it.record.profileId == profileId }
+    }
+
+    /** Archived tabs belonging strictly to [profileId]. */
+    fun visibleArchivedTabs(
+        archivedTabs: List<ArchivedTabRecord>,
+        profileId: String,
+    ): List<ArchivedTabRecord> = archivedTabs.filter { it.profileId == profileId }
 }

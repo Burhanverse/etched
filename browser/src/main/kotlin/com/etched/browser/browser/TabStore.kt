@@ -110,6 +110,7 @@ class TabStore(private val filesDir: File) {
                     put("url", a.url)
                     put("title", a.title)
                     put("archivedAt", a.archivedAtEpochMs)
+                    put("profileId", a.profileId)
                 },
             )
         }
@@ -185,6 +186,8 @@ class TabStore(private val filesDir: File) {
                         url = o.getString("url"),
                         title = o.optString("title", "Archived Tab"),
                         archivedAtEpochMs = o.optLong("archivedAt", 0L),
+                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                     ),
                 )
             }

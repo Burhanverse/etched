@@ -40,6 +40,7 @@ data class ArchivedTabRecord(
     val url: String,
     val title: String,
     val archivedAtEpochMs: Long,
+    val profileId: String = DEFAULT_PROFILE_ID,
 )
 
 enum class LoadProgressPhase {

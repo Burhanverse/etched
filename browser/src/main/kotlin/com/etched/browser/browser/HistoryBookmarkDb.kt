@@ -540,11 +540,13 @@ class HistoryBookmarkDb(
         }
     }
 
-    fun listBookmarks(): List<BookmarkRecord> {
+    fun listBookmarks(): List<BookmarkRecord> = listBookmarksForProfile(activeProfileId)
+
+    fun listBookmarksForProfile(profileId: String): List<BookmarkRecord> {
         val out = ArrayList<BookmarkRecord>()
         readableDatabase.query(
             "bookmarks", arrayOf("url", "title", "created_at", "folder"),
-            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(activeProfileId),
+            "profile_id = ? AND ${PlacesSchema.ACTIVE_FILTER}", arrayOf(profileId),
             null, null, "created_at DESC",
         ).use { c ->
             while (c.moveToNext()) {

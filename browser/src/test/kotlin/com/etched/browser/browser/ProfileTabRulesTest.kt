@@ -3,6 +3,8 @@
 
 package com.etched.browser.browser
 
+import com.etched.browser.engineapi.ArchivedTabRecord
+import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.TabRecord
 import org.junit.Assert.assertEquals
@@ -80,5 +82,26 @@ class ProfileTabRulesTest {
         assertEquals("d2", ProfileTabRules.targetTabForProfileSwitch(tabs, DEFAULT_PROFILE_ID)?.id)
         assertEquals("w1", ProfileTabRules.targetTabForProfileSwitch(tabs, "work")?.id)
         assertNull(ProfileTabRules.targetTabForProfileSwitch(tabs, "empty"))
+    }
+
+    @Test
+    fun closedAndArchivedTabsAreStrictlyScopedPerProfile() {
+        val closed = listOf(
+            ClosedTabRecord(tab("cd1", DEFAULT_PROFILE_ID), null, 1L),
+            ClosedTabRecord(tab("cw1", "work"), null, 2L),
+            ClosedTabRecord(tab("cp1", DEFAULT_PROFILE_ID, isPrivate = true), null, 3L),
+        )
+        assertEquals(listOf("cd1"), ProfileTabRules.visibleClosedTabs(closed, DEFAULT_PROFILE_ID).map { it.record.id })
+        assertEquals(listOf("cw1"), ProfileTabRules.visibleClosedTabs(closed, "work").map { it.record.id })
+        assertEquals("cd1", ProfileTabRules.closedTabToReopen(closed, DEFAULT_PROFILE_ID)?.record?.id)
+        assertNull(ProfileTabRules.closedTabToReopen(closed, DEFAULT_PROFILE_ID, "cw1"))
+        assertNull(ProfileTabRules.closedTabToReopen(closed, "work", "cp1"))
+
+        val archived = listOf(
+            ArchivedTabRecord("ad1", "https://d.example", "D", 1L, profileId = DEFAULT_PROFILE_ID),
+            ArchivedTabRecord("aw1", "https://w.example", "W", 2L, profileId = "work"),
+        )
+        assertEquals(listOf("ad1"), ProfileTabRules.visibleArchivedTabs(archived, DEFAULT_PROFILE_ID).map { it.id })
+        assertEquals(listOf("aw1"), ProfileTabRules.visibleArchivedTabs(archived, "work").map { it.id })
     }
 }
