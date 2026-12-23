@@ -132,6 +132,26 @@ class HistoryBookmarkDb(
         writableDatabase.update("profiles", cv, "id = ?", arrayOf(profileId))
     }
 
+    /** Inserts or updates a profile preserving its original id and GeckoView contextId during restore. */
+    fun upsertRestoredProfile(profile: com.etched.browser.engineapi.ProfileInfo) {
+        val cleanId = profile.id.trim().take(64).ifBlank { return }
+        val cleanCtx = profile.contextId.trim().take(96).ifBlank { cleanId }
+        val cleanName = profile.name.trim().take(32).ifBlank { "Profile" }
+        val cleanIcon = profile.icon.trim().take(24).ifBlank { "user" }
+        val cleanEmoji = com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(profile.emoji)
+        val cv = ContentValues().apply {
+            put("id", cleanId)
+            put("name", cleanName)
+            put("context_id", cleanCtx)
+            put("color_index", profile.colorIndex.coerceIn(0, 12))
+            put("icon", cleanIcon)
+            put("emoji", cleanEmoji)
+            put("is_default", if (cleanId == PlacesSchema.DEFAULT_PROFILE_ID || profile.isDefault) 1 else 0)
+            put("created_at", profile.createdAtMs.coerceAtLeast(0L))
+        }
+        writableDatabase.insertWithOnConflict("profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     /** Deletes a non-default profile and ALL its local rows (bookmarks, history, shortcuts, folders, web apps). */
     fun deleteProfileData(profileId: String): Boolean {
         if (profileId == PlacesSchema.DEFAULT_PROFILE_ID) return false

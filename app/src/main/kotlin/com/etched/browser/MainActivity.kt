@@ -288,6 +288,192 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
+            backupSnapshotBuilder = { vaultId, deviceId, nowMs, toggles ->
+                val profiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val selectedId = tabManager.selectedTabId.value
+                val nonPrivateTabs = tabManager.tabs.value.filter { !it.isPrivate }
+                val backupTabs = nonPrivateTabs.mapIndexedNotNull { idx, tab ->
+                    if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(tab.url) && tab.url != "about:blank") {
+                        null
+                    } else {
+                        com.etched.browser.browser.sync.BackupTabEntry(
+                            url = tab.url,
+                            title = tab.title,
+                            profileId = tab.profileId,
+                            order = idx,
+                            pinned = tab.pinned,
+                            desktopMode = tab.desktopMode,
+                            isActive = tab.id == selectedId,
+                            lastActiveMs = tab.lastActiveEpochMs,
+                        )
+                    }
+                }
+                val backupClosed = tabManager.closedTabs.value
+                    .filter { !it.record.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(it.record.url) }
+                    .map {
+                        com.etched.browser.browser.sync.BackupClosedTabEntry(
+                            id = it.record.id,
+                            url = it.record.url,
+                            title = it.record.title,
+                            profileId = it.record.profileId,
+                            closedAtMs = it.closedAtEpochMs,
+                        )
+                    }
+                val permEntries = runCatching { engine.sitePermissions.exportAllPermissions() }
+                    .getOrDefault(emptyMap())
+                    .flatMap { (ctx, list) ->
+                        list.map {
+                            com.etched.browser.browser.sync.BackupSitePermission(
+                                contextId = ctx,
+                                origin = it.origin,
+                                type = it.type.name,
+                                allowed = it.allowed,
+                            )
+                        }
+                    }
+                val langSettings = translationController.languageSettings.value.mapValues { it.value.name }
+                val neverSites = translationController.neverTranslateSites.value
+                val webApps = runCatching { placesDb.listAllWebApps() }
+                    .getOrDefault(emptyList())
+                    .map { com.etched.browser.browser.sync.BackupWebAppEntry.fromRecord(it) }
+                val allowedExts = runCatching {
+                    engine.extensions.extensions.value
+                        .filter { !com.etched.browser.engineapi.BuiltInExtensions.isBuiltIn(it) }
+                        .mapNotNull { ext ->
+                            val amo = ext.amoListingUrl
+                            if (com.etched.browser.browser.sync.SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                com.etched.browser.browser.sync.SyncExtensionEntry(ext.id, ext.name, amo!!)
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+                com.etched.browser.browser.sync.DeviceBackupSnapshot(
+                    vaultId = vaultId,
+                    deviceId = deviceId,
+                    backedUpAtMs = nowMs,
+                    activeProfileId = activeProfileIdNow(),
+                    profiles = profiles,
+                    openTabs = backupTabs,
+                    closedTabs = backupClosed,
+                    settings = settingsStore.exportAllSettingsForBackup(),
+                    sitePermissions = permEntries,
+                    translationLanguageSettings = langSettings,
+                    translationNeverSites = neverSites,
+                    webApps = webApps,
+                    extensions = allowedExts,
+                    syncToggles = toggles,
+                )
+            },
+            onApplyFullBackup = { backup ->
+                val restored = ArrayList<String>()
+                val skipped = ArrayList<String>()
+
+                // 1. Profiles (preserve exact IDs & GeckoView contextIds).
+                var restoredProfiles = 0
+                for (p in backup.profiles) {
+                    runCatching {
+                        placesDb.upsertRestoredProfile(p)
+                        restoredProfiles++
+                    }
+                }
+                val loadedProfiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val knownProfileIds = loadedProfiles.map { it.id }.toSet().ifEmpty {
+                    setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+                }
+                val targetActiveProfile = backup.activeProfileId.takeIf { it in knownProfileIds }
+                    ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+                if (restoredProfiles > 0) {
+                    restored.add("$restoredProfiles ${if (restoredProfiles == 1) "profile" else "profiles"}")
+                }
+
+                // 2. All appearance & behaviour settings (applied before refreshing UI & engine).
+                val settingsCount = settingsStore.applyRestoredSnapshotSettings(backup.settings)
+                if (settingsCount > 0) {
+                    restored.add("$settingsCount settings")
+                }
+
+                // 3. Site permissions across all profile contexts.
+                val permGrouped = com.etched.browser.browser.sync.DeviceBackupCodec.toSitePermissionRecords(backup.sitePermissions)
+                val permCount = engine.sitePermissions.importPermissions(permGrouped)
+                if (permCount > 0) {
+                    restored.add("$permCount site ${if (permCount == 1) "permission" else "permissions"}")
+                }
+
+                // 4. Translation exclusions.
+                if (backup.translationLanguageSettings.isNotEmpty() || backup.translationNeverSites.isNotEmpty()) {
+                    translationController.applyRestoredExclusions(
+                        backup.translationLanguageSettings,
+                        backup.translationNeverSites,
+                    )
+                    val totalTrans = backup.translationLanguageSettings.size + backup.translationNeverSites.size
+                    restored.add("$totalTrans translation ${if (totalTrans == 1) "rule" else "rules"}")
+                }
+
+                // 5. Web app metadata (icons/launcher shortcuts cannot be restored automatically).
+                var waCount = 0
+                for (wa in backup.webApps) {
+                    val rec = wa.toRecord()
+                    if (rec.profileId in knownProfileIds && placesDb.getWebAppById(rec.id) == null) {
+                        runCatching {
+                            placesDb.insertWebApp(rec)
+                            waCount++
+                        }
+                    }
+                }
+                if (waCount > 0) {
+                    restored.add("$waCount web ${if (waCount == 1) "app" else "apps"} (metadata)")
+                    skipped.add("Web app icons & home-screen shortcuts (re-pin from each app)")
+                }
+
+                // 6. Open tabs (all profiles, exact order, pinned, desktopMode, active tab) & closed tabs on UI thread.
+                val b = placesDb.listBookmarksForProfile(targetActiveProfile)
+                val h = placesDb.listHistory(targetActiveProfile, 50)
+                val s = placesDb.listShortcuts(targetActiveProfile)
+                val tabRestoreLatch = java.util.concurrent.CountDownLatch(1)
+                var tabsRestoredCount = 0
+                var closedRestoredCount = 0
+                runOnUiThread {
+                    try {
+                        profilesListState = loadedProfiles
+                        tabManager.profileContextIdResolver = { pid ->
+                            profilesListState.firstOrNull { it.id == pid }?.contextId ?: pid
+                        }
+                        val activeCtx = loadedProfiles.firstOrNull { it.id == targetActiveProfile }?.contextId ?: targetActiveProfile
+                        tabManager.activeProfileId = targetActiveProfile
+                        engine.sitePermissions.setActiveContext(activeCtx)
+                        settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
+                        applyEngineSettings()
+                        bookmarksState = b
+                        historyState = h
+                        shortcutsState = s
+                        tabsRestoredCount = tabManager.restoreFullTabsSnapshot(
+                            tabsToRestore = backup.openTabs,
+                            knownProfileIds = knownProfileIds,
+                            restoredActiveProfileId = targetActiveProfile,
+                        )
+                        closedRestoredCount = tabManager.restoreClosedTabsSnapshot(
+                            items = backup.closedTabs,
+                            knownProfileIds = knownProfileIds,
+                        )
+                        tabManager.attachSelectedIfReady()
+                    } finally {
+                        tabRestoreLatch.countDown()
+                    }
+                }
+                tabRestoreLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                if (tabsRestoredCount > 0) {
+                    restored.add("$tabsRestoredCount open ${if (tabsRestoredCount == 1) "tab" else "tabs"}")
+                    skipped.add("Open tab back/forward history (not stored in backups)")
+                }
+                if (closedRestoredCount > 0) {
+                    restored.add("$closedRestoredCount recently closed ${if (closedRestoredCount == 1) "tab" else "tabs"}")
+                }
+                if (backup.extensions.isNotEmpty()) {
+                    skipped.add("${backup.extensions.size} AMO ${if (backup.extensions.size == 1) "extension" else "extensions"} (offered for reinstall with confirmation)")
+                }
+                restored to skipped
+            },
             backendFactory = { uri ->
                 if (BuildConfig.DEBUG && uri.scheme == "file") {
                     runCatching {
@@ -1770,6 +1956,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismissExtensionRestore = { syncManager.clearExtensionRestorePrompt() },
+                    onClearRestoreSummary = { syncManager.clearRestoreSummary() },
                     onClearNotice = { syncManager.clearNoticeMessage() },
                     onRemoveDevice = { devId, cb ->
                         syncManager.removeDevice(devId) { res ->
@@ -2267,11 +2454,19 @@ class MainActivity : ComponentActivity() {
                         EtchedSyncJobService.activeManager = syncManager
                         placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
                         tabManager.onNonPrivateTabsChanged = {
-                            if (syncManager.isEnabledFast && syncManager.uiState.value.syncOpenTabs) {
-                                syncManager.onLocalDataChanged()
+                            if (syncManager.isEnabledFast) {
+                                syncManager.onBackupStateChanged()
+                                if (syncManager.uiState.value.syncOpenTabs) {
+                                    syncManager.onLocalDataChanged()
+                                }
                             }
                         }
-                        settingsStore.onUserAllowlistedSettingsChanged = { keys -> syncManager.onUserSettingsChanged(keys) }
+                        settingsStore.onUserAllowlistedSettingsChanged = { keys ->
+                            syncManager.onUserSettingsChanged(keys)
+                        }
+                        settingsStore.onAnySettingsChanged = {
+                            if (syncManager.isEnabledFast) syncManager.onBackupStateChanged()
+                        }
                         BgExecutors.io.execute {
                             val loadedProfiles = placesDb.listProfiles()
                             val savedActive = settingsStore.state.value.activeProfileId
