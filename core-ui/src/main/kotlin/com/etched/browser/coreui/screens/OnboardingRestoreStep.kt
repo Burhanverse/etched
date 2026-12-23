@@ -358,8 +358,13 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurface,
                         )
                         if (prompt.lastSyncMs > 0L) {
+                            val backupSuffix = if (prompt.backedUpAtMs > 0L) {
+                                " · Backup ${formatOnboardingSyncTime(prompt.backedUpAtMs)}"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "Last synced ${formatOnboardingSyncTime(prompt.lastSyncMs)}",
+                                text = "Last synced ${formatOnboardingSyncTime(prompt.lastSyncMs)}$backupSuffix",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -481,11 +486,38 @@ fun OnboardingRestoreStep(
 
         OnboardingRestoreMode.DONE -> {
             EtchedSection(title = "Restored", glassEnabled = glassEnabled) {
+                val summary = syncState.restoreSummary
                 EtchedRow(
                     icon = SolarIcons.CHECK,
                     title = "Sync is active",
                     summary = syncState.statusMessage ?: "Your data has been restored. Tap Continue.",
                 )
+                if (summary != null) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (summary.restoredItems.isNotEmpty()) {
+                            Text(
+                                text = "Restored: ${summary.restoredItems.joinToString(" · ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurface,
+                            )
+                        }
+                        if (summary.skippedItems.isNotEmpty()) {
+                            Text(
+                                text = "Skipped: ${summary.skippedItems.joinToString(" · ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = summary.excludedNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
