@@ -115,6 +115,7 @@ fun FloatingPillBar(
     suppressProgressBar: Boolean = false,
     downloadProgress: Float? = null,
     isPrivate: Boolean,
+    activeProfile: com.etched.browser.engineapi.ProfileInfo? = null,
     searchEngineName: String = "DuckDuckGo",
     searchEngine: SearchEngine = SearchEngine.BUILT_IN.first(),
     extensions: List<ExtensionInfo> = emptyList(),
@@ -780,6 +781,17 @@ fun FloatingPillBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+                if (activeProfile != null && !isPrivate) {
+                    Spacer(Modifier.width(6.dp))
+                    com.etched.browser.coreui.screens.ProfileAvatar(
+                        profile = activeProfile,
+                        size = 20.dp,
+                        subtle = true,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Profile: ${activeProfile.name}"
+                        },
                     )
                 }
             }

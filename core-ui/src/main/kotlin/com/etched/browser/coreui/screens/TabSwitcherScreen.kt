@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -148,6 +149,7 @@ fun TabSwitcherScreen(
     archivedTabs: List<ArchivedTabRecord>,
     undoTab: TabRecord?,
     layoutMode: TabLayoutMode,
+    profilesState: ShellProfilesState = ShellProfilesState(),
     initialShowArchive: Boolean = false,
     thumbnailProvider: (String) -> Bitmap?,
     blurredThumbnailProvider: (String) -> Bitmap? = { null },
@@ -160,6 +162,8 @@ fun TabSwitcherScreen(
     glassEnabled: Boolean,
     glassIntensity: Float,
     onSelectTab: (String) -> Unit,
+    onSwitchProfile: (String) -> Unit = {},
+    onManageProfiles: () -> Unit = {},
     onCloseTab: (String) -> Unit,
     onTogglePinTab: (String) -> Unit = {},
     onChangeLayoutMode: (TabLayoutMode) -> Unit = {},
@@ -192,27 +196,34 @@ fun TabSwitcherScreen(
         searchKeyboard?.hide()
     }
     var showOverflow by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-        enabled = showRecentlyClosed || showArchive || searchExpanded,
+        enabled = showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
     ) {
-        if (searchExpanded) {
-            collapseSearch()
-        } else {
-            showRecentlyClosed = false
-            showArchive = false
+        when {
+            showProfileSheet -> showProfileSheet = false
+            searchExpanded -> collapseSearch()
+            else -> {
+                showRecentlyClosed = false
+                showArchive = false
+            }
         }
     }
 
-    val filtered = remember(tabs, privateFilter, debouncedQuery) {
+    val countsByProfile = remember(tabs) {
+        com.etched.browser.browser.ProfileTabRules.nonPrivateCountsByProfile(tabs)
+    }
+    val filtered = remember(tabs, profilesState.activeProfileId, privateFilter, debouncedQuery) {
         val q = debouncedQuery.trim()
-        tabs.filter { t ->
-            t.isPrivate == privateFilter &&
-                (q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true))
-        }
+        com.etched.browser.browser.ProfileTabRules
+            .visibleTabs(tabs, profilesState.activeProfileId, privateFilter)
+            .filter { t ->
+                q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true)
+            }
     }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
@@ -251,12 +262,108 @@ fun TabSwitcherScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (privateFilter) "Private Tabs" else "Tabs",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                    when {
+                        privateFilter -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                GlassSurface(
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    glassIntensity = glassIntensity,
+                                    shape = CircleShape,
+                                    preBlurredBackdrop = true,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 40.dp)
+                                            .semantics(mergeDescendants = true) {
+                                                contentDescription = "Private browsing"
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        SolarIcon(
+                                            icon = SolarIcons.PRIVATE,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = "Private",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        profilesState.showSwitcher -> {
+                            val activeProf = profilesState.activeProfile
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = "Profile: ${activeProf.name}"
+                                        }
+                                        .etchedClickable(CircleShape, onClickLabel = "Switch profile") {
+                                            showProfileSheet = true
+                                        },
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    GlassSurface(
+                                        hazeState = effectiveHazeState,
+                                        glassEnabled = glassEnabled,
+                                        glassIntensity = glassIntensity,
+                                        shape = CircleShape,
+                                        preBlurredBackdrop = true,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ProfileAvatar(profile = activeProf, size = 26.dp)
+                                            Text(
+                                                text = activeProf.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            SolarIcon(
+                                                icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> Text(
+                            text = "Tabs",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     // Single style switcher: shows the CURRENT style icon,
                     // tap cycles Cover -> Grid -> List -> Stack.
                     Box(
@@ -1005,26 +1112,133 @@ fun TabSwitcherScreen(
         }
         EtchedAnchoredMenu(
             expanded = showOverflow,
-            items = listOf(
-                EtchedMenuOption("recently_closed", "Recently Closed (${closedTabs.size})", SolarIcons.HISTORY) {
-                    showRecentlyClosed = true
-                },
-                EtchedMenuOption("archive", "Archive (${archivedTabs.size})", SolarIcons.ARCHIVE) {
-                    showArchive = true
-                },
-                EtchedMenuOption("new_private_tab", "New Private Tab", SolarIcons.PRIVATE) {
-                    onNewTab(true)
-                },
-                EtchedMenuOption("close_all_tabs", "Close All Tabs", SolarIcons.CLOSE, isDestructive = true) {
-                    onCloseAllTabs(privateFilter)
-                },
-                EtchedMenuOption("settings", "Settings", SolarIcons.SETTINGS) {
-                    onOpenSettings()
-                },
-            ),
+            items = buildList {
+                add(
+                    EtchedMenuOption("recently_closed", "Recently Closed (${closedTabs.size})", SolarIcons.HISTORY) {
+                        showRecentlyClosed = true
+                    },
+                )
+                add(
+                    EtchedMenuOption("archive", "Archive (${archivedTabs.size})", SolarIcons.ARCHIVE) {
+                        showArchive = true
+                    },
+                )
+                add(
+                    EtchedMenuOption("new_private_tab", "New Private Tab", SolarIcons.PRIVATE) {
+                        onNewTab(true)
+                    },
+                )
+                if (!privateFilter) {
+                    add(
+                        EtchedMenuOption("profiles", "Manage profiles", SolarIcons.PROFILES) {
+                            onManageProfiles()
+                        },
+                    )
+                }
+                add(
+                    EtchedMenuOption("close_all_tabs", "Close All Tabs", SolarIcons.CLOSE, isDestructive = true) {
+                        onCloseAllTabs(privateFilter)
+                    },
+                )
+                add(
+                    EtchedMenuOption("settings", "Settings", SolarIcons.SETTINGS) {
+                        onOpenSettings()
+                    },
+                )
+            },
             alignment = Alignment.TopEnd,
             onDismiss = { showOverflow = false },
         )
+        if (showProfileSheet && !privateFilter) {
+            com.etched.browser.coreui.overlays.EtchedSheet(
+                title = "Switch profile",
+                icon = SolarIcons.PROFILES,
+                onDismiss = { showProfileSheet = false },
+            ) {
+                val palette = profileAccentColors()
+                profilesState.profiles.forEach { profile ->
+                    val isActive = profile.id == profilesState.activeProfileId
+                    val tabCount = countsByProfile[profile.id] ?: 0
+                    val countLabel = if (tabCount == 1) "1 tab" else "$tabCount tabs"
+                    val (badgeColor, _) = palette[profile.colorIndex.mod(palette.size)]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isActive) badgeColor.copy(alpha = 0.14f) else Color.Transparent)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "Profile: ${profile.name}"
+                            }
+                            .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Switch to ${profile.name}") {
+                                showProfileSheet = false
+                                if (profile.id != profilesState.activeProfileId) {
+                                    onSwitchProfile(profile.id)
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ProfileAvatar(profile = profile, size = 36.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (profile.isDefault) "$countLabel · Default" else countLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isActive) {
+                            SolarIcon(
+                                icon = SolarIcons.CHECK,
+                                contentDescription = "Active profile",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Manage profiles") {
+                            showProfileSheet = false
+                            onManageProfiles()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.PROFILES,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "Manage profiles",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
     }
     if (privateFilter) {

@@ -669,6 +669,7 @@ fun EtchedBrowserShell(
                     ShellChromeAndFindLayer(
                         settings = settings,
                         tabState = tabState,
+                        profilesState = profilesState,
                         visualState = visualState,
                         ui = ui,
                         safeArea = safeArea,
@@ -712,6 +713,8 @@ fun EtchedBrowserShell(
                     ShellOmniboxAndTabSwitcherLayer(
                         settings = settings,
                         tabState = tabState,
+                        profilesState = profilesState,
+                        profilesCallbacks = profilesCallbacks,
                         visualState = visualState,
                         ui = ui,
                         pillHaze = pillHaze,
@@ -2089,6 +2092,7 @@ private fun BoxScope.ShellViewportAndMediaLayer(
 private fun BoxScope.ShellChromeAndFindLayer(
     settings: BrowserSettings,
     tabState: ShellTabState,
+    profilesState: com.etched.browser.coreui.screens.ShellProfilesState,
     visualState: ShellVisualState,
     ui: ShellUiState,
     safeArea: ShellSafeAreaState,
@@ -2117,7 +2121,11 @@ private fun BoxScope.ShellChromeAndFindLayer(
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val currentState = tabState.currentState
-    val activeTabs = tabState.tabs.filter { it.isPrivate == currentState.isPrivate }
+    val activeTabs = com.etched.browser.browser.ProfileTabRules.visibleTabs(
+        tabState.tabs,
+        profilesState.activeProfileId,
+        currentState.isPrivate,
+    )
     val findOpen = ui.findUi.isOpen
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
@@ -2214,6 +2222,11 @@ private fun BoxScope.ShellChromeAndFindLayer(
                     }
                 },
                 isPrivate = currentState.isPrivate,
+                activeProfile = if (!currentState.isPrivate && !profilesState.activeProfile.isDefault) {
+                    profilesState.activeProfile
+                } else {
+                    null
+                },
                 searchEngineName = resolvedSearchEngine.name,
                 searchEngine = resolvedSearchEngine,
                 isTranslated = translationState.tabState.isTranslated,
@@ -2523,6 +2536,8 @@ private fun ShellHomepageSheetsLayer(
 private fun ShellOmniboxAndTabSwitcherLayer(
     settings: BrowserSettings,
     tabState: ShellTabState,
+    profilesState: com.etched.browser.coreui.screens.ShellProfilesState,
+    profilesCallbacks: com.etched.browser.coreui.screens.ShellProfilesCallbacks,
     visualState: ShellVisualState,
     ui: ShellUiState,
     pillHaze: HazeState,
@@ -2610,6 +2625,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             archivedTabs = tabState.archivedTabs,
             undoTab = tabState.undoTab,
             layoutMode = settings.tabLayout,
+            profilesState = profilesState,
             initialShowArchive = ui.switcherInitialArchive,
             thumbnailProvider = navCallbacks.thumbnailProvider,
             blurredThumbnailProvider = navCallbacks.blurredThumbnailProvider,
@@ -2623,6 +2639,12 @@ private fun ShellOmniboxAndTabSwitcherLayer(
                 ui.switcherInitialArchive = false
                 navCallbacks.onSelectTab(it)
                 ui.overlay = EtchedOverlay.NONE
+            },
+            onSwitchProfile = profilesCallbacks.onSwitchProfile,
+            onManageProfiles = {
+                ui.switcherInitialArchive = false
+                ui.settingsPageOverride = com.etched.browser.coreui.screens.SettingsDestination.PROFILES
+                ui.overlay = EtchedOverlay.SETTINGS
             },
             onCloseTab = navCallbacks.onCloseTab,
             onTogglePinTab = navCallbacks.onTogglePinTab,
@@ -2646,6 +2668,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             },
             onOpenSettings = {
                 ui.switcherInitialArchive = false
+                ui.settingsPageOverride = com.etched.browser.coreui.screens.SettingsDestination.MAIN
                 ui.overlay = EtchedOverlay.SETTINGS
             },
             onCloseSwitcher = {

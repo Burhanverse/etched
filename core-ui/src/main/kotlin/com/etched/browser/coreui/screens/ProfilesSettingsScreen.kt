@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -30,14 +32,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+import com.etched.browser.engineapi.ProfileIdentityValidator
 import com.etched.browser.engineapi.ProfileInfo
 
 data class ShellProfilesState(
@@ -56,8 +63,8 @@ data class ShellProfilesState(
 
 data class ShellProfilesCallbacks(
     val onSwitchProfile: (profileId: String) -> Unit = {},
-    val onCreateProfile: (name: String, colorIndex: Int) -> Unit = { _, _ -> },
-    val onRenameProfile: (profileId: String, name: String, colorIndex: Int) -> Unit = { _, _, _ -> },
+    val onCreateProfile: (name: String, colorIndex: Int, icon: String, emoji: String) -> Unit = { _, _, _, _ -> },
+    val onRenameProfile: (profileId: String, name: String, colorIndex: Int, icon: String, emoji: String) -> Unit = { _, _, _, _, _ -> },
     val onDeleteProfile: (profileId: String) -> Unit = {},
     val onSetSingleProfileMode: (enabled: Boolean) -> Unit = {},
 )
@@ -73,6 +80,66 @@ internal fun profileAccentColors(): List<Pair<Color, Color>> {
         scheme.secondaryContainer to scheme.onSecondaryContainer,
         scheme.tertiaryContainer to scheme.onTertiaryContainer,
     )
+}
+
+internal fun profileIconForKey(key: String): SolarIcons? = when (key) {
+    "user" -> SolarIcons.PROFILE_USER
+    "briefcase" -> SolarIcons.PROFILE_BRIEFCASE
+    "home" -> SolarIcons.PROFILE_HOME
+    "heart" -> SolarIcons.PROFILE_HEART
+    "star" -> SolarIcons.PROFILE_STAR
+    "book" -> SolarIcons.PROFILE_BOOK
+    "globe" -> SolarIcons.GLOBE
+    "shield" -> SolarIcons.SHIELD
+    "moon" -> SolarIcons.MOON
+    else -> null
+}
+
+/**
+ * Shared profile avatar badge used in Settings, Tab Switcher chip/sheet, and address pill.
+ * Fallback precedence: valid single emoji -> built-in duotone icon -> first letter of name.
+ */
+@Composable
+fun ProfileAvatar(
+    profile: ProfileInfo,
+    size: Dp = 34.dp,
+    subtle: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val palette = profileAccentColors()
+    val (rawBg, rawFg) = palette[profile.colorIndex.mod(palette.size)]
+    val bg = if (subtle) rawBg.copy(alpha = 0.22f) else rawBg
+    val fg = if (subtle) MaterialTheme.colorScheme.onSurfaceVariant else rawFg
+    val validEmoji = remember(profile.emoji) { ProfileIdentityValidator.sanitizeEmoji(profile.emoji) }
+    val icon = remember(profile.icon) { profileIconForKey(profile.icon) }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            validEmoji.isNotEmpty() -> Text(
+                text = validEmoji,
+                fontSize = (size.value * 0.56f).sp,
+                lineHeight = (size.value * 0.65f).sp,
+            )
+            icon != null -> SolarIcon(
+                icon = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(size * 0.58f),
+            )
+            else -> Text(
+                text = profile.name.trim().take(1).uppercase().ifBlank { "P" },
+                fontSize = (size.value * 0.44f).sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+            )
+        }
+    }
 }
 
 @Composable
@@ -107,7 +174,7 @@ fun ProfilesSettingsScreen(
             )
             Spacer(Modifier.height(8.dp))
             SettingsSwitchRow(
-                icon = SolarIcons.TUNING,
+                icon = SolarIcons.PROFILES,
                 title = "Simple single-profile mode",
                 summary = "Hide profile switcher when only Default is used",
                 checked = profilesState.singleProfileMode,
@@ -125,13 +192,16 @@ fun ProfilesSettingsScreen(
             val palette = profileAccentColors()
             profilesState.profiles.forEach { profile ->
                 val isActive = profile.id == profilesState.activeProfileId
-                val (badgeColor, badgeFg) = palette[profile.colorIndex.mod(palette.size)]
+                val (badgeColor, _) = palette[profile.colorIndex.mod(palette.size)]
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (isActive) badgeColor.copy(alpha = 0.14f) else Color.Transparent)
+                        .semantics {
+                            contentDescription = "Profile: ${profile.name}"
+                        }
                         .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Switch to ${profile.name}") {
                             callbacks.onSwitchProfile(profile.id)
                         }
@@ -139,19 +209,7 @@ fun ProfilesSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(badgeColor),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = profile.name.take(1).uppercase().ifBlank { "P" },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = badgeFg,
-                        )
-                    }
+                    ProfileAvatar(profile = profile, size = 34.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = profile.name,
@@ -180,7 +238,7 @@ fun ProfilesSettingsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         SolarIcon(
-                            icon = SolarIcons.TUNING,
+                            icon = SolarIcons.OUTLINE_EDIT,
                             contentDescription = "Edit profile",
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -232,10 +290,12 @@ fun ProfilesSettingsScreen(
             title = "New profile",
             initialName = "",
             initialColorIndex = profilesState.profiles.size,
+            initialIcon = "user",
+            initialEmoji = "",
             confirmLabel = "Create",
-            onConfirm = { name, colorIdx ->
+            onConfirm = { name, colorIdx, icon, emoji ->
                 showCreateDialog = false
-                callbacks.onCreateProfile(name, colorIdx)
+                callbacks.onCreateProfile(name, colorIdx, icon, emoji)
             },
             onDismiss = { showCreateDialog = false },
         )
@@ -246,10 +306,12 @@ fun ProfilesSettingsScreen(
             title = "Edit profile",
             initialName = prof.name,
             initialColorIndex = prof.colorIndex,
+            initialIcon = prof.icon,
+            initialEmoji = prof.emoji,
             confirmLabel = "Save",
-            onConfirm = { name, colorIdx ->
+            onConfirm = { name, colorIdx, icon, emoji ->
                 editingProfile = null
-                callbacks.onRenameProfile(prof.id, name, colorIdx)
+                callbacks.onRenameProfile(prof.id, name, colorIdx, icon, emoji)
             },
             onDismiss = { editingProfile = null },
         )
@@ -270,13 +332,16 @@ fun ProfilesSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileEditorDialog(
     title: String,
     initialName: String,
     initialColorIndex: Int,
+    initialIcon: String,
+    initialEmoji: String,
     confirmLabel: String,
-    onConfirm: (name: String, colorIndex: Int) -> Unit,
+    onConfirm: (name: String, colorIndex: Int, icon: String, emoji: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -284,58 +349,220 @@ private fun ProfileEditorDialog(
     val palette = profileAccentColors()
     var name by remember { mutableStateOf(initialName) }
     var colorIdx by remember { mutableIntStateOf(initialColorIndex.mod(palette.size)) }
+    var iconKey by remember { mutableStateOf(initialIcon.ifBlank { "user" }) }
+    var emoji by remember { mutableStateOf(ProfileIdentityValidator.sanitizeEmoji(initialEmoji)) }
+    var emojiFeedback by remember { mutableStateOf<String?>(null) }
+
+    val previewProfile = ProfileInfo(
+        id = "preview",
+        name = name.trim().ifBlank { "Profile" },
+        contextId = "preview",
+        colorIndex = colorIdx,
+        icon = iconKey,
+        emoji = emoji,
+    )
 
     EtchedDialog(
         title = title,
         confirmLabel = confirmLabel,
         dismissLabel = "Cancel",
         onConfirm = {
-            onConfirm(name.trim().ifBlank { "Profile" }, colorIdx)
+            onConfirm(
+                name.trim().ifBlank { "Profile" },
+                colorIdx,
+                iconKey,
+                ProfileIdentityValidator.sanitizeEmoji(emoji),
+            )
         },
         onDismiss = onDismiss,
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.dockFill)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (name.isEmpty()) {
-                        Text("Profile name (e.g. Work)", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    ProfileAvatar(profile = previewProfile, size = 48.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.dockFill)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (name.isEmpty()) {
+                            Text(
+                                "Profile name (e.g. Work)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = name,
+                            onValueChange = { name = it.take(32) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                            cursorBrush = SolidColor(scheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    BasicTextField(
-                        value = name,
-                        onValueChange = { name = it.take(32) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                        cursorBrush = SolidColor(scheme.primary),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                // Optional single emoji (uses system emoji keyboard)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(tokens.dockFill)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (emoji.isEmpty()) {
+                                Text(
+                                    "Custom emoji (optional)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = emoji,
+                                onValueChange = { raw ->
+                                    if (raw.isEmpty()) {
+                                        emoji = ""
+                                        emojiFeedback = null
+                                    } else {
+                                        val picked = ProfileIdentityValidator.pickSingleEmojiFromInput(raw)
+                                        if (picked.isNotEmpty()) {
+                                            emoji = picked
+                                            emojiFeedback = if (!ProfileIdentityValidator.isSingleEmoji(raw)) {
+                                                "Using one emoji"
+                                            } else {
+                                                null
+                                            }
+                                        } else {
+                                            emojiFeedback = "Enter a single emoji"
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                                cursorBrush = SolidColor(scheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (emoji.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.dockFill)
+                                    .etchedClickable(CircleShape, onClickLabel = "Clear emoji") {
+                                        emoji = ""
+                                        emojiFeedback = null
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.CLOSE,
+                                    contentDescription = "Clear emoji",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (emojiFeedback != null) {
+                        Text(
+                            text = emojiFeedback!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.primary,
+                        )
+                    }
+                }
+
+                // Built-in icon picker (used when no emoji is set; "letter" falls back to initial)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ProfileIdentityValidator.BUILT_IN_ICON_KEYS.forEach { key ->
+                        val selected = emoji.isEmpty() && iconKey == key
+                        val iconRes = profileIconForKey(key)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) scheme.primaryContainer else tokens.dockFill,
+                                )
+                                .etchedClickable(
+                                    CircleShape,
+                                    onClickLabel = if (key == "letter") "First letter" else "Icon $key",
+                                ) {
+                                    iconKey = key
+                                    emoji = ""
+                                    emojiFeedback = null
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (iconRes != null) {
+                                SolarIcon(
+                                    icon = iconRes,
+                                    contentDescription = null,
+                                    tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = previewProfile.name.take(1).uppercase().ifBlank { "P" },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Accent color picker
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     palette.forEachIndexed { idx, (color, onColor) ->
                         val selected = idx == colorIdx
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(color)
                                 .etchedClickable(CircleShape, onClickLabel = "Color ${idx + 1}") {
                                     colorIdx = idx
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (selected) {
-                                SolarIcon(
-                                    icon = SolarIcons.CHECK,
-                                    contentDescription = "Selected",
-                                    tint = onColor,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(color),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    SolarIcon(
+                                        icon = SolarIcons.CHECK,
+                                        contentDescription = "Selected",
+                                        tint = onColor,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }

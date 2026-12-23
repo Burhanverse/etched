@@ -1766,9 +1766,9 @@ class MainActivity : ComponentActivity() {
                     onSwitchProfile = { profileId ->
                         switchActiveProfile(profileId)
                     },
-                    onCreateProfile = { name, colorIdx ->
+                    onCreateProfile = { name, colorIdx, icon, emoji ->
                         BgExecutors.io.execute {
-                            val created = placesDb.createProfile(name, colorIdx)
+                            val created = placesDb.createProfile(name, colorIdx, icon, emoji)
                             val all = placesDb.listProfiles()
                             runOnUiThread {
                                 profilesListState = all
@@ -1779,9 +1779,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
-                    onRenameProfile = { profileId, name, colorIdx ->
+                    onRenameProfile = { profileId, name, colorIdx, icon, emoji ->
                         BgExecutors.io.execute {
-                            placesDb.updateProfile(profileId, name, colorIdx)
+                            placesDb.updateProfile(profileId, name, colorIdx, icon, emoji)
                             val all = placesDb.listProfiles()
                             runOnUiThread { profilesListState = all }
                         }

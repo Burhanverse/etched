@@ -541,7 +541,7 @@ private fun SettingsMainPage(
                 Triple(SolarIcons.EXTENSIONS, "Extensions", extSummary) to SettingsDestination.EXTENSIONS,
                 Triple(SolarIcons.DOWNLOAD, "Downloads", downloadsSummary) to SettingsDestination.DOWNLOADS,
                 Triple(SolarIcons.GLOBE, "Translation", com.etched.browser.engineapi.TranslationProvider.fromId(settings.translationDefaultProvider).displayName) to SettingsDestination.TRANSLATION,
-                Triple(SolarIcons.PRIVATE, "Profiles", if (profilesState.profiles.size > 1) "${profilesState.profiles.size} profiles" else "Default") to SettingsDestination.PROFILES,
+                Triple(SolarIcons.PROFILES, "Profiles", if (profilesState.profiles.size > 1) "${profilesState.profiles.size} profiles" else "Default") to SettingsDestination.PROFILES,
                 Triple(SolarIcons.RELOAD, "Sync", if (syncState.enabled) "On" else "Off") to SettingsDestination.SYNC,
                 Triple(SolarIcons.LOCK, "Site settings", siteSummary) to SettingsDestination.SITE_SETTINGS,
                 Triple(SolarIcons.TRASH, "Data & storage", "Cache & site data") to SettingsDestination.DATA_STORAGE,

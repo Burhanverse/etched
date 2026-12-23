@@ -80,6 +80,14 @@ enum class SolarIcons(@DrawableRes val resId: Int) {
     MUSIC_NOTE(R.drawable.ic_solar_music_note),
     PIP(R.drawable.ic_solar_pip),
     CAST(R.drawable.ic_solar_cast),
+    // Original Etched duotone icons (GPL-3.0-only; distinct from Solar BoldDuotone above).
+    PROFILES(R.drawable.ic_etched_profiles),
+    PROFILE_USER(R.drawable.ic_etched_user),
+    PROFILE_BRIEFCASE(R.drawable.ic_etched_briefcase),
+    PROFILE_HOME(R.drawable.ic_etched_home),
+    PROFILE_HEART(R.drawable.ic_etched_heart),
+    PROFILE_STAR(R.drawable.ic_etched_star),
+    PROFILE_BOOK(R.drawable.ic_etched_book),
 }
 
 @Composable
