@@ -109,6 +109,9 @@ class TabManager(
         progressDebugObserver = observer
     }
 
+    @Volatile var onNonPrivateTabsChanged: (() -> Unit)? = null
+    private var lastNonPrivateTabsSignature: String = ""
+
     private val _tabs = MutableStateFlow<List<TabRecord>>(emptyList())
     val tabs: StateFlow<List<TabRecord>> = _tabs.asStateFlow()
 
@@ -884,12 +887,62 @@ class TabManager(
         NewTabBehavior.BLANK -> "about:empty"
     }
 
+    /**
+     * Reopens synced non-private tabs lazily (records only, no GeckoSession opened until tapped).
+     * Skips URLs already open or disallowed. Returns the number of tabs added.
+     */
+    fun restoreTabsLazily(tabsToRestore: List<com.etched.browser.browser.sync.SyncOpenTab>): Int {
+        if (tabsToRestore.isEmpty()) return 0
+        val existingUrls = _tabs.value
+            .filter { !it.isPrivate }
+            .mapTo(HashSet()) { it.url }
+        val newRecords = ArrayList<TabRecord>()
+        val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
+        for (item in tabsToRestore.take(com.etched.browser.browser.sync.SyncConstants.MAX_OPEN_TABS)) {
+            if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
+            if (!existingUrls.add(item.url)) continue
+            val rec = TabRecord(
+                id = UUID.randomUUID().toString(),
+                url = item.url,
+                title = item.title.ifBlank { UrlParser.displayHost(item.url) },
+                lastActiveEpochMs = item.lastActiveMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                pinned = false,
+                isPrivate = false,
+            )
+            newRecords.add(rec)
+            newRuntime[rec.id] = TabRuntimeState(
+                tabId = rec.id,
+                url = rec.url,
+                title = rec.title,
+                isPrivate = false,
+            )
+        }
+        if (newRecords.isEmpty()) return 0
+        _tabs.value = _tabs.value + newRecords
+        _runtimeStates.value = newRuntime
+        lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
+        schedulePersistTabs()
+        return newRecords.size
+    }
+
+    private fun computeNonPrivateTabsSignature(list: List<TabRecord>): String = buildString {
+        for (t in list) {
+            if (!t.isPrivate && com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(t.url)) {
+                append(t.url).append('\u0000').append(t.title).append('\n')
+            }
+        }
+    }
+
     private fun schedulePersistTabs() {
         persistRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable {
             val snapshotTabs = _tabs.value.map { it.copy() }
             val selected = _selectedTabId.value
+            val sig = computeNonPrivateTabsSignature(snapshotTabs)
+            val tabsChanged = sig != lastNonPrivateTabsSignature
+            if (tabsChanged) lastNonPrivateTabsSignature = sig
             BgExecutors.io.execute { store.writeTabs(snapshotTabs, selected) }
+            if (tabsChanged) onNonPrivateTabsChanged?.invoke()
         }
         persistRunnable = r
         mainHandler.postDelayed(r, 400L)
