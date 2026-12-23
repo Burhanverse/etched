@@ -2108,21 +2108,25 @@ class MainActivity : ComponentActivity() {
                         val manifest = webAppManifestsMap[st.tabId] ?: return@ShellWebAppsCallbacks
                         val profile = profilesListState.firstOrNull { it.id == settingsStore.state.value.activeProfileId }
                             ?: profilesListState.first()
-                        val cachedFav = faviconStore.iconFor(st.url, isPrivate = false)
+                        val pageCandidates = tabManager.pageIconCandidates(st.tabId)
                         val ua = engine.currentUserAgent().orEmpty()
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
                         BgExecutors.io.execute {
                             val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
                                 candidates = manifest.icons,
                                 requireHttps = manifest.origin.startsWith("https://"),
                                 userAgent = ua,
+                                pageCandidates = pageCandidates,
+                                pageUrl = st.url,
                             )
-                            val rawBmp = fetched?.first ?: cachedFav
+                            val rawBmp = fetched?.first
                             val maskable = fetched?.second ?: false
                             val preview = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
                                 raw = rawBmp,
                                 label = manifest.shortName.ifBlank { manifest.name },
                                 backgroundColorArgb = manifest.backgroundColorArgb ?: manifest.themeColorArgb,
                                 isMaskable = maskable,
+                                canvasSizePx = canvasPx,
                             )
                             runOnUiThread {
                                 pendingWebAppRawIcon = rawBmp
@@ -2144,11 +2148,13 @@ class MainActivity : ComponentActivity() {
                         val manifest = pending.manifest
                         val profile = pending.profile
                         val appId = com.etched.browser.browser.WebAppManifestValidator.appIdFor(profile.id, manifest.startUrl)
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
                         val adaptive = pending.previewIcon ?: com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
                             raw = rawIcon,
                             label = customName,
                             backgroundColorArgb = manifest.backgroundColorArgb ?: manifest.themeColorArgb,
                             isMaskable = isMaskable,
+                            canvasSizePx = canvasPx,
                         )
                         BgExecutors.io.execute {
                             if (placesDb.findWebAppByStartUrl(profile.id, manifest.startUrl) != null) {
@@ -2198,20 +2204,48 @@ class MainActivity : ComponentActivity() {
                     onAddHomeShortcut = {
                         val st = tabManager.currentState() ?: return@ShellWebAppsCallbacks
                         if (st.isPrivate || !st.url.startsWith("http", ignoreCase = true)) return@ShellWebAppsCallbacks
-                        val fav = faviconStore.iconFor(st.url, isPrivate = false)
+                        val pageCandidates = tabManager.pageIconCandidates(st.tabId)
+                        val tabManifest = webAppManifestsMap[st.tabId]
+                        val ua = engine.currentUserAgent().orEmpty()
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
                         val title = st.title.ifBlank { com.etched.browser.engineapi.UrlParser.displayHost(st.url) }.ifBlank { "Shortcut" }
-                        val icon = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(fav, title, null, false)
-                        val ok = com.etched.browser.browser.WebAppShortcuts.pinBrowserShortcut(
-                            context = applicationContext,
-                            title = title,
-                            url = st.url,
-                            iconBitmap = icon,
-                            mainActivityClass = MainActivity::class.java,
-                        )
-                        toastController.show(
-                            if (ok) "Added to Home screen" else "Could not add shortcut",
-                            kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
-                        )
+                        val targetUrl = st.url
+                        BgExecutors.io.execute {
+                            val requireHttps = targetUrl.startsWith("https://", ignoreCase = true)
+                            val discovered = if (pageCandidates.isEmpty() && tabManifest == null) {
+                                com.etched.browser.browser.WebAppIconFetcher.discoverIconsFromPage(targetUrl, requireHttps, ua)
+                            } else {
+                                null
+                            }
+                            val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
+                                candidates = tabManifest?.icons ?: discovered?.manifestIcons.orEmpty(),
+                                requireHttps = requireHttps,
+                                userAgent = ua,
+                                pageCandidates = pageCandidates.ifEmpty { discovered?.pageCandidates.orEmpty() },
+                                pageUrl = targetUrl,
+                            )
+                            val icon = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
+                                raw = fetched?.first,
+                                label = title,
+                                backgroundColorArgb = tabManifest?.backgroundColorArgb ?: tabManifest?.themeColorArgb ?: discovered?.backgroundColorArgb,
+                                isMaskable = fetched?.second ?: false,
+                                canvasSizePx = canvasPx,
+                            )
+                            fetched?.first?.recycle()
+                            val ok = com.etched.browser.browser.WebAppShortcuts.pinBrowserShortcut(
+                                context = applicationContext,
+                                title = title,
+                                url = targetUrl,
+                                iconBitmap = icon,
+                                mainActivityClass = MainActivity::class.java,
+                            )
+                            runOnUiThread {
+                                toastController.show(
+                                    if (ok) "Added to Home screen" else "Could not add shortcut",
+                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                                )
+                            }
+                        }
                     },
                     onLaunchApp = { appId -> launchWebAppById(appId) },
                     onUninstallApp = { appId ->
@@ -2224,6 +2258,84 @@ class MainActivity : ComponentActivity() {
                                 webAppsListState = remaining
                                 webAppIconsState = webAppIconsState - appId
                                 toastController.show("App uninstalled", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                            }
+                        }
+                    },
+                    onRefreshIcon = { appId ->
+                        val app = webAppsListState.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
+                        val ua = engine.currentUserAgent().orEmpty()
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
+                        BgExecutors.io.execute {
+                            val requireHttps = app.origin.startsWith("https://", ignoreCase = true)
+                            val discovered = com.etched.browser.browser.WebAppIconFetcher.discoverIconsFromPage(app.startUrl, requireHttps, ua)
+                            val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
+                                candidates = discovered.manifestIcons,
+                                requireHttps = requireHttps,
+                                userAgent = ua,
+                                pageCandidates = discovered.pageCandidates,
+                                pageUrl = app.startUrl,
+                            )
+                            val refreshed = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
+                                raw = fetched?.first,
+                                label = app.shortName.ifBlank { app.name },
+                                backgroundColorArgb = discovered.backgroundColorArgb ?: app.backgroundColorArgb ?: app.themeColorArgb,
+                                isMaskable = fetched?.second ?: false,
+                                canvasSizePx = canvasPx,
+                            )
+                            fetched?.first?.recycle()
+                            com.etched.browser.browser.WebAppIconFetcher.saveIconPng(filesDir, app.id, refreshed)
+                            com.etched.browser.browser.WebAppShortcuts.updateWebAppShortcut(
+                                context = applicationContext,
+                                app = app,
+                                iconBitmap = refreshed,
+                                trampolineActivityClass = MainActivity::class.java,
+                            )
+                            runOnUiThread {
+                                webAppIconsState = webAppIconsState + (app.id to refreshed)
+                                toastController.show("Refreshed ${app.name} icon", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                            }
+                        }
+                    },
+                    onRefreshAllIcons = {
+                        val apps = webAppsListState
+                        if (apps.isEmpty()) return@ShellWebAppsCallbacks
+                        val ua = engine.currentUserAgent().orEmpty()
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
+                        BgExecutors.io.execute {
+                            val updatedIcons = HashMap<String, android.graphics.Bitmap>()
+                            for (app in apps) {
+                                val requireHttps = app.origin.startsWith("https://", ignoreCase = true)
+                                val discovered = com.etched.browser.browser.WebAppIconFetcher.discoverIconsFromPage(app.startUrl, requireHttps, ua)
+                                val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
+                                    candidates = discovered.manifestIcons,
+                                    requireHttps = requireHttps,
+                                    userAgent = ua,
+                                    pageCandidates = discovered.pageCandidates,
+                                    pageUrl = app.startUrl,
+                                )
+                                val refreshed = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
+                                    raw = fetched?.first,
+                                    label = app.shortName.ifBlank { app.name },
+                                    backgroundColorArgb = discovered.backgroundColorArgb ?: app.backgroundColorArgb ?: app.themeColorArgb,
+                                    isMaskable = fetched?.second ?: false,
+                                    canvasSizePx = canvasPx,
+                                )
+                                fetched?.first?.recycle()
+                                com.etched.browser.browser.WebAppIconFetcher.saveIconPng(filesDir, app.id, refreshed)
+                                com.etched.browser.browser.WebAppShortcuts.updateWebAppShortcut(
+                                    context = applicationContext,
+                                    app = app,
+                                    iconBitmap = refreshed,
+                                    trampolineActivityClass = MainActivity::class.java,
+                                )
+                                updatedIcons[app.id] = refreshed
+                            }
+                            runOnUiThread {
+                                webAppIconsState = webAppIconsState + updatedIcons
+                                toastController.show(
+                                    "Refreshed ${updatedIcons.size} app ${if (updatedIcons.size == 1) "icon" else "icons"}",
+                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                                )
                             }
                         }
                     },
