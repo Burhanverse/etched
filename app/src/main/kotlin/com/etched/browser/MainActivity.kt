@@ -1893,7 +1893,7 @@ class MainActivity : ComponentActivity() {
                 initialOverlay = if (debugOpenSync) {
                     com.etched.browser.coreui.EtchedOverlay.SETTINGS
                 } else {
-                    com.etched.browser.coreui.EtchedOverlay.NONE
+                    null
                 },
                 initialSettingsPage = if (debugOpenSync) {
                     com.etched.browser.coreui.screens.SettingsDestination.SYNC

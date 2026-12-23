@@ -157,9 +157,23 @@ fun normalizeSiteHost(host: String): String =
 
 class BrowserSettingsStore internal constructor(
     private val prefs: SharedPreferences,
+    private val installMarkerFile: java.io.File? = null,
+    private val isUpgradeInstall: Boolean = false,
 ) {
     constructor(context: Context, prefsName: String = "etched_settings") : this(
-        context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+        prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+        installMarkerFile = runCatching {
+            val base = context.applicationContext.noBackupFilesDir
+            if (prefsName == "etched_settings") java.io.File(base, "etched_install_marker")
+            else java.io.File(base, "etched_install_marker_$prefsName")
+        }.getOrNull(),
+        isUpgradeInstall = runCatching {
+            val info = context.applicationContext.packageManager.getPackageInfo(
+                context.applicationContext.packageName,
+                0,
+            )
+            (info.lastUpdateTime - info.firstInstallTime) > 10_000L
+        }.getOrDefault(false),
     )
 
     private val _state = MutableStateFlow(readInitial())
@@ -172,6 +186,30 @@ class BrowserSettingsStore internal constructor(
         migrateUserAgentPolicyOnce()
         migrateTabLayoutDefaultOnce()
         migrateTranslationProviderOnce()
+        reconcileInstallMarker()
+    }
+
+    /**
+     * Guards against stale backups restoring `onboarding_done=true` onto a clean install.
+     * - Existing installs being upgraded (`lastUpdateTime > firstInstallTime`) create the marker
+     *   silently and keep `onboarding_done=true` so upgrades never re-show onboarding.
+     * - Clean installs with missing marker and restored `onboarding_done=true` show onboarding
+     *   again without erasing bookmarks, history, or other restored data.
+     */
+    internal fun reconcileInstallMarker() {
+        val marker = installMarkerFile ?: return
+        if (marker.exists()) return
+        val doneInPrefs = prefs.getBoolean("onboarding_done", false)
+        if (!doneInPrefs) return
+        if (isUpgradeInstall) {
+            runCatching {
+                marker.parentFile?.mkdirs()
+                marker.writeText("1")
+            }
+        } else {
+            prefs.edit().putBoolean("onboarding_done", false).apply()
+            _state.value = _state.value.copy(onboardingCompleted = false)
+        }
     }
 
     private fun migrateTranslationProviderOnce() {
@@ -488,5 +526,15 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("updater_allow_metered", next.updaterAllowMetered)
             .putBoolean("updater_notify_on_launch", next.updaterNotifyOnLaunch)
             .apply()
+        if (next.onboardingCompleted) {
+            installMarkerFile?.let { marker ->
+                if (!marker.exists()) {
+                    runCatching {
+                        marker.parentFile?.mkdirs()
+                        marker.writeText("1")
+                    }
+                }
+            }
+        }
     }
 }

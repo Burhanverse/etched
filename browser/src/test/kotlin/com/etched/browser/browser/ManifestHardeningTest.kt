@@ -32,8 +32,25 @@ class ManifestHardeningTest {
 
         assertTrue(File(root, "app/src/main/res/xml/data_extraction_rules.xml").exists())
         assertTrue(File(root, "app/src/main/res/xml/backup_rules.xml").exists())
+        assertFalse(manifest.contains("hasFragileUserData"))
         val updaterManifest = File(root, "app/src/updater/AndroidManifest.xml").readText()
         assertTrue(updaterManifest.contains("REQUEST_INSTALL_PACKAGES"))
+    }
+
+    @Test
+    fun `backup and device-transfer rules exclude all app data domains`() {
+        val root = repoRoot()
+        val domains = listOf("root", "file", "database", "sharedpref", "external")
+        val extraction = File(root, "app/src/main/res/xml/data_extraction_rules.xml").readText()
+        val cloudBlock = extraction.substringAfter("<cloud-backup>").substringBefore("</cloud-backup>")
+        val transferBlock = extraction.substringAfter("<device-transfer>").substringBefore("</device-transfer>")
+        val fullBackup = File(root, "app/src/main/res/xml/backup_rules.xml").readText()
+        for (domain in domains) {
+            val rule = """<exclude domain="$domain" path="." />"""
+            assertTrue("cloud-backup must exclude $domain", cloudBlock.contains(rule))
+            assertTrue("device-transfer must exclude $domain", transferBlock.contains(rule))
+            assertTrue("full-backup-content must exclude $domain", fullBackup.contains(rule))
+        }
     }
 
     @Test
