@@ -82,6 +82,7 @@ import com.etched.browser.coreui.ShellTabState
 import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
+import com.etched.browser.coreui.viewmodel.DownloadsViewModel
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
@@ -119,6 +120,12 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val downloadsViewModel: DownloadsViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory { DownloadsViewModel() },
+        )[DownloadsViewModel::class.java]
+    }
     private val webAppsViewModel: WebAppsViewModel by lazy {
         ViewModelProvider(
             this,
@@ -242,7 +249,7 @@ class MainActivity : ComponentActivity() {
                 actionLabel = p.actionLabel,
                 kind = p.kind,
                 leadingDownloadIcon = true,
-                onAction = { openDownloadsNonce++ },
+                onAction = { downloadsViewModel.requestOpenDownloads() },
             )
         }
         override fun onDownloadCompleted(item: DownloadItem) {
@@ -257,7 +264,7 @@ class MainActivity : ComponentActivity() {
                 onAction = {
                     val openItem = p.openSingleItem
                     if (openItem != null) openDownloadItem(openItem)
-                    else openDownloadsNonce++
+                    else downloadsViewModel.requestOpenDownloads()
                 },
             )
         }
@@ -517,12 +524,6 @@ class MainActivity : ComponentActivity() {
     private var themeRefreshTick by mutableStateOf(0)
     private var pendingExternalUri by mutableStateOf<String?>(null)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
-    private var downloadsState by mutableStateOf<List<DownloadItem>>(emptyList())
-    private var legacyDownloadItems: List<DownloadItem> = emptyList()
-    private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
-    private var duplicateDownloadPrompt by mutableStateOf<DuplicatePrompt?>(null)
-    private var pendingApkOpen by mutableStateOf<Pair<DownloadItem, Uri>?>(null)
-    private var openDownloadsNonce by mutableIntStateOf(0)
     private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
     private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
     private var inAppPipActive by mutableStateOf(false)
@@ -670,6 +671,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        downloadsViewModel
         webAppsViewModel
         profilesViewModel
         placesViewModel
@@ -910,7 +912,7 @@ class MainActivity : ComponentActivity() {
                 if (activeProfileIdNow() == resolvedPid) {
                     placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
                 }
-                legacyDownloadItems = d.map { rec ->
+                val legacyItems = d.map { rec ->
                     DownloadItem(
                         id = rec.id,
                         url = rec.url,
@@ -920,13 +922,14 @@ class MainActivity : ComponentActivity() {
                         status = if (rec.completed) DownloadStatus.COMPLETE else DownloadStatus.QUEUED,
                     )
                 }
-                downloadsState = legacyDownloadItems
+                downloadsViewModel.onLegacyDownloadsLoaded(legacyItems)
             }
         }
 
         setContent {
             var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
             val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val downloadsUi by downloadsViewModel.state.collectAsStateWithLifecycle()
             val webAppsUi by webAppsViewModel.state.collectAsStateWithLifecycle()
             val profilesUi by profilesViewModel.state.collectAsStateWithLifecycle()
             val placesUi by placesViewModel.state.collectAsStateWithLifecycle()
@@ -992,9 +995,7 @@ class MainActivity : ComponentActivity() {
                 pendingPrompt != null ||
                 extensionInstallEvent != null ||
                 activeWebPrompt != null ||
-                pendingDownloadConfirm != null ||
-                duplicateDownloadPrompt != null ||
-                pendingApkOpen != null
+                downloadsUi.hasActivePrompt
             androidx.compose.runtime.SideEffect {
                 securityPromptActive = isPromptActiveNow
             }
@@ -1288,7 +1289,7 @@ class MainActivity : ComponentActivity() {
                     bookmarks = placesUi.bookmarks,
                     isBookmarked = isBookmarked,
                     history = placesUi.history,
-                    downloads = downloadsState,
+                    downloads = downloadsUi.downloads,
                     shortcuts = placesUi.shortcuts,
                     activeScrollY = activeScrollY,
                 ),
@@ -1327,9 +1328,9 @@ class MainActivity : ComponentActivity() {
                     isRestorationCoverVisible = pipRestorationCoverActive,
                     activeLinkPeek = activeLinkPeek,
                     peekState = peekState,
-                    pendingDownloadConfirm = pendingDownloadConfirm,
-                    duplicateDownloadPrompt = duplicateDownloadPrompt,
-                    openDownloadsNonce = openDownloadsNonce,
+                    pendingDownloadConfirm = downloadsUi.pendingConfirm,
+                    duplicateDownloadPrompt = downloadsUi.duplicatePrompt,
+                    openDownloadsNonce = downloadsUi.openDownloadsNonce,
                     openFindNonce = openFindNonce,
                     activeWebPrompt = activeWebPrompt,
                 ),
@@ -2112,17 +2113,19 @@ class MainActivity : ComponentActivity() {
                 },
             )
 
-            pendingApkOpen?.let { (apkItem, apkUri) ->
+            downloadsUi.pendingApkOpen?.let { pending ->
+                val apkItem = pending.item
+                val apkUri = Uri.parse(pending.contentUri)
                 com.etched.browser.coreui.overlays.EtchedDialog(
                     title = "Install app from download?",
                     message = "\"${apkItem.filename}\" is an Android package (APK). Only install apps from sources you trust.",
                     confirmLabel = "Continue",
                     dismissLabel = "Cancel",
                     onConfirm = {
-                        pendingApkOpen = null
+                        downloadsViewModel.dismissApkOpen()
                         launchDownloadOpenIntent(apkUri, "application/vnd.android.package-archive")
                     },
-                    onDismiss = { pendingApkOpen = null },
+                    onDismiss = { downloadsViewModel.dismissApkOpen() },
                 )
             }
             val extUri = pendingExternalUri
@@ -2452,16 +2455,9 @@ class MainActivity : ComponentActivity() {
         onConfirmPendingDownload = { name -> downloadManagerInstance?.confirmPending(name) },
         onDismissPendingDownload = { downloadManagerInstance?.cancelPending() },
         onDuplicateOpenExisting = {
-            val prompt = duplicateDownloadPrompt
+            val prompt = downloadsViewModel.state.value.duplicatePrompt
             downloadManagerInstance?.resolveDuplicate(DuplicateAction.OPEN_EXISTING)
-            val existing = prompt?.existingUri?.let { uriStr ->
-                downloadsState.firstOrNull { it.contentUri == uriStr }
-            } ?: prompt?.let { pr ->
-                downloadsState.firstOrNull {
-                    it.status == DownloadStatus.COMPLETE &&
-                        it.filename.equals(pr.existingName, ignoreCase = true)
-                }
-            }
+            val existing = downloadsViewModel.findExistingForDuplicate(prompt)
             if (existing != null) openDownloadItem(existing)
         },
         onDuplicateDownloadAgain = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN) },
@@ -2652,17 +2648,14 @@ class MainActivity : ComponentActivity() {
         downloadCollectorsStarted = true
         mediaScope.launch {
             manager.downloads.collect { items ->
-                val merged = items + legacyDownloadItems.filter { legacy ->
-                    items.none { it.url == legacy.url && it.filename == legacy.filename }
-                }
-                downloadsState = merged
+                downloadsViewModel.onManagerDownloadsUpdated(items)
             }
         }
         mediaScope.launch {
-            manager.pendingConfirm.collect { pendingDownloadConfirm = it }
+            manager.pendingConfirm.collect { downloadsViewModel.onPendingConfirmChanged(it) }
         }
         mediaScope.launch {
-            manager.duplicatePrompt.collect { duplicateDownloadPrompt = it }
+            manager.duplicatePrompt.collect { downloadsViewModel.onDuplicatePromptChanged(it) }
         }
     }
 
@@ -2704,7 +2697,7 @@ class MainActivity : ComponentActivity() {
         if (!uri.scheme.equals("content", ignoreCase = true)) return
         val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
         if (com.etched.browser.browser.download.DownloadFilenameResolver.isApkDownload(item.filename, mime)) {
-            pendingApkOpen = item to uri
+            downloadsViewModel.requestApkOpen(item, uri.toString())
             return
         }
         launchDownloadOpenIntent(uri, mime)
