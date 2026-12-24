@@ -15,18 +15,18 @@ import java.security.MessageDigest
 
 object SyncConstants {
     const val SCHEMA_VERSION = 1
-    const val TOMBSTONE_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
-    const val HISTORY_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
-    const val DEVICE_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
+    /** Deletion markers stay retained for 3 years so long-offline devices cannot resurrect deleted items. */
+    const val TOMBSTONE_RETENTION_MS = 3L * 365 * 24 * 60 * 60 * 1000
+    const val DEVICE_RETENTION_MS = 3L * 365 * 24 * 60 * 60 * 1000
     const val INBOX_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     const val MASS_DELETE_MIN_ITEMS = 10
     const val MASS_DELETE_RATIO = 0.5
-    const val MAX_OPEN_TABS = 50
+    const val MAX_OPEN_TABS = 500
     const val MAX_URL_LEN = 4_096
     const val MAX_TITLE_LEN = 256
     const val MAX_FOLDER_NAME_LEN = 128
     const val MAX_DEVICE_NAME_LEN = 48
-    const val MAX_EXTENSIONS = 50
+    const val MAX_EXTENSIONS = 200
     const val MAX_EXT_ID_LEN = 128
     const val MAX_EXT_NAME_LEN = 96
 }
