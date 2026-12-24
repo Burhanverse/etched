@@ -87,6 +87,7 @@ import com.etched.browser.coreui.viewmodel.ExtensionsViewModel
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
+import com.etched.browser.coreui.viewmodel.ShellNavigationViewModel
 import com.etched.browser.coreui.viewmodel.ShieldViewModel
 import com.etched.browser.coreui.viewmodel.SyncViewModel
 import com.etched.browser.coreui.viewmodel.TabsViewModel
@@ -124,6 +125,12 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val shellNavigationViewModel: ShellNavigationViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory { ShellNavigationViewModel() },
+        )[ShellNavigationViewModel::class.java]
+    }
     private val tabsViewModel: TabsViewModel by lazy {
         ViewModelProvider(
             this,
@@ -233,7 +240,7 @@ class MainActivity : ComponentActivity() {
             openExtensionOptions(extId, url)
         }
         override fun onExternalUriRequested(uri: String) {
-            pendingExternalUri = uri
+            shellNavigationViewModel.setPendingExternalUri(uri)
         }
         override fun onHistoryUpdated(profileId: String, items: List<HistoryRecord>) {
             placesViewModel.onHistoryUpdated(profileId, items)
@@ -328,7 +335,7 @@ class MainActivity : ComponentActivity() {
         }
         override fun onLinkLongPress(request: LinkPeekRequest) {
             captureOverlayAndThumbnail()
-            activeLinkPeek = request
+            shellNavigationViewModel.showLinkPeek(request)
             engine.openLinkPeek(request.url, isPrivate = tabManager.currentState()?.isPrivate == true)
         }
         override fun onScheduleThemeSettleSampling(tabId: String, url: String, includeSeries: Boolean) {
@@ -521,14 +528,12 @@ class MainActivity : ComponentActivity() {
         ).also { suggestionProvider = it }
 
     /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
-    private var openFindNonce by mutableIntStateOf(0)
-
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN &&
             event.isCtrlPressed &&
             event.keyCode == android.view.KeyEvent.KEYCODE_F
         ) {
-            openFindNonce++
+            shellNavigationViewModel.requestOpenFind()
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -555,10 +560,7 @@ class MainActivity : ComponentActivity() {
     private var pillCaptureRunnable: Runnable? = null
     private var clearInAppPipRunnable: Runnable? = null
     private var themeRefreshTick by mutableStateOf(0)
-    private var pendingExternalUri by mutableStateOf<String?>(null)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
-    private var activeLinkPeek by mutableStateOf<LinkPeekRequest?>(null)
-    private var castRoutesState by mutableStateOf<List<CastRouteInfo>>(emptyList())
     private var inAppPipActive by mutableStateOf(false)
     private val inAppPipState = MutableStateFlow(false)
     private var videoOnlyPresentation by mutableStateOf(false)
@@ -704,6 +706,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        shellNavigationViewModel
         tabsViewModel
         shieldViewModel
         extensionsViewModel
@@ -966,6 +969,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
             val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val shellNavUi by shellNavigationViewModel.state.collectAsStateWithLifecycle()
             val downloadsUi by downloadsViewModel.state.collectAsStateWithLifecycle()
             val webAppsUi by webAppsViewModel.state.collectAsStateWithLifecycle()
             val profilesUi by profilesViewModel.state.collectAsStateWithLifecycle()
@@ -1360,16 +1364,16 @@ class MainActivity : ComponentActivity() {
                 ),
                 mediaAndPromptsState = ShellMediaAndPromptsState(
                     mediaState = mediaState,
-                    castRoutes = castRoutesState,
+                    castRoutes = shellNavUi.castRoutes,
                     isInPipMode = videoOnlyPresentation,
                     isInAppPip = inAppPipActive,
                     isRestorationCoverVisible = pipRestorationCoverActive,
-                    activeLinkPeek = activeLinkPeek,
+                    activeLinkPeek = shellNavUi.activeLinkPeek,
                     peekState = peekState,
                     pendingDownloadConfirm = downloadsUi.pendingConfirm,
                     duplicateDownloadPrompt = downloadsUi.duplicatePrompt,
                     openDownloadsNonce = downloadsUi.openDownloadsNonce,
-                    openFindNonce = openFindNonce,
+                    openFindNonce = shellNavUi.openFindNonce,
                     activeWebPrompt = activeWebPrompt,
                 ),
                 navCallbacks = navCallbacks,
@@ -2149,7 +2153,7 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { downloadsViewModel.dismissApkOpen() },
                 )
             }
-            val extUri = pendingExternalUri
+            val extUri = shellNavUi.pendingExternalUri
             if (extUri != null) {
                 val scheme = extUri.substringBefore(':').lowercase()
                 val safePreview = extUri
@@ -2161,10 +2165,10 @@ class MainActivity : ComponentActivity() {
                     confirmLabel = "Open",
                     dismissLabel = "Cancel",
                     onConfirm = {
-                        pendingExternalUri = null
+                        shellNavigationViewModel.dismissPendingExternalUri()
                         launchExternalUri(extUri)
                     },
-                    onDismiss = { pendingExternalUri = null },
+                    onDismiss = { shellNavigationViewModel.dismissPendingExternalUri() },
                 )
             }
         }
@@ -2486,7 +2490,7 @@ class MainActivity : ComponentActivity() {
         onOpenCompletedDownload = { item -> openDownloadItem(item) },
         onDownloadLink = { url ->
             val current = tabManager.currentState()
-            activeLinkPeek = null
+            shellNavigationViewModel.dismissLinkPeek()
             engine.closeLinkPeek()
             handleExternalDownloadRequest(
                 ExternalDownloadRequest(
@@ -2571,15 +2575,15 @@ class MainActivity : ComponentActivity() {
                 switchToTab = { tabId -> tabManager.selectTab(tabId) },
             )
         },
-        onRefreshCastRoutes = { castRoutesState = CastHelper.listRoutes(this@MainActivity) },
+        onRefreshCastRoutes = { shellNavigationViewModel.updateCastRoutes(CastHelper.listRoutes(this@MainActivity)) },
         onSelectCastRoute = { routeId ->
             CastHelper.selectRoute(this@MainActivity, routeId)
-            castRoutesState = CastHelper.listRoutes(this@MainActivity)
+            shellNavigationViewModel.updateCastRoutes(CastHelper.listRoutes(this@MainActivity))
         },
         onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
         onOpenPeekInTab = { url ->
-            val wasExternal = activeLinkPeek?.isExternalPreview == true
-            activeLinkPeek = null
+            val wasExternal = shellNavigationViewModel.state.value.activeLinkPeek?.isExternalPreview == true
+            shellNavigationViewModel.dismissLinkPeek()
             engine.closeLinkPeek()
             tabManager.openNewTab(
                 url,
@@ -2588,7 +2592,7 @@ class MainActivity : ComponentActivity() {
             )
         },
         onOpenPeekInBackground = { url ->
-            activeLinkPeek = null
+            shellNavigationViewModel.dismissLinkPeek()
             engine.closeLinkPeek()
             tabManager.openNewTab(
                 url,
@@ -2598,7 +2602,7 @@ class MainActivity : ComponentActivity() {
             if (selectedId != null) tabManager.selectTab(selectedId)
         },
         onDismissLinkPeek = {
-            activeLinkPeek = null
+            shellNavigationViewModel.dismissLinkPeek()
             engine.closeLinkPeek()
         },
         onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
@@ -2689,7 +2693,7 @@ class MainActivity : ComponentActivity() {
         when (val outcome = tabManager.navigateCurrent(rawInput, source, engine.extensions.extensions.value)) {
             is TabManager.NavigationOutcome.Navigated -> Unit
             is TabManager.NavigationOutcome.ExternalIntent -> {
-                pendingExternalUri = outcome.uri
+                shellNavigationViewModel.setPendingExternalUri(outcome.uri)
             }
             is TabManager.NavigationOutcome.Rejected -> {
                 toastController.show(
@@ -2827,9 +2831,11 @@ class MainActivity : ComponentActivity() {
                             )
                         ) {
                             captureOverlayAndThumbnail()
-                            activeLinkPeek = com.etched.browser.engineapi.LinkPeekRequest(
-                                url = classified.url,
-                                isExternalPreview = true,
+                            shellNavigationViewModel.showLinkPeek(
+                                com.etched.browser.engineapi.LinkPeekRequest(
+                                    url = classified.url,
+                                    isExternalPreview = true,
+                                ),
                             )
                             engine.openLinkPeek(classified.url, isPrivate = true)
                         } else {
@@ -2843,7 +2849,7 @@ class MainActivity : ComponentActivity() {
                     is com.etched.browser.engineapi.UrlClassification.Search ->
                         tabManager.openNewTab(raw, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
                     is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
-                        pendingExternalUri = classified.uri
+                        shellNavigationViewModel.setPendingExternalUri(classified.uri)
                     is com.etched.browser.engineapi.UrlClassification.Blocked,
                     is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
                     -> toastController.show(
@@ -2866,7 +2872,7 @@ class MainActivity : ComponentActivity() {
                     is com.etched.browser.engineapi.UrlClassification.Search ->
                         tabManager.openNewTab(shared, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
                     is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
-                        pendingExternalUri = classified.uri
+                        shellNavigationViewModel.setPendingExternalUri(classified.uri)
                     is com.etched.browser.engineapi.UrlClassification.Blocked,
                     is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
                     -> toastController.show(
