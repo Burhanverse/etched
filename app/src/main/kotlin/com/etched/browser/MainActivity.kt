@@ -83,6 +83,7 @@ import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
+import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
@@ -115,7 +116,18 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
-    private val translationController get() = appContainer.translationController
+    private val translationViewModel: TranslationViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                TranslationViewModel(
+                    translation = appContainer.translationEnginePort,
+                    tabPort = appContainer.translationTabPort,
+                    settingsStore = appContainer.settingsStorePort,
+                )
+            },
+        )[TranslationViewModel::class.java]
+    }
     private val placesDb get() = appContainer.placesDb
     private val webDavCredentialStore get() = appContainer.webDavCredentialStore
     private val syncManager get() = appContainer.syncManager
@@ -875,8 +887,8 @@ class MainActivity : ComponentActivity() {
                 compiled.allowlistedHosts,
             )
         }
-        // Touch translationController so tabManager receives its reference.
-        translationController
+        // Initialize translation controller so tabManager receives its reference.
+        appContainer.translationEnginePort
         downloadManagerInstance?.let { attachDownloadCollectors(it) }
 
         mediaScope.launch {
@@ -1279,18 +1291,7 @@ class MainActivity : ComponentActivity() {
                 emptyList()
             }
 
-            val translationTabStates by translationController.tabStates.collectAsState()
-            val translationSupported by translationController.isOnDeviceSupported.collectAsState()
-            val translationLanguages by translationController.onDeviceLanguages.collectAsState()
-            val translationModels by translationController.models.collectAsState()
-            val translationLangSettings by translationController.languageSettings.collectAsState()
-            val translationNeverSites by translationController.neverTranslateSites.collectAsState()
-            val activeTranslationTabState = selectedId?.let { translationTabStates[it] }
-                ?: com.etched.browser.browser.TranslationSession(
-                    isPrivate = currentState.isPrivate,
-                    originalUrl = currentState.url,
-                    pageUrl = currentState.url,
-                )
+            val translationUi by translationViewModel.state.collectAsStateWithLifecycle()
 
             val updaterUi = settingsUiState.updater
             LaunchedEffect(settingsUiState.openUnknownSourcesSettingsSignal) {
@@ -2142,93 +2143,8 @@ class MainActivity : ComponentActivity() {
                     extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
                 ),
                 toastController = toastController,
-                translationState = com.etched.browser.coreui.ShellTranslationState(
-                    tabState = activeTranslationTabState,
-                    isOnDeviceSupported = translationSupported,
-                    defaultProvider = translationController.defaultProvider(),
-                    defaultTargetLang = translationController.defaultTargetLanguage(),
-                    onDeviceLanguages = translationLanguages,
-                    models = translationModels,
-                    languageSettings = translationLangSettings,
-                    neverTranslateSites = translationNeverSites,
-                ),
-                translationCallbacks = com.etched.browser.coreui.ShellTranslationCallbacks(
-                    providerAvailability = { p ->
-                        translationController.providerAvailability(
-                            provider = p,
-                            isPrivate = currentState.isPrivate,
-                            pageUrl = activeTranslationTabState.originalUrl.ifBlank { currentState.url },
-                        )
-                    },
-                    onTranslate = { provider, from, to ->
-                        selectedId?.let { id -> translationController.translate(id, provider, from, to) }
-                    },
-                    onCancelTranslation = {
-                        selectedId?.let { id -> translationController.cancelTranslation(id) }
-                    },
-                    onShowOriginal = {
-                        selectedId?.let { id -> translationController.restoreOriginal(id) }
-                    },
-                    onDismissOffer = {
-                        selectedId?.let { id -> translationController.dismissOffer(id) }
-                    },
-                    onConfirmConsent = { allowAlways ->
-                        selectedId?.let { id -> translationController.confirmConsent(id, allowAlways) }
-                    },
-                    onCancelConsent = {
-                        selectedId?.let { id -> translationController.cancelConsent(id) }
-                    },
-                    onConfirmMeteredDownload = {
-                        selectedId?.let { id -> translationController.confirmMeteredDownload(id) }
-                    },
-                    onCancelMeteredDownload = {
-                        selectedId?.let { id -> translationController.cancelMeteredDownload(id) }
-                    },
-                    onSetOfferEnabled = translationController::setOfferEnabled,
-                    onSetDefaultProvider = { p ->
-                        settingsStore.update { it.copy(translationDefaultProvider = p.id) }
-                    },
-                    onSetTargetLanguage = { code ->
-                        settingsStore.update { it.copy(translationTargetLanguage = code) }
-                    },
-                    onSetWifiOnly = { wifiOnly ->
-                        settingsStore.update { it.copy(translationWifiOnlyModels = wifiOnly) }
-                    },
-                    onSetYandexConsent = { allowed ->
-                        translationController.setProviderConsent(com.etched.browser.engineapi.TranslationProvider.YANDEX, allowed)
-                    },
-                    onDownloadModel = translationController::downloadModel,
-                    onDeleteModel = translationController::deleteModel,
-                    onDeleteAllModels = translationController::deleteAllModels,
-                    onSetAlwaysLanguage = { code, always ->
-                        translationController.setLanguageSetting(
-                            code,
-                            if (always) com.etched.browser.engineapi.TranslationLanguageSetting.ALWAYS
-                            else com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
-                        )
-                    },
-                    onSetNeverLanguage = { code, never ->
-                        translationController.setLanguageSetting(
-                            code,
-                            if (never) com.etched.browser.engineapi.TranslationLanguageSetting.NEVER
-                            else com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
-                        )
-                    },
-                    onClearLanguageSetting = { code ->
-                        translationController.setLanguageSetting(
-                            code,
-                            com.etched.browser.engineapi.TranslationLanguageSetting.OFFER,
-                        )
-                    },
-                    onSetNeverSite = { never ->
-                        selectedId?.let { id -> translationController.setNeverTranslateSite(id, never) }
-                    },
-                    onRemoveNeverSite = translationController::removeNeverTranslateSite,
-                    onRefreshSettings = {
-                        translationController.refreshModels()
-                        translationController.refreshSettingsLists()
-                    },
-                ),
+                translationState = translationUi,
+                translationCallbacks = translationViewModel.translationCallbacks(),
                 updaterState = updaterUi,
                 updaterCallbacks = settingsViewModel.updaterCallbacks(),
                 peekContentSlot = {
@@ -2304,7 +2220,7 @@ class MainActivity : ComponentActivity() {
                     engine.start {
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
-                        translationController.refreshRuntimeSupport()
+                        translationViewModel.onRefreshRuntimeSupport()
                         settingsViewModel.onAppIdleAfterFirstFrame()
                         EtchedSyncJobService.activeManager = syncManager
                         placesDb.onLocalChange = { syncManager.onLocalDataChanged() }

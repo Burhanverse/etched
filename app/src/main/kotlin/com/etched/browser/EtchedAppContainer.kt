@@ -27,7 +27,9 @@ import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
 import com.etched.browser.browser.ThemeColorResolver
 import com.etched.browser.browser.ThumbnailStore
+import com.etched.browser.browser.ProviderAvailability
 import com.etched.browser.browser.TranslationController
+import com.etched.browser.browser.TranslationSession
 import com.etched.browser.browser.download.AndroidDownloadNotifications
 import com.etched.browser.browser.download.DownloadDbStore
 import com.etched.browser.browser.download.DownloadHub
@@ -55,6 +57,8 @@ import com.etched.browser.browser.updater.UpdaterConfig
 import com.etched.browser.coreui.overlays.DownloadToastCoalescer
 import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
+import com.etched.browser.coreui.viewmodel.TranslationEnginePort
+import com.etched.browser.coreui.viewmodel.TranslationTabPort
 import com.etched.browser.coreui.viewmodel.UpdaterPort
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
@@ -64,6 +68,11 @@ import com.etched.browser.engineapi.ExternalDownloadRequest
 import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.PageLoadEvent
+import com.etched.browser.engineapi.TabRuntimeState
+import com.etched.browser.engineapi.TranslationLanguageSetting
+import com.etched.browser.engineapi.TranslationLanguageSupport
+import com.etched.browser.engineapi.TranslationModel
+import com.etched.browser.engineapi.TranslationProvider
 import com.etched.browser.engineapi.LoadProgressPhase
 import com.etched.browser.engineapi.ProfileInfo
 import com.etched.browser.engineapi.ShortcutRecord
@@ -312,6 +321,58 @@ class EtchedAppContainer(private val app: Application) {
             onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
         ).also { tc ->
             tabManager.translationController = tc
+        }
+    }
+
+    val translationTabPort: TranslationTabPort by lazy {
+        object : TranslationTabPort {
+            override val selectedTabId: StateFlow<String?> get() = tabManager.selectedTabId
+            override fun currentState(): TabRuntimeState? = tabManager.currentState()
+        }
+    }
+
+    val translationEnginePort: TranslationEnginePort by lazy {
+        object : TranslationEnginePort {
+            override val tabStates get() = translationController.tabStates
+            override val isOnDeviceSupported get() = translationController.isOnDeviceSupported
+            override val onDeviceLanguages get() = translationController.onDeviceLanguages
+            override val models get() = translationController.models
+            override val languageSettings get() = translationController.languageSettings
+            override val neverTranslateSites get() = translationController.neverTranslateSites
+            override fun defaultProvider(): TranslationProvider = translationController.defaultProvider()
+            override fun defaultTargetLanguage(): String = translationController.defaultTargetLanguage()
+            override fun providerAvailability(
+                provider: TranslationProvider,
+                isPrivate: Boolean,
+                pageUrl: String,
+            ): ProviderAvailability = translationController.providerAvailability(provider, isPrivate, pageUrl)
+            override fun translate(tabId: String, provider: TranslationProvider, fromLang: String, toLang: String) =
+                translationController.translate(tabId, provider, fromLang, toLang)
+            override fun cancelTranslation(tabId: String) = translationController.cancelTranslation(tabId)
+            override fun restoreOriginal(tabId: String) = translationController.restoreOriginal(tabId)
+            override fun dismissOffer(tabId: String) = translationController.dismissOffer(tabId)
+            override fun confirmConsent(tabId: String, allowAlways: Boolean) =
+                translationController.confirmConsent(tabId, allowAlways)
+            override fun cancelConsent(tabId: String) = translationController.cancelConsent(tabId)
+            override fun confirmMeteredDownload(tabId: String) =
+                translationController.confirmMeteredDownload(tabId)
+            override fun cancelMeteredDownload(tabId: String) =
+                translationController.cancelMeteredDownload(tabId)
+            override fun setOfferEnabled(enabled: Boolean) = translationController.setOfferEnabled(enabled)
+            override fun setProviderConsent(provider: TranslationProvider, allowed: Boolean) =
+                translationController.setProviderConsent(provider, allowed)
+            override fun downloadModel(code: String) = translationController.downloadModel(code)
+            override fun deleteModel(code: String) = translationController.deleteModel(code)
+            override fun deleteAllModels() = translationController.deleteAllModels()
+            override fun setLanguageSetting(code: String, setting: TranslationLanguageSetting) =
+                translationController.setLanguageSetting(code, setting)
+            override fun setNeverTranslateSite(tabId: String, never: Boolean) =
+                translationController.setNeverTranslateSite(tabId, never)
+            override fun removeNeverTranslateSite(host: String) =
+                translationController.removeNeverTranslateSite(host)
+            override fun refreshModels() = translationController.refreshModels()
+            override fun refreshSettingsLists() = translationController.refreshSettingsLists()
+            override fun refreshRuntimeSupport() = translationController.refreshRuntimeSupport()
         }
     }
 
