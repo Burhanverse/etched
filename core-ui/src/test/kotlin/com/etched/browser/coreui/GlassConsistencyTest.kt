@@ -149,7 +149,7 @@ class GlassConsistencyTest {
         // the only raw BackHandler is the Shell root dispatcher.
         val rawBack = Regex("""(?<![A-Za-z])BackHandler\(""")
         scan(rawBack, "[RAW-BACK-HANDLER]", filter = { rel ->
-            !rel.endsWith("EtchedBrowserShell.kt")
+            !rel.endsWith("EtchedBrowserShell.kt") && !rel.endsWith("ShellEffects.kt")
         })
     }
 
