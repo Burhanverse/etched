@@ -445,32 +445,42 @@ class MainActivity : ComponentActivity() {
         ).also { source ->
             backdropSourceCreated = true
             source.onPillResult = { ok ->
-                if (ok) {
-                    pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                } else if (backdropLifecycle.isForeground && pillGlassController.onCaptureFailed()) {
-                    val delayMs = pillGlassController.nextRetryDelayMs()
-                    mainHandler.postDelayed({
-                        if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
-                            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
-                        }
-                    }, delayMs)
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    if (ok) {
+                        pillGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                    } else if (backdropLifecycle.isForeground && pillGlassController.onCaptureFailed()) {
+                        val delayMs = pillGlassController.nextRetryDelayMs()
+                        mainHandler.postDelayed({
+                            if (!isDestroyed && backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
+                                backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
+                            }
+                        }, delayMs)
+                    }
+                    pillBackdropState = pillGlassController.state
                 }
-                pillBackdropState = pillGlassController.state
             }
             source.onFullResult = { ok ->
-                if (ok) {
-                    overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
-                } else if (backdropLifecycle.isForeground && overlayGlassController.onCaptureFailed()) {
-                    val delayMs = overlayGlassController.nextRetryDelayMs()
-                    mainHandler.postDelayed({
-                        if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
-                            backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
-                        }
-                    }, delayMs)
+                mainHandler.post {
+                    if (isDestroyed) return@post
+                    if (ok) {
+                        overlayGlassController.onCaptureSucceeded(System.currentTimeMillis())
+                    } else if (backdropLifecycle.isForeground && overlayGlassController.onCaptureFailed()) {
+                        val delayMs = overlayGlassController.nextRetryDelayMs()
+                        mainHandler.postDelayed({
+                            if (!isDestroyed && backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface) {
+                                backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+                            }
+                        }, delayMs)
+                    }
+                    overlayBackdropState = overlayGlassController.state
                 }
-                overlayBackdropState = overlayGlassController.state
             }
-            source.onFullAverage = { overlayBackdropArgb = it }
+            source.onFullAverage = { avg ->
+                mainHandler.post {
+                    if (!isDestroyed) overlayBackdropArgb = avg
+                }
+            }
         }
     }
 

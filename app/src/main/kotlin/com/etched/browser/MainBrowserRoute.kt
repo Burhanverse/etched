@@ -227,10 +227,10 @@ internal fun MainActivity.MainBrowserRoute() {
         val livePillBmp by backdropSource.pillBitmap.collectAsState()
         val liveFullBmp by backdropSource.fullBitmap.collectAsState()
         val backdropKeyNow = backdropContentKey
-        LaunchedEffect(livePillBmp, backdropKeyNow) {
+        val activePillSnapshot = remember(livePillBmp, backdropKeyNow, settings.toolbarPosition, backdropLifecycleEpoch) {
             val frame = livePillBmp
             val r = pillRegionPx()
-            pillBackdropSnapshot = if (frame != null &&
+            if (frame != null &&
                 frame.key.content == backdropKeyNow &&
                 frame.key.widthPx == r.width && frame.key.heightPx == r.height
             ) {
@@ -239,10 +239,10 @@ internal fun MainActivity.MainBrowserRoute() {
                 null
             }
         }
-        LaunchedEffect(liveFullBmp, backdropKeyNow) {
+        val activeOverlaySnapshot = remember(liveFullBmp, backdropKeyNow, backdropLifecycleEpoch) {
             val frame = liveFullBmp
             val r = fullRegionPx()
-            overlaySnapshot = if (frame != null &&
+            if (frame != null &&
                 frame.key.content == backdropKeyNow &&
                 frame.key.widthPx == r.width && frame.key.heightPx == r.height
             ) {
@@ -509,9 +509,9 @@ internal fun MainActivity.MainBrowserRoute() {
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
                 pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
-                overlaySnapshot = overlaySnapshot,
+                overlaySnapshot = activeOverlaySnapshot,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
-                pillBackdropSnapshot = pillBackdropSnapshot,
+                pillBackdropSnapshot = activePillSnapshot,
                 bottomBarReport = selectedId?.let { bottomBarReports[it] },
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
