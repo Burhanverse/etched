@@ -16,10 +16,12 @@ class CommandSheetLayoutTest {
         val def = CommandSheetLayout.defaultLayout()
         assertEquals(2, def.pages.size)
         assertEquals(8, def.pages[0].size)
-        assertEquals(8, def.pages[1].size)
+        assertEquals(7, def.pages[1].size)
         val all = def.pages.flatten()
         assertEquals(all.size, all.distinct().size)
         assertTrue(CommandSheetLayout.ID_SETTINGS in def.pages[0])
+        assertTrue("install_app" in def.pages[1])
+        assertFalse("site_shortcut" in all)
         assertTrue(def.availableIds().isEmpty())
     }
 

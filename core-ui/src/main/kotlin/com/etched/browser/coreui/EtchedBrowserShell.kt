@@ -2768,18 +2768,12 @@ private fun ShellOverlayScreensLayer(
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
 ) {
-    webAppsState.pendingInstall?.let { pending ->
-        com.etched.browser.coreui.screens.WebAppInstallDialog(
+    webAppsState.pendingShortcut?.let { pending ->
+        com.etched.browser.coreui.screens.AddToHomeScreenSheet(
             pending = pending,
-            onConfirm = webAppsCallbacks.onConfirmInstall,
-            onDismiss = webAppsCallbacks.onDismissInstall,
-        )
-    }
-    webAppsState.pendingSiteShortcut?.let { pending ->
-        com.etched.browser.coreui.screens.SiteShortcutEditorDialog(
-            pending = pending,
-            onConfirm = webAppsCallbacks.onConfirmSiteShortcut,
-            onDismiss = webAppsCallbacks.onDismissSiteShortcut,
+            onConfirm = webAppsCallbacks.onConfirmAddToHome,
+            onOpenExisting = webAppsCallbacks.onLaunchApp,
+            onDismiss = webAppsCallbacks.onDismissAddToHome,
         )
     }
     when (ui.overlay) {
@@ -3100,14 +3094,7 @@ private fun ShellMenuOverlay(
             ui.settingsPageOverride = SettingsDestination.MAIN
             ui.overlay = EtchedOverlay.SETTINGS
         },
-        canInstallWebApp = !currentState.isPrivate && webAppsState.currentTabManifest?.isInstallable == true,
-        installedWebAppName = if (!currentState.isPrivate) webAppsState.currentTabInstalledApp?.name else null,
-        onInstallWebApp = webAppsCallbacks.onRequestInstall,
-        onOpenInstalledWebApp = {
-            webAppsState.currentTabInstalledApp?.let { webAppsCallbacks.onLaunchApp(it.id) }
-        },
-        onAddHomeShortcut = webAppsCallbacks.onAddHomeShortcut,
-        onCreateSiteShortcut = webAppsCallbacks.onRequestCreateSiteShortcut,
+        onAddToHomeScreen = webAppsCallbacks.onRequestAddToHome,
         commandSheetLayoutJson = settings.commandSheetLayoutJson,
         onUpdateCommandSheetLayout = { json ->
             navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }

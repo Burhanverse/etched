@@ -155,7 +155,7 @@ data class CommandSheetLayout(
 
         val DEFAULT_PAGES: List<List<String>> = listOf(
             listOf("find", "reopen", "bookmarks", "history", "downloads", "desktop", "translate", "settings"),
-            listOf("install_app", "site_shortcut", "reader", "shortcut", "shield", "extensions", "send_device", "copy_url"),
+            listOf("install_app", "reader", "shortcut", "shield", "extensions", "send_device", "copy_url"),
         )
 
         val ALL_KNOWN_IDS: List<String> = DEFAULT_PAGES.flatten()

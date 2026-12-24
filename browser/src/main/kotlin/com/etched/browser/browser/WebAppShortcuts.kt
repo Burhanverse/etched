@@ -258,6 +258,88 @@ object WebAppShortcuts {
         return runCatching { sm.requestPinShortcut(info, null) }.getOrDefault(false)
     }
 
+    enum class ShortcutOutcome {
+        UPDATED,
+        PIN_REQUESTED,
+        FAILED,
+    }
+
+    /** Returns true when a shortcut with [id] is already pinned on the launcher (API 26+). */
+    fun isShortcutPinned(context: Context, id: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val sm = context.getSystemService(ShortcutManager::class.java) ?: return false
+        return runCatching { sm.pinnedShortcuts.any { it.id == id } }.getOrDefault(false)
+    }
+
+    /**
+     * Updates an existing pinned shortcut in place when already pinned (no duplicate prompt),
+     * otherwise requests pinning it via [ShortcutManager.requestPinShortcut].
+     */
+    fun pinOrUpdateWebAppShortcut(
+        context: Context,
+        app: WebAppRecord,
+        iconBitmap: Bitmap,
+        trampolineActivityClass: Class<out Activity>,
+    ): ShortcutOutcome {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ShortcutOutcome.FAILED
+        val sm = context.getSystemService(ShortcutManager::class.java) ?: return ShortcutOutcome.FAILED
+        val info = buildWebAppShortcutInfo(context, app, iconBitmap, trampolineActivityClass)
+        if (runCatching { sm.pinnedShortcuts.any { it.id == app.id } }.getOrDefault(false)) {
+            return if (runCatching { sm.updateShortcuts(listOf(info)) }.getOrDefault(false)) {
+                ShortcutOutcome.UPDATED
+            } else {
+                ShortcutOutcome.FAILED
+            }
+        }
+        if (!sm.isRequestPinShortcutSupported) return ShortcutOutcome.FAILED
+        return if (runCatching { sm.requestPinShortcut(info, null) }.getOrDefault(false)) {
+            ShortcutOutcome.PIN_REQUESTED
+        } else {
+            ShortcutOutcome.FAILED
+        }
+    }
+
+    /**
+     * Pins or updates a regular "Add to Home screen" browser-tab shortcut using its deterministic
+     * id and `ACTION_VIEW` intent so re-adding the same URL updates in place instead of duplicating.
+     */
+    fun pinOrUpdateBrowserShortcut(
+        context: Context,
+        title: String,
+        url: String,
+        iconBitmap: Bitmap,
+        mainActivityClass: Class<out Activity>,
+    ): ShortcutOutcome {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ShortcutOutcome.FAILED
+        val sm = context.getSystemService(ShortcutManager::class.java) ?: return ShortcutOutcome.FAILED
+        val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull()
+        if (scheme != "http" && scheme != "https") return ShortcutOutcome.FAILED
+        val id = "sc_" + WebAppManifestValidator.appIdFor("browser", url)
+        val launchIntent = Intent(context, mainActivityClass).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+        }
+        val info = ShortcutInfo.Builder(context, id)
+            .setShortLabel(title.trim().ifBlank { "Shortcut" }.take(24))
+            .setLongLabel(title.trim().ifBlank { url }.take(64))
+            .setIcon(Icon.createWithAdaptiveBitmap(iconBitmap))
+            .setIntent(launchIntent)
+            .build()
+        if (runCatching { sm.pinnedShortcuts.any { it.id == id } }.getOrDefault(false)) {
+            return if (runCatching { sm.updateShortcuts(listOf(info)) }.getOrDefault(false)) {
+                ShortcutOutcome.UPDATED
+            } else {
+                ShortcutOutcome.FAILED
+            }
+        }
+        if (!sm.isRequestPinShortcutSupported) return ShortcutOutcome.FAILED
+        return if (runCatching { sm.requestPinShortcut(info, null) }.getOrDefault(false)) {
+            ShortcutOutcome.PIN_REQUESTED
+        } else {
+            ShortcutOutcome.FAILED
+        }
+    }
+
     /** Disables pinned shortcuts for uninstalled apps or deleted profiles. */
     fun disableWebAppShortcuts(context: Context, appIds: List<String>) {
         if (appIds.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return

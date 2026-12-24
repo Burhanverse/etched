@@ -60,19 +60,20 @@ import com.etched.browser.engineapi.WebAppRecord
 import com.etched.browser.engineapi.WebPromptOutcome
 import com.etched.browser.engineapi.WebPromptRequest
 
-data class PendingWebAppInstall(
-    val manifest: ValidatedWebAppManifest,
-    val profile: ProfileInfo,
-    val previewIcon: Bitmap?,
-)
-
-data class PendingSiteShortcutEditor(
+data class PendingHomeShortcut(
     val existingId: String? = null,
+    val existingIsSiteShortcut: Boolean = false,
+    val existingScope: String? = null,
+    val isFromSettings: Boolean = false,
     val startUrl: String,
+    val origin: String,
+    val manifest: ValidatedWebAppManifest? = null,
     val initialName: String,
+    val initialOpenAsApp: Boolean,
     val initialDomains: String,
     val initialAllowSubdomains: Boolean = true,
-    val profile: ProfileInfo,
+    val initialProfileId: String,
+    val availableProfiles: List<ProfileInfo> = emptyList(),
     val previewIcon: Bitmap? = null,
     val themeColorArgb: Int? = null,
     val backgroundColorArgb: Int? = null,
@@ -83,19 +84,20 @@ data class ShellWebAppsState(
     val appIcons: Map<String, Bitmap> = emptyMap(),
     val currentTabManifest: ValidatedWebAppManifest? = null,
     val currentTabInstalledApp: WebAppRecord? = null,
-    val pendingInstall: PendingWebAppInstall? = null,
-    val pendingSiteShortcut: PendingSiteShortcutEditor? = null,
+    val pendingShortcut: PendingHomeShortcut? = null,
 )
 
 data class ShellWebAppsCallbacks(
-    val onRequestInstall: () -> Unit = {},
-    val onConfirmInstall: (customName: String) -> Unit = {},
-    val onDismissInstall: () -> Unit = {},
-    val onAddHomeShortcut: () -> Unit = {},
-    val onRequestCreateSiteShortcut: () -> Unit = {},
-    val onConfirmSiteShortcut: (name: String, rawDomains: String, allowSubdomains: Boolean) -> Unit = { _, _, _ -> },
-    val onDismissSiteShortcut: () -> Unit = {},
-    val onEditSiteShortcut: (appId: String) -> Unit = {},
+    val onRequestAddToHome: () -> Unit = {},
+    val onConfirmAddToHome: (
+        name: String,
+        openAsApp: Boolean,
+        profileId: String,
+        rawDomains: String,
+        allowSubdomains: Boolean,
+    ) -> Unit = { _, _, _, _, _ -> },
+    val onDismissAddToHome: () -> Unit = {},
+    val onEditWebApp: (appId: String) -> Unit = {},
     val onPinAppShortcut: (appId: String) -> Unit = {},
     val onLaunchApp: (appId: String) -> Unit = {},
     val onUninstallApp: (appId: String) -> Unit = {},
@@ -103,193 +105,97 @@ data class ShellWebAppsCallbacks(
     val onRefreshAllIcons: () -> Unit = {},
 )
 
+/**
+ * Unified "Add to Home screen" sheet replacing the separate Install app, Home screen,
+ * and Site shortcut flows. Supports editable name, highest-quality adaptive icon preview,
+ * App (standalone) vs Browser tab mode, profile choice, and allowed-domain bounds.
+ */
 @Composable
-fun SiteShortcutEditorDialog(
-    pending: PendingSiteShortcutEditor,
-    onConfirm: (name: String, rawDomains: String, allowSubdomains: Boolean) -> Unit,
+fun AddToHomeScreenSheet(
+    pending: PendingHomeShortcut,
+    onConfirm: (
+        name: String,
+        openAsApp: Boolean,
+        profileId: String,
+        rawDomains: String,
+        allowSubdomains: Boolean,
+    ) -> Unit,
+    onOpenExisting: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
     var name by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialName) }
+    var openAsApp by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialOpenAsApp) }
+    var selectedProfileId by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialProfileId) }
     var domains by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialDomains) }
     var allowSubdomains by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialAllowSubdomains) }
-    val isEditing = pending.existingId != null
 
-    EtchedDialog(
-        title = if (isEditing) "Edit site shortcut" else "Create site shortcut",
-        confirmLabel = if (isEditing) "Save" else "Create",
-        dismissLabel = "Cancel",
-        onConfirm = {
-            val clean = name.trim().ifBlank { pending.initialName }
-            onConfirm(clean, domains, allowSubdomains)
-        },
+    val isUpdate = pending.existingId != null
+    val hasManifest = pending.manifest?.isInstallable == true
+    val showDomainControls = openAsApp && (!hasManifest || pending.existingIsSiteShortcut)
+    val selectedProfileName = pending.availableProfiles.firstOrNull { it.id == selectedProfileId }?.name
+        ?: selectedProfileId
+    val openAsHelper = when {
+        !openAsApp -> "Opens in a regular browser tab."
+        hasManifest && !pending.existingIsSiteShortcut -> "Standalone window with its own recents entry."
+        else -> "Standalone window limited to the allowed domains below."
+    }
+
+    com.etched.browser.coreui.overlays.EtchedSheet(
+        title = if (isUpdate) "Update Home screen item" else "Add to Home screen",
         onDismiss = onDismiss,
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    val icon = pending.previewIcon
-                    if (icon != null && !icon.isRecycled) {
-                        Image(
-                            bitmap = icon.asImageBitmap(),
-                            contentDescription = name,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp)),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Icon preview + origin/URL + update badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val bmp = pending.previewIcon
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = name,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = name.trim().take(1).uppercase().ifBlank { "A" },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onPrimaryContainer,
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(scheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = name.trim().take(1).uppercase().ifBlank { "S" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onPrimaryContainer,
-                            )
-                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pending.origin.ifBlank { pending.startUrl },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isUpdate) {
                         Text(
-                            text = pending.startUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "Profile: ${pending.profile.name}",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Already added · updates in place",
+                            style = MaterialTheme.typography.labelSmall,
                             color = scheme.primary,
-                        )
-                    }
-                }
-                BasicTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 64) name = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(scheme.primary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.dockFill)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-                Text(
-                    text = "Allowed domains (comma-separated)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                BasicTextField(
-                    value = domains,
-                    onValueChange = { if (it.length <= 512) domains = it },
-                    singleLine = false,
-                    maxLines = 3,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(scheme.primary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.dockFill)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = "Allow subdomains") {
-                            allowSubdomains = !allowSubdomains
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Allow subdomains",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        text = if (allowSubdomains) "On" else "Off",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (allowSubdomains) scheme.primary else scheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = "Limits top-level navigations, redirects, and new windows only. Subresources are not blocked — this is a navigation limit, not a sandbox.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        },
-    )
-}
-
-@Composable
-fun WebAppInstallDialog(
-    pending: PendingWebAppInstall,
-    onConfirm: (customName: String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    var appName by remember(pending.manifest.startUrl) { mutableStateOf(pending.manifest.shortName.ifBlank { pending.manifest.name }) }
-
-    EtchedDialog(
-        title = "Install app",
-        confirmLabel = "Install",
-        dismissLabel = "Cancel",
-        onConfirm = { onConfirm(appName.trim().ifBlank { pending.manifest.name }) },
-        onDismiss = onDismiss,
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    val bmp = pending.previewIcon
-                    if (bmp != null && !bmp.isRecycled) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = pending.manifest.name,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp)),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(scheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = appName.trim().take(1).uppercase().ifBlank { "A" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = pending.manifest.origin,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    } else {
                         Text(
-                            text = "Profile: ${pending.profile.name}",
+                            text = "Profile: $selectedProfileName",
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.primary,
                             maxLines = 1,
@@ -297,35 +203,176 @@ fun WebAppInstallDialog(
                         )
                     }
                 }
+            }
+
+            // Editable name
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Name",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(tokens.dockFill)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (appName.isEmpty()) {
-                        Text("App name", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    if (name.isEmpty()) {
+                        Text("Shortcut name", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     }
                     BasicTextField(
-                        value = appName,
-                        onValueChange = { appName = it.take(64) },
+                        value = name,
+                        onValueChange = { if (it.length <= 64) name = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+
+            // Open as: App (standalone) vs Browser tab
+            if (!pending.isFromSettings) {
+                SettingsExpandingPill(
+                    title = "Open as",
+                    options = listOf(
+                        true to "App",
+                        false to "Browser tab",
+                    ),
+                    selected = openAsApp,
+                    helperText = openAsHelper,
+                    onSelect = { openAsApp = it },
+                )
+            }
+
+            // Profile selector (shown when multiple profiles exist and opening as App)
+            if (openAsApp && pending.availableProfiles.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Profile",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    SettingsExpandingPill(
+                        options = pending.availableProfiles.take(4).map { it.id to it.name },
+                        selected = selectedProfileId,
+                        onSelect = { selectedProfileId = it },
+                    )
+                }
+            }
+
+            // Allowed-domain bounds (for non-manifest standalone apps / existing site shortcuts)
+            if (showDomainControls) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Allowed domains (comma-separated)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.dockFill)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        BasicTextField(
+                            value = domains,
+                            onValueChange = { if (it.length <= 512) domains = it },
+                            singleLine = false,
+                            maxLines = 3,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                            cursorBrush = SolidColor(scheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = "Allow subdomains") {
+                                allowSubdomains = !allowSubdomains
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Allow subdomains",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = if (allowSubdomains) "On" else "Off",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (allowSubdomains) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "Limits top-level navigations, redirects, and new windows only. Subresources are not blocked — this is a navigation limit, not a sandbox.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else if (openAsApp && hasManifest) {
                 Text(
                     text = "Opens in its own window with separate recents entry and stays local to this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-        },
-    )
+
+            // Action row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isUpdate && !pending.isFromSettings && onOpenExisting != null) {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenExisting(pending.existingId)
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Open app")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 88.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary)
+                        .etchedClickable(CircleShape, onClickLabel = if (isUpdate) "Update" else "Add") {
+                            val clean = name.trim().ifBlank { pending.initialName }
+                            onConfirm(clean, openAsApp, selectedProfileId, domains, allowSubdomains)
+                        }
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (isUpdate) "Update" else "Add",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onPrimary,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -391,7 +438,7 @@ fun WebAppsSettingsScreen(
             Spacer(Modifier.height(10.dp))
             if (webAppsState.installedApps.isEmpty()) {
                 Text(
-                    text = "No web apps installed yet. Open an eligible site and choose \"Install app\" from the menu.",
+                    text = "No apps or shortcuts added yet. Open a site and choose \"Add to Home screen\" from the menu.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
@@ -451,23 +498,21 @@ fun WebAppsSettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (app.isSiteShortcut) {
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
-                                    .clip(CircleShape)
-                                    .etchedClickable(CircleShape, onClickLabel = "Edit ${app.name}") {
-                                        callbacks.onEditSiteShortcut(app.id)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.OUTLINE_EDIT,
-                                    contentDescription = "Edit ${app.name}",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .etchedClickable(CircleShape, onClickLabel = "Edit ${app.name}") {
+                                    callbacks.onEditWebApp(app.id)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.OUTLINE_EDIT,
+                                contentDescription = "Edit ${app.name}",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                         Box(
                             modifier = Modifier

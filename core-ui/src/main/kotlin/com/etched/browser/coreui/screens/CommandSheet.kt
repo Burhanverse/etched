@@ -197,12 +197,7 @@ fun CommandSheet(
     onReopenClosed: () -> Unit,
     onOpenSitePanel: () -> Unit,
     onOpenSettings: () -> Unit,
-    canInstallWebApp: Boolean = false,
-    installedWebAppName: String? = null,
-    onInstallWebApp: () -> Unit = {},
-    onOpenInstalledWebApp: () -> Unit = {},
-    onAddHomeShortcut: () -> Unit = {},
-    onCreateSiteShortcut: () -> Unit = {},
+    onAddToHomeScreen: () -> Unit = {},
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
     initialShowDownloads: Boolean = false,
@@ -1213,16 +1208,6 @@ fun CommandSheet(
                 val canSendDevice = syncDevices.isNotEmpty() &&
                     !state.isPrivate &&
                     com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(state.url)
-                val installLabel = when {
-                    installedWebAppName != null -> "Open app"
-                    canInstallWebApp -> "Install app"
-                    else -> "Home screen"
-                }
-                val installIcon = when {
-                    installedWebAppName != null -> SolarIcons.PHONE
-                    canInstallWebApp -> SolarIcons.DOWNLOAD
-                    else -> SolarIcons.ADD
-                }
                 val tileBindings = mapOf(
                     "find" to CommandTileBinding(
                         id = "find",
@@ -1283,24 +1268,13 @@ fun CommandSheet(
                     ),
                     "install_app" to CommandTileBinding(
                         id = "install_app",
-                        label = installLabel,
-                        icon = installIcon,
+                        label = "Home screen",
+                        icon = SolarIcons.ADD,
                         enabled = isWebPage,
                         onActivate = {
                             onDismiss()
-                            when {
-                                installedWebAppName != null -> onOpenInstalledWebApp()
-                                canInstallWebApp -> onInstallWebApp()
-                                else -> onAddHomeShortcut()
-                            }
+                            onAddToHomeScreen()
                         },
-                    ),
-                    "site_shortcut" to CommandTileBinding(
-                        id = "site_shortcut",
-                        label = "Site shortcut",
-                        icon = SolarIcons.GLOBE,
-                        enabled = isWebPage && installedWebAppName == null,
-                        onActivate = { onDismiss(); onCreateSiteShortcut() },
                     ),
                     "reader" to CommandTileBinding(
                         id = "reader",

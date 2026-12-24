@@ -126,10 +126,9 @@ class MainActivity : ComponentActivity() {
     )
     private var webAppsListState by mutableStateOf<List<com.etched.browser.engineapi.WebAppRecord>>(emptyList())
     private var webAppIconsState by mutableStateOf<Map<String, Bitmap>>(emptyMap())
-    private var pendingWebAppInstallState by mutableStateOf<com.etched.browser.coreui.screens.PendingWebAppInstall?>(null)
-    private var pendingSiteShortcutState by mutableStateOf<com.etched.browser.coreui.screens.PendingSiteShortcutEditor?>(null)
-    private var pendingWebAppIconMaskable: Boolean = false
-    private var pendingWebAppRawIcon: Bitmap? = null
+    private var pendingHomeShortcutState by mutableStateOf<com.etched.browser.coreui.screens.PendingHomeShortcut?>(null)
+    private var pendingHomeShortcutIconMaskable: Boolean = false
+    private var pendingHomeShortcutRawIcon: Bitmap? = null
 
     private fun refreshWebAppsAsync() {
         BgExecutors.io.execute {
@@ -2123,232 +2122,229 @@ class MainActivity : ComponentActivity() {
                         appIcons = webAppIconsState,
                         currentTabManifest = curManifest,
                         currentTabInstalledApp = curInstalled,
-                        pendingInstall = pendingWebAppInstallState,
-                        pendingSiteShortcut = pendingSiteShortcutState,
+                        pendingShortcut = pendingHomeShortcutState,
                     )
                 },
                 webAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(
-                    onRequestInstall = {
+                    onRequestAddToHome = {
                         val st = tabManager.currentState() ?: return@ShellWebAppsCallbacks
-                        if (st.isPrivate) return@ShellWebAppsCallbacks
-                        val manifest = webAppManifestsMap[st.tabId] ?: return@ShellWebAppsCallbacks
-                        val profile = profilesListState.firstOrNull { it.id == settingsStore.state.value.activeProfileId }
+                        if (st.isPrivate || !st.url.startsWith("http", ignoreCase = true)) return@ShellWebAppsCallbacks
+                        val activeProfile = profilesListState.firstOrNull { it.id == activeProfileIdNow() }
                             ?: profilesListState.first()
+                        val tabManifest = webAppManifestsMap[st.tabId]?.takeIf { it.isInstallable }
+                        val targetStartUrl = tabManifest?.startUrl ?: st.url
+                        val origin = tabManifest?.origin ?: runCatching {
+                            com.etched.browser.browser.WebAppManifestValidator.originOf(java.net.URI(st.url))
+                        }.getOrNull().orEmpty()
+                        val existing = webAppsListState.firstOrNull {
+                            it.profileId == activeProfile.id && (it.startUrl == targetStartUrl || it.startUrl == st.url)
+                        } ?: if (tabManifest != null) {
+                            webAppsListState.firstOrNull {
+                                it.profileId == activeProfile.id &&
+                                    !it.isSiteShortcut &&
+                                    com.etched.browser.browser.WebAppManifestValidator.isInScope(st.url, it)
+                            }
+                        } else {
+                            null
+                        }
+                        val defaultDomain = com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(targetStartUrl)
+                        val initialName = (existing?.name
+                            ?: tabManifest?.shortName?.ifBlank { tabManifest.name }
+                            ?: st.title.ifBlank { defaultDomain })
+                            .ifBlank { "Shortcut" }
+                            .take(64)
                         val pageCandidates = tabManager.pageIconCandidates(st.tabId)
                         val ua = engine.currentUserAgent().orEmpty()
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
+                        val profilesSnapshot = profilesListState
                         BgExecutors.io.execute {
+                            val requireHttps = targetStartUrl.startsWith("https://", ignoreCase = true)
+                            val discovered = if (pageCandidates.isEmpty() && tabManifest == null) {
+                                com.etched.browser.browser.WebAppIconFetcher.discoverIconsFromPage(targetStartUrl, requireHttps, ua)
+                            } else {
+                                null
+                            }
                             val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
-                                candidates = manifest.icons,
-                                requireHttps = manifest.origin.startsWith("https://"),
+                                candidates = tabManifest?.icons ?: discovered?.manifestIcons.orEmpty(),
+                                requireHttps = requireHttps,
                                 userAgent = ua,
-                                pageCandidates = pageCandidates,
+                                pageCandidates = pageCandidates.ifEmpty { discovered?.pageCandidates.orEmpty() },
                                 pageUrl = st.url,
                             )
                             val rawBmp = fetched?.first
                             val maskable = fetched?.second ?: false
+                            val bgArgb = existing?.backgroundColorArgb
+                                ?: tabManifest?.backgroundColorArgb
+                                ?: tabManifest?.themeColorArgb
+                                ?: discovered?.backgroundColorArgb
                             val preview = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
                                 raw = rawBmp,
-                                label = manifest.shortName.ifBlank { manifest.name },
-                                backgroundColorArgb = manifest.backgroundColorArgb ?: manifest.themeColorArgb,
+                                label = initialName,
+                                backgroundColorArgb = bgArgb,
                                 isMaskable = maskable,
                                 canvasSizePx = canvasPx,
                             )
                             runOnUiThread {
-                                pendingWebAppRawIcon = rawBmp
-                                pendingWebAppIconMaskable = maskable
-                                pendingWebAppInstallState = com.etched.browser.coreui.screens.PendingWebAppInstall(
-                                    manifest = manifest,
-                                    profile = profile,
+                                pendingHomeShortcutRawIcon = rawBmp
+                                pendingHomeShortcutIconMaskable = maskable
+                                pendingHomeShortcutState = com.etched.browser.coreui.screens.PendingHomeShortcut(
+                                    existingId = existing?.id,
+                                    existingIsSiteShortcut = existing?.isSiteShortcut ?: false,
+                                    existingScope = existing?.scope,
+                                    isFromSettings = false,
+                                    startUrl = existing?.startUrl ?: targetStartUrl,
+                                    origin = existing?.origin ?: origin,
+                                    manifest = tabManifest,
+                                    initialName = initialName,
+                                    initialOpenAsApp = existing != null || tabManifest != null,
+                                    initialDomains = existing?.allowedDomains?.joinToString(", ")?.ifBlank { defaultDomain } ?: defaultDomain,
+                                    initialAllowSubdomains = existing?.allowSubdomains ?: true,
+                                    initialProfileId = existing?.profileId ?: activeProfile.id,
+                                    availableProfiles = profilesSnapshot,
                                     previewIcon = preview,
+                                    themeColorArgb = existing?.themeColorArgb ?: tabManifest?.themeColorArgb ?: discovered?.themeColorArgb,
+                                    backgroundColorArgb = bgArgb,
                                 )
                             }
                         }
                     },
-                    onConfirmInstall = { customName ->
-                        val pending = pendingWebAppInstallState ?: return@ShellWebAppsCallbacks
-                        val rawIcon = pendingWebAppRawIcon
-                        val isMaskable = pendingWebAppIconMaskable
-                        pendingWebAppInstallState = null
-                        pendingWebAppRawIcon = null
-                        val manifest = pending.manifest
-                        val profile = pending.profile
-                        val appId = com.etched.browser.browser.WebAppManifestValidator.appIdFor(profile.id, manifest.startUrl)
+                    onConfirmAddToHome = { customName, openAsApp, profileId, rawDomains, allowSubdomains ->
+                        val pending = pendingHomeShortcutState ?: return@ShellWebAppsCallbacks
+                        val rawIcon = pendingHomeShortcutRawIcon
+                        val isMaskable = pendingHomeShortcutIconMaskable
+                        pendingHomeShortcutState = null
+                        pendingHomeShortcutRawIcon = null
+                        pendingHomeShortcutIconMaskable = false
+                        val cleanName = customName.trim().ifBlank { pending.initialName }.take(64)
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-                        val adaptive = pending.previewIcon ?: com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
+                        val adaptive = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
                             raw = rawIcon,
-                            label = customName,
-                            backgroundColorArgb = manifest.backgroundColorArgb ?: manifest.themeColorArgb,
+                            label = cleanName,
+                            backgroundColorArgb = pending.backgroundColorArgb ?: pending.themeColorArgb,
                             isMaskable = isMaskable,
                             canvasSizePx = canvasPx,
                         )
-                        BgExecutors.io.execute {
-                            if (placesDb.findWebAppByStartUrl(profile.id, manifest.startUrl) != null) {
-                                runOnUiThread {
-                                    toastController.show("App already installed", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
-                                }
-                                return@execute
-                            }
-                            val savedPath = com.etched.browser.browser.WebAppIconFetcher.saveIconPng(filesDir, appId, adaptive).orEmpty()
-                            val record = com.etched.browser.engineapi.WebAppRecord(
-                                id = appId,
-                                profileId = profile.id,
-                                name = customName.take(64),
-                                shortName = customName.take(24),
-                                startUrl = manifest.startUrl,
-                                scope = manifest.scope,
-                                origin = manifest.origin,
-                                display = manifest.display,
-                                orientation = manifest.orientation,
-                                themeColorArgb = manifest.themeColorArgb,
-                                backgroundColorArgb = manifest.backgroundColorArgb,
-                                iconPath = savedPath,
-                                createdAtMs = System.currentTimeMillis(),
-                            )
-                            placesDb.insertWebApp(record)
-                            val pinned = com.etched.browser.browser.WebAppShortcuts.pinWebAppShortcut(
+                        val finalIcon = if (rawIcon != null) adaptive else (pending.previewIcon ?: adaptive)
+                        rawIcon?.recycle()
+
+                        if (!openAsApp) {
+                            val outcome = com.etched.browser.browser.WebAppShortcuts.pinOrUpdateBrowserShortcut(
                                 context = applicationContext,
-                                app = record,
-                                iconBitmap = adaptive,
-                                trampolineActivityClass = MainActivity::class.java,
+                                title = cleanName,
+                                url = pending.startUrl,
+                                iconBitmap = finalIcon,
+                                mainActivityClass = MainActivity::class.java,
                             )
-                            val allApps = placesDb.listAllWebApps()
-                            runOnUiThread {
-                                webAppsListState = allApps
-                                webAppIconsState = webAppIconsState + (appId to adaptive)
-                                toastController.show(
-                                    if (pinned) "Installed ${record.name}" else "Saved ${record.name} in Web apps",
-                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
-                                )
-                            }
+                            toastController.show(
+                                when (outcome) {
+                                    com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.UPDATED -> "Updated $cleanName"
+                                    com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.PIN_REQUESTED -> "Added $cleanName to Home screen"
+                                    com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.FAILED -> "Could not add shortcut"
+                                },
+                                kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                            )
+                            return@ShellWebAppsCallbacks
                         }
-                    },
-                    onDismissInstall = {
-                        pendingWebAppInstallState = null
-                        pendingWebAppRawIcon = null
-                    },
-                    onRequestCreateSiteShortcut = {
-                        val st = tabManager.currentState() ?: return@ShellWebAppsCallbacks
-                        if (st.isPrivate || !st.url.startsWith("http", ignoreCase = true)) return@ShellWebAppsCallbacks
-                        val profile = profilesListState.firstOrNull { it.id == activeProfileIdNow() }
-                            ?: profilesListState.first()
-                        val defaultDomain = com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(st.url)
-                        val title = st.title.ifBlank { defaultDomain }.ifBlank { "Shortcut" }.take(64)
-                        val pageCandidates = tabManager.pageIconCandidates(st.tabId)
-                        val tabManifest = webAppManifestsMap[st.tabId]
-                        val ua = engine.currentUserAgent().orEmpty()
-                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-                        val targetUrl = st.url
-                        BgExecutors.io.execute {
-                            val requireHttps = targetUrl.startsWith("https://", ignoreCase = true)
-                            val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
-                                candidates = tabManifest?.icons.orEmpty(),
-                                requireHttps = requireHttps,
-                                userAgent = ua,
-                                pageCandidates = pageCandidates,
-                                pageUrl = targetUrl,
-                            )
-                            val preview = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
-                                raw = fetched?.first,
-                                label = title,
-                                backgroundColorArgb = tabManifest?.backgroundColorArgb ?: tabManifest?.themeColorArgb,
-                                isMaskable = fetched?.second ?: false,
-                                canvasSizePx = canvasPx,
-                            )
-                            fetched?.first?.recycle()
-                            runOnUiThread {
-                                pendingSiteShortcutState = com.etched.browser.coreui.screens.PendingSiteShortcutEditor(
-                                    startUrl = targetUrl,
-                                    initialName = title,
-                                    initialDomains = defaultDomain,
-                                    initialAllowSubdomains = true,
-                                    profile = profile,
-                                    previewIcon = preview,
-                                    themeColorArgb = tabManifest?.themeColorArgb,
-                                    backgroundColorArgb = tabManifest?.backgroundColorArgb,
-                                )
-                            }
+
+                        val chosenProfileId = profilesListState.firstOrNull { it.id == profileId }?.id
+                            ?: pending.initialProfileId
+                        val manifest = pending.manifest
+                        val useSiteShortcut = if (pending.existingId != null) {
+                            pending.existingIsSiteShortcut
+                        } else {
+                            manifest == null
                         }
-                    },
-                    onConfirmSiteShortcut = { name, rawDomains, allowSubdomains ->
-                        val pending = pendingSiteShortcutState ?: return@ShellWebAppsCallbacks
-                        pendingSiteShortcutState = null
-                        val parsedDomains = com.etched.browser.browser.SiteShortcutDomainPolicy.parseAllowedDomainsInput(rawDomains)
-                            .ifEmpty {
-                                listOfNotNull(
-                                    com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(pending.startUrl)
-                                        .ifBlank { null },
-                                )
-                            }
-                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-                        BgExecutors.io.execute {
-                            val existingId = pending.existingId
-                            if (existingId != null) {
-                                placesDb.updateWebAppSettings(existingId, name, parsedDomains, allowSubdomains)
-                                val allApps = placesDb.listAllWebApps()
-                                runOnUiThread {
-                                    webAppsListState = allApps
-                                    toastController.show("Updated $name", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
+                        val parsedDomains = if (useSiteShortcut) {
+                            com.etched.browser.browser.SiteShortcutDomainPolicy.parseAllowedDomainsInput(rawDomains)
+                                .ifEmpty {
+                                    listOfNotNull(
+                                        com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(pending.startUrl)
+                                            .ifBlank { null },
+                                    )
                                 }
-                                return@execute
-                            }
-                            val origin = runCatching {
-                                com.etched.browser.browser.WebAppManifestValidator.originOf(java.net.URI(pending.startUrl))
-                            }.getOrNull() ?: return@execute
-                            val appId = "sc_" + com.etched.browser.browser.WebAppManifestValidator.appIdFor(pending.profile.id, pending.startUrl)
-                            val adaptive = pending.previewIcon ?: com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
-                                raw = null,
-                                label = name,
-                                backgroundColorArgb = pending.backgroundColorArgb ?: pending.themeColorArgb,
-                                isMaskable = false,
-                                canvasSizePx = canvasPx,
-                            )
-                            val savedPath = com.etched.browser.browser.WebAppIconFetcher.saveIconPng(filesDir, appId, adaptive).orEmpty()
+                        } else {
+                            emptyList()
+                        }
+                        BgExecutors.io.execute {
+                            val existingRecord = pending.existingId?.let { placesDb.getWebAppById(it) }
+                                ?: placesDb.findWebAppByStartUrl(chosenProfileId, pending.startUrl)
+                            val origin = existingRecord?.origin?.ifBlank { pending.origin }
+                                ?: pending.origin.ifBlank {
+                                    runCatching {
+                                        com.etched.browser.browser.WebAppManifestValidator.originOf(java.net.URI(pending.startUrl))
+                                    }.getOrNull().orEmpty()
+                                }
+                            if (origin.isBlank()) return@execute
+                            val appId = existingRecord?.id
+                                ?: ((if (useSiteShortcut) "sc_" else "") +
+                                    com.etched.browser.browser.WebAppManifestValidator.appIdFor(chosenProfileId, pending.startUrl))
+                            val savedPath = com.etched.browser.browser.WebAppIconFetcher.saveIconPng(filesDir, appId, finalIcon)
+                                ?: existingRecord?.iconPath.orEmpty()
                             val record = com.etched.browser.engineapi.WebAppRecord(
                                 id = appId,
-                                profileId = pending.profile.id,
-                                name = name.take(64),
-                                shortName = name.take(24),
-                                startUrl = pending.startUrl,
-                                scope = origin + "/",
+                                profileId = chosenProfileId,
+                                name = cleanName,
+                                shortName = cleanName.take(24),
+                                startUrl = existingRecord?.startUrl ?: pending.startUrl,
+                                scope = existingRecord?.scope ?: pending.existingScope ?: manifest?.scope ?: "$origin/",
                                 origin = origin,
-                                themeColorArgb = pending.themeColorArgb,
-                                backgroundColorArgb = pending.backgroundColorArgb,
+                                display = existingRecord?.display ?: manifest?.display ?: com.etched.browser.engineapi.WebAppDisplayMode.STANDALONE,
+                                orientation = existingRecord?.orientation ?: manifest?.orientation ?: com.etched.browser.engineapi.WebAppOrientation.UNSPECIFIED,
+                                themeColorArgb = pending.themeColorArgb ?: existingRecord?.themeColorArgb,
+                                backgroundColorArgb = pending.backgroundColorArgb ?: existingRecord?.backgroundColorArgb,
                                 iconPath = savedPath,
-                                createdAtMs = System.currentTimeMillis(),
-                                isSiteShortcut = true,
-                                allowedDomains = parsedDomains,
-                                allowSubdomains = allowSubdomains,
+                                createdAtMs = existingRecord?.createdAtMs ?: System.currentTimeMillis(),
+                                lastLaunchedAtMs = existingRecord?.lastLaunchedAtMs ?: 0L,
+                                isSiteShortcut = existingRecord?.isSiteShortcut ?: useSiteShortcut,
+                                allowedDomains = if (useSiteShortcut) parsedDomains else existingRecord?.allowedDomains.orEmpty(),
+                                allowSubdomains = if (useSiteShortcut) allowSubdomains else (existingRecord?.allowSubdomains ?: true),
                             )
                             placesDb.insertWebApp(record)
-                            val pinned = com.etched.browser.browser.WebAppShortcuts.pinWebAppShortcut(
+                            val outcome = com.etched.browser.browser.WebAppShortcuts.pinOrUpdateWebAppShortcut(
                                 context = applicationContext,
                                 app = record,
-                                iconBitmap = adaptive,
+                                iconBitmap = finalIcon,
                                 trampolineActivityClass = MainActivity::class.java,
                             )
                             val allApps = placesDb.listAllWebApps()
                             runOnUiThread {
                                 webAppsListState = allApps
-                                webAppIconsState = webAppIconsState + (appId to adaptive)
-                                toastController.show(
-                                    if (pinned) "Created ${record.name}" else "Saved ${record.name} in Web apps",
-                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
-                                )
+                                webAppIconsState = webAppIconsState + (appId to finalIcon)
+                                val msg = when {
+                                    existingRecord != null -> "Updated ${record.name}"
+                                    outcome == com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.UPDATED -> "Updated ${record.name}"
+                                    outcome == com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.PIN_REQUESTED -> "Added ${record.name}"
+                                    else -> "Saved ${record.name} in Web apps"
+                                }
+                                toastController.show(msg, kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                             }
                         }
                     },
-                    onDismissSiteShortcut = { pendingSiteShortcutState = null },
-                    onEditSiteShortcut = { appId ->
+                    onDismissAddToHome = {
+                        pendingHomeShortcutState = null
+                        pendingHomeShortcutRawIcon?.recycle()
+                        pendingHomeShortcutRawIcon = null
+                        pendingHomeShortcutIconMaskable = false
+                    },
+                    onEditWebApp = { appId ->
                         val app = webAppsListState.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
-                        val profile = profilesListState.firstOrNull { it.id == app.profileId } ?: profilesListState.first()
-                        pendingSiteShortcutState = com.etched.browser.coreui.screens.PendingSiteShortcutEditor(
+                        val defaultDomain = com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(app.startUrl)
+                        pendingHomeShortcutRawIcon = null
+                        pendingHomeShortcutIconMaskable = false
+                        pendingHomeShortcutState = com.etched.browser.coreui.screens.PendingHomeShortcut(
                             existingId = app.id,
+                            existingIsSiteShortcut = app.isSiteShortcut,
+                            existingScope = app.scope,
+                            isFromSettings = true,
                             startUrl = app.startUrl,
+                            origin = app.origin,
+                            manifest = null,
                             initialName = app.name,
-                            initialDomains = app.allowedDomains.joinToString(", "),
+                            initialOpenAsApp = true,
+                            initialDomains = app.allowedDomains.joinToString(", ").ifBlank { defaultDomain },
                             initialAllowSubdomains = app.allowSubdomains,
-                            profile = profile,
+                            initialProfileId = app.profileId,
+                            availableProfiles = profilesListState,
                             previewIcon = webAppIconsState[app.id],
                             themeColorArgb = app.themeColorArgb,
                             backgroundColorArgb = app.backgroundColorArgb,
@@ -2364,62 +2360,20 @@ class MainActivity : ComponentActivity() {
                             isMaskable = false,
                             canvasSizePx = canvasPx,
                         )
-                        val ok = com.etched.browser.browser.WebAppShortcuts.pinWebAppShortcut(
+                        val outcome = com.etched.browser.browser.WebAppShortcuts.pinOrUpdateWebAppShortcut(
                             context = applicationContext,
                             app = app,
                             iconBitmap = icon,
                             trampolineActivityClass = MainActivity::class.java,
                         )
                         toastController.show(
-                            if (ok) "Confirm pin for ${app.name}" else "Could not pin shortcut",
+                            when (outcome) {
+                                com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.UPDATED -> "Updated ${app.name}"
+                                com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.PIN_REQUESTED -> "Confirm pin for ${app.name}"
+                                com.etched.browser.browser.WebAppShortcuts.ShortcutOutcome.FAILED -> "Could not pin shortcut"
+                            },
                             kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
                         )
-                    },
-                    onAddHomeShortcut = {
-                        val st = tabManager.currentState() ?: return@ShellWebAppsCallbacks
-                        if (st.isPrivate || !st.url.startsWith("http", ignoreCase = true)) return@ShellWebAppsCallbacks
-                        val pageCandidates = tabManager.pageIconCandidates(st.tabId)
-                        val tabManifest = webAppManifestsMap[st.tabId]
-                        val ua = engine.currentUserAgent().orEmpty()
-                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-                        val title = st.title.ifBlank { com.etched.browser.engineapi.UrlParser.displayHost(st.url) }.ifBlank { "Shortcut" }
-                        val targetUrl = st.url
-                        BgExecutors.io.execute {
-                            val requireHttps = targetUrl.startsWith("https://", ignoreCase = true)
-                            val discovered = if (pageCandidates.isEmpty() && tabManifest == null) {
-                                com.etched.browser.browser.WebAppIconFetcher.discoverIconsFromPage(targetUrl, requireHttps, ua)
-                            } else {
-                                null
-                            }
-                            val fetched = com.etched.browser.browser.WebAppIconFetcher.fetchBestIcon(
-                                candidates = tabManifest?.icons ?: discovered?.manifestIcons.orEmpty(),
-                                requireHttps = requireHttps,
-                                userAgent = ua,
-                                pageCandidates = pageCandidates.ifEmpty { discovered?.pageCandidates.orEmpty() },
-                                pageUrl = targetUrl,
-                            )
-                            val icon = com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
-                                raw = fetched?.first,
-                                label = title,
-                                backgroundColorArgb = tabManifest?.backgroundColorArgb ?: tabManifest?.themeColorArgb ?: discovered?.backgroundColorArgb,
-                                isMaskable = fetched?.second ?: false,
-                                canvasSizePx = canvasPx,
-                            )
-                            fetched?.first?.recycle()
-                            val ok = com.etched.browser.browser.WebAppShortcuts.pinBrowserShortcut(
-                                context = applicationContext,
-                                title = title,
-                                url = targetUrl,
-                                iconBitmap = icon,
-                                mainActivityClass = MainActivity::class.java,
-                            )
-                            runOnUiThread {
-                                toastController.show(
-                                    if (ok) "Added to Home screen" else "Could not add shortcut",
-                                    kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
-                                )
-                            }
-                        }
                     },
                     onLaunchApp = { appId -> launchWebAppById(appId) },
                     onUninstallApp = { appId ->
