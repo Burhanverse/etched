@@ -79,4 +79,10 @@ data class WebAppRecord(
     val iconPath: String = "",
     val createdAtMs: Long = 0L,
     val lastLaunchedAtMs: Long = 0L,
+    /** True when created as a user-defined Site Shortcut (uses minimal top strip + allowed-domain bounds). */
+    val isSiteShortcut: Boolean = false,
+    /** Canonical ACE ASCII allowed domains (navigation limit, not a sandbox). */
+    val allowedDomains: List<String> = emptyList(),
+    /** Whether subdomains of each entry in [allowedDomains] are allowed. */
+    val allowSubdomains: Boolean = true,
 )

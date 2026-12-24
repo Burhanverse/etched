@@ -201,8 +201,28 @@ class HistoryBookmarkDb(
             put("icon_path", record.iconPath)
             put("created_at", record.createdAtMs)
             put("last_launched_at", record.lastLaunchedAtMs)
+            put("is_site_shortcut", if (record.isSiteShortcut) 1 else 0)
+            put("allowed_domains", record.allowedDomains.joinToString("\n"))
+            put("allow_subdomains", if (record.allowSubdomains) 1 else 0)
         }
         writableDatabase.insertWithOnConflict("web_apps", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun updateWebAppSettings(
+        id: String,
+        name: String,
+        allowedDomains: List<String>,
+        allowSubdomains: Boolean,
+    ) {
+        val cleanName = name.trim().take(WebAppManifestValidator.MAX_NAME_CHARS)
+        if (cleanName.isEmpty()) return
+        val cv = ContentValues().apply {
+            put("name", cleanName)
+            put("short_name", cleanName.take(24))
+            put("allowed_domains", allowedDomains.joinToString("\n"))
+            put("allow_subdomains", if (allowSubdomains) 1 else 0)
+        }
+        writableDatabase.update("web_apps", cv, "id = ?", arrayOf(id))
     }
 
     fun touchWebAppLaunched(id: String, nowMs: Long = System.currentTimeMillis()) {
@@ -223,11 +243,13 @@ class HistoryBookmarkDb(
             arrayOf(
                 "id", "profile_id", "name", "short_name", "start_url", "scope", "origin",
                 "display", "orientation", "theme_color", "background_color", "icon_path",
-                "created_at", "last_launched_at",
+                "created_at", "last_launched_at", "is_site_shortcut", "allowed_domains", "allow_subdomains",
             ),
             selection, selectionArgs, null, null, "last_launched_at DESC, created_at DESC",
         ).use { c ->
             while (c.moveToNext()) {
+                val domainsRaw = c.getString(15).orEmpty()
+                val domains = domainsRaw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
                 out.add(
                     com.etched.browser.engineapi.WebAppRecord(
                         id = c.getString(0),
@@ -244,6 +266,9 @@ class HistoryBookmarkDb(
                         iconPath = c.getString(11).orEmpty(),
                         createdAtMs = c.getLong(12),
                         lastLaunchedAtMs = c.getLong(13),
+                        isSiteShortcut = c.getInt(14) != 0,
+                        allowedDomains = domains,
+                        allowSubdomains = c.getInt(16) != 0,
                     ),
                 )
             }
@@ -390,7 +415,7 @@ class HistoryBookmarkDb(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        PlacesSchema.V8_CREATE_STATEMENTS.forEach { db.execSQL(it) }
+        PlacesSchema.V9_CREATE_STATEMENTS.forEach { db.execSQL(it) }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -425,6 +450,9 @@ class HistoryBookmarkDb(
         }
         if (oldVersion < 8) {
             PlacesSchema.V8_MIGRATION_DDL.forEach { db.execSQL(it) }
+        }
+        if (oldVersion < 9) {
+            PlacesSchema.V9_MIGRATION_DDL.forEach { db.execSQL(it) }
         }
     }
 

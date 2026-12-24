@@ -3323,7 +3323,11 @@ private class GeckoSessionWrapper(
                     currentPageUrl = lastUrl,
                     extensionSessionOrigin = extensionSessionOrigin,
                 )
-                return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
+                if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
             override fun onNewSession(
