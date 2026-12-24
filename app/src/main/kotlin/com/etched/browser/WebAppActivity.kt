@@ -395,7 +395,7 @@ class WebAppActivity : ComponentActivity() {
                     inScope = inScope,
                     liveThemeColorArgb = liveThemeColorArgb,
                     glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
+                    glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                     activePrompt = activePrompt,
                     pendingPermPrompt = pendingPermPrompt,
                     pendingExternalUri = pendingExternalUri,

@@ -357,6 +357,7 @@ object SyncSettingsPolicy {
         "translationDefaultProvider",
         "translationTargetLanguage",
         "commandSheetLayoutJson",
+        "amoledBlack",
     ) + SEARCH_GROUP_KEYS + DOH_GROUP_KEYS
 
     fun isAllowedKey(key: String): Boolean = key in ALLOWED_KEYS
@@ -401,7 +402,8 @@ object SyncSettingsPolicy {
     }
 
     fun readSettingValue(settings: BrowserSettings, key: String): String? = when (key) {
-        "themeMode" -> settings.themeMode.name
+        "themeMode" -> if (settings.themeMode == ThemeMode.BLACK) ThemeMode.DARK.name else settings.themeMode.name
+        "amoledBlack" -> (settings.themeMode == ThemeMode.BLACK).toString()
         "forceDarkWeb" -> settings.forceDarkWeb.toString()
         "accentIndex" -> settings.accentIndex.toString()
         "matchActiveTabColors" -> settings.matchActiveTabColors.toString()
@@ -481,15 +483,22 @@ object SyncSettingsPolicy {
         merged: Map<String, SyncSettingChange>,
     ): BrowserSettings {
         var next = current
+        val amoledBlack = merged["amoledBlack"]?.value?.toBooleanStrictOrNull()
         for ((key, change) in merged) {
             if (!validateValue(key, change.value)) continue
             next = applyOne(next, key, change.value)
+        }
+        if (amoledBlack == true && next.themeMode == ThemeMode.DARK) {
+            next = next.copy(themeMode = ThemeMode.BLACK)
+        } else if (amoledBlack == false && next.themeMode == ThemeMode.BLACK) {
+            next = next.copy(themeMode = ThemeMode.DARK)
         }
         return next
     }
 
     private fun applyOne(s: BrowserSettings, key: String, v: String): BrowserSettings = when (key) {
-        "themeMode" -> s.copy(themeMode = ThemeMode.valueOf(v))
+        "themeMode" -> s.copy(themeMode = ThemeMode.entries.firstOrNull { it.name == v } ?: ThemeMode.DARK)
+        "amoledBlack" -> s
         "forceDarkWeb" -> s.copy(forceDarkWeb = v.toBoolean())
         "accentIndex" -> s.copy(accentIndex = v.toInt())
         "matchActiveTabColors" -> s.copy(matchActiveTabColors = v.toBoolean())

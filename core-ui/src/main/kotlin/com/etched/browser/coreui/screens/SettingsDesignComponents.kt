@@ -467,13 +467,14 @@ internal fun <T> SettingsPreviewTiles(
     }
 }
 
-/** Mini phone graphic for ThemeMode (System = split light/dark, Light, Dark). */
+/** Mini phone graphic for ThemeMode (System = split light/dark, Light, Dark, Black). */
 @Composable
 internal fun ThemePreviewGraphic(mode: ThemeMode) {
     val scheme = MaterialTheme.colorScheme
     val lightBg = if (scheme.surface.luminance() > 0.5f) scheme.surface else scheme.onSurface
     val darkBg = if (scheme.surface.luminance() > 0.5f) scheme.onSurface else scheme.surface
     val cardTint = scheme.outlineVariant
+    val blackBg = scheme.scrim
     Canvas(
         modifier = Modifier
             .size(width = 40.dp, height = 56.dp)
@@ -482,6 +483,7 @@ internal fun ThemePreviewGraphic(mode: ThemeMode) {
         when (mode) {
             ThemeMode.LIGHT -> drawRoundRect(color = lightBg, cornerRadius = CornerRadius(10.dp.toPx()))
             ThemeMode.DARK -> drawRoundRect(color = darkBg, cornerRadius = CornerRadius(10.dp.toPx()))
+            ThemeMode.BLACK -> drawRoundRect(color = blackBg, cornerRadius = CornerRadius(10.dp.toPx()))
             ThemeMode.SYSTEM -> {
                 drawRoundRect(color = lightBg, cornerRadius = CornerRadius(10.dp.toPx()))
                 val path = Path().apply {

@@ -950,6 +950,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsStore = BrowserSettingsStore(applicationContext)
+        if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        }
         engine = GeckoEngine(applicationContext, BuildConfig.DEBUG)
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
             engine.onRootWindowInsetsChanged(insets)
@@ -1552,7 +1555,9 @@ class MainActivity : ComponentActivity() {
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val effectiveDark = when (settings.themeMode) {
                 com.etched.browser.browser.ThemeMode.LIGHT -> false
-                com.etched.browser.browser.ThemeMode.DARK -> true
+                com.etched.browser.browser.ThemeMode.DARK,
+                com.etched.browser.browser.ThemeMode.BLACK,
+                -> true
                 com.etched.browser.browser.ThemeMode.SYSTEM -> systemDark
             }
             val activeResolved = resolvedThemes[selectedId]
@@ -3665,7 +3670,9 @@ class MainActivity : ComponentActivity() {
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
             else when (s.themeMode) {
-                com.etched.browser.browser.ThemeMode.DARK -> true
+                com.etched.browser.browser.ThemeMode.DARK,
+                com.etched.browser.browser.ThemeMode.BLACK,
+                -> true
                 com.etched.browser.browser.ThemeMode.LIGHT -> false
                 com.etched.browser.browser.ThemeMode.SYSTEM -> null
             },
