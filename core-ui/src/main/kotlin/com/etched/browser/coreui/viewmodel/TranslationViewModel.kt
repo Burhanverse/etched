@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 interface TranslationTabPort {
@@ -77,7 +79,9 @@ class TranslationViewModel(
     init {
         viewModelScope.launch(Dispatchers.Unconfined) {
             combine(
-                settingsStore.state,
+                settingsStore.state
+                    .map { it.translationDefaultProvider to it.translationTargetLanguage }
+                    .distinctUntilChanged(),
                 tabPort.selectedTabId,
                 translation.tabStates,
                 translation.isOnDeviceSupported,

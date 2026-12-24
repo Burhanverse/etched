@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 interface ProfilesRepositoryPort {
@@ -68,12 +70,15 @@ class ProfilesViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.Unconfined) {
-            settingsStore.state.collect { settings ->
-                _state.value = _state.value.copy(
-                    activeProfileId = settings.activeProfileId,
-                    singleProfileMode = settings.singleProfileMode,
-                )
-            }
+            settingsStore.state
+                .map { it.activeProfileId to it.singleProfileMode }
+                .distinctUntilChanged()
+                .collect { (activeProfileId, singleProfileMode) ->
+                    _state.value = _state.value.copy(
+                        activeProfileId = activeProfileId,
+                        singleProfileMode = singleProfileMode,
+                    )
+                }
         }
     }
 

@@ -123,6 +123,7 @@ import androidx.compose.runtime.Composable
 @Composable
 internal fun MainActivity.MainBrowserRoute() {
         var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
+        val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
         val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
         val shellNavUi by shellNavigationViewModel.state.collectAsStateWithLifecycle()
         val downloadsUi by downloadsViewModel.state.collectAsStateWithLifecycle()
@@ -150,7 +151,6 @@ internal fun MainActivity.MainBrowserRoute() {
                 } else null,
             )
         }
-        val settings = settingsUiState.settings
         val tabs by tabsViewModel.tabs.collectAsStateWithLifecycle()
         val webAppManifestsMap by tabManager.webAppManifests.collectAsStateWithLifecycle()
         val selectedId by tabsViewModel.selectedTabId.collectAsStateWithLifecycle()

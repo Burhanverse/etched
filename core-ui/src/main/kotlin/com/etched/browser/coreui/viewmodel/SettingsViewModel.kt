@@ -75,6 +75,8 @@ class SettingsViewModel(
     private var openChangelogSignal = 0
     private var openUnknownSourcesSettingsSignal = 0
 
+    val settings: StateFlow<BrowserSettings> = settingsStore.state
+
     private val _state = MutableStateFlow(
         SettingsUiState(
             settings = settingsStore.state.value,
@@ -152,7 +154,6 @@ class SettingsViewModel(
 
     fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
         settingsStore.update(transform)
-        publish()
     }
 
     fun onUnknownSourcesPermissionNeeded() {
