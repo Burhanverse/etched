@@ -83,6 +83,7 @@ import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.viewmodel.DownloadsViewModel
+import com.etched.browser.coreui.viewmodel.ExtensionsViewModel
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
@@ -121,6 +122,12 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val extensionsViewModel: ExtensionsViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory { ExtensionsViewModel(controller = engine.extensions) },
+        )[ExtensionsViewModel::class.java]
+    }
     private val syncViewModel: SyncViewModel by lazy {
         ViewModelProvider(
             this,
@@ -676,6 +683,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        extensionsViewModel
         syncViewModel
         downloadsViewModel
         webAppsViewModel
@@ -971,26 +979,26 @@ class MainActivity : ComponentActivity() {
             val closedTabs by tabManager.closedTabs.collectAsState()
             val archivedTabs by tabManager.archivedTabs.collectAsState()
             val undoTab by tabManager.undoBannerTab.collectAsState()
-            val extensions by engine.extensions.extensions.collectAsState()
-            val extensionIcons by engine.extensionIcons.collectAsState()
-            val pendingPrompt by engine.extensions.pendingPrompt.collectAsState()
-            val extensionInstallEvent by engine.extensions.installEvents.collectAsState()
+            val extensions by extensionsViewModel.extensions.collectAsStateWithLifecycle()
+            val extensionIcons by engine.extensionIcons.collectAsStateWithLifecycle()
+            val pendingPrompt by extensionsViewModel.pendingPrompt.collectAsStateWithLifecycle()
+            val extensionInstallEvent by extensionsViewModel.installEvents.collectAsStateWithLifecycle()
             val sitePermissions by engine.sitePermissions.permissions.collectAsState()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
             val blockedRequests by engine.blockedRequests.collectAsState()
             val permissionRadarLog by engine.permissionRadarLog.collectAsState()
             val filterConfig by filterRuleStore.config.collectAsState()
             val syncingRemoteIds by filterRuleStore.syncingListIds.collectAsState()
-            val popupTitle by engine.extensions.activePopupTitle.collectAsState()
-            val tabActions by engine.extensions.tabActions.collectAsState()
-            val extensionProcessDisabled by engine.extensions.extensionProcessDisabled.collectAsState()
+            val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
+            val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
+            val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
             LaunchedEffect(extensionProcessDisabled) {
                 if (extensionProcessDisabled) {
                     toastController.show(
                         message = "Extensions paused",
                         actionLabel = "Restart",
                         kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
-                        onAction = { engine.extensions.restartExtensionProcess() },
+                        onAction = { extensionsViewModel.restartExtensionProcess() },
                     )
                 }
             }
@@ -2485,7 +2493,7 @@ class MainActivity : ComponentActivity() {
     )
 
     private fun buildSecurityCallbacks(): ShellSecurityCallbacks = ShellSecurityCallbacks(
-        onDismissExtensionEvent = { engine.extensions.clearInstallEvent() },
+        onDismissExtensionEvent = { extensionsViewModel.clearInstallEvent() },
         onSetSitePermission = { origin, type, allowed ->
             engine.sitePermissions.setPermission(origin, type, allowed)
         },
@@ -2549,23 +2557,23 @@ class MainActivity : ComponentActivity() {
             }
         },
         onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
-        onInstallUBlock = { cb -> engine.extensions.installUBlockOrigin(cb) },
-        onInstallExtensionUrl = { url, cb -> engine.extensions.installFromUrl(url, cb) },
-        onSetExtensionEnabled = { id, en -> engine.extensions.setEnabled(id, en) },
-        onSetExtensionPrivate = { id, priv -> engine.extensions.setAllowedInPrivate(id, priv) },
-        onSetExtensionPinned = { id, pin -> engine.extensions.setPinned(id, pin) },
-        onUpdateExtension = { id -> engine.extensions.update(id) },
+        onInstallUBlock = { cb -> extensionsViewModel.installUBlockOrigin(cb) },
+        onInstallExtensionUrl = { url, cb -> extensionsViewModel.installFromUrl(url, cb) },
+        onSetExtensionEnabled = { id, en -> extensionsViewModel.setEnabled(id, en) },
+        onSetExtensionPrivate = { id, priv -> extensionsViewModel.setAllowedInPrivate(id, priv) },
+        onSetExtensionPinned = { id, pin -> extensionsViewModel.setPinned(id, pin) },
+        onUpdateExtension = { id -> extensionsViewModel.update(id) },
         onOpenExtensionOptions = { id -> openExtensionOptions(id) },
-        onRefreshExtensions = { engine.extensions.refresh() },
+        onRefreshExtensions = { extensionsViewModel.refresh() },
         onTriggerExtensionAction = { id ->
-            engine.extensions.triggerAction(id, tabManager.selectedTabId.value)
+            extensionsViewModel.triggerAction(id, tabManager.selectedTabId.value)
         },
-        onRemoveExtension = { id -> engine.extensions.uninstall(id) },
+        onRemoveExtension = { id -> extensionsViewModel.uninstall(id) },
         onDismissPopup = {
             engine.clearPopupView()
-            engine.extensions.dismissPopup()
+            extensionsViewModel.dismissPopup()
         },
-        onRestartExtensionProcess = { engine.extensions.restartExtensionProcess() },
+        onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
     )
 
     private fun buildMediaPromptsCallbacks(
