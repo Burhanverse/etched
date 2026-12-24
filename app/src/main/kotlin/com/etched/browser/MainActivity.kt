@@ -501,10 +501,8 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    internal var overlaySnapshot by mutableStateOf<Bitmap?>(null)
     internal var inAppPipPageSnapshot by mutableStateOf<Bitmap?>(null)
     internal var overlayBackdropArgb by mutableStateOf<Int?>(null)
-    internal var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
 
     /** Identity of the content the exposed snapshots belong to; see [currentContentKey]. */
     internal var backdropContentKey by mutableStateOf<com.etched.browser.coreui.theme.BackdropContentKey?>(null)
@@ -1168,8 +1166,6 @@ class MainActivity : ComponentActivity() {
         backdropLifecycle.onStopOrTrimMemory(releaseBitmaps = true)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (backdropSourceCreated) backdropSource.clear()
-        pillBackdropSnapshot = null
-        overlaySnapshot = null
         thumbnailStore.trimMemory(aggressive = false)
         blurredThumbnailCache.trimMemory(aggressive = false)
         pillGlassController.invalidate()
@@ -1186,8 +1182,6 @@ class MainActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             if (backdropSourceCreated) backdropSource.clear()
-            pillBackdropSnapshot = null
-            overlaySnapshot = null
             thumbnailStore.trimMemory(aggressive = true)
             blurredThumbnailCache.trimMemory(aggressive = true)
             faviconStore.trimMemory(aggressive = true)

@@ -629,7 +629,7 @@ fun EtchedBrowserShell(
                 backdrop = OverlayBackdropContext(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
-                    snapshot = visualState.overlaySnapshot,
+                    snapshot = visualState.backdropSnapshots.overlaySnapshot,
                     backdropState = visualState.pillBackdropState,
                     glassEnabled = settings.glassEnabled,
                     glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
@@ -649,7 +649,7 @@ fun EtchedBrowserShell(
                             com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(pillHaze)
                         } else {
                             com.etched.browser.coreui.theme.BackdropLayerSource.Snapshot(
-                                bitmap = visualState.overlaySnapshot,
+                                bitmap = visualState.backdropSnapshots.overlaySnapshot,
                                 state = visualState.pillBackdropState,
                                 averageArgb = visualState.overlayBackdropArgb,
                             )

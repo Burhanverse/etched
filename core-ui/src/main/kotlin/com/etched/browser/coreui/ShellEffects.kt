@@ -444,23 +444,29 @@ internal fun rememberShellBottomDockFraction(
                 }
             }
     }
-    LaunchedEffect(visualState.pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, tabState.activeScrollYProvider) {
-        val snapshot = visualState.pillBackdropSnapshot ?: return@LaunchedEffect
+    LaunchedEffect(visualState.backdropSnapshots, bottomGenerationKey, settings.bottomBarStyle, tabState.activeScrollYProvider) {
         if (settings.bottomBarStyle != BottomBarStyle.AUTO) return@LaunchedEffect
         if (bottomConflictDecider.hasDomSignal || isStartPage || hideChrome) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider)
+        // Latest pill frame without recomposing the shell on every capture:
+        // observe the holder via snapshotFlow and sample the newest frame at
+        // idle (throttled below), exactly as the old effect-key restart did.
+        androidx.compose.runtime.snapshotFlow { visualState.backdropSnapshots.pillBackdropSnapshot }
+            .collectLatest { snapshot ->
+                val frame = snapshot ?: return@collectLatest
+                androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider)
             .collectLatest {
                 if (!bottomIdleNow()) return@collectLatest
                 val now = System.currentTimeMillis()
                 if (now - bottomPixelLastEvalMs < 1_000L) return@collectLatest
                 bottomPixelLastEvalMs = now
-                val conflict = withContext(Dispatchers.Default) { samplePillStripBoundary(snapshot) }
+                val conflict = withContext(Dispatchers.Default) { samplePillStripBoundary(frame) }
                 bottomAutoDocked = bottomConflictDecider.onPixelConflict(
                     conflict,
                     System.currentTimeMillis(),
                     bottomGenerationKey,
                     idle = bottomIdleNow(),
                 ).docked
+            }
             }
     }
 

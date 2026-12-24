@@ -423,7 +423,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     }
 
     if (mediaAndPromptsState.isInAppPip && !isStartPage && ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode) {
-        val crispPage = (visualState.inAppPipPageSnapshot ?: visualState.overlaySnapshot)
+        val crispPage = (visualState.inAppPipPageSnapshot ?: visualState.backdropSnapshots.overlaySnapshot)
             ?.takeUnless(Bitmap::isRecycled)
         val pipBackdropTopDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
         val pipBackdropLeftDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
@@ -592,7 +592,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
             state = mediaState,
             hazeState = if (isStartPage) pillHaze else null,
             hasHazeSource = isStartPage,
-            backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+            backdropSnapshot = if (isStartPage) null else visualState.backdropSnapshots.pillBackdropSnapshot,
             backdropState = visualState.pillBackdropState,
             isCroppedBackdrop = !isStartPage,
             glassEnabled = settings.glassEnabled,
@@ -725,7 +725,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                 shape = CircleShape,
                 hasHazeSource = false,
-                backdropSnapshot = visualState.pillBackdropSnapshot,
+                backdropSnapshot = visualState.backdropSnapshots.pillBackdropSnapshot,
                 backdropState = visualState.pillBackdropState,
                 isCroppedBackdrop = true,
                 elevated = true,
@@ -810,7 +810,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 faviconStateFor = navCallbacks.faviconStateFor,
                 hazeState = if (isStartPage) pillHaze else null,
                 hasHazeSource = isStartPage,
-                backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+                backdropSnapshot = if (isStartPage) null else visualState.backdropSnapshots.pillBackdropSnapshot,
                 backdropState = visualState.pillBackdropState,
                 isCroppedBackdrop = true,
                 glassEnabled = settings.glassEnabled,
@@ -916,7 +916,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
             docked = bottomDockFraction > 0.5f,
             hazeState = if (isStartPage) pillHaze else null,
             hasHazeSource = isStartPage,
-            backdropSnapshot = if (isStartPage) null else visualState.pillBackdropSnapshot,
+            backdropSnapshot = if (isStartPage) null else visualState.backdropSnapshots.pillBackdropSnapshot,
             backdropState = visualState.pillBackdropState,
             isCroppedBackdrop = true,
             glassEnabled = settings.glassEnabled,

@@ -116,6 +116,52 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+
+/**
+ * Leaf collector for live backdrop frames. Filters each keyed frame against
+ * the current content key/region (mismatch = tint-only, never stale) and
+ * publishes into [target], so frame-rate updates stay inside backdrop
+ * consumers instead of recomposing the route and shell.
+ */
+@Composable
+internal fun MainActivity.BackdropSnapshotBridge(
+    target: com.etched.browser.coreui.ShellBackdropSnapshots,
+    toolbarPosition: com.etched.browser.browser.ToolbarPosition,
+) {
+    val livePillBmp by backdropSource.pillBitmap.collectAsState()
+    val liveFullBmp by backdropSource.fullBitmap.collectAsState()
+    val backdropKeyNow = backdropContentKey
+    val epoch = backdropLifecycleEpoch
+    val pillSnapshot = remember(livePillBmp, backdropKeyNow, toolbarPosition, epoch) {
+        val frame = livePillBmp
+        val r = pillRegionPx()
+        if (frame != null &&
+            frame.key.content == backdropKeyNow &&
+            frame.key.widthPx == r.width && frame.key.heightPx == r.height
+        ) {
+            frame.bitmap
+        } else {
+            null
+        }
+    }
+    val overlaySnapshot = remember(liveFullBmp, backdropKeyNow, epoch) {
+        val frame = liveFullBmp
+        val r = fullRegionPx()
+        if (frame != null &&
+            frame.key.content == backdropKeyNow &&
+            frame.key.widthPx == r.width && frame.key.heightPx == r.height
+        ) {
+            frame.bitmap
+        } else {
+            null
+        }
+    }
+    SideEffect {
+        target.pillBackdropSnapshot = pillSnapshot
+        target.overlaySnapshot = overlaySnapshot
+    }
+}
 
 /**
  * Root Compose route connecting process-scoped ViewModels to [EtchedBrowserShell].
@@ -222,36 +268,15 @@ internal fun MainActivity.MainBrowserRoute() {
             }
         }
 
-        // Live backdrop frames from the shared source feed the existing
-        // snapshot slots consumed by GlassSurface (pill + overlays).
+        // Live backdrop frames are collected by a leaf bridge into stable
+        // holder state, so a new frame does not recompose this route or the
+        // shell — only the glass surfaces that draw the backdrop.
         val bottomBarReports by bottomBarProbeStore.reports.collectAsState()
-        val livePillBmp by backdropSource.pillBitmap.collectAsState()
-        val liveFullBmp by backdropSource.fullBitmap.collectAsState()
-        val backdropKeyNow = backdropContentKey
-        val activePillSnapshot = remember(livePillBmp, backdropKeyNow, settings.toolbarPosition, backdropLifecycleEpoch) {
-            val frame = livePillBmp
-            val r = pillRegionPx()
-            if (frame != null &&
-                frame.key.content == backdropKeyNow &&
-                frame.key.widthPx == r.width && frame.key.heightPx == r.height
-            ) {
-                frame.bitmap
-            } else {
-                null
-            }
-        }
-        val activeOverlaySnapshot = remember(liveFullBmp, backdropKeyNow, backdropLifecycleEpoch) {
-            val frame = liveFullBmp
-            val r = fullRegionPx()
-            if (frame != null &&
-                frame.key.content == backdropKeyNow &&
-                frame.key.widthPx == r.width && frame.key.heightPx == r.height
-            ) {
-                frame.bitmap
-            } else {
-                null
-            }
-        }
+        val backdropSnapshots = androidx.compose.runtime.remember { com.etched.browser.coreui.ShellBackdropSnapshots() }
+        BackdropSnapshotBridge(
+            target = backdropSnapshots,
+            toolbarPosition = settings.toolbarPosition,
+        )
         // Epoch key restarts the video tick after a background clear()
         // stopped it while playback state itself never changed.
         LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, backdropLifecycleEpoch) {
@@ -533,9 +558,8 @@ internal fun MainActivity.MainBrowserRoute() {
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
                 pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
-                overlaySnapshot = activeOverlaySnapshot,
+                backdropSnapshots = backdropSnapshots,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
-                pillBackdropSnapshot = activePillSnapshot,
                 bottomBarReport = selectedId?.let { bottomBarReports[it] },
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
