@@ -202,6 +202,7 @@ fun CommandSheet(
     onInstallWebApp: () -> Unit = {},
     onOpenInstalledWebApp: () -> Unit = {},
     onAddHomeShortcut: () -> Unit = {},
+    onCreateSiteShortcut: () -> Unit = {},
     initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
@@ -1323,6 +1324,45 @@ fun CommandSheet(
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
+                    }
+                    if (installedWebAppName == null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(tokens.dockFill)
+                                .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Create site shortcut") {
+                                    onDismiss()
+                                    onCreateSiteShortcut()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.GLOBE,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Create site shortcut",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SolarIcon(
+                                icon = SolarIcons.CHEVRON_RIGHT,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                 }

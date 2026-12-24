@@ -2775,6 +2775,13 @@ private fun ShellOverlayScreensLayer(
             onDismiss = webAppsCallbacks.onDismissInstall,
         )
     }
+    webAppsState.pendingSiteShortcut?.let { pending ->
+        com.etched.browser.coreui.screens.SiteShortcutEditorDialog(
+            pending = pending,
+            onConfirm = webAppsCallbacks.onConfirmSiteShortcut,
+            onDismiss = webAppsCallbacks.onDismissSiteShortcut,
+        )
+    }
     when (ui.overlay) {
         EtchedOverlay.NONE,
         EtchedOverlay.OMNIBOX,
@@ -3094,6 +3101,7 @@ private fun ShellMenuOverlay(
             webAppsState.currentTabInstalledApp?.let { webAppsCallbacks.onLaunchApp(it.id) }
         },
         onAddHomeShortcut = webAppsCallbacks.onAddHomeShortcut,
+        onCreateSiteShortcut = webAppsCallbacks.onRequestCreateSiteShortcut,
     )
 }
 

@@ -66,12 +66,25 @@ data class PendingWebAppInstall(
     val previewIcon: Bitmap?,
 )
 
+data class PendingSiteShortcutEditor(
+    val existingId: String? = null,
+    val startUrl: String,
+    val initialName: String,
+    val initialDomains: String,
+    val initialAllowSubdomains: Boolean = true,
+    val profile: ProfileInfo,
+    val previewIcon: Bitmap? = null,
+    val themeColorArgb: Int? = null,
+    val backgroundColorArgb: Int? = null,
+)
+
 data class ShellWebAppsState(
     val installedApps: List<WebAppRecord> = emptyList(),
     val appIcons: Map<String, Bitmap> = emptyMap(),
     val currentTabManifest: ValidatedWebAppManifest? = null,
     val currentTabInstalledApp: WebAppRecord? = null,
     val pendingInstall: PendingWebAppInstall? = null,
+    val pendingSiteShortcut: PendingSiteShortcutEditor? = null,
 )
 
 data class ShellWebAppsCallbacks(
@@ -79,11 +92,146 @@ data class ShellWebAppsCallbacks(
     val onConfirmInstall: (customName: String) -> Unit = {},
     val onDismissInstall: () -> Unit = {},
     val onAddHomeShortcut: () -> Unit = {},
+    val onRequestCreateSiteShortcut: () -> Unit = {},
+    val onConfirmSiteShortcut: (name: String, rawDomains: String, allowSubdomains: Boolean) -> Unit = { _, _, _ -> },
+    val onDismissSiteShortcut: () -> Unit = {},
+    val onEditSiteShortcut: (appId: String) -> Unit = {},
+    val onPinAppShortcut: (appId: String) -> Unit = {},
     val onLaunchApp: (appId: String) -> Unit = {},
     val onUninstallApp: (appId: String) -> Unit = {},
     val onRefreshIcon: (appId: String) -> Unit = {},
     val onRefreshAllIcons: () -> Unit = {},
 )
+
+@Composable
+fun SiteShortcutEditorDialog(
+    pending: PendingSiteShortcutEditor,
+    onConfirm: (name: String, rawDomains: String, allowSubdomains: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    var name by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialName) }
+    var domains by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialDomains) }
+    var allowSubdomains by remember(pending.startUrl, pending.existingId) { mutableStateOf(pending.initialAllowSubdomains) }
+    val isEditing = pending.existingId != null
+
+    EtchedDialog(
+        title = if (isEditing) "Edit site shortcut" else "Create site shortcut",
+        confirmLabel = if (isEditing) "Save" else "Create",
+        dismissLabel = "Cancel",
+        onConfirm = {
+            val clean = name.trim().ifBlank { pending.initialName }
+            onConfirm(clean, domains, allowSubdomains)
+        },
+        onDismiss = onDismiss,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val icon = pending.previewIcon
+                    if (icon != null && !icon.isRecycled) {
+                        Image(
+                            bitmap = icon.asImageBitmap(),
+                            contentDescription = name,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = name.trim().take(1).uppercase().ifBlank { "S" },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = pending.startUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Profile: ${pending.profile.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.primary,
+                        )
+                    }
+                }
+                BasicTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 64) name = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.dockFill)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                Text(
+                    text = "Allowed domains (comma-separated)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                BasicTextField(
+                    value = domains,
+                    onValueChange = { if (it.length <= 512) domains = it },
+                    singleLine = false,
+                    maxLines = 3,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.dockFill)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = "Allow subdomains") {
+                            allowSubdomains = !allowSubdomains
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Allow subdomains",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = if (allowSubdomains) "On" else "Off",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (allowSubdomains) scheme.primary else scheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "Limits top-level navigations, redirects, and new windows only. Subresources are not blocked — this is a navigation limit, not a sandbox.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        },
+    )
+}
 
 @Composable
 fun WebAppInstallDialog(
@@ -294,12 +442,47 @@ fun WebAppsSettingsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val kindTag = if (app.isSiteShortcut) "Site shortcut · " else ""
                             Text(
-                                text = "${app.origin} · $profileName",
+                                text = "$kindTag${app.origin} · $profileName",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (app.isSiteShortcut) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .etchedClickable(CircleShape, onClickLabel = "Edit ${app.name}") {
+                                        callbacks.onEditSiteShortcut(app.id)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.OUTLINE_EDIT,
+                                    contentDescription = "Edit ${app.name}",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .etchedClickable(CircleShape, onClickLabel = "Pin ${app.name} shortcut") {
+                                    callbacks.onPinAppShortcut(app.id)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.ADD,
+                                contentDescription = "Pin ${app.name}",
+                                tint = scheme.primary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                         Box(
@@ -372,9 +555,16 @@ fun WebAppShellContent(
     activePrompt: WebPromptRequest?,
     pendingPermPrompt: SitePermissionPrompt?,
     pendingExternalUri: String?,
+    pendingOutsideUrl: String? = null,
+    pendingOutsideIsSignIn: Boolean = false,
+    pendingOutsideHost: String? = null,
     onClose: () -> Unit,
     onBackToApp: () -> Unit,
+    onReload: () -> Unit = {},
+    onShare: (String) -> Unit = {},
     onOpenInBrowser: (String) -> Unit,
+    onAllowOutsideDomain: (String) -> Unit = {},
+    onDismissOutsideUrl: () -> Unit = {},
     onCompletePrompt: (String, WebPromptOutcome) -> Unit,
     onPermissionDecision: (SitePermissionPrompt, Boolean) -> Unit,
     onConfirmExternal: (String) -> Unit,
@@ -436,8 +626,8 @@ fun WebAppShellContent(
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (!inScope && !runtimeState.isFullscreen) {
-                val host = UrlParser.displayHost(currentUrl).ifBlank { currentUrl }
+            if ((record.isSiteShortcut || !inScope) && !runtimeState.isFullscreen) {
+                val host = UrlParser.displayHost(currentUrl).ifBlank { UrlParser.displayHost(record.startUrl) }
                 GlassSurface(
                     hazeState = null,
                     glassEnabled = glassEnabled,
@@ -452,23 +642,25 @@ fun WebAppShellContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Back to ${record.shortName}", onClick = onBackToApp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.CLOSE,
-                                contentDescription = "Back to ${record.shortName}",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (!record.isSiteShortcut) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .etchedClickable(CircleShape, onClickLabel = "Back to ${record.shortName}", onClick = onBackToApp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.CLOSE,
+                                    contentDescription = "Back to ${record.shortName}",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                         SolarIcon(
                             icon = if (runtimeState.isSecure) SolarIcons.LOCK else SolarIcons.BROKEN_SHIELD,
@@ -482,8 +674,40 @@ fun WebAppShellContent(
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp),
                         )
+                        if (record.isSiteShortcut) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .etchedClickable(CircleShape, onClickLabel = "Reload", onClick = onReload),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.RELOAD,
+                                    contentDescription = "Reload",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .etchedClickable(CircleShape, onClickLabel = "Share") { onShare(currentUrl) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.SHARE,
+                                    contentDescription = "Share",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 40.dp)
@@ -583,6 +807,59 @@ fun WebAppShellContent(
                 dismissLabel = "Cancel",
                 onConfirm = { onConfirmExternal(uri) },
                 onDismiss = onDismissExternal,
+            )
+        }
+
+        pendingOutsideUrl?.let { outUrl ->
+            val destHost = pendingOutsideHost ?: UrlParser.displayHost(outUrl).ifBlank { outUrl }
+            EtchedDialog(
+                title = "Open outside link?",
+                confirmLabel = "Open in browser",
+                dismissLabel = "Stay here",
+                onConfirm = {
+                    onDismissOutsideUrl()
+                    onOpenInBrowser(outUrl)
+                },
+                onDismiss = onDismissOutsideUrl,
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Destination: $destHost",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = if (pendingOutsideIsSignIn) {
+                                "This looks like a sign-in page outside this shortcut's allowed domains. You can allow this domain or open it in Etched. Note: this is a navigation limit, not a sandbox."
+                            } else {
+                                "This link is outside this shortcut's allowed domains. Note: this is a navigation limit, not a sandbox."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        if (pendingOutsideIsSignIn && pendingOutsideHost != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(EtchedThemeTokens.colors.dockFill)
+                                    .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Allow this domain") {
+                                        onAllowOutsideDomain(outUrl)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    text = "Allow $pendingOutsideHost",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary,
+                                )
+                            }
+                        }
+                    }
+                },
             )
         }
     }

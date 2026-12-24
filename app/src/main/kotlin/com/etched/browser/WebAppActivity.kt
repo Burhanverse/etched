@@ -74,6 +74,9 @@ class WebAppActivity : ComponentActivity() {
     private var runtimeState by mutableStateOf(TabRuntimeState(tabId = "webapp"))
     private var liveThemeColorArgb by mutableStateOf<Int?>(null)
     private var pendingExternalUri by mutableStateOf<String?>(null)
+    private var pendingOutsideUrl by mutableStateOf<String?>(null)
+    private var pendingOutsideIsSignIn by mutableStateOf(false)
+    private var pendingOutsideHost by mutableStateOf<String?>(null)
     private var session: EngineTabSession? = null
     private var sessionTabId: String = "webapp"
     private var lastLoadedUrl: String? = null
@@ -206,10 +209,44 @@ class WebAppActivity : ComponentActivity() {
             mainHandler.post { showSplash = false }
         }
 
+        override fun shouldAllowTopLevelNavigation(tabId: String, url: String, isRedirect: Boolean): Boolean {
+            val rec = appRecord ?: return true
+            if (!rec.isSiteShortcut) return true
+            if (url == "about:blank" || !url.startsWith("http", ignoreCase = true)) return true
+            if (com.etched.browser.browser.SiteShortcutDomainPolicy.isUrlAllowed(url, rec.allowedDomains, rec.allowSubdomains)) {
+                return true
+            }
+            val host = com.etched.browser.browser.SiteShortcutDomainPolicy.canonicalHost(url)
+                ?: UrlParser.displayHost(url)
+            val signIn = com.etched.browser.browser.SiteShortcutDomainPolicy.isLikelySignInRedirect(url)
+            mainHandler.post {
+                pendingOutsideUrl = url
+                pendingOutsideHost = host
+                pendingOutsideIsSignIn = signIn
+            }
+            return false
+        }
+
         override fun onOpenNewTab(url: String, isPrivate: Boolean) {
             when (val cls = UrlParser.classify(url, currentSearchEngine())) {
                 is UrlClassification.ExternalIntent -> mainHandler.post { pendingExternalUri = cls.uri }
-                is UrlClassification.Url -> mainHandler.post { session?.load(cls.url) }
+                is UrlClassification.Url -> {
+                    val rec = appRecord
+                    if (rec != null && rec.isSiteShortcut &&
+                        !com.etched.browser.browser.SiteShortcutDomainPolicy.isUrlAllowed(cls.url, rec.allowedDomains, rec.allowSubdomains)
+                    ) {
+                        val host = com.etched.browser.browser.SiteShortcutDomainPolicy.canonicalHost(cls.url)
+                            ?: UrlParser.displayHost(cls.url)
+                        val signIn = com.etched.browser.browser.SiteShortcutDomainPolicy.isLikelySignInRedirect(cls.url)
+                        mainHandler.post {
+                            pendingOutsideUrl = cls.url
+                            pendingOutsideHost = host
+                            pendingOutsideIsSignIn = signIn
+                        }
+                    } else {
+                        mainHandler.post { session?.load(cls.url) }
+                    }
+                }
                 else -> Unit
             }
         }
@@ -336,7 +373,11 @@ class WebAppActivity : ComponentActivity() {
             val inScope = record == null ||
                 currentUrl == "about:blank" ||
                 !currentUrl.startsWith("http", ignoreCase = true) ||
-                WebAppManifestValidator.isInScope(currentUrl, record)
+                if (record.isSiteShortcut) {
+                    com.etched.browser.browser.SiteShortcutDomainPolicy.isUrlAllowed(currentUrl, record.allowedDomains, record.allowSubdomains)
+                } else {
+                    WebAppManifestValidator.isInScope(currentUrl, record)
+                }
 
             LaunchedEffect(liveThemeColorArgb) {
                 if (record != null && !runtimeState.isFullscreen && record.display != WebAppDisplayMode.FULLSCREEN) {
@@ -358,13 +399,39 @@ class WebAppActivity : ComponentActivity() {
                     activePrompt = activePrompt,
                     pendingPermPrompt = pendingPermPrompt,
                     pendingExternalUri = pendingExternalUri,
+                    pendingOutsideUrl = pendingOutsideUrl,
+                    pendingOutsideIsSignIn = pendingOutsideIsSignIn,
+                    pendingOutsideHost = pendingOutsideHost,
                     onClose = { finish() },
                     onBackToApp = {
                         val rec = appRecord ?: return@WebAppShellContent
                         if (runtimeState.canGoBack) session?.goBack()
                         else session?.load(rec.startUrl)
                     },
+                    onReload = { session?.reload() },
+                    onShare = { url ->
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, url)
+                        }
+                        runCatching { startActivity(Intent.createChooser(send, "Share link")) }
+                    },
                     onOpenInBrowser = { openInBrowser(it) },
+                    onAllowOutsideDomain = { outUrl ->
+                        val rec = appRecord ?: return@WebAppShellContent
+                        val newHost = com.etched.browser.browser.SiteShortcutDomainPolicy.canonicalHost(outUrl)
+                        pendingOutsideUrl = null
+                        if (newHost != null) {
+                            val updatedDomains = (rec.allowedDomains + newHost).distinct()
+                            val updated = rec.copy(allowedDomains = updatedDomains)
+                            appRecord = updated
+                            BgExecutors.io.execute {
+                                placesDb.updateWebAppSettings(rec.id, rec.name, updatedDomains, rec.allowSubdomains)
+                            }
+                            session?.load(outUrl)
+                        }
+                    },
+                    onDismissOutsideUrl = { pendingOutsideUrl = null },
                     onCompletePrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
                     onPermissionDecision = { perm, allowed ->
                         perm.onResult(allowed)
