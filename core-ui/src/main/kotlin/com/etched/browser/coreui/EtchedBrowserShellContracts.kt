@@ -188,6 +188,8 @@ data class ShellViewportCallbacks(
     val onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
     val onRegisterPullTouchHandler: ((PullGestureHandler?) -> Unit) = {},
     val onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
+    /** Reports which backdrop channels currently have a visible consumer, so periodic refresh can skip hidden ones. */
+    val onBackdropConsumersChanged: (pillActive: Boolean, fullActive: Boolean) -> Unit = { _, _ -> },
 )
 
 /** Download manager lifecycle, transfer actions, and prompt resolution callbacks. */

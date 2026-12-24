@@ -83,15 +83,53 @@ class BackdropSource(
     private val lastStartMs = ConcurrentHashMap<String, Long>()
     private val seqPill = AtomicLong(0)
     private val seqFull = AtomicLong(0)
+    private val lastScrollMs = AtomicLong(0L)
     private var scrollIdleJob: Job? = null
     private var videoTickJob: Job? = null
+    private val replayJobs = ConcurrentHashMap<String, Job>()
+
+    /** Periodic (video-tick) refresh switches; direct/forced requests always run. */
+    @Volatile private var pillPeriodicActive = true
+    @Volatile private var fullPeriodicActive = false
+
+    fun setPillPeriodicActive(active: Boolean) {
+        pillPeriodicActive = active
+    }
+
+    fun setFullPeriodicActive(active: Boolean) {
+        fullPeriodicActive = active
+    }
 
     fun onScrollEvent() {
         scrolling.set(true)
-        scrollIdleJob?.cancel()
-        scrollIdleJob = scope.launch {
-            delay(BackdropRefreshPolicy.SCROLL_IDLE_MS)
-            scrolling.set(false)
+        lastScrollMs.set(clock())
+        // One watchdog per scroll burst polling the last-event time, instead
+        // of cancelling and relaunching a coroutine on every scroll event.
+        synchronized(this) {
+            if (scrollIdleJob?.isActive == true) return
+            scrollIdleJob = scope.launch {
+                while (scrolling.get()) {
+                    delay(SCROLL_IDLE_POLL_MS)
+                    if (clock() - lastScrollMs.get() >= BackdropRefreshPolicy.SCROLL_IDLE_MS) {
+                        scrolling.set(false)
+                        dispatchScrollSettleCapture()
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Final capture once scrolling settles so the resting pill blur samples
+     * the final scroll position, not the last throttled frame.
+     */
+    private fun dispatchScrollSettleCapture() {
+        val region = lastRegions[CHANNEL_PILL] ?: return
+        val key = lastKeys[CHANNEL_PILL] ?: return
+        val lastStart = lastStartMs[CHANNEL_PILL] ?: 0L
+        if (pending.contains(CHANNEL_PILL) || lastStart < lastScrollMs.get()) {
+            requestChannel(CHANNEL_PILL, region, key, PILL_MAX_DIMENSION_PX, force = true)
         }
     }
 
@@ -116,7 +154,11 @@ class BackdropSource(
         scrolling.set(false)
         videoPlaying.set(false)
         scrollIdleJob?.cancel()
+        scrollIdleJob = null
         videoTickJob?.cancel()
+        videoTickJob = null
+        replayJobs.values.forEach { it.cancel() }
+        replayJobs.clear()
         inFlight.clear()
         pending.clear()
         recycleDelayed(_pillBitmap.value?.bitmap)
@@ -136,10 +178,13 @@ class BackdropSource(
     }
 
     private fun checkChannels() {
-        // Periodic tick used while video plays: refresh whichever channel last
-        // had a region requested (normally the pill while browsing).
-        if (lastRegions.containsKey(CHANNEL_PILL)) requestPillThrottled()
-        if (lastRegions.containsKey(CHANNEL_FULL)) requestFullThrottled()
+        // Periodic tick used while video plays: refresh only channels with a
+        // visible consumer (pill while browsing, full while an overlay is
+        // open). The full channel was previously recaptured every tick after
+        // its first-ever request, even with no overlay on screen, and both
+        // channels kept capturing behind DOM fullscreen video.
+        if (pillPeriodicActive && lastRegions.containsKey(CHANNEL_PILL)) requestPillThrottled()
+        if (fullPeriodicActive && lastRegions.containsKey(CHANNEL_FULL)) requestFullThrottled()
     }
 
     private val lastRegions = ConcurrentHashMap<String, BackdropRegion>()
@@ -207,14 +252,46 @@ class BackdropSource(
             } finally {
                 inFlight.remove(channel)
                 if (pending.remove(channel)) {
-                    val latestKey = lastKeys[channel]
-                    val latestRegion = lastRegions[channel]
-                    if (latestKey != null && latestRegion != null) {
-                        requestChannel(channel, latestRegion, latestKey, maxDim, force = false)
-                    }
+                    schedulePendingReplay(channel, maxDim, key)
                 }
             }
         }
+    }
+
+    /**
+     * Replays a request that was coalesced while a capture was in flight.
+     * Delayed until the channel interval has elapsed (instead of firing a
+     * second capture back-to-back), and dropped when idle unless the content
+     * key moved on during the completed capture (a new page always deserves
+     * its first capture). One replay job per channel at a time.
+     */
+    private fun schedulePendingReplay(channel: String, maxDim: Int, completedKey: BackdropKey) {
+        if (replayJobs[channel]?.isActive == true) return
+        val job = scope.launch {
+            val interval = BackdropRefreshPolicy.intervalMs(
+                scrolling = scrolling.get(),
+                videoPlaying = videoPlaying.get(),
+                batterySaver = batterySaver(),
+            )
+            if (interval == Long.MAX_VALUE) {
+                replayJobs.remove(channel)
+                val latestKey = lastKeys[channel]
+                val latestRegion = lastRegions[channel]
+                if (latestKey != null && latestRegion != null && latestKey != completedKey) {
+                    requestChannel(channel, latestRegion, latestKey, maxDim, force = true)
+                }
+                return@launch
+            }
+            val remaining = (lastStartMs[channel] ?: 0L) + interval - clock()
+            if (remaining > 0) delay(remaining)
+            replayJobs.remove(channel)
+            val latestKey = lastKeys[channel]
+            val latestRegion = lastRegions[channel]
+            if (latestKey != null && latestRegion != null) {
+                requestChannel(channel, latestRegion, latestKey, maxDim, force = false)
+            }
+        }
+        replayJobs[channel] = job
     }
 
     private fun publish(channel: String, bmp: Bitmap, key: BackdropKey) {
@@ -274,5 +351,6 @@ class BackdropSource(
         const val PILL_MAX_DIMENSION_PX = 320
         const val FULL_MAX_DIMENSION_PX = 420
         const val RECYCLE_DELAY_MS = 250L
+        const val SCROLL_IDLE_POLL_MS = 50L
     }
 }

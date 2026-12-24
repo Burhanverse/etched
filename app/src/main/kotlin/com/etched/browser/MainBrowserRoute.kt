@@ -252,7 +252,9 @@ internal fun MainActivity.MainBrowserRoute() {
                 null
             }
         }
-        LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying) {
+        // Epoch key restarts the video tick after a background clear()
+        // stopped it while playback state itself never changed.
+        LaunchedEffect(mediaState?.isActive, mediaState?.isPlaying, backdropLifecycleEpoch) {
             backdropSource.setVideoPlaying(
                 mediaState?.isActive == true && mediaState?.isPlaying == true,
             )

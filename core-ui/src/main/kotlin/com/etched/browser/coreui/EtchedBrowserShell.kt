@@ -368,6 +368,24 @@ fun EtchedBrowserShell(
     LaunchedEffect(tabState.selectedTabId, ui.overlay) {
         if (ui.overlay != EtchedOverlay.NONE) showTranslateSheet = false
     }
+    // Periodic backdrop refresh only for channels with a visible consumer:
+    // the pill while plain browsing, the full frame while any overlay that
+    // draws over the page snapshot is open. Direct/forced captures (scroll,
+    // navigation, overlay open) are unaffected.
+    LaunchedEffect(
+        hideChrome, ui.overlay, ui.showCastSheet, showTranslateSheet, showUpdateSheet,
+        mediaAndPromptsState.activeLinkPeek, mediaAndPromptsState.activeWebPrompt,
+        securityState.activePopupTitle,
+    ) {
+        viewportCallbacks.onBackdropConsumersChanged(
+            !hideChrome && ui.overlay == EtchedOverlay.NONE,
+            ui.overlay != EtchedOverlay.NONE || ui.showCastSheet ||
+                showTranslateSheet || showUpdateSheet ||
+                mediaAndPromptsState.activeLinkPeek != null ||
+                mediaAndPromptsState.activeWebPrompt != null ||
+                securityState.activePopupTitle != null,
+        )
+    }
     LaunchedEffect(updaterState.openSheetSignal) {
         if (updaterState.openSheetSignal > 0 && updaterState.enabled) {
             if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {

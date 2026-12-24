@@ -1009,6 +1009,12 @@ class MainActivity : ComponentActivity() {
         },
         onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
         onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
+        onBackdropConsumersChanged = { pillActive, fullActive ->
+            if (backdropSourceCreated) {
+                backdropSource.setPillPeriodicActive(pillActive)
+                backdropSource.setFullPeriodicActive(fullActive)
+            }
+        },
     )
 
     override fun onDestroy() {
