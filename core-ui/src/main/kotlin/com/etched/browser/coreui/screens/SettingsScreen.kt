@@ -53,13 +53,8 @@ import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.R
-import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedPickerSheet
-import com.etched.browser.coreui.components.EtchedRow
-import com.etched.browser.coreui.components.EtchedSection
-import com.etched.browser.coreui.components.EtchedSegmented
-import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
@@ -730,77 +725,79 @@ private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
 @Composable
 private fun AppearancePage(
     settings: BrowserSettings,
-    highlightedItemId: String?,
+    @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val glass = settings.glassEnabled
+    val immersiveHelper = when (settings.immersiveScrolling) {
+        ImmersiveScrollingMode.OFF -> "Toolbar stays visible while scrolling."
+        ImmersiveScrollingMode.PILL_ONLY -> "Hides the address pill as you scroll down."
+        ImmersiveScrollingMode.PILL_AND_BARS -> "Hides the pill and system bars while scrolling."
+    }
 
     EtchedPage(title = "Appearance", glassEnabled = glass, onBack = onBack) {
         SettingsHeroPreviewCard(settings = settings)
 
-        EtchedSection(title = "Theme", glassEnabled = glass, highlighted = highlightedItemId == "theme") {
-            EtchedSegmented(
+        SettingsCategoryLabel("Theme & colors")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsPreviewTiles(
+                title = "Theme",
                 options = listOf(
-                    ThemeMode.SYSTEM to "System",
-                    ThemeMode.LIGHT to "Light",
-                    ThemeMode.DARK to "Dark",
+                    PreviewTileOption(ThemeMode.SYSTEM, "System") { _, _ -> ThemePreviewGraphic(ThemeMode.SYSTEM) },
+                    PreviewTileOption(ThemeMode.LIGHT, "Light") { _, _ -> ThemePreviewGraphic(ThemeMode.LIGHT) },
+                    PreviewTileOption(ThemeMode.DARK, "Dark") { _, _ -> ThemePreviewGraphic(ThemeMode.DARK) },
                 ),
                 selected = settings.themeMode,
                 onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
             )
         }
 
-        EtchedSection(title = "Back Button", glassEnabled = glass) {
-            EtchedSwitchRow(
-                icon = SolarIcons.BACK,
-                title = "Exit on back at homepage",
-                summary = "Off: back at the last tab sends Etched to the background. On: press back again to exit.",
-                checked = settings.exitOnBackAtHomepage,
-                onCheckedChange = { v -> onUpdateSettings { it.copy(exitOnBackAtHomepage = v) } },
-            )
-        }
-
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "accent") {
-            EtchedSwitchRow(
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.GLOBE,
                 title = "Material You",
                 summary = if (settings.useMaterialYou) "Using system wallpaper colors" else "Using ${EtchedPalette.preset(settings.accentIndex).name} seed",
                 checked = settings.useMaterialYou,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(useMaterialYou = it) } },
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 EtchedPalette.PRESETS.forEachIndexed { idx, preset ->
                     val selected = !settings.useMaterialYou && settings.accentIndex == idx
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .background(Color(preset.accentArgb), CircleShape)
+                            .size(48.dp)
+                            .clip(CircleShape)
                             .etchedClickable(CircleShape, onClickLabel = preset.name) {
                                 onUpdateSettings { s -> s.copy(useMaterialYou = false, accentIndex = idx) }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (selected) {
-                            SolarIcon(
-                                icon = SolarIcons.CHECK,
-                                contentDescription = "Selected",
-                                tint = scheme.surface,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .background(Color(preset.accentArgb), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                SolarIcon(
+                                    icon = SolarIcons.CHECK,
+                                    contentDescription = "Selected",
+                                    tint = scheme.surface,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "match_tab_colors") {
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.GLOBE,
                 title = "Match active tab colors",
                 summary = if (settings.matchActiveTabColors) {
@@ -811,10 +808,7 @@ private fun AppearancePage(
                 checked = settings.matchActiveTabColors,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(matchActiveTabColors = it) } },
             )
-        }
-
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "statusbar_follows_page") {
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.GLOBE,
                 title = "Status bar follows page color",
                 summary = if (settings.statusBarFollowsPage) {
@@ -827,15 +821,16 @@ private fun AppearancePage(
             )
         }
 
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "glass") {
-            EtchedSwitchRow(
+        SettingsCategoryLabel("Glass")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.SUN,
                 title = "Frosted Glass",
                 summary = if (glass) "Translucent blur & soft shadow" else "Classic solid panels",
                 checked = glass,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(glassEnabled = it) } },
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             SettingsSliderRow(
                 icon = SolarIcons.TUNING,
                 title = "Glass Intensity",
@@ -847,71 +842,83 @@ private fun AppearancePage(
             )
         }
 
-        EtchedSection(title = "Tab Switcher Style", glassEnabled = glass, highlighted = highlightedItemId == "tab_layout") {
-            EtchedSegmented(
-                options = TabLayoutMode.entries.map { it to it.shortLabel },
+        SettingsCategoryLabel("Layout")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsPreviewTiles(
+                title = "Tab Switcher Style",
+                columns = 2,
+                options = TabLayoutMode.entries.map { mode ->
+                    PreviewTileOption(mode, mode.label) { _, fg ->
+                        TabSwitcherPreviewGraphic(mode, fg)
+                    }
+                },
                 selected = settings.tabLayout,
                 onSelect = { mode -> onUpdateSettings { it.copy(tabLayout = mode, tabLayoutExplicit = true) } },
             )
         }
 
-        EtchedSection(title = "Toolbar Position", glassEnabled = glass, highlighted = highlightedItemId == "toolbar_pos") {
-            EtchedSegmented(
-                options = listOf(ToolbarPosition.BOTTOM to "Bottom", ToolbarPosition.TOP to "Top"),
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsPreviewTiles(
+                title = "Toolbar Position",
+                columns = 2,
+                options = listOf(
+                    PreviewTileOption(ToolbarPosition.BOTTOM, "Bottom") { _, fg ->
+                        ToolbarPositionPreviewGraphic(ToolbarPosition.BOTTOM, fg)
+                    },
+                    PreviewTileOption(ToolbarPosition.TOP, "Top") { _, fg ->
+                        ToolbarPositionPreviewGraphic(ToolbarPosition.TOP, fg)
+                    },
+                ),
                 selected = settings.toolbarPosition,
                 onSelect = { pos -> onUpdateSettings { it.copy(toolbarPosition = pos) } },
             )
         }
 
-        EtchedSection(title = "Immersive Scrolling", glassEnabled = glass, highlighted = highlightedItemId == "immersive_scroll") {
-            EtchedSegmented(
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsPreviewTiles(
+                title = "Bottom Bar Style",
+                columns = 3,
+                options = com.etched.browser.browser.BottomBarStyle.entries.map { style ->
+                    PreviewTileOption(style, style.label) { _, fg ->
+                        BottomBarStylePreviewGraphic(style, fg)
+                    }
+                },
+                selected = settings.bottomBarStyle,
+                onSelect = { style -> onUpdateSettings { it.copy(bottomBarStyle = style) } },
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Auto docks the bar edge-to-edge only on pages with their own bottom bar (like YouTube).",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsExpandingPill(
+                title = "Immersive Scrolling",
                 options = ImmersiveScrollingMode.entries.map { it to it.label },
                 selected = settings.immersiveScrolling,
+                helperText = immersiveHelper,
                 onSelect = { mode -> onUpdateSettings { it.copy(immersiveScrolling = mode) } },
             )
         }
 
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "pull_to_refresh") {
-            EtchedSwitchRow(
-                icon = SolarIcons.RELOAD,
-                title = "Pull to Refresh",
-                summary = "Swipe down from the top of a page to reload",
-                checked = settings.pullToRefreshEnabled,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pullToRefreshEnabled = enabled) } },
-            )
-        }
-
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "edge_to_edge_sites") {
-            EtchedSwitchRow(
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.GLOBE,
                 title = "Edge-to-Edge Websites",
                 summary = "Off (default): pages start below the status bar and cutout. On: sites may draw under the status bar and receive real safe-area insets. Per-site override lives in the site panel.",
                 checked = settings.edgeToEdgeWebsites,
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(edgeToEdgeWebsites = enabled) } },
             )
-        }
-
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "page_under_pill") {
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.MENU,
                 title = "Page Extends Under Pill",
                 summary = "Off (default): bottom viewport follows the pill (reserves pill space when visible, expands to screen bottom when hidden). On: pages always use full height behind the pill.",
                 checked = settings.pageExtendsUnderPill,
                 onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageExtendsUnderPill = enabled) } },
-            )
-        }
-
-        EtchedSection(title = "Bottom Bar Style", glassEnabled = glass, highlighted = highlightedItemId == "bottom_bar_style") {
-            EtchedSegmented(
-                options = com.etched.browser.browser.BottomBarStyle.entries.map { it to it.label },
-                selected = settings.bottomBarStyle,
-                onSelect = { style -> onUpdateSettings { it.copy(bottomBarStyle = style) } },
-            )
-            Text(
-                text = "Auto docks the bar edge-to-edge only on pages with their own bottom bar (like YouTube).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
             )
         }
     }
@@ -921,7 +928,7 @@ private fun AppearancePage(
 private fun PrivacyPage(
     settings: BrowserSettings,
     filterConfig: FilterRuleConfig,
-    highlightedItemId: String?,
+    @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenEtchedShield: () -> Unit,
     onOpenDataStorage: () -> Unit,
@@ -942,55 +949,78 @@ private fun PrivacyPage(
         }
         if (parts.isEmpty()) "Off" else parts.joinToString(" · ")
     }
+    val etpHelper = when (settings.trackingProtection) {
+        TrackingProtectionLevel.OFF -> "No tracker blocking applied."
+        TrackingProtectionLevel.STANDARD -> "Blocks common trackers."
+        TrackingProtectionLevel.STRICT -> "Strongest protection; may break some sites."
+    }
+    val dohHelper = when (settings.dohMode) {
+        DohMode.OFF -> "Uses your network's DNS."
+        DohMode.AUTOMATIC -> "Encrypts DNS with fallback to your network."
+        DohMode.STRICT -> "Always uses encrypted DNS without fallback."
+    }
 
     EtchedPage(title = "Privacy & security", glassEnabled = glass, onBack = onBack) {
-        EtchedSection(title = "Tracking Protection", glassEnabled = glass, highlighted = highlightedItemId == "etp") {
-            EtchedSegmented(
+        SettingsCategoryLabel("Protection")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsExpandingPill(
+                title = "Tracking protection",
                 options = listOf(
                     TrackingProtectionLevel.OFF to "Off",
                     TrackingProtectionLevel.STANDARD to "Standard",
                     TrackingProtectionLevel.STRICT to "Strict",
                 ),
                 selected = settings.trackingProtection,
+                helperText = etpHelper,
                 onSelect = { lvl -> onUpdateSettings { it.copy(trackingProtection = lvl) } },
             )
         }
 
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "cookies" || highlightedItemId == "etched_shield") {
-            EtchedRow(
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
-                title = "Third-Party Cookies",
+                title = "Third-party cookies",
                 summary = settings.cookieBlockingPolicy.label,
                 showChevron = true,
                 onClick = { showCookiePicker = true },
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
                 title = "Etched Shield",
                 summary = shieldSummary,
                 showChevron = true,
                 onClick = onOpenEtchedShield,
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Global Privacy Control",
+                summary = "Ask sites not to sell or share data",
+                checked = settings.gpcEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(gpcEnabled = it) } },
+            )
         }
 
-        EtchedSection(title = "DNS over HTTPS (DoH)", glassEnabled = glass, highlighted = highlightedItemId == "doh") {
-            EtchedSegmented(
+        SettingsCategoryLabel("Connection")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsExpandingPill(
+                title = "DNS over HTTPS",
                 options = DohMode.entries.map { it to it.label },
                 selected = settings.dohMode,
+                helperText = dohHelper,
                 onSelect = { mode -> onUpdateSettings { it.copy(dohMode = mode) } },
             )
             if (settings.dohMode != DohMode.OFF) {
-                Spacer(Modifier.height(10.dp))
-                EtchedRow(
+                Spacer(Modifier.height(6.dp))
+                SettingsGroupRow(
                     icon = SolarIcons.GLOBE,
-                    title = "Resolver Provider",
+                    title = "Resolver provider",
                     summary = settings.dohProvider.label,
                     showChevron = true,
                     onClick = { showDohProviderPicker = true },
                 )
                 if (settings.dohProvider == DohProvider.CUSTOM) {
                     val isValid = DohProvider.isValidCustomUrl(customDohDraft)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     EtchedTonalField(
                         value = customDohDraft,
                         onValueChange = { customDohDraft = it },
@@ -1021,35 +1051,29 @@ private fun PrivacyPage(
             }
         }
 
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "https_only" || highlightedItemId == "gpc") {
-            EtchedSwitchRow(
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.LOCK,
-                title = "HTTPS-Only Mode",
-                summary = if (settings.httpsOnly) "Upgrading connections to HTTPS" else "Allow HTTP and HTTPS",
+                title = "HTTPS-Only mode",
+                summary = if (settings.httpsOnly) "Upgrading connections to HTTPS" else "Warn before insecure sites",
                 checked = settings.httpsOnly,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(httpsOnly = it) } },
             )
-            EtchedSwitchRow(
-                icon = SolarIcons.SHIELD,
-                title = "Global Privacy Control",
-                summary = if (settings.gpcEnabled) "Sending Sec-GPC: 1 header" else "Disabled",
-                checked = settings.gpcEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(gpcEnabled = it) } },
-            )
         }
 
-        EtchedCard(glassEnabled = glass) {
-            EtchedRow(
+        SettingsCategoryLabel("Data & permissions")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.TRASH,
-                title = "Clear Browsing Data",
+                title = "Clear browsing data",
                 summary = "History, cache, cookies & site data",
                 showChevron = true,
                 onClick = onOpenDataStorage,
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.INFO,
-                title = "Site Permissions & Radar",
-                summary = "Manage per-site data & permission log",
+                title = "Site permissions",
+                summary = "Per-site data & permission log",
                 showChevron = true,
                 onClick = onOpenSiteSettings,
             )
@@ -1058,7 +1082,7 @@ private fun PrivacyPage(
 
     if (showCookiePicker) {
         EtchedPickerSheet(
-            title = "Third-Party Cookies",
+            title = "Third-party cookies",
             options = CookieBlockingPolicy.entries.map { it to it.label },
             selected = settings.cookieBlockingPolicy,
             glassEnabled = glass,
@@ -1083,7 +1107,7 @@ private fun PrivacyPage(
 private fun TabsStartupPage(
     settings: BrowserSettings,
     archivedCount: Int,
-    highlightedItemId: String?,
+    @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenArchive: () -> Unit,
     onBack: () -> Unit,
@@ -1092,65 +1116,87 @@ private fun TabsStartupPage(
     var showArchivePicker by remember { mutableStateOf(false) }
     var showClosedLimitPicker by remember { mutableStateOf(false) }
     var showUndoWindowPicker by remember { mutableStateOf(false) }
+    val newTabHelper = if (settings.newTabBehavior == NewTabBehavior.START_PAGE) {
+        "Opens your shortcuts and recently closed tabs."
+    } else {
+        "Opens an empty page."
+    }
 
     EtchedPage(title = "Tabs & startup", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "archive_hours") {
-            EtchedRow(
+        SettingsCategoryLabel("Tabs")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.ARCHIVE,
                 title = "Archive Inactive Tabs",
                 summary = formatArchiveHours(settings.archiveAfterHours),
                 showChevron = true,
                 onClick = { showArchivePicker = true },
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.TABS,
                 title = "Archived Tabs",
                 summary = if (archivedCount > 0) "$archivedCount archived" else "None archived yet",
                 showChevron = true,
                 onClick = onOpenArchive,
             )
-        }
-
-        EtchedCard(glassEnabled = glass) {
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.UNDO,
                 title = "Restore Tabs on Launch",
                 summary = if (settings.restoreTabsOnLaunch) "Lazy restore previous session" else "Start with a fresh tab",
                 checked = settings.restoreTabsOnLaunch,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(restoreTabsOnLaunch = it) } },
             )
-            EtchedSwitchRow(
-                icon = SolarIcons.GLOBE,
-                title = "External link preview",
-                summary = "Open links from other apps in a temporary private view. Sites appear signed out.",
-                checked = settings.externalLinkPreviewEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(externalLinkPreviewEnabled = it) } },
-            )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.HISTORY,
                 title = "Closed-Tab History Size",
                 summary = "${settings.closedTabHistoryLimit} tabs",
                 showChevron = true,
                 onClick = { showClosedLimitPicker = true },
             )
-            Spacer(Modifier.height(8.dp))
-            SettingsSectionHeader("New Tab Behavior")
-            Spacer(Modifier.height(8.dp))
-            EtchedSegmented(
-                options = listOf(
-                    NewTabBehavior.START_PAGE to "Start Page",
-                    NewTabBehavior.BLANK to "Blank",
-                ),
-                selected = settings.newTabBehavior,
-                onSelect = { b -> onUpdateSettings { it.copy(newTabBehavior = b) } },
-            )
-            Spacer(Modifier.height(8.dp))
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.INFO,
                 title = "Undo Close Window",
                 summary = "${settings.undoCloseWindowSeconds} seconds",
                 showChevron = true,
                 onClick = { showUndoWindowPicker = true },
+            )
+        }
+
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsExpandingPill(
+                title = "New Tab Behavior",
+                options = listOf(
+                    NewTabBehavior.START_PAGE to "Start page",
+                    NewTabBehavior.BLANK to "Blank",
+                ),
+                selected = settings.newTabBehavior,
+                helperText = newTabHelper,
+                onSelect = { b -> onUpdateSettings { it.copy(newTabBehavior = b) } },
+            )
+        }
+
+        SettingsCategoryLabel("Navigation")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.BACK,
+                title = "Exit on back at homepage",
+                summary = "Off: back at the last tab sends Etched to the background. On: press back again to exit.",
+                checked = settings.exitOnBackAtHomepage,
+                onCheckedChange = { v -> onUpdateSettings { it.copy(exitOnBackAtHomepage = v) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.RELOAD,
+                title = "Pull to Refresh",
+                summary = "Swipe down from the top of a page to reload",
+                checked = settings.pullToRefreshEnabled,
+                onCheckedChange = { enabled -> onUpdateSettings { it.copy(pullToRefreshEnabled = enabled) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "External link preview",
+                summary = "Open links from other apps in a temporary private view. Sites appear signed out.",
+                checked = settings.externalLinkPreviewEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(externalLinkPreviewEnabled = it) } },
             )
         }
     }
@@ -1195,6 +1241,82 @@ private fun TabsStartupPage(
     }
 }
 
+/**
+ * Shared Homepage customization content used by both [HomepageSettingsPage] and
+ * the bottom-bar customize sheet so both surfaces stay identical.
+ */
+@Composable
+internal fun HomepageSettingsContent(
+    settings: BrowserSettings,
+    glassEnabled: Boolean,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearClosedTabs: () -> Unit,
+) {
+    SettingsGroupedCard(glassEnabled = glassEnabled) {
+        SettingsGroupSwitchRow(
+            title = "Shortcuts",
+            summary = "Show your saved sites",
+            checked = settings.homepageShortcutsEnabled,
+            onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
+        )
+        SettingsGroupSwitchRow(
+            title = "Recently closed",
+            summary = "Restore closed tabs",
+            checked = settings.homepageRecentClosedEnabled,
+            onCheckedChange = { onUpdateSettings { s -> s.copy(homepageRecentClosedEnabled = it) } },
+        )
+        SettingsGroupSwitchRow(
+            title = "Fill with most visited",
+            summary = "Add frequent sites to empty slots",
+            checked = settings.homepageFillMostVisited,
+            onCheckedChange = { onUpdateSettings { s -> s.copy(homepageFillMostVisited = it) } },
+        )
+    }
+
+    SettingsGroupedCard(glassEnabled = glassEnabled) {
+        SettingsPreviewTiles(
+            title = "Shortcut rows",
+            enabled = settings.homepageShortcutsEnabled,
+            options = listOf(
+                PreviewTileOption(1, "1 row") { _, fg -> ShortcutRowsPreviewGraphic(1, fg) },
+                PreviewTileOption(2, "2 rows") { _, fg -> ShortcutRowsPreviewGraphic(2, fg) },
+                PreviewTileOption(3, "3 rows") { _, fg -> ShortcutRowsPreviewGraphic(3, fg) },
+            ),
+            selected = settings.homepageShortcutsRows,
+            onSelect = { rows -> onUpdateSettings { it.copy(homepageShortcutsRows = rows) } },
+        )
+        Spacer(Modifier.height(14.dp))
+        SettingsPreviewTiles(
+            title = "Section order",
+            columns = 2,
+            options = listOf(
+                PreviewTileOption(true, "Shortcuts first") { _, fg -> SectionOrderPreviewGraphic(true, fg) },
+                PreviewTileOption(false, "Closed tabs first") { _, fg -> SectionOrderPreviewGraphic(false, fg) },
+            ),
+            selected = settings.homepageShortcutsFirst,
+            onSelect = { first -> onUpdateSettings { it.copy(homepageShortcutsFirst = first) } },
+        )
+        Spacer(Modifier.height(14.dp))
+        SettingsExpandingPill(
+            title = "Closed tabs to show",
+            enabled = settings.homepageRecentClosedEnabled,
+            options = listOf(3 to "3", 5 to "5", 8 to "8"),
+            selected = settings.homepageRecentClosedCount,
+            onSelect = { count -> onUpdateSettings { it.copy(homepageRecentClosedCount = count) } },
+        )
+    }
+
+    SettingsGroupedCard(glassEnabled = glassEnabled) {
+        SettingsGroupRow(
+            icon = SolarIcons.OUTLINE_TRASH,
+            title = "Clear recently closed",
+            summary = "Removes all closed-tab entries",
+            destructive = true,
+            onClick = onClearClosedTabs,
+        )
+    }
+}
+
 @Composable
 private fun HomepageSettingsPage(
     settings: BrowserSettings,
@@ -1202,87 +1324,20 @@ private fun HomepageSettingsPage(
     onClearClosedTabs: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val glass = settings.glassEnabled
-    EtchedPage(title = "Homepage", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass) {
-            EtchedSwitchRow(
-                icon = SolarIcons.ADD,
-                title = "Shortcuts",
-                summary = if (settings.homepageShortcutsEnabled) "Your saved sites section" else "Section hidden",
-                checked = settings.homepageShortcutsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.UNDO,
-                title = "Recently closed",
-                summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
-                checked = settings.homepageRecentClosedEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageRecentClosedEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.HISTORY,
-                title = "Fill with most visited",
-                summary = if (settings.homepageFillMostVisited) "Empty slots show top sites" else "Only your shortcuts",
-                checked = settings.homepageFillMostVisited,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageFillMostVisited = it) } },
-            )
-        }
-
-        EtchedSection(title = "Layout", glassEnabled = glass) {
-            Text(
-                "Shortcut rows",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            EtchedSegmented(
-                options = listOf(1 to "1 row", 2 to "2 rows", 3 to "3 rows"),
-                selected = settings.homepageShortcutsRows,
-                enabled = settings.homepageShortcutsEnabled,
-                onSelect = { rows -> onUpdateSettings { it.copy(homepageShortcutsRows = rows) } },
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Section order",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            EtchedSegmented(
-                options = listOf(true to "Shortcuts first", false to "Recently closed first"),
-                selected = settings.homepageShortcutsFirst,
-                onSelect = { first -> onUpdateSettings { it.copy(homepageShortcutsFirst = first) } },
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Recently closed shown",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            EtchedSegmented(
-                options = listOf(3 to "3", 5 to "5", 8 to "8"),
-                selected = settings.homepageRecentClosedCount,
-                enabled = settings.homepageRecentClosedEnabled,
-                onSelect = { count -> onUpdateSettings { it.copy(homepageRecentClosedCount = count) } },
-            )
-        }
-
-        EtchedCard(glassEnabled = glass) {
-            EtchedRow(
-                icon = SolarIcons.OUTLINE_TRASH,
-                title = "Clear recently closed",
-                summary = "Removes all closed-tab entries",
-                onClick = onClearClosedTabs,
-            )
-        }
+    EtchedPage(title = "Homepage", glassEnabled = settings.glassEnabled, onBack = onBack) {
+        HomepageSettingsContent(
+            settings = settings,
+            glassEnabled = settings.glassEnabled,
+            onUpdateSettings = onUpdateSettings,
+            onClearClosedTabs = onClearClosedTabs,
+        )
     }
 }
 
 @Composable
 private fun SearchPage(
     settings: BrowserSettings,
-    highlightedItemId: String?,
+    @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearSearchHistory: () -> Unit = {},
     onBack: () -> Unit,
@@ -1303,70 +1358,16 @@ private fun SearchPage(
     )
 
     EtchedPage(title = "Search", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "search_engine") {
-            EtchedRow(
+        SettingsCategoryLabel("Engine")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.SEARCH,
                 title = "Default Search Engine",
                 summary = currentEngine.name,
                 showChevron = true,
                 onClick = { showEnginePicker = true },
             )
-        }
-
-        EtchedCard(glassEnabled = glass) {
-            EtchedSwitchRow(
-                icon = SolarIcons.SEARCH,
-                title = "Search Suggestions",
-                summary = if (settings.remoteSuggestionsEnabled) "Live suggestions from ${currentEngine.name}" else "Remote suggestions off — local only",
-                checked = settings.remoteSuggestionsEnabled,
-                onCheckedChange = {
-                    onUpdateSettings { s ->
-                        s.copy(remoteSuggestionsEnabled = it, searchSuggestionsEnabled = it)
-                    }
-                },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.HISTORY,
-                title = "History Suggestions",
-                summary = if (settings.historySuggestionsEnabled) "Visited pages in the address bar" else "History hidden",
-                checked = settings.historySuggestionsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(historySuggestionsEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.BOOKMARK,
-                title = "Bookmark Suggestions",
-                summary = if (settings.bookmarkSuggestionsEnabled) "Bookmarks in the address bar" else "Bookmarks hidden",
-                checked = settings.bookmarkSuggestionsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(bookmarkSuggestionsEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.TABS,
-                title = "Open Tab Suggestions",
-                summary = if (settings.openTabSuggestionsEnabled) "Switch to a matching open tab" else "Open tabs hidden",
-                checked = settings.openTabSuggestionsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(openTabSuggestionsEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.LINEAR_FORWARD,
-                title = "Inline URL Autocomplete",
-                summary = if (settings.inlineAutocompleteEnabled) "Completes frequent hosts as you type" else "No inline completion",
-                checked = settings.inlineAutocompleteEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(inlineAutocompleteEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.PRIVATE,
-                title = "Suggestions in Private Tabs",
-                summary = if (settings.privateTabRemoteSuggestionsEnabled) "Remote suggestions allowed in private tabs" else "No remote requests in private tabs",
-                checked = settings.privateTabRemoteSuggestionsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabRemoteSuggestionsEnabled = it) } },
-            )
-            EtchedRow(
-                icon = SolarIcons.TRASH,
-                title = "Clear Search History",
-                summary = "Removes search-result pages from history",
-                onClick = onClearSearchHistory,
-            )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.GLOBE,
                 title = "Custom Search Engine",
                 summary = if (settings.customSearchUrlTemplate.contains("{q}")) settings.customSearchName.ifBlank { "Custom" } else "Add {q} URL template",
@@ -1420,6 +1421,66 @@ private fun SearchPage(
                 }
             }
         }
+
+        SettingsCategoryLabel("Suggestions")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SEARCH,
+                title = "Search Suggestions",
+                summary = if (settings.remoteSuggestionsEnabled) "Live suggestions from ${currentEngine.name}" else "Remote suggestions off — local only",
+                checked = settings.remoteSuggestionsEnabled,
+                onCheckedChange = {
+                    onUpdateSettings { s ->
+                        s.copy(remoteSuggestionsEnabled = it, searchSuggestionsEnabled = it)
+                    }
+                },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.HISTORY,
+                title = "History Suggestions",
+                summary = if (settings.historySuggestionsEnabled) "Visited pages in the address bar" else "History hidden",
+                checked = settings.historySuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(historySuggestionsEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.BOOKMARK,
+                title = "Bookmark Suggestions",
+                summary = if (settings.bookmarkSuggestionsEnabled) "Bookmarks in the address bar" else "Bookmarks hidden",
+                checked = settings.bookmarkSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(bookmarkSuggestionsEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.TABS,
+                title = "Open Tab Suggestions",
+                summary = if (settings.openTabSuggestionsEnabled) "Switch to a matching open tab" else "Open tabs hidden",
+                checked = settings.openTabSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(openTabSuggestionsEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LINEAR_FORWARD,
+                title = "Inline URL Autocomplete",
+                summary = if (settings.inlineAutocompleteEnabled) "Completes frequent hosts as you type" else "No inline completion",
+                checked = settings.inlineAutocompleteEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(inlineAutocompleteEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.PRIVATE,
+                title = "Suggestions in Private Tabs",
+                summary = if (settings.privateTabRemoteSuggestionsEnabled) "Remote suggestions allowed in private tabs" else "No remote requests in private tabs",
+                checked = settings.privateTabRemoteSuggestionsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabRemoteSuggestionsEnabled = it) } },
+            )
+        }
+
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
+                icon = SolarIcons.TRASH,
+                title = "Clear Search History",
+                summary = "Removes search-result pages from history",
+                destructive = true,
+                onClick = onClearSearchHistory,
+            )
+        }
     }
 
     if (showEnginePicker) {
@@ -1461,22 +1522,23 @@ private fun ExtensionsSettingsPage(
     var statusText by remember { mutableStateOf<String?>(null) }
 
     EtchedPage(title = "Extensions", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass) {
-            EtchedRow(
+        SettingsCategoryLabel("Manage")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.GLOBE,
                 title = "Browse Firefox Add-ons",
                 summary = "addons.mozilla.org · Install with Add to Firefox",
                 showChevron = true,
                 onClick = onBrowseAmo,
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
                 title = "Etched XT",
                 summary = "$activeBuiltInCount active · Built-in extensions",
                 showChevron = true,
                 onClick = onOpenEtchedXt,
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.EXTENSIONS,
                 title = "Installed Extensions",
                 summary = "${userExtensions.size} installed · $privateCount allowed in Private",
@@ -1485,9 +1547,10 @@ private fun ExtensionsSettingsPage(
             )
         }
 
-        EtchedSection(title = "Recommended", glassEnabled = glass) {
+        SettingsCategoryLabel("Recommended")
+        SettingsGroupedCard(glassEnabled = glass) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -1532,7 +1595,7 @@ private fun ExtensionsSettingsPage(
                 }
             }
             statusText?.let { msg ->
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
             }
         }
@@ -1554,15 +1617,16 @@ private fun DownloadsSettingsPage(
     var showConcurrentPicker by remember { mutableStateOf(false) }
 
     EtchedPage(title = "Downloads", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass) {
-            EtchedRow(
+        SettingsCategoryLabel("Saving")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.DOWNLOAD,
                 title = "Download Location",
                 summary = settings.downloadLocation,
                 showChevron = true,
                 onClick = { showFolderPicker = true },
             )
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.INFO,
                 title = "Ask Each Time",
                 summary = if (settings.downloadAskEachTime) "Confirm before saving" else "Save immediately",
@@ -1571,14 +1635,18 @@ private fun DownloadsSettingsPage(
                     s.copy(downloadAskEachTime = it, downloadAutoStart = !it)
                 } },
             )
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "Unmetered networks only",
                 summary = if (settings.downloadUnmeteredOnly) "Wait for Wi-Fi / unmetered" else "Download on any network",
                 checked = settings.downloadUnmeteredOnly,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(downloadUnmeteredOnly = it) } },
             )
-            EtchedRow(
+        }
+
+        SettingsCategoryLabel("Transfers")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.TUNING,
                 title = "Speed limit",
                 summary = if (settings.downloadGlobalSpeedLimitBytesPerSec <= 0L) "No limit"
@@ -1586,21 +1654,21 @@ private fun DownloadsSettingsPage(
                 showChevron = true,
                 onClick = { showSpeedPicker = true },
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.RELOAD,
                 title = "Retries",
                 summary = "${settings.downloadMaxRetries} automatic retries",
                 showChevron = true,
                 onClick = { showRetryPicker = true },
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.DOWNLOAD,
                 title = "Simultaneous downloads",
                 summary = "${settings.maxConcurrentDownloads} at a time",
                 showChevron = true,
                 onClick = { showConcurrentPicker = true },
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.DOWNLOAD,
                 title = "Parallel parts",
                 summary = if (settings.downloadManualParts == 0) "Auto" else "${settings.downloadManualParts} parts",
@@ -1608,11 +1676,13 @@ private fun DownloadsSettingsPage(
                 onClick = { showPartsPicker = true },
             )
         }
-        EtchedCard(glassEnabled = glass) {
+
+        SettingsGroupedCard(glassEnabled = glass) {
             Text(
                 text = if (downloads.isEmpty()) "No downloads recorded yet." else "${downloads.size} download(s) recorded.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }
     }
@@ -1707,18 +1777,20 @@ private fun SiteSettingsPage(
     var cleared by remember { mutableStateOf(false) }
 
     EtchedPage(title = "Site settings", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass) {
-            Text(
-                text = host,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = scheme.onSurface,
-            )
-            Text(
-                text = if (state.isSecure) "Secure HTTPS connection" else "Not secure (HTTP)",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
+        SettingsGroupedCard(glassEnabled = glass) {
+            Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                Text(
+                    text = host,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = if (state.isSecure) "Secure HTTPS connection" else "Not secure (HTTP)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
                     onClearSiteData()
@@ -1734,12 +1806,13 @@ private fun SiteSettingsPage(
             }
         }
 
-        EtchedSection(title = "Permissions for $host", glassEnabled = glass) {
+        SettingsCategoryLabel("Permissions for $host")
+        SettingsGroupedCard(glassEnabled = glass) {
             SitePermissionType.entries.forEach { permType ->
                 val allowed = sitePermissions.firstOrNull {
                     it.origin == host && it.type == permType
                 }?.allowed ?: false
-                EtchedSwitchRow(
+                SettingsGroupSwitchRow(
                     icon = SolarIcons.SHIELD,
                     title = permType.label,
                     summary = if (allowed) "Allowed for $host" else "Blocked / prompt",
@@ -1757,11 +1830,11 @@ private fun SiteSettingsPage(
 }
 
 @Composable
-private fun DataStoragePage(
+internal fun DataStoragePage(
     settings: BrowserSettings,
-    highlightedItemId: String?,
+    @Suppress("UNUSED_PARAMETER") highlightedItemId: String? = null,
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onOpenLegacyClearData: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenLegacyClearData: () -> Unit = {},
     onImportBookmarks: () -> Unit = {},
     onExportBookmarks: () -> Unit = {},
     onBack: () -> Unit,
@@ -1785,23 +1858,26 @@ private fun DataStoragePage(
     }
 
     EtchedPage(title = "Data & storage", glassEnabled = glass, onBack = onBack) {
-        EtchedSection(title = "Storage", glassEnabled = glass) {
+        SettingsCategoryLabel("Storage")
+        SettingsGroupedCard(glassEnabled = glass) {
             Text(
                 text = cacheBytes?.let { "Cache size: ${formatBytes(it)}" } ?: "Calculating cache size…",
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
 
-        EtchedSection(title = "Bookmarks", glassEnabled = glass, highlighted = highlightedItemId == "bookmarks_io") {
-            EtchedRow(
+        SettingsCategoryLabel("Bookmarks")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.BOOKMARK,
                 title = "Import bookmarks",
                 summary = "From a bookmarks.html file (Firefox, Chrome, Safari)",
                 showChevron = true,
                 onClick = onImportBookmarks,
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.SHARE,
                 title = "Export bookmarks",
                 summary = "Save as bookmarks.html",
@@ -1810,8 +1886,9 @@ private fun DataStoragePage(
             )
         }
 
-        EtchedCard(glassEnabled = glass, highlighted = highlightedItemId == "clear_data") {
-            EtchedRow(
+        SettingsCategoryLabel("Clear browsing data")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.HISTORY,
                 title = "Time Range",
                 summary = timeRange.label,
@@ -1826,7 +1903,7 @@ private fun DataStoragePage(
                     ClearDataOption.SITE_DATA -> "Site Data"
                     ClearDataOption.SITE_SETTINGS -> "Site Permissions"
                 }
-                EtchedSwitchRow(
+                SettingsGroupSwitchRow(
                     icon = SolarIcons.TRASH,
                     title = label,
                     summary = if (opt in selected) "Included" else "Excluded",
@@ -1879,22 +1956,23 @@ private fun AdvancedSettingsPage(
 ) {
     val glass = settings.glassEnabled
     EtchedPage(title = "Advanced", glassEnabled = glass, onBack = onBack) {
-        EtchedCard(glassEnabled = glass) {
-            EtchedSwitchRow(
+        SettingsCategoryLabel("Display & media")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.DESKTOP,
                 title = "Desktop Site by Default",
                 summary = if (settings.desktopByDefault) "New tabs request desktop site" else "Mobile user-agent",
                 checked = settings.desktopByDefault,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(desktopByDefault = it) } },
             )
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.MOON,
                 title = "Force Dark Web Pages",
                 summary = if (settings.forceDarkWeb) "Always prefer dark content" else "Follow app theme",
                 checked = settings.forceDarkWeb,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(forceDarkWeb = it) } },
             )
-            EtchedSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.TUNING,
                 title = "Background Audio",
                 summary = if (settings.backgroundAudioEnabled) "Keep media playing in background" else "Pause media when switching tabs or leaving",
@@ -1909,24 +1987,25 @@ private fun AdvancedSettingsPage(
                 valueRange = 75f..200f,
                 onValueChange = { z -> onUpdateSettings { s -> s.copy(textZoomPercent = (z / 5f).roundToInt() * 5) } },
             )
-            EtchedSwitchRow(
+        }
+
+        SettingsCategoryLabel("Diagnostics")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.INFO,
                 title = "Debug Info Overlay",
                 summary = if (settings.showDebugOverlay) "Showing live tab/memory HUD" else "Hidden",
                 checked = settings.showDebugOverlay,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(showDebugOverlay = it) } },
             )
-        }
-
-        EtchedCard(glassEnabled = glass) {
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.SUN,
                 title = "Show Onboarding",
                 summary = "Replay intro screens",
                 showChevron = true,
                 onClick = onOpenOnboarding,
             )
-            EtchedRow(
+            SettingsGroupRow(
                 icon = SolarIcons.INFO,
                 title = "Device & Engine Diagnostics",
                 summary = "Open About Etched",
@@ -1934,7 +2013,7 @@ private fun AdvancedSettingsPage(
                 onClick = onOpenAbout,
             )
             if (settings.showDebugOverlay) {
-                EtchedRow(
+                SettingsGroupRow(
                     icon = SolarIcons.SUN,
                     title = "Glass Audit",
                     summary = "Preview all overlay kit surfaces",
