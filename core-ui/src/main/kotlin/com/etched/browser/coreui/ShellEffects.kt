@@ -180,6 +180,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -278,7 +279,7 @@ internal fun ShellAutoHideAndMediaEffects(
         }
     }
     LaunchedEffect(tabState.selectedTabId) {
-        autoHideController.resetForTabOrNavigation(initialScrollY = tabState.activeScrollY)
+        autoHideController.resetForTabOrNavigation(initialScrollY = tabState.activeScrollYProvider())
         ui.pillHidden = false
         ui.mediaChromeHidden = mediaChromeController.reset()
         ui.mediaChromeTouchTick++
@@ -315,15 +316,17 @@ internal fun ShellAutoHideAndMediaEffects(
         }
         onDispose { viewportCallbacks.onRegisterViewportTapHandler(null) }
     }
-    LaunchedEffect(tabState.activeScrollY, autoHideEnabled, pillHideBlocked, ui.mediaChromeHidden) {
-        val nextHidden = autoHideController.onScrollY(
-            newScrollY = tabState.activeScrollY,
-            enabled = autoHideEnabled,
-            blockedByUi = pillHideBlocked,
-        )
-        if (ui.pillHidden != nextHidden) {
-            if (!nextHidden && !ui.mediaChromeHidden) viewportCallbacks.onRevealPillRequest()
-            ui.pillHidden = nextHidden
+    LaunchedEffect(tabState.activeScrollYProvider, autoHideEnabled, pillHideBlocked, ui.mediaChromeHidden) {
+        androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider).collect { scrollY ->
+            val nextHidden = autoHideController.onScrollY(
+                newScrollY = scrollY,
+                enabled = autoHideEnabled,
+                blockedByUi = pillHideBlocked,
+            )
+            if (ui.pillHidden != nextHidden) {
+                if (!nextHidden && !ui.mediaChromeHidden) viewportCallbacks.onRevealPillRequest()
+                ui.pillHidden = nextHidden
+            }
         }
     }
 }
@@ -404,8 +407,10 @@ internal fun rememberShellBottomDockFraction(
     var bottomPixelLastEvalMs by remember(bottomGenerationKey) { mutableLongStateOf(0L) }
     var bottomLastScrollChangeMs by remember { mutableLongStateOf(0L) }
     var bottomLastMorphChangeMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(tabState.activeScrollY) {
-        bottomLastScrollChangeMs = System.currentTimeMillis()
+    LaunchedEffect(tabState.activeScrollYProvider) {
+        androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider).collect {
+            bottomLastScrollChangeMs = System.currentTimeMillis()
+        }
     }
     LaunchedEffect(ui.pillHidden) {
         bottomLastMorphChangeMs = System.currentTimeMillis()
@@ -416,41 +421,47 @@ internal fun rememberShellBottomDockFraction(
             now - bottomLastScrollChangeMs >= 300L &&
             now - bottomLastMorphChangeMs >= 400L
     }
-    LaunchedEffect(visualState.bottomBarReport, tabState.activeScrollY, bottomGenerationKey, settings.bottomBarStyle) {
+    LaunchedEffect(visualState.bottomBarReport, tabState.activeScrollYProvider, bottomGenerationKey, settings.bottomBarStyle) {
         val report = visualState.bottomBarReport ?: return@LaunchedEffect
         if (settings.bottomBarStyle != BottomBarStyle.AUTO || findOpen) return@LaunchedEffect
-        delay(300L)
-        val decision = bottomConflictDecider.onReport(
-            report,
-            System.currentTimeMillis(),
-            bottomGenerationKey,
-            idle = bottomIdleNow(),
-        )
-        bottomAutoDocked = decision.docked
-        if (decision.pendingEnter) {
-            delay(450L)
-            bottomAutoDocked = bottomConflictDecider.onTick(
-                System.currentTimeMillis(),
-                bottomGenerationKey,
-                idle = bottomIdleNow(),
-            ).docked
-        }
+        androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider)
+            .collectLatest {
+                delay(300L)
+                val decision = bottomConflictDecider.onReport(
+                    report,
+                    System.currentTimeMillis(),
+                    bottomGenerationKey,
+                    idle = bottomIdleNow(),
+                )
+                bottomAutoDocked = decision.docked
+                if (decision.pendingEnter) {
+                    delay(450L)
+                    bottomAutoDocked = bottomConflictDecider.onTick(
+                        System.currentTimeMillis(),
+                        bottomGenerationKey,
+                        idle = bottomIdleNow(),
+                    ).docked
+                }
+            }
     }
-    LaunchedEffect(visualState.pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, tabState.activeScrollY) {
+    LaunchedEffect(visualState.pillBackdropSnapshot, bottomGenerationKey, settings.bottomBarStyle, tabState.activeScrollYProvider) {
         val snapshot = visualState.pillBackdropSnapshot ?: return@LaunchedEffect
         if (settings.bottomBarStyle != BottomBarStyle.AUTO) return@LaunchedEffect
         if (bottomConflictDecider.hasDomSignal || isStartPage || hideChrome) return@LaunchedEffect
-        if (!bottomIdleNow()) return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        if (now - bottomPixelLastEvalMs < 1_000L) return@LaunchedEffect
-        bottomPixelLastEvalMs = now
-        val conflict = withContext(Dispatchers.Default) { samplePillStripBoundary(snapshot) }
-        bottomAutoDocked = bottomConflictDecider.onPixelConflict(
-            conflict,
-            System.currentTimeMillis(),
-            bottomGenerationKey,
-            idle = bottomIdleNow(),
-        ).docked
+        androidx.compose.runtime.snapshotFlow(tabState.activeScrollYProvider)
+            .collectLatest {
+                if (!bottomIdleNow()) return@collectLatest
+                val now = System.currentTimeMillis()
+                if (now - bottomPixelLastEvalMs < 1_000L) return@collectLatest
+                bottomPixelLastEvalMs = now
+                val conflict = withContext(Dispatchers.Default) { samplePillStripBoundary(snapshot) }
+                bottomAutoDocked = bottomConflictDecider.onPixelConflict(
+                    conflict,
+                    System.currentTimeMillis(),
+                    bottomGenerationKey,
+                    idle = bottomIdleNow(),
+                ).docked
+            }
     }
 
     val bottomSuppressed = isStartPage ||
@@ -638,7 +649,7 @@ internal fun rememberShellPullRefreshState(
         PullRefreshPhase.REFRESHING, PullRefreshPhase.FINISHING -> pullHoldPx
         else -> 0f
     }
-    val pullIndicatorOffsetPx by animateFloatAsState(
+    val pullIndicatorOffsetState = animateFloatAsState(
         targetValue = pullIndicatorTargetPx,
         animationSpec = if (pullUiState.phase == PullRefreshPhase.PULLING || pullUiState.phase == PullRefreshPhase.ARMED) {
             snap()
@@ -649,7 +660,7 @@ internal fun rememberShellPullRefreshState(
         },
         label = "pullIndicatorY",
     )
-    val pullIndicatorAlpha by animateFloatAsState(
+    val pullIndicatorAlphaState = animateFloatAsState(
         targetValue = when (pullUiState.phase) {
             PullRefreshPhase.PULLING, PullRefreshPhase.ARMED -> pullUiState.progress
             PullRefreshPhase.REFRESHING -> 1f
@@ -666,8 +677,8 @@ internal fun rememberShellPullRefreshState(
     return ShellPullVisualState(
         pullUiState = pullUiState,
         pullVisible = pullVisible,
-        offsetPx = pullIndicatorOffsetPx,
-        alpha = pullIndicatorAlpha,
+        offsetPx = pullIndicatorOffsetState,
+        alpha = pullIndicatorAlphaState,
     )
 }
 
@@ -972,7 +983,7 @@ internal fun rememberShellSafeAreaState(
     var appliedRightPx by remember { mutableIntStateOf(0) }
     val appliedBottomPx = safeAreaPlan.bottomMarginPx
     val marginEase = remember { Animatable(0f) }
-    val currentScrollY by rememberUpdatedState(tabState.activeScrollY)
+    val currentScrollYProvider by rememberUpdatedState(tabState.activeScrollYProvider)
     LaunchedEffect(safeAreaPlan.topMarginPx, safeAreaPlan.leftMarginPx, safeAreaPlan.rightMarginPx) {
         if (appliedTopPx < 0) {
             appliedTopPx = safeAreaPlan.topMarginPx
@@ -986,15 +997,16 @@ internal fun rememberShellSafeAreaState(
         ) {
             return@LaunchedEffect
         }
-        var lastScroll = currentScrollY
+        var lastScroll = currentScrollYProvider()
         var stableReads = 0
         while (stableReads < 2) {
             delay(80L)
-            if (currentScrollY == lastScroll) {
+            val nowScroll = currentScrollYProvider()
+            if (nowScroll == lastScroll) {
                 stableReads++
             } else {
                 stableReads = 0
-                lastScroll = currentScrollY
+                lastScroll = nowScroll
             }
         }
         val oldTopPx = appliedTopPx

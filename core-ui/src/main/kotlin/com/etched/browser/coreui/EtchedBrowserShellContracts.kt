@@ -59,6 +59,7 @@ data class ShellTabState(
     val downloads: List<DownloadItem>,
     val shortcuts: List<ShortcutRecord> = emptyList(),
     val activeScrollY: Int = 0,
+    val activeScrollYProvider: () -> Int = { activeScrollY },
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */

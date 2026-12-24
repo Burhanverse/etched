@@ -510,7 +510,11 @@ class MainActivity : ComponentActivity() {
     internal var backdropContentKey by mutableStateOf<com.etched.browser.coreui.theme.BackdropContentKey?>(null)
     internal var pillBackdropState by mutableStateOf(GlassBlurState.NONE)
     internal var overlayBackdropState by mutableStateOf(GlassBlurState.NONE)
-    internal var activeScrollY by mutableIntStateOf(0)
+    internal val activeScrollYState = mutableIntStateOf(0)
+    internal val activeScrollYProvider: () -> Int = { activeScrollYState.intValue }
+    internal var activeScrollY: Int
+        get() = activeScrollYState.intValue
+        set(value) { activeScrollYState.intValue = value }
     internal val pillGlassController = GlassSurfaceController("pill")
     internal val overlayGlassController = GlassSurfaceController("overlay")
     internal val backdropLifecycle = com.etched.browser.coreui.theme.BackdropLifecycleController()

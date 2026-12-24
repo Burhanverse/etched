@@ -110,6 +110,7 @@ import com.etched.browser.enginegecko.GeckoEngine
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -343,9 +344,9 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         // Scroll-settle re-sampling for sticky/collapsing headers (220ms debounce, zero polling).
+        val currentUrlForTheme by androidx.compose.runtime.rememberUpdatedState(currentState.url)
         LaunchedEffect(
             selectedId,
-            activeScrollY,
             currentState.isLoading,
             settings.statusBarFollowsPage,
             settings.matchActiveTabColors,
@@ -353,12 +354,16 @@ internal fun MainActivity.MainBrowserRoute() {
             if (!settings.statusBarFollowsPage && !settings.matchActiveTabColors) return@LaunchedEffect
             if (currentState.isLoading) return@LaunchedEffect
             val tabId = selectedId ?: return@LaunchedEffect
-            if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(currentState.url)) {
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(220)
-            engine.requestThemeProbe()
-            sampleActiveTabTopStrip(tabId, currentState.url)
+            androidx.compose.runtime.snapshotFlow(activeScrollYProvider)
+                .collectLatest {
+                    val urlNow = currentUrlForTheme
+                    if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(urlNow)) {
+                        return@collectLatest
+                    }
+                    kotlinx.coroutines.delay(220)
+                    engine.requestThemeProbe()
+                    sampleActiveTabTopStrip(tabId, urlNow)
+                }
         }
 
         // "Match active tab colors": generate from the active tab's resolved seed and
@@ -505,7 +510,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 history = placesUi.history,
                 downloads = downloadsUi.downloads,
                 shortcuts = placesUi.shortcuts,
-                activeScrollY = activeScrollY,
+                activeScrollYProvider = activeScrollYProvider,
             ),
             securityState = ShellSecurityState(
                 extensions = extensions,

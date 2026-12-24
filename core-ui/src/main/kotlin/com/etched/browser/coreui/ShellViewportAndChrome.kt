@@ -693,7 +693,13 @@ internal fun BoxScope.ShellChromeAndFindLayer(
     val findOpen = ui.findUi.isOpen
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    if (!hideChrome && ui.overlay == EtchedOverlay.NONE && (pullVisual.pullVisible || pullVisual.offsetPx > 1f)) {
+    val showPullIndicator by androidx.compose.runtime.remember(hideChrome, ui.overlay, pullVisual.pullVisible, pullVisual.offsetPx) {
+        androidx.compose.runtime.derivedStateOf {
+            !hideChrome && ui.overlay == EtchedOverlay.NONE &&
+                (pullVisual.pullVisible || pullVisual.offsetPx.value > 1f)
+        }
+    }
+    if (showPullIndicator) {
         val indicatorScale = (0.6f + 0.4f * pullVisual.pullUiState.progress.coerceIn(0f, 1f))
         val pullTopPadDp = with(density) {
             maxOf(
@@ -707,10 +713,10 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 .align(Alignment.TopCenter)
                 .padding(top = pullTopPadDp)
                 .graphicsLayer {
-                    translationY = pullVisual.offsetPx
+                    translationY = pullVisual.offsetPx.value
                     scaleX = indicatorScale
                     scaleY = indicatorScale
-                    alpha = pullVisual.alpha.coerceIn(0f, 1f)
+                    alpha = pullVisual.alpha.value.coerceIn(0f, 1f)
                 },
         ) {
             com.etched.browser.coreui.theme.GlassSurface(
