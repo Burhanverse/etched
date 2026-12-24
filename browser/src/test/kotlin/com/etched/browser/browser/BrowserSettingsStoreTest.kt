@@ -144,6 +144,7 @@ class BrowserSettingsStoreTest {
             translationWifiOnlyModels = false,
             translationYandexConsent = true,
             externalLinkPreviewEnabled = true,
+            commandSheetLayoutJson = """{"v":1,"pages":[["settings","find"]]}""",
             updaterAutoCheckEnabled = false,
             updaterChannel = com.etched.browser.browser.updater.UpdateChannel.BETA,
             updaterAllowMetered = true,
