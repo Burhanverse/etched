@@ -12,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class TabStoreTest {
     @get:Rule
@@ -81,5 +82,40 @@ class TabStoreTest {
 
         store.writeArchive(listOf(ArchivedTabRecord("a1", "https://a.org", "A", 999L)))
         assertEquals(1, store.readSnapshot().archived.size)
+    }
+
+    @Test
+    fun malformedRecordsAreSkippedWithoutDroppingValidRecords() {
+        File(tempFolder.root, "tabs.json").writeText(
+            """{"selectedId":"bad","tabs":[{"id":"good-tab","url":"https://good.example"},{"id":"bad-tab"}]}""",
+            Charsets.UTF_8,
+        )
+        File(tempFolder.root, "closed.json").writeText(
+            """[{"id":"bad-closed"},{"id":"good-closed","url":"https://closed.example"}]""",
+            Charsets.UTF_8,
+        )
+        File(tempFolder.root, "archive.json").writeText(
+            """[{"id":"bad-archive"},{"id":"good-archive","url":"https://archive.example"}]""",
+            Charsets.UTF_8,
+        )
+
+        val snapshot = TabStore(tempFolder.root).readSnapshot()
+
+        assertEquals(listOf("good-tab"), snapshot.tabs.map { it.id })
+        assertNull(snapshot.selectedTabId)
+        assertEquals(listOf("good-closed"), snapshot.closed.map { it.record.id })
+        assertEquals(listOf("good-archive"), snapshot.archived.map { it.id })
+    }
+
+    @Test
+    fun atomicWritesReplaceExistingTabFiles() {
+        val store = TabStore(tempFolder.root)
+        store.writeTabs(listOf(TabRecord("old", "https://old.example", "Old", 1L)), "old")
+
+        store.writeTabs(listOf(TabRecord("new", "https://new.example", "New", 2L)), "new")
+
+        val snapshot = store.readSnapshot()
+        assertEquals(listOf("new"), snapshot.tabs.map { it.id })
+        assertEquals("new", snapshot.selectedTabId)
     }
 }
