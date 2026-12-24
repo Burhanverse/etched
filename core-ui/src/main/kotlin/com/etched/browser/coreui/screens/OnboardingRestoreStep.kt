@@ -397,7 +397,7 @@ fun OnboardingRestoreStep(
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OnboardingPillBtn(
-                                    label = if (working) "Restoring…" else "Restore this phone",
+                                    label = if (working) "Restoring…" else "Restore everything",
                                     primary = true,
                                     enabled = !working,
                                 ) {
@@ -413,7 +413,7 @@ fun OnboardingRestoreStep(
                                         }
                                     }
                                 }
-                                OnboardingPillBtn("Set up as new", primary = false, enabled = !working) {
+                                OnboardingPillBtn("Just link and merge", primary = false, enabled = !working) {
                                     working = true
                                     errorMsg = null
                                     callbacks.onConfirmRestoreDevice(null) { err ->
@@ -428,25 +428,23 @@ fun OnboardingRestoreStep(
                                 }
                             }
                         } else {
+                            val defaultCandId = remember(prompt.candidates) {
+                                prompt.candidates.maxByOrNull { maxOf(it.backedUpAtMs, it.lastSeenMs) }?.deviceId
+                            }
+                            var selectedCandId by remember(prompt.candidates) { mutableStateOf(defaultCandId) }
                             Text(
-                                text = "Pick a previous device to restore, or set up as new. Logins, cookies, passwords, and extension data do not come back.",
+                                text = "Pick which device's tabs and settings to restore (this phone keeps its own identity), or just link and merge. Cookies, logins, passwords, private tabs, and form data do not come back.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(8.dp))
                             prompt.candidates.take(5).forEach { cand ->
-                                OnboardingCandidateRow(cand, enabled = !working) {
-                                    working = true
-                                    errorMsg = null
-                                    callbacks.onConfirmRestoreDevice(cand.deviceId) { err ->
-                                        working = false
-                                        if (err != null) {
-                                            errorMsg = err
-                                        } else {
-                                            mode = OnboardingRestoreMode.DONE
-                                            onRestoreComplete()
-                                        }
-                                    }
+                                OnboardingCandidateRow(
+                                    cand,
+                                    enabled = !working,
+                                    selected = cand.deviceId == selectedCandId,
+                                ) {
+                                    selectedCandId = cand.deviceId
                                 }
                                 Spacer(Modifier.height(6.dp))
                             }
@@ -456,8 +454,25 @@ fun OnboardingRestoreStep(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OnboardingPillBtn(
-                                    label = if (working) "Restoring…" else "Set up as new",
+                                    label = if (working) "Restoring…" else "Restore everything",
                                     primary = true,
+                                    enabled = !working,
+                                ) {
+                                    working = true
+                                    errorMsg = null
+                                    callbacks.onConfirmRestoreDevice(selectedCandId) { err ->
+                                        working = false
+                                        if (err != null) {
+                                            errorMsg = err
+                                        } else {
+                                            mode = OnboardingRestoreMode.DONE
+                                            onRestoreComplete()
+                                        }
+                                    }
+                                }
+                                OnboardingPillBtn(
+                                    label = "Just link and merge",
+                                    primary = false,
                                     enabled = !working,
                                 ) {
                                     working = true
@@ -527,16 +542,18 @@ fun OnboardingRestoreStep(
 private fun OnboardingCandidateRow(
     candidate: RestoreDeviceCandidate,
     enabled: Boolean,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
+    val rowBg = if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else tokens.dockFill
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(tokens.dockFill)
+            .background(rowBg)
             .then(
                 if (enabled) Modifier.etchedClickable(RoundedCornerShape(12.dp), onClickLabel = candidate.deviceName, onClick = onClick) else Modifier,
             )
@@ -547,7 +564,20 @@ private fun OnboardingCandidateRow(
         SolarIcon(SolarIcons.PHONE, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(candidate.deviceName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
-            Text("Last seen ${formatOnboardingSyncTime(candidate.lastSeenMs)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            val timeLine = if (candidate.backedUpAtMs > 0L) {
+                "Last backup ${formatOnboardingSyncTime(candidate.backedUpAtMs)}"
+            } else {
+                "Last seen ${formatOnboardingSyncTime(candidate.lastSeenMs)}"
+            }
+            val tabSuffix = if (candidate.lastTabs.isNotEmpty()) {
+                " · ${candidate.lastTabs.size} ${if (candidate.lastTabs.size == 1) "tab" else "tabs"}"
+            } else {
+                ""
+            }
+            Text(timeLine + tabSuffix, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        if (selected) {
+            SolarIcon(SolarIcons.CHECK, contentDescription = "Selected", tint = scheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }

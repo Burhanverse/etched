@@ -296,7 +296,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             baseName = "settings",
             plainBytes = SyncSerializer.encodeSettingsPayload(snapshot.settings),
         )
-        // 3. History partitioned by YYYY-MM (UTC)
+        // 3. History partitioned by YYYY-MM (UTC) and split into chunk files so no entry is ever dropped.
         if (includeHistory) {
             val byMonth = snapshot.history.groupBy { yearMonthUtc(it.visitedAtMs.coerceAtLeast(0L)) }
             val months = byMonth.keys.toMutableSet()
@@ -305,13 +305,22 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             }
             val sortedMonths = months.sorted()
             sortedMonths.forEachIndexed { idx, ym ->
-                val col = "history-$ym"
                 val clearsForBucket = if (idx == sortedMonths.lastIndex) snapshot.historyClears else emptyList()
-                addEncryptedCollection(
-                    collection = col,
-                    baseName = col,
-                    plainBytes = SyncSerializer.encodeHistoryPayload(byMonth[ym].orEmpty(), clearsForBucket),
-                )
+                val monthEntries = byMonth[ym].orEmpty()
+                val chunks = if (monthEntries.isEmpty()) {
+                    listOf(emptyList())
+                } else {
+                    monthEntries.chunked(SyncSerializer.HISTORY_CHUNK_SIZE)
+                }
+                chunks.forEachIndexed { partIdx, chunk ->
+                    val col = if (partIdx == 0) "history-$ym" else "history-$ym-p$partIdx"
+                    val partClears = if (partIdx == 0) clearsForBucket else emptyList()
+                    addEncryptedCollection(
+                        collection = col,
+                        baseName = col,
+                        plainBytes = SyncSerializer.encodeHistoryPayload(chunk, partClears),
+                    )
+                }
             }
         }
         // 4. Open tabs
@@ -743,7 +752,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         const val VAULT_META_NAME = "vault.meta.esync"
         const val VAULT_META_PATH = "$ROOT_DIR/$VAULT_META_NAME"
 
-        val VALID_FILE_REGEX = Regex("^(manifest|bookmarks|settings|history-\\d{4}-\\d{2}|tabs|outbox)\\.(\\d+)\\.esync$")
+        val VALID_FILE_REGEX = Regex("^(manifest|bookmarks|settings|history-\\d{4}-\\d{2}(?:-p\\d+)?|tabs|outbox)\\.(\\d+)\\.esync$")
 
         /**
          * Strictly read-only inspection of a user-selected sync folder.

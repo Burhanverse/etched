@@ -78,7 +78,7 @@ fun GlassAuditScreen(
             hasActiveOverlay = activeDemo != AuditOverlayDemo.NONE,
             backdrop = OverlayBackdropContext(
                 glassEnabled = settings.glassEnabled,
-                glassIntensity = settings.glassIntensity,
+                glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             ),
             content = {
                 com.etched.browser.coreui.theme.BackdropLayerHost(
@@ -199,7 +199,7 @@ fun GlassAuditScreen(
                             hazeState = null,
                             hasHazeSource = false,
                             glassEnabled = settings.glassEnabled,
-                            glassIntensity = settings.glassIntensity,
+                            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                             dockedFraction = 0f,
                             onOpenTabSwitcher = {},
                             onLongPressTabs = {},
@@ -224,7 +224,7 @@ fun GlassAuditScreen(
                             hazeState = null,
                             hasHazeSource = false,
                             glassEnabled = settings.glassEnabled,
-                            glassIntensity = settings.glassIntensity,
+                            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                             dockedFraction = 1f,
                             onOpenTabSwitcher = {},
                             onLongPressTabs = {},
@@ -251,7 +251,7 @@ fun GlassAuditScreen(
                             backdropState = com.etched.browser.coreui.theme.GlassBlurState.NONE,
                             isCroppedBackdrop = true,
                             glassEnabled = settings.glassEnabled,
-                            glassIntensity = settings.glassIntensity,
+                            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                             onQueryChange = {},
                             onNext = {},
                             onPrev = {},

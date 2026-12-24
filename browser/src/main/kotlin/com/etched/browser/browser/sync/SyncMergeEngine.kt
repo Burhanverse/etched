@@ -13,7 +13,8 @@ data class SyncMergeResult(
 
 /**
  * Pure Kotlin HLC-based merge engine for Etched Sync.
- * Enforces 5-min future-skew clamping, add-wins tie-breaking, 90-day tombstone retention,
+ * Enforces 5-min future-skew clamping, add-wins tie-breaking, long tombstone retention
+ * (3 years), no live-history age limit, cycle repair, and mass-deletion safety guards.
  * deterministic folder cycle repair, stale-device recovery, and mass-deletion protection.
  */
 object SyncMergeEngine {
@@ -124,7 +125,6 @@ object SyncMergeEngine {
             state.lastSyncEpochMs > 0L &&
             (nowMs - state.lastSyncEpochMs) > SyncConstants.TOMBSTONE_RETENTION_MS
         val tombstoneCutoff = nowMs - SyncConstants.TOMBSTONE_RETENTION_MS
-        val historyCutoff = nowMs - SyncConstants.HISTORY_RETENTION_MS
 
         val guarded = LinkedHashSet<String>()
 
@@ -244,7 +244,6 @@ object SyncMergeEngine {
         val mergedHistory = LinkedHashMap<String, SyncHistoryEntry>()
         fun absorbHistory(entry: SyncHistoryEntry) {
             if (!entry.deleted && !SyncIds.isAllowedSyncUrl(entry.url)) return
-            if (!entry.deleted && entry.visitedAtMs < historyCutoff) return
             if (entry.deleted && entry.updatedAt.wallMs < tombstoneCutoff) return
             val key = entry.stableKey()
             val normUrl = if (entry.deleted) "" else SyncIds.canonicalizeSyncUrl(entry.url)

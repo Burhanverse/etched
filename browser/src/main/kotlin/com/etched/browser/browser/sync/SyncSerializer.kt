@@ -37,10 +37,13 @@ object SyncSerializer {
     const val MAX_JSON_DEPTH = 16
     const val MAX_FOLDERS = 5_000
     const val MAX_BOOKMARKS = 50_000
-    const val MAX_SHORTCUTS = 500
+    const val MAX_SHORTCUTS = 2_000
+    /** Chunk size per encrypted history file; large months split across `-p1`, `-p2`, ... files instead of dropping entries. */
+    const val HISTORY_CHUNK_SIZE = 10_000
     const val MAX_HISTORY_PER_MONTH = 25_000
-    const val MAX_HISTORY_CLEARS = 200
+    const val MAX_HISTORY_CLEARS = 1_000
     const val MAX_SETTINGS = 200
+    const val MAX_MANIFEST_FILES = 2_048
     const val MAX_OUTBOX = 200
 
     fun checkDepthWithinLimit(jsonText: String, maxDepth: Int = MAX_JSON_DEPTH): Boolean {
@@ -151,7 +154,7 @@ object SyncSerializer {
             return null
         }
         val filesArr = o.optJSONArray("files") ?: JSONArray()
-        if (filesArr.length() > 128) return null
+        if (filesArr.length() > MAX_MANIFEST_FILES) return null
         val files = ArrayList<ManifestCollectionEntry>(filesArr.length())
         for (i in 0 until filesArr.length()) {
             val item = filesArr.optJSONObject(i) ?: return null

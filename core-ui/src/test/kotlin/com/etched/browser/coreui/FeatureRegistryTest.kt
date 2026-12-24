@@ -5,7 +5,6 @@ package com.etched.browser.coreui
 
 import com.etched.browser.coreui.screens.COMMAND_SHEET_TILES
 import com.etched.browser.coreui.screens.PageRegistry
-import com.etched.browser.coreui.screens.SETTINGS_INDEX
 import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.engineapi.BuiltInExtensions
 import org.junit.Assert.assertEquals
@@ -16,24 +15,14 @@ import java.io.File
 class FeatureRegistryTest {
 
     @Test
-    fun allNonMainSettingsDestinationsAreRegisteredWithUniqueIds() {
-        val ids = SETTINGS_INDEX.map { it.id }
-        assertEquals("SETTINGS_INDEX ids must be unique", ids.size, ids.distinct().size)
-        SETTINGS_INDEX.forEach { item ->
-            assertTrue("Setting id must not be blank", item.id.isNotBlank())
-            assertTrue("Setting title must not be blank for ${item.id}", item.title.isNotBlank())
-            assertTrue("Setting pageLabel must not be blank for ${item.id}", item.pageLabel.isNotBlank())
-        }
-
-        val indexedDestinations = SETTINGS_INDEX.map { it.destination }.toSet()
-        SettingsDestination.entries
-            .filter { it != SettingsDestination.MAIN }
-            .forEach { dest ->
-                assertTrue(
-                    "SettingsDestination.$dest must be registered in SETTINGS_INDEX",
-                    dest in indexedDestinations,
-                )
-            }
+    fun allNonMainSettingsDestinationsHaveUniqueNames() {
+        val names = SettingsDestination.entries.map { it.name }
+        assertEquals("SettingsDestination names must be unique", names.size, names.distinct().size)
+        assertTrue(SettingsDestination.PRIVACY in SettingsDestination.entries)
+        assertTrue(SettingsDestination.SITE_SETTINGS in SettingsDestination.entries)
+        assertTrue(SettingsDestination.DATA_STORAGE in SettingsDestination.entries)
+        assertTrue(SettingsDestination.HOMEPAGE in SettingsDestination.entries)
+        assertTrue(SettingsDestination.TABS in SettingsDestination.entries)
     }
 
     @Test

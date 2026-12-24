@@ -216,9 +216,8 @@ class DeviceBackupSnapshotTest {
         val store = BrowserSettingsStore(memoryPrefs())
         store.update {
             it.copy(
-                themeMode = ThemeMode.DARK,
+                themeMode = ThemeMode.BLACK,
                 glassEnabled = false,
-                glassIntensity = 0.42f,
                 toolbarPosition = ToolbarPosition.TOP,
                 tabLayout = TabLayoutMode.GRID,
                 tabLayoutExplicit = true,
@@ -244,6 +243,9 @@ class DeviceBackupSnapshotTest {
             )
         }
         val exported = store.exportAllSettingsForBackup()
+        assertEquals("DARK", exported["themeMode"])
+        assertEquals("true", exported["amoledBlack"])
+        assertFalse(exported.containsKey("glassIntensity"))
         assertFalse(exported.containsKey("onboardingCompleted"))
         assertFalse(exported.containsKey("activeProfileId"))
         assertFalse(exported.containsKey("downloadLocation"))
@@ -260,12 +262,12 @@ class DeviceBackupSnapshotTest {
                 translationYandexConsent = false,
             )
         }
-        val count = fresh.applyRestoredSnapshotSettings(exported)
+        val withLegacy = exported + ("glassIntensity" to "0.42")
+        val count = fresh.applyRestoredSnapshotSettings(withLegacy)
         assertTrue(count >= 40)
         val s = fresh.state.value
-        assertEquals(ThemeMode.DARK, s.themeMode)
+        assertEquals(ThemeMode.BLACK, s.themeMode)
         assertFalse(s.glassEnabled)
-        assertEquals(0.42f, s.glassIntensity, 0.001f)
         assertEquals(ToolbarPosition.TOP, s.toolbarPosition)
         assertEquals(TabLayoutMode.GRID, s.tabLayout)
         assertTrue(s.tabLayoutExplicit)

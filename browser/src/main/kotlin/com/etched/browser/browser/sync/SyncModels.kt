@@ -15,18 +15,18 @@ import java.security.MessageDigest
 
 object SyncConstants {
     const val SCHEMA_VERSION = 1
-    const val TOMBSTONE_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
-    const val HISTORY_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
-    const val DEVICE_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
+    /** Deletion markers stay retained for 3 years so long-offline devices cannot resurrect deleted items. */
+    const val TOMBSTONE_RETENTION_MS = 3L * 365 * 24 * 60 * 60 * 1000
+    const val DEVICE_RETENTION_MS = 3L * 365 * 24 * 60 * 60 * 1000
     const val INBOX_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     const val MASS_DELETE_MIN_ITEMS = 10
     const val MASS_DELETE_RATIO = 0.5
-    const val MAX_OPEN_TABS = 50
+    const val MAX_OPEN_TABS = 500
     const val MAX_URL_LEN = 4_096
     const val MAX_TITLE_LEN = 256
     const val MAX_FOLDER_NAME_LEN = 128
     const val MAX_DEVICE_NAME_LEN = 48
-    const val MAX_EXTENSIONS = 50
+    const val MAX_EXTENSIONS = 200
     const val MAX_EXT_ID_LEN = 128
     const val MAX_EXT_NAME_LEN = 96
 }
@@ -356,6 +356,8 @@ object SyncSettingsPolicy {
         "translationOfferEnabled",
         "translationDefaultProvider",
         "translationTargetLanguage",
+        "commandSheetLayoutJson",
+        "amoledBlack",
     ) + SEARCH_GROUP_KEYS + DOH_GROUP_KEYS
 
     fun isAllowedKey(key: String): Boolean = key in ALLOWED_KEYS
@@ -394,12 +396,14 @@ object SyncSettingsPolicy {
             "undoCloseWindowSeconds" -> value.toIntOrNull()?.let { it in 0..30 } == true
             "translationDefaultProvider" -> value == "on_device" || value == "yandex"
             "translationTargetLanguage" -> value.length <= 16 && value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+            "commandSheetLayoutJson" -> value.length <= 4096
             else -> value == "true" || value == "false"
         }
     }
 
     fun readSettingValue(settings: BrowserSettings, key: String): String? = when (key) {
-        "themeMode" -> settings.themeMode.name
+        "themeMode" -> if (settings.themeMode == ThemeMode.BLACK) ThemeMode.DARK.name else settings.themeMode.name
+        "amoledBlack" -> (settings.themeMode == ThemeMode.BLACK).toString()
         "forceDarkWeb" -> settings.forceDarkWeb.toString()
         "accentIndex" -> settings.accentIndex.toString()
         "matchActiveTabColors" -> settings.matchActiveTabColors.toString()
@@ -437,6 +441,7 @@ object SyncSettingsPolicy {
         "translationOfferEnabled" -> settings.translationOfferEnabled.toString()
         "translationDefaultProvider" -> settings.translationDefaultProvider
         "translationTargetLanguage" -> settings.translationTargetLanguage
+        "commandSheetLayoutJson" -> settings.commandSheetLayoutJson
         else -> null
     }
 
@@ -478,15 +483,22 @@ object SyncSettingsPolicy {
         merged: Map<String, SyncSettingChange>,
     ): BrowserSettings {
         var next = current
+        val amoledBlack = merged["amoledBlack"]?.value?.toBooleanStrictOrNull()
         for ((key, change) in merged) {
             if (!validateValue(key, change.value)) continue
             next = applyOne(next, key, change.value)
+        }
+        if (amoledBlack == true && next.themeMode == ThemeMode.DARK) {
+            next = next.copy(themeMode = ThemeMode.BLACK)
+        } else if (amoledBlack == false && next.themeMode == ThemeMode.BLACK) {
+            next = next.copy(themeMode = ThemeMode.DARK)
         }
         return next
     }
 
     private fun applyOne(s: BrowserSettings, key: String, v: String): BrowserSettings = when (key) {
-        "themeMode" -> s.copy(themeMode = ThemeMode.valueOf(v))
+        "themeMode" -> s.copy(themeMode = ThemeMode.entries.firstOrNull { it.name == v } ?: ThemeMode.DARK)
+        "amoledBlack" -> s
         "forceDarkWeb" -> s.copy(forceDarkWeb = v.toBoolean())
         "accentIndex" -> s.copy(accentIndex = v.toInt())
         "matchActiveTabColors" -> s.copy(matchActiveTabColors = v.toBoolean())
@@ -524,6 +536,7 @@ object SyncSettingsPolicy {
         "translationOfferEnabled" -> s.copy(translationOfferEnabled = v.toBoolean())
         "translationDefaultProvider" -> s.copy(translationDefaultProvider = v)
         "translationTargetLanguage" -> s.copy(translationTargetLanguage = v)
+        "commandSheetLayoutJson" -> s.copy(commandSheetLayoutJson = com.etched.browser.browser.CommandSheetLayout.decode(v).encode())
         else -> s
     }
 }

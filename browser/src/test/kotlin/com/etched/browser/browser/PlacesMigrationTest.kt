@@ -197,4 +197,31 @@ class PlacesMigrationTest {
         runSqlite(dbFile, "DELETE FROM web_apps WHERE profile_id = 'work';")
         assertEquals("1", runSqlite(dbFile, "SELECT COUNT(*) FROM web_apps WHERE profile_id = 'default';"))
     }
+
+    @Test
+    fun v8DatabaseMigratesToV9AddingSiteShortcutColumnsPreservingWebApps() {
+        val dbFile = tempFolder.newFile("places_v8.db")
+        val setupSql = buildString {
+            PlacesSchema.V8_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO web_apps VALUES ('w_existing', 'default', 'Mail', 'Mail', 'https://mail.example/', 'https://mail.example/', 'https://mail.example', 'standalone', 'any', NULL, NULL, '', 100, 100);\n")
+            append("PRAGMA user_version = 8;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V9_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        assertEquals("0", runSqlite(dbFile, "SELECT is_site_shortcut FROM web_apps WHERE id = 'w_existing';"))
+        assertEquals("''", runSqlite(dbFile, "SELECT quote(allowed_domains) FROM web_apps WHERE id = 'w_existing';"))
+        assertEquals("1", runSqlite(dbFile, "SELECT allow_subdomains FROM web_apps WHERE id = 'w_existing';"))
+
+        runSqlite(
+            dbFile,
+            "INSERT INTO web_apps VALUES ('sc_work', 'work', 'Docs', 'Docs', 'https://docs.example/', 'https://docs.example/', 'https://docs.example', 'standalone', 'any', NULL, NULL, '', 200, 200, 1, 'docs.example\nauth.example.org', 1);",
+        )
+        assertEquals("1", runSqlite(dbFile, "SELECT is_site_shortcut FROM web_apps WHERE id = 'sc_work';"))
+    }
 }

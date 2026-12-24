@@ -214,52 +214,113 @@ fun LinkPeekSheet(
                 Spacer(Modifier.height(10.dp))
 
                 // Bottom action dock
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(tokens.dockFill)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    PeekDockAction(
-                        icon = SolarIcons.OUTLINE_ADD,
-                        label = "Open Tab",
-                        onClick = { onOpenInTab(resolvedUrl) },
+                if (request.isExternalPreview) {
+                    Text(
+                        text = "Temporary private preview — sites appear signed out. Nothing is saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 20.dp),
                     )
-                    PeekDockAction(
-                        icon = SolarIcons.OUTLINE_TABS,
-                        label = "Background",
-                        onClick = { onOpenInBackground(resolvedUrl) },
-                    )
-                    PeekDockAction(
-                        icon = SolarIcons.COPY,
-                        label = "Copy",
-                        onClick = { onCopyUrl(resolvedUrl) },
-                    )
-                    PeekDockAction(
-                        icon = SolarIcons.SHARE,
-                        label = "Share",
-                        onClick = { onShareUrl(title, resolvedUrl) },
-                    )
-                    PeekDockAction(
-                        icon = SolarIcons.DOWNLOAD,
-                        label = "Download",
-                        onClick = { onDownloadLink(request.imageUri ?: resolvedUrl) },
-                    )
-                    if (onAddShortcutLink != null && !peekState.isPrivate) {
-                        PeekDockAction(
-                            icon = SolarIcons.ADD,
-                            label = "Shortcut",
-                            onClick = {
-                                onAddShortcutLink(title, resolvedUrl)
-                                onDismiss()
-                            },
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(tokens.dockFill)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SolarIcon(
+                            icon = if (peekState.isSecure) SolarIcons.LOCK else SolarIcons.BROKEN_SHIELD,
+                            contentDescription = if (peekState.isSecure) "Secure" else "Not secure",
+                            tint = if (peekState.isSecure) scheme.primary else scheme.error,
+                            modifier = Modifier.size(16.dp),
                         )
+                        Text(
+                            text = host,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.OUTLINE_ADD,
+                            label = "Open",
+                            onClick = { onOpenInTab(resolvedUrl) },
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.SHARE,
+                            label = "Share",
+                            onClick = { onShareUrl(title, resolvedUrl) },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .etchedClickable(CircleShape, onClickLabel = "Close preview", onClick = onDismiss),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.OUTLINE_CLOSE,
+                                contentDescription = "Close",
+                                tint = scheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(tokens.dockFill)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        PeekDockAction(
+                            icon = SolarIcons.OUTLINE_ADD,
+                            label = "Open Tab",
+                            onClick = { onOpenInTab(resolvedUrl) },
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.OUTLINE_TABS,
+                            label = "Background",
+                            onClick = { onOpenInBackground(resolvedUrl) },
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.COPY,
+                            label = "Copy",
+                            onClick = { onCopyUrl(resolvedUrl) },
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.SHARE,
+                            label = "Share",
+                            onClick = { onShareUrl(title, resolvedUrl) },
+                        )
+                        PeekDockAction(
+                            icon = SolarIcons.DOWNLOAD,
+                            label = "Download",
+                            onClick = { onDownloadLink(request.imageUri ?: resolvedUrl) },
+                        )
+                        if (onAddShortcutLink != null && !peekState.isPrivate) {
+                            PeekDockAction(
+                                icon = SolarIcons.ADD,
+                                label = "Shortcut",
+                                onClick = {
+                                    onAddShortcutLink(title, resolvedUrl)
+                                    onDismiss()
+                                },
+                            )
+                        }
                     }
                 }
             }

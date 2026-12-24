@@ -119,6 +119,9 @@ interface EngineSessionListener {
         manifestJson: String,
     ) {}
 
+    /** Optional gate for top-level navigations & redirects (used by site-shortcut domain boundaries). */
+    fun shouldAllowTopLevelNavigation(tabId: String, url: String, isRedirect: Boolean): Boolean = true
+
     fun onExtensionNewTabSession(
         url: String,
         isPrivate: Boolean,

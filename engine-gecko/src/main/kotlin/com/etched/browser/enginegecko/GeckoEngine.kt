@@ -1420,6 +1420,34 @@ class GeckoEngine(
             .useTrackingProtection(true)
             .build()
         val session = GeckoSession(settings)
+        if (isPrivate) {
+            // Temporary private previews deny permission prompts silently and never persist grants.
+            session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+                override fun onAndroidPermissionsRequest(
+                    session: GeckoSession,
+                    permissions: Array<out String>?,
+                    callback: GeckoSession.PermissionDelegate.Callback,
+                ) {
+                    callback.reject()
+                }
+
+                override fun onContentPermissionRequest(
+                    session: GeckoSession,
+                    perm: GeckoSession.PermissionDelegate.ContentPermission,
+                ): GeckoResult<Int> =
+                    GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+
+                override fun onMediaPermissionRequest(
+                    session: GeckoSession,
+                    uri: String,
+                    video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                    audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                    callback: GeckoSession.PermissionDelegate.MediaCallback,
+                ) {
+                    callback.reject()
+                }
+            }
+        }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(
                 session: GeckoSession,
@@ -3323,7 +3351,11 @@ private class GeckoSessionWrapper(
                     currentPageUrl = lastUrl,
                     extensionSessionOrigin = extensionSessionOrigin,
                 )
-                return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
+                if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
             override fun onNewSession(

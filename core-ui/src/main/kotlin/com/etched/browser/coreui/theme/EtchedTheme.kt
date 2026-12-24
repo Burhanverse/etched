@@ -142,18 +142,28 @@ data class EtchedRolePalette(
         )
     }
 
-    fun toEtchedColors(glassAlpha: Float = 0.70f): EtchedColors {
+    fun toAmoledBlack(): EtchedRolePalette = copy(
+        surface = 0xFF000000.toInt(),
+        surfaceContainer = 0xFF0C0C0E.toInt(),
+        surfaceContainerHigh = 0xFF141418.toInt(),
+        surfaceContainerHighest = 0xFF1E1E24.toInt(),
+        scrim = 0xFF000000.toInt(),
+        isDark = true,
+    )
+
+    fun toEtchedColors(glassAlpha: Float = 0.78f, amoledBlack: Boolean = false): EtchedColors {
         val clampedGlass = glassAlpha.coerceIn(0.66f, 0.78f)
         return EtchedColors(
-            canvas = Color(surface),
+            canvas = if (amoledBlack) Color(0xFF000000) else Color(surface),
             card = Color(surfaceContainerHigh),
             glassTint = Color(surfaceContainerHigh).copy(alpha = clampedGlass),
-            tileFill = Color(surfaceContainerHighest).copy(alpha = if (isDark) 0.55f else 0.72f),
+            tileFill = Color(surfaceContainerHighest).copy(alpha = if (amoledBlack) 0.68f else if (isDark) 0.55f else 0.72f),
             dockFill = Color(surfaceContainerHigh).copy(alpha = (clampedGlass + 0.02f).coerceIn(0.66f, 0.78f)),
-            ambientOrb1 = Color(primary).copy(alpha = if (isDark) 0.34f else 0.28f),
-            ambientOrb2 = Color(tertiary).copy(alpha = if (isDark) 0.26f else 0.22f),
-            ambientOrb3 = Color(primaryContainer).copy(alpha = if (isDark) 0.42f else 0.46f),
+            ambientOrb1 = if (amoledBlack) Color.Transparent else Color(primary).copy(alpha = if (isDark) 0.34f else 0.28f),
+            ambientOrb2 = if (amoledBlack) Color.Transparent else Color(tertiary).copy(alpha = if (isDark) 0.26f else 0.22f),
+            ambientOrb3 = if (amoledBlack) Color.Transparent else Color(primaryContainer).copy(alpha = if (isDark) 0.42f else 0.46f),
             isDark = isDark,
+            isAmoledBlack = amoledBlack,
         )
     }
 
@@ -224,6 +234,8 @@ data class EtchedRolePalette(
     }
 }
 
+const val DEFAULT_GLASS_INTENSITY: Float = 0.78f
+
 data class EtchedColors(
     val canvas: Color,
     val card: Color,
@@ -234,6 +246,7 @@ data class EtchedColors(
     val ambientOrb2: Color,
     val ambientOrb3: Color,
     val isDark: Boolean,
+    val isAmoledBlack: Boolean = false,
 )
 
 private val DefaultRolePalette = EtchedPalette.sampleRolePalette(SampleAccentSeed.ROSE, dark = false)
@@ -592,8 +605,9 @@ fun EtchedTheme(
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
+    val amoledBlack = paletteOverride == null && !isPrivate && settings.themeMode == ThemeMode.BLACK
     val dark = paletteOverride?.isDark ?: (isPrivate || when (settings.themeMode) {
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.BLACK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> systemDark
     })
@@ -603,13 +617,14 @@ fun EtchedTheme(
     val roles = remember(
         paletteOverride,
         isPrivate,
+        amoledBlack,
         settings.useMaterialYou,
         settings.accentIndex,
         dark,
         refreshKey,
         configuration.uiMode,
     ) {
-        when {
+        val base = when {
             paletteOverride != null -> paletteOverride
             isPrivate -> EtchedPalette.privateRolePalette()
             settings.useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -617,20 +632,22 @@ fun EtchedTheme(
             }
             else -> EtchedPalette.presetRolePalette(settings.accentIndex, dark)
         }
+        if (amoledBlack) base.toAmoledBlack() else base
     }
 
     val scheme = remember(roles) { roles.toColorScheme() }
-    val etchedColors = remember(roles, settings.glassIntensity) {
-        roles.toEtchedColors(settings.glassIntensity)
+    val etchedColors = remember(roles, amoledBlack) {
+        roles.toEtchedColors(DEFAULT_GLASS_INTENSITY, amoledBlack = amoledBlack)
     }
 
     val view = LocalView.current
     if (syncSystemBars && !view.isInEditMode) {
-        DisposableEffect(dark, statusBarUseDarkIcons, roles.surface, view) {
+        DisposableEffect(dark, amoledBlack, statusBarUseDarkIcons, roles.surface, view) {
             val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>()
                 .firstOrNull()
                 ?.window
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(roles.surface))
             val controller = window?.let { WindowCompat.getInsetsController(it, view) }
             val prevLightStatus = controller?.isAppearanceLightStatusBars ?: !dark
             val prevLightNav = controller?.isAppearanceLightNavigationBars ?: !dark

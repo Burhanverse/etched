@@ -62,6 +62,9 @@ data class BackupWebAppEntry(
     val backgroundColor: Int? = null,
     val createdAtMs: Long = 0L,
     val lastLaunchedAtMs: Long = 0L,
+    val isSiteShortcut: Boolean = false,
+    val allowedDomains: List<String> = emptyList(),
+    val allowSubdomains: Boolean = true,
 ) {
     fun toRecord(): WebAppRecord = WebAppRecord(
         id = id,
@@ -78,6 +81,9 @@ data class BackupWebAppEntry(
         iconPath = "",
         createdAtMs = createdAtMs,
         lastLaunchedAtMs = lastLaunchedAtMs,
+        isSiteShortcut = isSiteShortcut,
+        allowedDomains = allowedDomains,
+        allowSubdomains = allowSubdomains,
     )
 
     companion object {
@@ -95,6 +101,9 @@ data class BackupWebAppEntry(
             backgroundColor = r.backgroundColorArgb,
             createdAtMs = r.createdAtMs,
             lastLaunchedAtMs = r.lastLaunchedAtMs,
+            isSiteShortcut = r.isSiteShortcut,
+            allowedDomains = r.allowedDomains,
+            allowSubdomains = r.allowSubdomains,
         )
     }
 }
@@ -307,6 +316,9 @@ object DeviceBackupCodec {
                                     if (wa.backgroundColor != null) put("backgroundColor", wa.backgroundColor)
                                     put("createdAtMs", wa.createdAtMs)
                                     put("lastLaunchedAtMs", wa.lastLaunchedAtMs)
+                                    put("isSiteShortcut", wa.isSiteShortcut)
+                                    put("allowedDomains", JSONArray(wa.allowedDomains.take(64)))
+                                    put("allowSubdomains", wa.allowSubdomains)
                                 },
                             )
                         }
@@ -500,6 +512,11 @@ object DeviceBackupCodec {
                         backgroundColor = if (wa.has("backgroundColor") && !wa.isNull("backgroundColor")) wa.optInt("backgroundColor") else null,
                         createdAtMs = wa.optLong("createdAtMs", 0L).coerceAtLeast(0L),
                         lastLaunchedAtMs = wa.optLong("lastLaunchedAtMs", 0L).coerceAtLeast(0L),
+                        isSiteShortcut = wa.optBoolean("isSiteShortcut", false),
+                        allowedDomains = wa.optJSONArray("allowedDomains")?.let { da ->
+                            (0 until minOf(da.length(), 64)).mapNotNull { j -> da.optString(j, "").trim().ifBlank { null } }
+                        }.orEmpty(),
+                        allowSubdomains = wa.optBoolean("allowSubdomains", true),
                     ),
                 )
             }

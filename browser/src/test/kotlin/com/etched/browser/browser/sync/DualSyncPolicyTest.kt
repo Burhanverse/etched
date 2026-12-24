@@ -12,14 +12,14 @@ class DualSyncPolicyTest {
 
     @Test
     fun staleDetectionAndTombstoneRetentionWorkPerBackend() {
-        val now = 200L * 86_400_000L
+        val now = 2_000L * 86_400_000L
         assertFalse(DualSyncPolicy.isStale(0L, now))
         assertFalse(DualSyncPolicy.isStale(now - 30L * 86_400_000L, now))
-        assertTrue(DualSyncPolicy.isStale(now - 91L * 86_400_000L, now))
+        assertTrue(DualSyncPolicy.isStale(now - (SyncConstants.TOMBSTONE_RETENTION_MS + 86_400_000L), now))
 
-        // Recent backend keeps cutoff at least as old as standard 90-day cutoff
+        // Recent backend keeps cutoff at least as old as standard tombstone retention cutoff
         val cutoff = DualSyncPolicy.safeTombstoneCutoffMs(
-            listOf(now - 5L * 86_400_000L, now - 120L * 86_400_000L),
+            listOf(now - 5L * 86_400_000L, now - (SyncConstants.TOMBSTONE_RETENTION_MS + 10L * 86_400_000L)),
             now,
         )
         assertEquals(now - SyncConstants.TOMBSTONE_RETENTION_MS, cutoff)

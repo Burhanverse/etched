@@ -197,11 +197,10 @@ fun CommandSheet(
     onReopenClosed: () -> Unit,
     onOpenSitePanel: () -> Unit,
     onOpenSettings: () -> Unit,
-    canInstallWebApp: Boolean = false,
-    installedWebAppName: String? = null,
-    onInstallWebApp: () -> Unit = {},
-    onOpenInstalledWebApp: () -> Unit = {},
-    onAddHomeShortcut: () -> Unit = {},
+    onAddToHomeScreen: () -> Unit = {},
+    commandSheetLayoutJson: String = "",
+    onUpdateCommandSheetLayout: (String) -> Unit = {},
+    isStartPage: Boolean = false,
     initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
@@ -209,6 +208,17 @@ fun CommandSheet(
     val scope = rememberCoroutineScope()
     var drawer by remember(initialShowDownloads) {
         mutableStateOf(if (initialShowDownloads) SheetSubDrawer.DOWNLOADS else SheetSubDrawer.MAIN)
+    }
+    var editTilesMode by remember { mutableStateOf(false) }
+    val sheetLayout = remember(commandSheetLayoutJson) {
+        com.etched.browser.browser.CommandSheetLayout.decode(commandSheetLayoutJson)
+    }
+    // If the user navigates off the homepage while editing, save and exit edit mode.
+    LaunchedEffect(isStartPage) {
+        if (!isStartPage && editTilesMode) {
+            onUpdateCommandSheetLayout(sheetLayout.encode())
+            editTilesMode = false
+        }
     }
     var extMenuTarget by remember { mutableStateOf<String?>(null) }
     var drawerFilter by remember { mutableStateOf("") }
@@ -272,7 +282,9 @@ fun CommandSheet(
     }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
-        if (drawer != SheetSubDrawer.MAIN) {
+        if (editTilesMode && isStartPage) {
+            editTilesMode = false
+        } else if (drawer != SheetSubDrawer.MAIN) {
             drawer = SheetSubDrawer.MAIN
         } else {
             dismissAnimated()
@@ -1177,155 +1189,162 @@ fun CommandSheet(
                             color = scheme.onTertiaryContainer,
                         )
                     }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 4x2 Tile Grid (10dp gaps, 16dp side margin, 80dp tall, 20dp radius)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        SheetTile(
-                            icon = SolarIcons.SEARCH,
-                            label = "Find",
-                            enabled = findEnabled,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onOpenFindBar() },
-                        )
-                        SheetTile(
-                            icon = SolarIcons.UNDO,
-                            label = "Reopen",
-                            enabled = canReopenClosed,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                onReopenClosed()
-                                onDismiss()
-                            },
-                        )
-                        SheetTile(
-                            icon = SolarIcons.BOOKMARK,
-                            label = "Bookmarks",
-                            modifier = Modifier.weight(1f),
-                            onClick = { drawer = SheetSubDrawer.BOOKMARKS },
-                        )
-                        SheetTile(
-                            icon = SolarIcons.HISTORY,
-                            label = "History",
-                            modifier = Modifier.weight(1f),
-                            onClick = { drawer = SheetSubDrawer.HISTORY },
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        SheetTile(
-                            icon = SolarIcons.DOWNLOAD,
-                            label = "Downloads",
-                            modifier = Modifier.weight(1f),
-                            onClick = { drawer = SheetSubDrawer.DOWNLOADS },
-                        )
-                        SheetToggleTile(
-                            icon = SolarIcons.DESKTOP,
-                            label = "Desktop",
-                            checked = state.desktopMode,
-                            enabled = !compactDisplay.isExtensionPage,
-                            modifier = Modifier.weight(1f),
-                            onToggle = { onToggleDesktop(!state.desktopMode) },
-                        )
-                        SheetToggleTile(
-                            icon = SolarIcons.GLOBE,
-                            label = "Translate",
-                            checked = isTranslated,
-                            enabled = translateEnabled,
+                    if (isStartPage) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .then(
-                                    if (!translateSubtitle.isNullOrBlank()) {
-                                        Modifier.semantics { contentDescription = "Translate, $translateSubtitle" }
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                            onToggle = {
-                                onDismiss()
-                                onOpenTranslate()
-                            },
-                        )
-                        SheetTile(
-                            icon = SolarIcons.SETTINGS,
-                            label = "Settings",
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                onDismiss()
-                                onOpenSettings()
-                            },
-                        )
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(if (editTilesMode) scheme.primaryContainer else scheme.surfaceContainerHighest)
+                                .etchedClickable(CircleShape, onClickLabel = if (editTilesMode) "Done editing tiles" else "Edit tiles") {
+                                    editTilesMode = !editTilesMode
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (editTilesMode) "Done" else "Edit",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (editTilesMode) scheme.onPrimaryContainer else scheme.onSurface,
+                            )
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(14.dp))
 
-                if (!state.isPrivate && (state.url.startsWith("https://") || state.url.startsWith("http://"))) {
-                    val label = when {
-                        installedWebAppName != null -> "Open $installedWebAppName"
-                        canInstallWebApp -> "Install app"
-                        else -> "Add to Home screen"
-                    }
-                    val icon = when {
-                        installedWebAppName != null -> SolarIcons.PHONE
-                        canInstallWebApp -> SolarIcons.DOWNLOAD
-                        else -> SolarIcons.ADD
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(tokens.dockFill)
-                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = label) {
-                                onDismiss()
-                                when {
-                                    installedWebAppName != null -> onOpenInstalledWebApp()
-                                    canInstallWebApp -> onInstallWebApp()
-                                    else -> onAddHomeShortcut()
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SolarIcon(
-                            icon = icon,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SolarIcon(
-                            icon = SolarIcons.CHEVRON_RIGHT,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                }
+                // Paged 4x2 ColorOS-style customisable tile grid (fixed height across all pages)
+                val isWebPage = !state.isPrivate && (state.url.startsWith("https://") || state.url.startsWith("http://"))
+                val canSendDevice = syncDevices.isNotEmpty() &&
+                    !state.isPrivate &&
+                    com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(state.url)
+                val tileBindings = mapOf(
+                    "find" to CommandTileBinding(
+                        id = "find",
+                        label = "Find",
+                        icon = SolarIcons.SEARCH,
+                        enabled = findEnabled,
+                        onActivate = { onOpenFindBar() },
+                    ),
+                    "reopen" to CommandTileBinding(
+                        id = "reopen",
+                        label = "Reopen",
+                        icon = SolarIcons.UNDO,
+                        enabled = canReopenClosed,
+                        onActivate = { onReopenClosed(); onDismiss() },
+                    ),
+                    "bookmarks" to CommandTileBinding(
+                        id = "bookmarks",
+                        label = "Bookmarks",
+                        icon = SolarIcons.BOOKMARK,
+                        onActivate = { drawer = SheetSubDrawer.BOOKMARKS },
+                    ),
+                    "history" to CommandTileBinding(
+                        id = "history",
+                        label = "History",
+                        icon = SolarIcons.HISTORY,
+                        onActivate = { drawer = SheetSubDrawer.HISTORY },
+                    ),
+                    "downloads" to CommandTileBinding(
+                        id = "downloads",
+                        label = "Downloads",
+                        icon = SolarIcons.DOWNLOAD,
+                        onActivate = { drawer = SheetSubDrawer.DOWNLOADS },
+                    ),
+                    "desktop" to CommandTileBinding(
+                        id = "desktop",
+                        label = "Desktop",
+                        icon = SolarIcons.DESKTOP,
+                        enabled = !compactDisplay.isExtensionPage,
+                        isToggle = true,
+                        checked = state.desktopMode,
+                        onActivate = { onToggleDesktop(!state.desktopMode) },
+                    ),
+                    "translate" to CommandTileBinding(
+                        id = "translate",
+                        label = "Translate",
+                        icon = SolarIcons.GLOBE,
+                        enabled = translateEnabled,
+                        isToggle = true,
+                        checked = isTranslated,
+                        contentDescription = if (!translateSubtitle.isNullOrBlank()) "Translate, $translateSubtitle" else "Translate",
+                        onActivate = { onDismiss(); onOpenTranslate() },
+                    ),
+                    "settings" to CommandTileBinding(
+                        id = "settings",
+                        label = "Settings",
+                        icon = SolarIcons.SETTINGS,
+                        onActivate = { onDismiss(); onOpenSettings() },
+                    ),
+                    "install_app" to CommandTileBinding(
+                        id = "install_app",
+                        label = "Home screen",
+                        icon = SolarIcons.ADD,
+                        enabled = isWebPage,
+                        onActivate = {
+                            onDismiss()
+                            onAddToHomeScreen()
+                        },
+                    ),
+                    "reader" to CommandTileBinding(
+                        id = "reader",
+                        label = "Reader",
+                        icon = SolarIcons.FIND,
+                        enabled = state.url.startsWith("http"),
+                        onActivate = { onToggleReader(); onDismiss() },
+                    ),
+                    "shortcut" to CommandTileBinding(
+                        id = "shortcut",
+                        label = if (isShortcut) "Unpin" else "Shortcut",
+                        icon = if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
+                        enabled = isWebPage,
+                        isToggle = true,
+                        checked = isShortcut,
+                        onActivate = onToggleShortcut,
+                    ),
+                    "shield" to CommandTileBinding(
+                        id = "shield",
+                        label = "Shield",
+                        icon = SolarIcons.SHIELD,
+                        onActivate = { onDismiss(); onOpenSitePanel() },
+                    ),
+                    "extensions" to CommandTileBinding(
+                        id = "extensions",
+                        label = "Extensions",
+                        icon = SolarIcons.LINEAR_EXTENSIONS,
+                        onActivate = { drawer = SheetSubDrawer.EXTENSIONS },
+                    ),
+                    "send_device" to CommandTileBinding(
+                        id = "send_device",
+                        label = "Send",
+                        icon = SolarIcons.SHARE,
+                        enabled = canSendDevice,
+                        onActivate = { drawer = SheetSubDrawer.SEND_TO_DEVICE },
+                    ),
+                    "copy_url" to CommandTileBinding(
+                        id = "copy_url",
+                        label = "Copy link",
+                        icon = SolarIcons.COPY,
+                        enabled = state.url.isNotBlank() && state.url != "about:blank",
+                        onActivate = { onCopyLink(); onDismiss() },
+                    ),
+                )
+                CommandSheetPagedGrid(
+                    layout = sheetLayout,
+                    bindings = tileBindings,
+                    editMode = editTilesMode && isStartPage,
+                    allowEdit = isStartPage,
+                    onEnterEditMode = {
+                        if (isStartPage) editTilesMode = true
+                    },
+                    onExitEditMode = { editTilesMode = false },
+                    onLayoutChange = { next -> onUpdateCommandSheetLayout(next.encode()) },
+                    onResetLayout = {
+                        onUpdateCommandSheetLayout(com.etched.browser.browser.CommandSheetLayout.defaultLayout().encode())
+                    },
+                )
+
+                Spacer(Modifier.height(14.dp))
 
                 // Bottom Dock: 64dp tall, 32dp radius, glass, 16dp side margin, 6 equal 48dp buttons
                 val hasActiveExtensionBadge = extensions.any {

@@ -44,9 +44,9 @@ object DualSyncPolicy {
         lastSyncMs > 0L && (nowMs - lastSyncMs) > SyncConstants.TOMBSTONE_RETENTION_MS
 
     /**
-     * Computes a tombstone purge cutoff that respects normal 90-day retention while ensuring
-     * an enabled non-stale backend that synced recently doesn't lose tombstones it still needs.
-     * Any backend offline past 90 days must pull-before-push instead of blocking purge forever.
+     * Computes a tombstone purge cutoff that respects [SyncConstants.TOMBSTONE_RETENTION_MS]
+     * while ensuring an enabled non-stale backend that synced recently doesn't lose tombstones
+     * it still needs. Any backend offline past retention must pull-before-push instead.
      */
     fun safeTombstoneCutoffMs(enabledLastSyncMs: List<Long>, nowMs: Long): Long {
         val standardCutoff = nowMs - SyncConstants.TOMBSTONE_RETENTION_MS
