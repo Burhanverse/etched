@@ -57,6 +57,7 @@ import com.etched.browser.browser.updater.UpdaterConfig
 import com.etched.browser.coreui.overlays.DownloadToastCoalescer
 import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.viewmodel.PlacesRepositoryPort
+import com.etched.browser.coreui.viewmodel.ProfilesRepositoryPort
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
@@ -423,6 +424,21 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val profilesRepositoryPort: ProfilesRepositoryPort by lazy {
+        object : ProfilesRepositoryPort {
+            override fun listProfiles() = placesDb.listProfiles()
+            override fun createProfile(name: String, colorIndex: Int, icon: String, emoji: String) =
+                placesDb.createProfile(name, colorIndex, icon, emoji)
+            override fun updateProfile(
+                profileId: String,
+                name: String,
+                colorIndex: Int,
+                icon: String?,
+                emoji: String?,
+            ) = placesDb.updateProfile(profileId, name, colorIndex, icon, emoji)
         }
     }
 

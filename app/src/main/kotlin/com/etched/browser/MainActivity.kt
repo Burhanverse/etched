@@ -83,6 +83,7 @@ import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
+import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
@@ -117,6 +118,17 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val profilesViewModel: ProfilesViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                ProfilesViewModel(
+                    repository = appContainer.profilesRepositoryPort,
+                    settingsStore = appContainer.settingsStorePort,
+                )
+            },
+        )[ProfilesViewModel::class.java]
+    }
     private val placesViewModel: PlacesViewModel by lazy {
         ViewModelProvider(
             this,
@@ -190,7 +202,7 @@ class MainActivity : ComponentActivity() {
             history: List<HistoryRecord>,
             shortcuts: List<com.etched.browser.engineapi.ShortcutRecord>,
         ) {
-            profilesListState = profiles
+            profilesViewModel.onProfilesUpdated(profiles)
             applyEngineSettings()
             placesViewModel.onProfilesAndPlacesRestored(bookmarks, history, shortcuts)
         }
@@ -307,20 +319,10 @@ class MainActivity : ComponentActivity() {
             )
         }
         override fun getActiveProfileContextId(profileId: String): String =
-            profilesListState.firstOrNull { it.id == profileId }?.contextId ?: profileId
+            profilesViewModel.getActiveProfileContextId(profileId)
     }
     private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
     private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
-    private var profilesListState by mutableStateOf(
-        listOf(
-            com.etched.browser.engineapi.ProfileInfo(
-                id = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-                name = "Default",
-                contextId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-                isDefault = true,
-            ),
-        ),
-    )
     private var webAppsListState by mutableStateOf<List<com.etched.browser.engineapi.WebAppRecord>>(emptyList())
     private var webAppIconsState by mutableStateOf<Map<String, Bitmap>>(emptyMap())
     private var pendingHomeShortcutState by mutableStateOf<com.etched.browser.coreui.screens.PendingHomeShortcut?>(null)
@@ -351,10 +353,10 @@ class MainActivity : ComponentActivity() {
     private fun activeProfileIdNow(): String = settingsStore.state.value.activeProfileId
 
     private fun switchActiveProfile(profileId: String) {
-        val target = profilesListState.firstOrNull { it.id == profileId } ?: return
+        val target = profilesViewModel.state.value.profiles.firstOrNull { it.id == profileId } ?: return
         tabManager.activeProfileId = target.id
         engine.sitePermissions.setActiveContext(target.contextId)
-        settingsStore.update { it.copy(activeProfileId = target.id) }
+        profilesViewModel.onActiveProfileChanged(target.id)
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
         placesViewModel.clearPlaces()
         suggestionProvider?.clearCache()
@@ -660,6 +662,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        profilesViewModel
         placesViewModel
         appContainer.attachActivityBridge(activityUiBridge)
         if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
@@ -894,7 +897,7 @@ class MainActivity : ComponentActivity() {
             val shortcuts = placesDb.listShortcuts(resolvedPid)
             val d = downloadStore.readDownloads()
             runOnUiThread {
-                profilesListState = loadedProfiles
+                profilesViewModel.onProfilesUpdated(loadedProfiles)
                 if (activeProfileIdNow() == resolvedPid) {
                     placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
                 }
@@ -915,7 +918,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
             val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val profilesUi by profilesViewModel.state.collectAsStateWithLifecycle()
             val placesUi by placesViewModel.state.collectAsStateWithLifecycle()
+            var createdProfileSignalHandled by remember { mutableIntStateOf(0) }
+            val createdProfileNonce = profilesUi.createdProfileNonce
+            LaunchedEffect(createdProfileNonce) {
+                if (createdProfileNonce > createdProfileSignalHandled) {
+                    createdProfileSignalHandled = createdProfileNonce
+                    profilesUi.createdProfileId?.let(::switchActiveProfile)
+                }
+            }
             val placesToast = placesUi.toast
             LaunchedEffect(placesToast?.nonce) {
                 val t = placesToast ?: return@LaunchedEffect
@@ -1631,7 +1643,7 @@ class MainActivity : ComponentActivity() {
                     },
                 ),
                 profilesState = com.etched.browser.coreui.screens.ShellProfilesState(
-                    profiles = profilesListState,
+                    profiles = profilesUi.profiles,
                     activeProfileId = settings.activeProfileId,
                     singleProfileMode = settings.singleProfileMode,
                 ),
@@ -1640,28 +1652,14 @@ class MainActivity : ComponentActivity() {
                         switchActiveProfile(profileId)
                     },
                     onCreateProfile = { name, colorIdx, icon, emoji ->
-                        BgExecutors.io.execute {
-                            val created = placesDb.createProfile(name, colorIdx, icon, emoji)
-                            val all = placesDb.listProfiles()
-                            runOnUiThread {
-                                profilesListState = all
-                                if (settingsStore.state.value.singleProfileMode) {
-                                    settingsStore.update { it.copy(singleProfileMode = false) }
-                                }
-                                switchActiveProfile(created.id)
-                            }
-                        }
+                        profilesViewModel.onCreateProfile(name, colorIdx, icon, emoji)
                     },
                     onRenameProfile = { profileId, name, colorIdx, icon, emoji ->
-                        BgExecutors.io.execute {
-                            placesDb.updateProfile(profileId, name, colorIdx, icon, emoji)
-                            val all = placesDb.listProfiles()
-                            runOnUiThread { profilesListState = all }
-                        }
+                        profilesViewModel.onRenameProfile(profileId, name, colorIdx, icon, emoji)
                     },
                     onDeleteProfile = { profileId ->
                         if (profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return@ShellProfilesCallbacks
-                        val targetCtx = profilesListState.firstOrNull { it.id == profileId }?.contextId ?: profileId
+                        val targetCtx = profilesViewModel.getActiveProfileContextId(profileId)
                         tabManager.purgeProfileTabs(profileId)
                         engine.storage.clearForContext(targetCtx)
                         engine.sitePermissions.clearContext(targetCtx)
@@ -1676,7 +1674,7 @@ class MainActivity : ComponentActivity() {
                             val all = placesDb.listProfiles()
                             val remainingApps = placesDb.listAllWebApps()
                             runOnUiThread {
-                                profilesListState = all
+                                profilesViewModel.onProfilesUpdated(all)
                                 webAppsListState = remainingApps
                                 webAppIconsState = webAppIconsState.filterKeys { k -> removedApps.none { it.id == k } }
                                 if (settingsStore.state.value.activeProfileId == profileId) {
@@ -1687,7 +1685,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onSetSingleProfileMode = { enabled ->
-                        settingsStore.update { it.copy(singleProfileMode = enabled) }
+                        profilesViewModel.onSetSingleProfileMode(enabled)
                     },
                 ),
                 webAppsState = run {
@@ -1721,8 +1719,8 @@ class MainActivity : ComponentActivity() {
                     onRequestAddToHome = {
                         val st = tabManager.currentState() ?: return@ShellWebAppsCallbacks
                         if (st.isPrivate || !st.url.startsWith("http", ignoreCase = true)) return@ShellWebAppsCallbacks
-                        val activeProfile = profilesListState.firstOrNull { it.id == activeProfileIdNow() }
-                            ?: profilesListState.first()
+                        val activeProfile = profilesUi.profiles.firstOrNull { it.id == activeProfileIdNow() }
+                            ?: profilesUi.profiles.first()
                         val tabManifest = webAppManifestsMap[st.tabId]?.takeIf { it.isInstallable }
                         val targetStartUrl = tabManifest?.startUrl ?: st.url
                         val origin = tabManifest?.origin ?: runCatching {
@@ -1748,7 +1746,7 @@ class MainActivity : ComponentActivity() {
                         val pageCandidates = tabManager.pageIconCandidates(st.tabId)
                         val ua = engine.currentUserAgent().orEmpty()
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-                        val profilesSnapshot = profilesListState
+                        val profilesSnapshot = profilesUi.profiles
                         BgExecutors.io.execute {
                             val requireHttps = targetStartUrl.startsWith("https://", ignoreCase = true)
                             val discovered = if (pageCandidates.isEmpty() && tabManifest == null) {
@@ -1838,7 +1836,7 @@ class MainActivity : ComponentActivity() {
                             return@ShellWebAppsCallbacks
                         }
 
-                        val chosenProfileId = profilesListState.firstOrNull { it.id == profileId }?.id
+                        val chosenProfileId = profilesUi.profiles.firstOrNull { it.id == profileId }?.id
                             ?: pending.initialProfileId
                         val manifest = pending.manifest
                         val useSiteShortcut = if (pending.existingId != null) {
@@ -1936,7 +1934,7 @@ class MainActivity : ComponentActivity() {
                             initialDomains = app.allowedDomains.joinToString(", ").ifBlank { defaultDomain },
                             initialAllowSubdomains = app.allowSubdomains,
                             initialProfileId = app.profileId,
-                            availableProfiles = profilesListState,
+                            availableProfiles = profilesUi.profiles,
                             previewIcon = webAppIconsState[app.id],
                             themeColorArgb = app.themeColorArgb,
                             backgroundColorArgb = app.backgroundColorArgb,
@@ -2175,9 +2173,9 @@ class MainActivity : ComponentActivity() {
                             val h = placesDb.listHistory(savedActive, 50)
                             val s = placesDb.listShortcuts(savedActive)
                             runOnUiThread {
-                                profilesListState = loadedProfiles
+                                profilesViewModel.onProfilesUpdated(loadedProfiles)
                                 tabManager.profileContextIdResolver = { pid ->
-                                    profilesListState.firstOrNull { it.id == pid }?.contextId ?: pid
+                                    profilesViewModel.getActiveProfileContextId(pid)
                                 }
                                 tabManager.activeProfileId = savedActive
                                 engine.sitePermissions.setActiveContext(activeCtx)
