@@ -82,6 +82,7 @@ import com.etched.browser.coreui.ShellTabState
 import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
+import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
@@ -116,6 +117,17 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val placesViewModel: PlacesViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                PlacesViewModel(
+                    repository = appContainer.placesRepositoryPort,
+                    settingsStore = appContainer.settingsStorePort,
+                )
+            },
+        )[PlacesViewModel::class.java]
+    }
     private val translationViewModel: TranslationViewModel by lazy {
         ViewModelProvider(
             this,
@@ -161,7 +173,7 @@ class MainActivity : ComponentActivity() {
             pendingExternalUri = uri
         }
         override fun onHistoryUpdated(profileId: String, items: List<HistoryRecord>) {
-            if (activeProfileIdNow() == profileId) historyState = items
+            placesViewModel.onHistoryUpdated(profileId, items)
         }
         override fun onPlacesUpdated(
             profileId: String,
@@ -169,11 +181,7 @@ class MainActivity : ComponentActivity() {
             history: List<HistoryRecord>,
             shortcuts: List<com.etched.browser.engineapi.ShortcutRecord>,
         ) {
-            if (activeProfileIdNow() == profileId) {
-                bookmarksState = bookmarks
-                historyState = history
-                shortcutsState = shortcuts
-            }
+            placesViewModel.onPlacesUpdated(profileId, bookmarks, history, shortcuts)
         }
         override fun onProfilesAndPlacesRestored(
             profiles: List<com.etched.browser.engineapi.ProfileInfo>,
@@ -184,9 +192,7 @@ class MainActivity : ComponentActivity() {
         ) {
             profilesListState = profiles
             applyEngineSettings()
-            bookmarksState = bookmarks
-            historyState = history
-            shortcutsState = shortcuts
+            placesViewModel.onProfilesAndPlacesRestored(bookmarks, history, shortcuts)
         }
         override fun onSettingsUpdated() {
             applyEngineSettings()
@@ -350,26 +356,12 @@ class MainActivity : ComponentActivity() {
         engine.sitePermissions.setActiveContext(target.contextId)
         settingsStore.update { it.copy(activeProfileId = target.id) }
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
-        bookmarksState = emptyList()
-        historyState = emptyList()
-        shortcutsState = emptyList()
+        placesViewModel.clearPlaces()
         suggestionProvider?.clearCache()
         tabManager.clearUndoBanner()
         toastController.dismiss()
         tabManager.switchActiveProfile(target.id)
-        val pid = target.id
-        BgExecutors.io.execute {
-            val b = placesDb.listBookmarksForProfile(pid)
-            val h = placesDb.listHistory(pid, 50)
-            val s = placesDb.listShortcuts(pid)
-            runOnUiThread {
-                if (activeProfileIdNow() == pid) {
-                    bookmarksState = b
-                    historyState = h
-                    shortcutsState = s
-                }
-            }
-        }
+        placesViewModel.refreshForProfile(target.id)
     }
     private val pendingThemeSampleRunnables = ArrayList<Runnable>()
     private var themeSettleGeneration = 0L
@@ -478,80 +470,6 @@ class MainActivity : ComponentActivity() {
             engine.suggestionTransport ?: HttpSuggestionTransport { engine.currentUserAgent() },
         ).also { suggestionProvider = it }
 
-    private fun refreshShortcuts(profileId: String) {
-        val updated = placesDb.listShortcuts(profileId)
-        runOnUiThread {
-            if (activeProfileIdNow() == profileId) shortcutsState = updated
-        }
-    }
-
-    /** Adds a shortcut unless private/invalid/duplicate. Runs on the IO executor. */
-    private fun addShortcut(title: String, rawUrl: String, isPrivate: Boolean, profileId: String = activeProfileIdNow()) {
-        if (isPrivate) {
-            runOnUiThread {
-                toastController.show("Shortcuts aren't available in private tabs")
-            }
-            return
-        }
-        val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(rawUrl)
-        if (normalized == null) {
-            runOnUiThread {
-                toastController.show(
-                    message = "Invalid shortcut URL",
-                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                    isError = true,
-                )
-            }
-            return
-        }
-        val record = com.etched.browser.engineapi.ShortcutRecord.create(
-            title = title,
-            url = normalized,
-            nowMs = System.currentTimeMillis(),
-        )
-        BgExecutors.io.execute {
-            val added = placesDb.addShortcut(profileId, record)
-            if (added) {
-                refreshShortcuts(profileId)
-                runOnUiThread {
-                    if (activeProfileIdNow() != profileId) return@runOnUiThread
-                    toastController.show(
-                        message = "Shortcut added",
-                        actionLabel = "Undo",
-                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
-                        onAction = {
-                            BgExecutors.io.execute {
-                                placesDb.removeShortcut(profileId, record.id)
-                                refreshShortcuts(profileId)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
-
-    private fun removeShortcutWithUndo(record: com.etched.browser.engineapi.ShortcutRecord, profileId: String = activeProfileIdNow()) {
-        BgExecutors.io.execute {
-            placesDb.removeShortcut(profileId, record.id)
-            refreshShortcuts(profileId)
-            runOnUiThread {
-                if (activeProfileIdNow() != profileId) return@runOnUiThread
-                toastController.show(
-                    message = "Shortcut removed",
-                    actionLabel = "Undo",
-                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
-                    onAction = {
-                        BgExecutors.io.execute {
-                            placesDb.restoreShortcut(profileId, record)
-                            refreshShortcuts(profileId)
-                        }
-                    },
-                )
-            }
-        }
-    }
-
     /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
     private var openFindNonce by mutableIntStateOf(0)
 
@@ -589,9 +507,6 @@ class MainActivity : ComponentActivity() {
     private var themeRefreshTick by mutableStateOf(0)
     private var pendingExternalUri by mutableStateOf<String?>(null)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
-    private var bookmarksState by mutableStateOf<List<BookmarkRecord>>(emptyList())
-    private var historyState by mutableStateOf<List<HistoryRecord>>(emptyList())
-    private var shortcutsState by mutableStateOf<List<com.etched.browser.engineapi.ShortcutRecord>>(emptyList())
     private var downloadsState by mutableStateOf<List<DownloadItem>>(emptyList())
     private var legacyDownloadItems: List<DownloadItem> = emptyList()
     private var pendingDownloadConfirm by mutableStateOf<ExternalDownloadRequest?>(null)
@@ -690,9 +605,8 @@ class MainActivity : ComponentActivity() {
                 val html = stream.use { BookmarksHtml.readBoundedUtf8(it) }
                 placesDb.importBookmarks(pid, BookmarksHtml.parse(html))
             }.getOrNull()
-            val updated = placesDb.listBookmarksForProfile(pid)
             runOnUiThread {
-                if (activeProfileIdNow() == pid) bookmarksState = updated
+                placesViewModel.refreshForProfile(pid)
                 val failed = added == null
                 val msg = if (failed) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
                 toastController.show(
@@ -746,6 +660,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        placesViewModel
         appContainer.attachActivityBridge(activityUiBridge)
         if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
@@ -981,9 +896,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 profilesListState = loadedProfiles
                 if (activeProfileIdNow() == resolvedPid) {
-                    bookmarksState = b
-                    historyState = h
-                    shortcutsState = shortcuts
+                    placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
                 }
                 legacyDownloadItems = d.map { rec ->
                     DownloadItem(
@@ -1002,6 +915,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
             val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val placesUi by placesViewModel.state.collectAsStateWithLifecycle()
+            val placesToast = placesUi.toast
+            LaunchedEffect(placesToast?.nonce) {
+                val t = placesToast ?: return@LaunchedEffect
+                toastController.show(
+                    message = t.message,
+                    actionLabel = t.actionLabel,
+                    kind = t.kind,
+                    isError = t.isError,
+                    onAction = if (t.actionLabel != null) {
+                        { placesViewModel.onUndoToast(t) }
+                    } else null,
+                )
+            }
             val settings = settingsUiState.settings
             val tabs by tabManager.tabs.collectAsState()
             val webAppManifestsMap by tabManager.webAppManifests.collectAsState()
@@ -1112,7 +1039,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
-            val isBookmarked = bookmarksState.any { it.url == currentState.url }
+            val isBookmarked = placesUi.bookmarks.any { it.url == currentState.url }
             // Content identity changed (tab switch, navigation, theme/wallpaper
             // or rotation epoch): exposed snapshots filter to null above
             // (tint-only), controllers invalidate, and fresh captures are
@@ -1336,11 +1263,11 @@ class MainActivity : ComponentActivity() {
                     closedTabs = closedTabs,
                     archivedTabs = archivedTabs,
                     undoTab = undoTab,
-                    bookmarks = bookmarksState,
+                    bookmarks = placesUi.bookmarks,
                     isBookmarked = isBookmarked,
-                    history = historyState,
+                    history = placesUi.history,
                     downloads = downloadsState,
-                    shortcuts = shortcutsState,
+                    shortcuts = placesUi.shortcuts,
                     activeScrollY = activeScrollY,
                 ),
                 securityState = ShellSecurityState(
@@ -2257,9 +2184,7 @@ class MainActivity : ComponentActivity() {
                                 if (activeProfileIdNow() != savedActive) {
                                     settingsStore.update { it.copy(activeProfileId = savedActive) }
                                 }
-                                bookmarksState = b
-                                historyState = h
-                                shortcutsState = s
+                                placesViewModel.onProfilesAndPlacesRestored(b, h, s)
                             }
                             refreshWebAppsAsync()
                         }
@@ -2411,36 +2336,16 @@ class MainActivity : ComponentActivity() {
         },
         onToggleBookmark = {
             val pid = tabManager.tabs.value.firstOrNull { it.id == currentState.tabId }?.profileId ?: activeProfileIdNow()
-            BgExecutors.io.execute {
-                if (isBookmarked) placesDb.removeBookmark(pid, currentState.url)
-                else placesDb.addBookmark(pid, currentState.url, currentState.title)
-                val updated = placesDb.listBookmarksForProfile(pid)
-                runOnUiThread { if (activeProfileIdNow() == pid) bookmarksState = updated }
-            }
+            placesViewModel.onToggleBookmark(pid, currentState.url, currentState.title)
         },
         onDeleteBookmark = { url ->
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                placesDb.removeBookmark(pid, url)
-                val updated = placesDb.listBookmarksForProfile(pid)
-                runOnUiThread { if (activeProfileIdNow() == pid) bookmarksState = updated }
-            }
+            placesViewModel.onDeleteBookmark(activeProfileIdNow(), url)
         },
         onRenameBookmark = { url, newTitle ->
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                placesDb.updateBookmarkTitle(pid, url, newTitle)
-                val updated = placesDb.listBookmarksForProfile(pid)
-                runOnUiThread { if (activeProfileIdNow() == pid) bookmarksState = updated }
-            }
+            placesViewModel.onRenameBookmark(activeProfileIdNow(), url, newTitle)
         },
         onSetBookmarkFolder = { url, folder ->
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                placesDb.setBookmarkFolder(pid, url, folder)
-                val updated = placesDb.listBookmarksForProfile(pid)
-                runOnUiThread { if (activeProfileIdNow() == pid) bookmarksState = updated }
-            }
+            placesViewModel.onSetBookmarkFolder(activeProfileIdNow(), url, folder)
         },
         onImportBookmarks = {
             importBookmarksLauncher.launch(arrayOf("text/html", "text/plain", "application/octet-stream"))
@@ -2448,32 +2353,7 @@ class MainActivity : ComponentActivity() {
         onExportBookmarks = { exportBookmarksLauncher.launch("bookmarks.html") },
         onToggleReader = { engine.toggleReaderMode() },
         onDeleteHistory = { url ->
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                val deleted = placesDb.getHistoryEntry(pid, url)
-                placesDb.deleteHistory(pid, url)
-                val updated = placesDb.listHistory(pid, 50)
-                runOnUiThread {
-                    if (activeProfileIdNow() != pid) return@runOnUiThread
-                    historyState = updated
-                    if (deleted != null) {
-                        toastController.show(
-                            message = "History item removed",
-                            actionLabel = "Undo",
-                            kind = com.etched.browser.coreui.overlays.GlassToastKind.ACTION,
-                            onAction = {
-                                BgExecutors.io.execute {
-                                    placesDb.restoreHistory(pid, deleted)
-                                    val restored = placesDb.listHistory(pid, 50)
-                                    runOnUiThread {
-                                        if (activeProfileIdNow() == pid) historyState = restored
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
+            placesViewModel.onDeleteHistory(activeProfileIdNow(), url)
         },
         onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
         onClearFind = { tabManager.currentSession()?.clearFind() },
@@ -2498,31 +2378,14 @@ class MainActivity : ComponentActivity() {
             suggestionProvider?.clearCache()
             engine.storage.clear(opts) {
                 if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
-                    BgExecutors.io.execute {
-                        val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
-                        if (cutoff == null) {
-                            placesDb.clearHistory(pid)
-                        } else {
-                            placesDb.clearHistorySince(pid, cutoff)
-                        }
-                        val remaining = placesDb.listHistory(pid, 50)
-                        runOnUiThread {
-                            if (activeProfileIdNow() == pid) historyState = remaining
-                        }
-                    }
+                    val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
+                    placesViewModel.onClearHistory(pid, cutoff)
                 }
             }
         },
         suggestionProviderFactory = { ensureSuggestionProvider() },
         onClearSearchHistory = {
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                placesDb.clearSearchHistory(pid)
-                val updated = placesDb.listHistory(pid, 50)
-                runOnUiThread {
-                    if (activeProfileIdNow() == pid) historyState = updated
-                }
-            }
+            placesViewModel.onClearSearchHistory(activeProfileIdNow())
         },
         onSetDefaultSearchEngine = { selectedEngine ->
             settingsStore.update { it.copy(searchEngineId = selectedEngine.id) }
@@ -2532,46 +2395,23 @@ class MainActivity : ComponentActivity() {
             val pid = tabManager.currentState()?.let { st ->
                 tabManager.tabs.value.firstOrNull { it.id == st.tabId }?.profileId
             } ?: activeProfileIdNow()
-            BgExecutors.io.execute {
-                val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
-                val existing = normalized?.let { target ->
-                    placesDb.listShortcuts(pid).firstOrNull {
-                        com.etched.browser.engineapi.ShortcutRules.normalizeUrl(it.url) == target
-                    }
-                }
-                if (existing != null) {
-                    removeShortcutWithUndo(existing, pid)
-                } else {
-                    addShortcut(title, url, tabManager.currentState()?.isPrivate == true, pid)
-                }
-            }
+            placesViewModel.onToggleShortcutForCurrent(
+                title,
+                url,
+                isPrivate = tabManager.currentState()?.isPrivate == true,
+                profileId = pid,
+            )
         },
-        onAddShortcut = { title, url -> addShortcut(title, url, isPrivate = false) },
+        onAddShortcut = { title, url -> placesViewModel.onAddShortcut(title, url, isPrivate = false) },
         onEditShortcut = { id, title, url, color ->
-            val pid = activeProfileIdNow()
-            val normalized = com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url)
-            if (normalized == null) {
-                toastController.show(
-                    message = "Invalid shortcut URL",
-                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                    isError = true,
-                )
-            } else {
-                BgExecutors.io.execute {
-                    placesDb.updateShortcut(pid, id, title, normalized, color)
-                    refreshShortcuts(pid)
-                }
-            }
+            placesViewModel.onEditShortcut(activeProfileIdNow(), id, title, url, color)
         },
         onRemoveShortcut = { id ->
-            shortcutsState.firstOrNull { it.id == id }?.let { removeShortcutWithUndo(it) }
+            placesViewModel.state.value.shortcuts.firstOrNull { it.id == id }
+                ?.let { placesViewModel.onRemoveShortcutWithUndo(it) }
         },
         onReorderShortcuts = { ids ->
-            val pid = activeProfileIdNow()
-            BgExecutors.io.execute {
-                placesDb.reorderShortcuts(pid, ids)
-                refreshShortcuts(pid)
-            }
+            placesViewModel.onReorderShortcuts(activeProfileIdNow(), ids)
         },
         onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
         onRemoveClosedTab = { tabManager.removeClosedTab(it) },

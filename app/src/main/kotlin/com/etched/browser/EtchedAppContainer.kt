@@ -56,6 +56,7 @@ import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdaterConfig
 import com.etched.browser.coreui.overlays.DownloadToastCoalescer
 import com.etched.browser.coreui.overlays.GlassToastKind
+import com.etched.browser.coreui.viewmodel.PlacesRepositoryPort
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
@@ -422,6 +423,38 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val placesRepositoryPort: PlacesRepositoryPort by lazy {
+        object : PlacesRepositoryPort {
+            override fun listBookmarksForProfile(profileId: String) = placesDb.listBookmarksForProfile(profileId)
+            override fun listHistory(profileId: String, limit: Int) = placesDb.listHistory(profileId, limit)
+            override fun listShortcuts(profileId: String) = placesDb.listShortcuts(profileId)
+            override fun addBookmark(profileId: String, url: String, title: String) =
+                placesDb.addBookmark(profileId, url, title)
+            override fun removeBookmark(profileId: String, url: String) = placesDb.removeBookmark(profileId, url)
+            override fun updateBookmarkTitle(profileId: String, url: String, title: String) =
+                placesDb.updateBookmarkTitle(profileId, url, title)
+            override fun setBookmarkFolder(profileId: String, url: String, folder: String) =
+                placesDb.setBookmarkFolder(profileId, url, folder)
+            override fun getHistoryEntry(profileId: String, url: String) = placesDb.getHistoryEntry(profileId, url)
+            override fun deleteHistory(profileId: String, url: String) = placesDb.deleteHistory(profileId, url)
+            override fun restoreHistory(profileId: String, record: HistoryRecord) =
+                placesDb.restoreHistory(profileId, record)
+            override fun clearHistory(profileId: String) = placesDb.clearHistory(profileId)
+            override fun clearHistorySince(profileId: String, cutoffEpochMs: Long) =
+                placesDb.clearHistorySince(profileId, cutoffEpochMs)
+            override fun clearSearchHistory(profileId: String) = placesDb.clearSearchHistory(profileId)
+            override fun addShortcut(profileId: String, record: ShortcutRecord) =
+                placesDb.addShortcut(profileId, record)
+            override fun removeShortcut(profileId: String, id: String) = placesDb.removeShortcut(profileId, id)
+            override fun restoreShortcut(profileId: String, record: ShortcutRecord) =
+                placesDb.restoreShortcut(profileId, record)
+            override fun updateShortcut(profileId: String, id: String, title: String, url: String, colorArgb: Int?) =
+                placesDb.updateShortcut(profileId, id, title, url, colorArgb)
+            override fun reorderShortcuts(profileId: String, orderedIds: List<String>) =
+                placesDb.reorderShortcuts(profileId, orderedIds)
         }
     }
 
