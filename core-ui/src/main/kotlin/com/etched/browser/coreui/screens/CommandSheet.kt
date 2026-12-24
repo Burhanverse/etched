@@ -200,6 +200,7 @@ fun CommandSheet(
     onAddToHomeScreen: () -> Unit = {},
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
+    isStartPage: Boolean = false,
     initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
@@ -211,6 +212,13 @@ fun CommandSheet(
     var editTilesMode by remember { mutableStateOf(false) }
     val sheetLayout = remember(commandSheetLayoutJson) {
         com.etched.browser.browser.CommandSheetLayout.decode(commandSheetLayoutJson)
+    }
+    // If the user navigates off the homepage while editing, save and exit edit mode.
+    LaunchedEffect(isStartPage) {
+        if (!isStartPage && editTilesMode) {
+            onUpdateCommandSheetLayout(sheetLayout.encode())
+            editTilesMode = false
+        }
     }
     var extMenuTarget by remember { mutableStateOf<String?>(null) }
     var drawerFilter by remember { mutableStateOf("") }
@@ -274,7 +282,7 @@ fun CommandSheet(
     }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
-        if (editTilesMode) {
+        if (editTilesMode && isStartPage) {
             editTilesMode = false
         } else if (drawer != SheetSubDrawer.MAIN) {
             drawer = SheetSubDrawer.MAIN
@@ -1181,23 +1189,25 @@ fun CommandSheet(
                             color = scheme.onTertiaryContainer,
                         )
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(CircleShape)
-                            .background(if (editTilesMode) scheme.primaryContainer else scheme.surfaceContainerHighest)
-                            .etchedClickable(CircleShape, onClickLabel = if (editTilesMode) "Done editing tiles" else "Edit tiles") {
-                                editTilesMode = !editTilesMode
-                            }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (editTilesMode) "Done" else "Edit",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (editTilesMode) scheme.onPrimaryContainer else scheme.onSurface,
-                        )
+                    if (isStartPage) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(if (editTilesMode) scheme.primaryContainer else scheme.surfaceContainerHighest)
+                                .etchedClickable(CircleShape, onClickLabel = if (editTilesMode) "Done editing tiles" else "Edit tiles") {
+                                    editTilesMode = !editTilesMode
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (editTilesMode) "Done" else "Edit",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (editTilesMode) scheme.onPrimaryContainer else scheme.onSurface,
+                            )
+                        }
                     }
                 }
 
@@ -1322,8 +1332,11 @@ fun CommandSheet(
                 CommandSheetPagedGrid(
                     layout = sheetLayout,
                     bindings = tileBindings,
-                    editMode = editTilesMode,
-                    onEnterEditMode = { editTilesMode = true },
+                    editMode = editTilesMode && isStartPage,
+                    allowEdit = isStartPage,
+                    onEnterEditMode = {
+                        if (isStartPage) editTilesMode = true
+                    },
                     onExitEditMode = { editTilesMode = false },
                     onLayoutChange = { next -> onUpdateCommandSheetLayout(next.encode()) },
                     onResetLayout = {

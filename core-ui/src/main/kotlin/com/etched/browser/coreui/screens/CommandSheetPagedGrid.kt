@@ -98,6 +98,7 @@ internal fun CommandSheetPagedGrid(
     layout: CommandSheetLayout,
     bindings: Map<String, CommandTileBinding>,
     editMode: Boolean,
+    allowEdit: Boolean = true,
     onEnterEditMode: () -> Unit,
     onExitEditMode: () -> Unit,
     onLayoutChange: (CommandSheetLayout) -> Unit,
@@ -302,12 +303,16 @@ internal fun CommandSheetPagedGrid(
                                                 binding.onActivate()
                                             }
                                         },
-                                        onLongClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            if (!editMode) {
-                                                onEnterEditMode()
+                                        onLongClick = if (allowEdit) {
+                                            {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (!editMode) {
+                                                    onEnterEditMode()
+                                                }
+                                                selectedForA11y = tileId
                                             }
-                                            selectedForA11y = tileId
+                                        } else {
+                                            null
                                         },
                                     )
                                     if (editMode && !isProtected) {
@@ -494,7 +499,7 @@ private fun PagedTileItem(
     editMode: Boolean,
     highlighted: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
@@ -545,7 +550,7 @@ private fun PagedTileItem(
                 shape = shape,
                 enabled = editMode || binding.enabled,
                 onClickLabel = if (editMode) "Select ${binding.label}" else binding.label,
-                onLongClickLabel = "Edit tiles",
+                onLongClickLabel = if (onLongClick != null) "Edit tiles" else null,
                 onLongClick = onLongClick,
                 onClick = onClick,
             )

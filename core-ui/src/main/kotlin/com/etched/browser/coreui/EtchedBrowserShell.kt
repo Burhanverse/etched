@@ -3010,6 +3010,7 @@ private fun ShellMenuOverlay(
     }
     CommandSheet(
         state = currentState,
+        isStartPage = isStartPage,
         initialShowDownloads = ui.menuInitialDownloads,
         isBookmarked = tabState.isBookmarked,
         bookmarks = tabState.bookmarks,
