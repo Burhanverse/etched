@@ -4,7 +4,6 @@
 package com.etched.browser.coreui.theme
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import com.etched.browser.engineapi.BackdropRefreshPolicy
@@ -56,7 +55,7 @@ data class KeyedFrame(val bitmap: Bitmap, val key: BackdropKey)
  * published; consumers additionally filter by the current content key.
  */
 class BackdropSource(
-    private val capture: suspend (BackdropRegion, Int) -> ByteArray?,
+    private val capture: suspend (BackdropRegion, Int) -> Bitmap?,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val batterySaver: () -> Boolean = { false },
@@ -188,8 +187,7 @@ class BackdropSource(
         lastStartMs[channel] = now
         scope.launch {
             try {
-                val bytes = capture(region, maxDim)
-                val bmp = bytes?.let { decode(it) }
+                val bmp = capture(region, maxDim)
                 val currentSeq = if (channel == CHANNEL_PILL) seqPill.get() else seqFull.get()
                 // Key guard: a capture that finished after the content moved
                 // on (tab switch/navigation) must never be published.
@@ -225,9 +223,6 @@ class BackdropSource(
         flow.value = KeyedFrame(bmp, key)
         recycleDelayed(old?.bitmap)
     }
-
-    private fun decode(bytes: ByteArray): Bitmap? =
-        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
 
     private fun recycleDelayed(bmp: Bitmap?) {
         if (bmp == null || bmp.isRecycled) return

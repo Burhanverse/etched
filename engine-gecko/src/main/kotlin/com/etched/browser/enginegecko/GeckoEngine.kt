@@ -206,6 +206,15 @@ class GeckoEngine(
     override val backdropCapture: com.etched.browser.engineapi.BackdropCapture
         get() = geckoBackdropCapture
 
+    /**
+     * Direct-bitmap backdrop capture (no PNG round-trip). The returned bitmap
+     * is caller-owned and must be recycled by the consumer.
+     */
+    suspend fun captureBackdropRegion(
+        region: com.etched.browser.engineapi.BackdropRegion,
+        maxDimensionPx: Int,
+    ): Bitmap? = geckoBackdropCapture.captureRegionBitmap(region, maxDimensionPx)
+
     override suspend fun sampleTopStripColor(topOffsetPx: Int): Int? =
         geckoBackdropCapture.sampleTopStripArgb(topOffsetPx)
 

@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
     internal val backdropSource: com.etched.browser.coreui.theme.BackdropSource by lazy {
         com.etched.browser.coreui.theme.BackdropSource(
             capture = { region, maxDim ->
-                engine.backdropCapture?.captureRegion(region, maxDim)
+                engine.captureBackdropRegion(region, maxDim)
             },
             batterySaver = {
                 runCatching {
