@@ -26,9 +26,28 @@ class ThumbnailStore(cacheDir: File) {
         File(cacheDir, "thumbs_v2"),
         File(cacheDir, "thumbs_v3"),
     )
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
     private val cache = object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.allocationByteCount / 1024).coerceAtLeast(1)
+
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: Bitmap,
+            newValue: Bitmap?,
+        ) {
+            // Delayed like BackdropSource: snapshot publishers swap the
+            // exposed map right after eviction, so a brief grace period
+            // keeps a still-composing frame from drawing a recycled bitmap.
+            if (oldValue !== newValue && !oldValue.isRecycled) {
+                runCatching {
+                    mainHandler.postDelayed({ if (!oldValue.isRecycled) oldValue.recycle() }, 250L)
+                }.onFailure { if (!oldValue.isRecycled) oldValue.recycle() }
+            }
+            super.entryRemoved(evicted, key, oldValue, newValue)
+        }
     }
     private val _bitmaps = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val bitmaps: StateFlow<Map<String, Bitmap>> = _bitmaps.asStateFlow()

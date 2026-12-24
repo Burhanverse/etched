@@ -30,7 +30,23 @@ class BlurredThumbnailCache(
         val isPrivate: Boolean,
     )
 
-    private val cache = object : LruCache<String, Entry>(maxEntries.coerceAtLeast(1)) {}
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    private val cache = object : LruCache<String, Entry>(maxEntries.coerceAtLeast(1)) {
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: Entry,
+            newValue: Entry?,
+        ) {
+            if (oldValue.bitmap !== newValue?.bitmap && !oldValue.bitmap.isRecycled) {
+                runCatching {
+                    mainHandler.postDelayed({ if (!oldValue.bitmap.isRecycled) oldValue.bitmap.recycle() }, 250L)
+                }.onFailure { if (!oldValue.bitmap.isRecycled) oldValue.bitmap.recycle() }
+            }
+            super.entryRemoved(evicted, key, oldValue, newValue)
+        }
+    }
     private val inFlight = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val privateIds = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val _bitmaps = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
