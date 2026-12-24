@@ -178,8 +178,25 @@ class ProfileIsolationGuardTest {
         assertTrue("Expected onPlacesUpdated bridge in MainActivity.kt", bridgeIdx >= 0)
         val bridgeSlice = mainSrc.substring(bridgeIdx, (bridgeIdx + 500).coerceAtMost(mainSrc.length))
         assertTrue(
-            "MainActivity bridge onPlacesUpdated must check activeProfileIdNow() == profileId",
-            bridgeSlice.contains("activeProfileIdNow() == profileId"),
+            "MainActivity bridge onPlacesUpdated must forward profileId explicitly",
+            bridgeSlice.contains("placesViewModel.onPlacesUpdated(profileId"),
+        )
+        // The active-profile guard lives in PlacesViewModel (MVVM move):
+        // updates for a non-active profile must be dropped there.
+        val placesVmSrc = File(
+            root,
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/viewmodel/PlacesViewModel.kt",
+        ).readText()
+        val vmIdx = placesVmSrc.indexOf("fun onPlacesUpdated(")
+        assertTrue("Expected onPlacesUpdated in PlacesViewModel.kt", vmIdx >= 0)
+        val vmSlice = placesVmSrc.substring(vmIdx, (vmIdx + 500).coerceAtMost(placesVmSrc.length))
+        assertTrue(
+            "PlacesViewModel onPlacesUpdated must drop updates for a non-active profile",
+            vmSlice.contains("isActive(profileId)"),
+        )
+        assertTrue(
+            "PlacesViewModel isActive must compare against the active profile id",
+            placesVmSrc.contains("activeProfileId() == profileId"),
         )
     }
 
