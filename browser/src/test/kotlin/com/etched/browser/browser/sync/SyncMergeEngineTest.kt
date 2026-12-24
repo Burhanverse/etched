@@ -170,17 +170,19 @@ class SyncMergeEngineTest {
         assertTrue("bookmarks" in guarded.massDeletionGuardedCategories)
         assertEquals(12, guarded.merged.bookmarks.count { !it.deleted })
 
-        // 3. Stale device (>90d offline) adopts remote first so old local items absent from remote don't resurrect.
-        val staleLocalTs = HlcTimestamp(now - 100L * 86_400_000L, 0, "devA")
+        // 3. Stale device (offline past tombstone retention) adopts remote first so old local items absent from remote don't resurrect.
+        val staleNow = now + SyncConstants.TOMBSTONE_RETENTION_MS + 30L * 86_400_000L
+        val staleLocalTs = HlcTimestamp(staleNow - SyncConstants.TOMBSTONE_RETENTION_MS - 10L * 86_400_000L, 0, "devA")
         val staleBm = SyncBookmark(SyncIds.bookmarkSyncId(vaultId, "https://deleted-elsewhere.example"), "https://deleted-elsewhere.example", "Old", updatedAt = staleLocalTs)
+        val freshBmB = bmB.copy(updatedAt = HlcTimestamp(staleNow - 1000L, 0, "devB"))
         val staleResult = SyncMergeEngine.mergeAll(
             SyncLocalSnapshot(bookmarks = listOf(staleBm)),
-            listOf(SyncLocalSnapshot(bookmarks = listOf(bmB))),
-            SyncMergeState(hasEverSynced = true, lastSyncEpochMs = now - 95L * 86_400_000L),
-            now,
+            listOf(SyncLocalSnapshot(bookmarks = listOf(freshBmB))),
+            SyncMergeState(hasEverSynced = true, lastSyncEpochMs = staleNow - SyncConstants.TOMBSTONE_RETENTION_MS - 5L * 86_400_000L),
+            staleNow,
         )
         assertTrue(staleResult.staleDeviceAdoptedRemote)
-        assertEquals(listOf(bmB.id), staleResult.merged.bookmarks.map { it.id })
+        assertEquals(listOf(freshBmB.id), staleResult.merged.bookmarks.map { it.id })
     }
 
     @Test
