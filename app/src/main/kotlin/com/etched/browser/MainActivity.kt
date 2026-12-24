@@ -86,6 +86,7 @@ import com.etched.browser.coreui.viewmodel.DownloadsViewModel
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
+import com.etched.browser.coreui.viewmodel.SyncViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.WebAppsViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
@@ -120,6 +121,12 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val syncViewModel: SyncViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory { SyncViewModel(syncPort = appContainer.syncManagerPort) },
+        )[SyncViewModel::class.java]
+    }
     private val downloadsViewModel: DownloadsViewModel by lazy {
         ViewModelProvider(
             this,
@@ -337,8 +344,6 @@ class MainActivity : ComponentActivity() {
         override fun getActiveProfileContextId(profileId: String): String =
             profilesViewModel.getActiveProfileContextId(profileId)
     }
-    private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
-    private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
     private var webAppIconsState by mutableStateOf<Map<String, Bitmap>>(emptyMap())
     private var pendingHomeShortcutState by mutableStateOf<com.etched.browser.coreui.screens.PendingHomeShortcut?>(null)
     private var pendingHomeShortcutIconMaskable: Boolean = false
@@ -578,9 +583,9 @@ class MainActivity : ComponentActivity() {
             if (uri != null) {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-                pendingSyncTreeUri = uri
+                syncViewModel.onFolderSelected(uri.toString())
                 syncManager.inspectFolder(uri) { result ->
-                    runOnUiThread { pendingSyncInspect = result }
+                    runOnUiThread { syncViewModel.onFolderInspected(result) }
                 }
             }
         }
@@ -671,6 +676,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        syncViewModel
         downloadsViewModel
         webAppsViewModel
         profilesViewModel
@@ -1273,7 +1279,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val syncUiState by syncManager.uiState.collectAsState()
+            val syncUiState by syncViewModel.uiState.collectAsStateWithLifecycle()
+            val syncPendingFolder by syncViewModel.pendingFolder.collectAsStateWithLifecycle()
             val debugOpenSync = remember {
                 BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
             }
@@ -1342,10 +1349,7 @@ class MainActivity : ComponentActivity() {
                 syncState = syncUiState,
                 syncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(
                     onSetBackendKind = { kind ->
-                        pendingSyncTreeUri = null
-                        pendingSyncInspect = null
-                        pendingWebDavConfig = null
-                        syncManager.setBackendKind(kind)
+                        syncViewModel.setBackendKind(kind)
                     },
                     onPickFolder = { syncFolderLauncher.launch(null) },
                     onTestWebDav = { rawUrl, user, pass, cb ->
@@ -1432,15 +1436,14 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onCompleteSetup = { pass, cb ->
-                        val uri = pendingSyncTreeUri
+                        val uri = syncViewModel.pendingFolder.value.uriString?.let(Uri::parse)
                         if (uri == null) {
                             cb("Pick a sync folder first.")
                         } else {
                             syncManager.completeSetup(uri, pass) { res ->
                                 runOnUiThread {
                                     if (res.isSuccess) {
-                                        pendingSyncTreeUri = null
-                                        pendingSyncInspect = null
+                                        syncViewModel.clearPendingFolder()
                                         cb(null)
                                     } else {
                                         cb(res.exceptionOrNull()?.message ?: "Setup failed.")
@@ -1450,7 +1453,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onAttachFolder = { cb ->
-                        val uri = pendingSyncTreeUri
+                        val uri = syncViewModel.pendingFolder.value.uriString?.let(Uri::parse)
                         if (uri == null) {
                             cb("Pick a sync folder first.")
                         } else {
@@ -1462,8 +1465,7 @@ class MainActivity : ComponentActivity() {
                                     if (res.isSuccess) {
                                         val openedPrompt = res.getOrDefault(false)
                                         if (!openedPrompt) {
-                                            pendingSyncTreeUri = null
-                                            pendingSyncInspect = null
+                                            syncViewModel.clearPendingFolder()
                                         }
                                         cb(null)
                                     } else {
@@ -1474,21 +1476,20 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onUnlockPassphrase = { pass, cb ->
-                        syncManager.unlockWithPassphrase(pass) { res ->
+                        syncViewModel.unlockWithPassphrase(pass) { res ->
                             runOnUiThread { cb(res.exceptionOrNull()?.message) }
                         }
                     },
                     onUnlockDifferentVault = { pass, cb ->
-                        syncManager.unlockDifferentVault(pass) { res ->
+                        syncViewModel.unlockDifferentVault(pass) { res ->
                             runOnUiThread { cb(res.exceptionOrNull()?.message) }
                         }
                     },
                     onConfirmMergeDifferentVault = { cb ->
-                        syncManager.confirmMergeDifferentVault { res ->
+                        syncViewModel.confirmMergeDifferentVault { res ->
                             runOnUiThread {
                                 if (res.isSuccess) {
-                                    pendingSyncTreeUri = null
-                                    pendingSyncInspect = null
+                                    syncViewModel.clearPendingFolder()
                                     pendingWebDavConfig = null
                                 }
                                 cb(res.exceptionOrNull()?.message)
@@ -1496,17 +1497,15 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onCancelDifferentVault = {
-                        pendingSyncTreeUri = null
-                        pendingSyncInspect = null
                         pendingWebDavConfig = null
-                        syncManager.cancelDifferentVault()
+                        syncViewModel.cancelDifferentVault()
                     },
                     onConfirmRestoreDevice = { selectedId, cb ->
                         syncManager.confirmRestoreDevice(selectedId) { res ->
                             runOnUiThread {
                                 if (res.isSuccess) {
                                     pendingWebDavConfig?.let { cfg ->
-                                        if (syncManager.uiState.value.backendState(
+                                        if (syncViewModel.uiState.value.backendState(
                                                 com.etched.browser.browser.sync.SyncBackendKind.WEBDAV,
                                             ).enabled
                                         ) {
@@ -1514,21 +1513,18 @@ class MainActivity : ComponentActivity() {
                                             pendingWebDavConfig = null
                                         }
                                     }
-                                    pendingSyncTreeUri = null
-                                    pendingSyncInspect = null
+                                    syncViewModel.clearPendingFolder()
                                 }
                                 cb(res.exceptionOrNull()?.message)
                             }
                         }
                     },
                     onCancelRestoreJoin = {
-                        pendingSyncTreeUri = null
-                        pendingSyncInspect = null
                         pendingWebDavConfig = null
-                        syncManager.cancelRestoreJoin()
+                        syncViewModel.cancelRestoreJoin()
                     },
                     onPreviewFolderRestore = { pass, cb ->
-                        val uri = pendingSyncTreeUri
+                        val uri = syncViewModel.pendingFolder.value.uriString?.let(Uri::parse)
                         if (uri == null) {
                             cb("Pick a sync folder first.")
                         } else {
@@ -1594,21 +1590,18 @@ class MainActivity : ComponentActivity() {
                             kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
                         )
                     },
-                    onDismissShortcutRestore = { syncManager.clearShortcutRestorePrompt() },
-                    onClearRestoreSummary = { syncManager.clearRestoreSummary() },
-                    onClearNotice = { syncManager.clearNoticeMessage() },
+                    onDismissShortcutRestore = { syncViewModel.clearShortcutRestorePrompt() },
+                    onClearRestoreSummary = { syncViewModel.clearRestoreSummary() },
+                    onClearNotice = { syncViewModel.clearNoticeMessage() },
                     onRemoveDevice = { devId, cb ->
-                        syncManager.removeDevice(devId) { res ->
+                        syncViewModel.removeDevice(devId) { res ->
                             runOnUiThread { cb(res.exceptionOrNull()?.message) }
                         }
                     },
                     onDisconnectBackend = { kind, deleteRemote, cb ->
-                        syncManager.disconnectBackend(kind, deleteRemote) { res ->
+                        syncViewModel.disconnectBackend(kind, deleteRemote) { res ->
                             runOnUiThread {
-                                if (kind == com.etched.browser.browser.sync.SyncBackendKind.FOLDER) {
-                                    pendingSyncTreeUri = null
-                                    pendingSyncInspect = null
-                                } else {
+                                if (kind != com.etched.browser.browser.sync.SyncBackendKind.FOLDER) {
                                     pendingWebDavConfig = null
                                 }
                                 cb(res.exceptionOrNull()?.message)
@@ -1616,13 +1609,13 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onChangePassphrase = { oldP, newP, cb ->
-                        syncManager.changePassphrase(oldP, newP) { res ->
+                        syncViewModel.changePassphrase(oldP, newP) { res ->
                             runOnUiThread { cb(res.exceptionOrNull()?.message) }
                         }
                     },
-                    onSyncNow = { syncManager.syncNow() },
-                    onSetToggle = { k, v -> syncManager.setToggle(k, v) },
-                    onSetDeviceName = { name -> syncManager.setDeviceName(name) },
+                    onSyncNow = { syncViewModel.syncNow() },
+                    onSetToggle = { k, v -> syncViewModel.setToggle(k, v) },
+                    onSetDeviceName = { name -> syncViewModel.setDeviceName(name) },
                     onSendTabToDevice = { devId ->
                         val st = tabManager.currentState()
                         val isDefaultProfile = settingsStore.state.value.activeProfileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
@@ -1632,25 +1625,22 @@ class MainActivity : ComponentActivity() {
                                 kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
                             )
                         } else if (st != null && !st.isPrivate) {
-                            syncManager.sendTabToDevice(devId, st.url, st.title)
+                            syncViewModel.sendTabToDevice(devId, st.url, st.title)
                             toastController.show("Sent to device", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                         }
                     },
-                    onConsumeIncomingTab = { id -> syncManager.consumeIncomingTab(id) },
-                    onDismissIncomingTab = { id -> syncManager.dismissIncomingTab(id) },
+                    onConsumeIncomingTab = { id -> syncViewModel.consumeIncomingTab(id) },
+                    onDismissIncomingTab = { id -> syncViewModel.dismissIncomingTab(id) },
                     onTurnOff = { deleteRemote, cb ->
-                        syncManager.turnOff(deleteRemote) { res ->
+                        syncViewModel.turnOff(deleteRemote) { res ->
                             runOnUiThread {
-                                pendingSyncTreeUri = null
-                                pendingSyncInspect = null
                                 cb(res.exceptionOrNull()?.message)
                             }
                         }
                     },
-                    pendingFolderInspect = pendingSyncInspect,
+                    pendingFolderInspect = syncPendingFolder.inspect,
                     onClearPendingFolder = {
-                        pendingSyncTreeUri = null
-                        pendingSyncInspect = null
+                        syncViewModel.clearPendingFolder()
                     },
                 ),
                 profilesState = com.etched.browser.coreui.screens.ShellProfilesState(

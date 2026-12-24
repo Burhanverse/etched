@@ -59,6 +59,7 @@ import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.viewmodel.PlacesRepositoryPort
 import com.etched.browser.coreui.viewmodel.ProfilesRepositoryPort
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
+import com.etched.browser.coreui.viewmodel.SyncManagerPort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
 import com.etched.browser.coreui.viewmodel.UpdaterPort
@@ -425,6 +426,40 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val syncManagerPort: SyncManagerPort by lazy {
+        object : SyncManagerPort {
+            override val uiState = syncManager.uiState
+            override fun syncNow() = syncManager.syncNow()
+            override fun setBackendKind(kind: com.etched.browser.browser.sync.SyncBackendKind) = syncManager.setBackendKind(kind)
+            override fun setToggle(key: String, enabled: Boolean) = syncManager.setToggle(key, enabled)
+            override fun setDeviceName(name: String) = syncManager.setDeviceName(name)
+            override fun sendTabToDevice(deviceId: String, url: String, title: String) = syncManager.sendTabToDevice(deviceId, url, title)
+            override fun consumeIncomingTab(id: String) = syncManager.consumeIncomingTab(id)
+            override fun dismissIncomingTab(id: String) = syncManager.dismissIncomingTab(id)
+            override fun clearRestoreSummary() = syncManager.clearRestoreSummary()
+            override fun clearNoticeMessage() = syncManager.clearNoticeMessage()
+            override fun clearExtensionRestorePrompt() = syncManager.clearExtensionRestorePrompt()
+            override fun clearShortcutRestorePrompt() = syncManager.clearShortcutRestorePrompt()
+            override fun cancelDifferentVault() = syncManager.cancelDifferentVault()
+            override fun cancelRestoreJoin() = syncManager.cancelRestoreJoin()
+            override fun unlockWithPassphrase(passphrase: String, onDone: (Result<Unit>) -> Unit) =
+                syncManager.unlockWithPassphrase(passphrase, onDone)
+            override fun unlockDifferentVault(passphrase: String, onDone: (Result<Unit>) -> Unit) =
+                syncManager.unlockDifferentVault(passphrase) { res -> onDone(res.map { }) }
+            override fun confirmMergeDifferentVault(onDone: (Result<Unit>) -> Unit) =
+                syncManager.confirmMergeDifferentVault(onDone)
+            override fun removeDevice(deviceId: String, onDone: (Result<Unit>) -> Unit) = syncManager.removeDevice(deviceId, onDone)
+            override fun disconnectBackend(
+                kind: com.etched.browser.browser.sync.SyncBackendKind,
+                deleteRemote: Boolean,
+                onDone: (Result<Unit>) -> Unit,
+            ) = syncManager.disconnectBackend(kind, deleteRemote, onDone)
+            override fun changePassphrase(oldPassphrase: String, newPassphrase: String, onDone: (Result<Unit>) -> Unit) =
+                syncManager.changePassphrase(oldPassphrase, newPassphrase, onDone)
+            override fun turnOff(deleteRemote: Boolean, onDone: (Result<Unit>) -> Unit) = syncManager.turnOff(deleteRemote, onDone)
         }
     }
 
