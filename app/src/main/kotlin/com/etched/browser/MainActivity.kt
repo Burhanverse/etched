@@ -705,16 +705,6 @@ class MainActivity : ComponentActivity() {
                 wallpaperColorsListener = listener
             }
         }
-        settingsViewModel
-        shellNavigationViewModel
-        tabsViewModel
-        shieldViewModel
-        extensionsViewModel
-        syncViewModel
-        downloadsViewModel
-        webAppsViewModel
-        profilesViewModel
-        placesViewModel
         appContainer.attachActivityBridge(activityUiBridge)
         if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))

@@ -433,12 +433,12 @@ class EtchedAppContainer(private val app: Application) {
 
     val tabsRepositoryPort: TabsRepositoryPort by lazy {
         object : TabsRepositoryPort {
-            override val tabs = tabManager.tabs
-            override val selectedTabId = tabManager.selectedTabId
-            override val runtimeStates = tabManager.runtimeStates
-            override val closedTabs = tabManager.closedTabs
-            override val archivedTabs = tabManager.archivedTabs
-            override val undoBannerTab = tabManager.undoBannerTab
+            override val tabs get() = tabManager.tabs
+            override val selectedTabId get() = tabManager.selectedTabId
+            override val runtimeStates get() = tabManager.runtimeStates
+            override val closedTabs get() = tabManager.closedTabs
+            override val archivedTabs get() = tabManager.archivedTabs
+            override val undoBannerTab get() = tabManager.undoBannerTab
             override fun selectTab(tabId: String) = tabManager.selectTab(tabId)
             override fun closeTab(tabId: String) = tabManager.closeTab(tabId)
             override fun togglePinTab(tabId: String) = tabManager.togglePinTab(tabId)
@@ -453,8 +453,8 @@ class EtchedAppContainer(private val app: Application) {
 
     val shieldFilterPort: ShieldFilterPort by lazy {
         object : ShieldFilterPort {
-            override val config = filterRuleStore.config
-            override val syncingListIds = filterRuleStore.syncingListIds
+            override val config get() = filterRuleStore.config
+            override val syncingListIds get() = filterRuleStore.syncingListIds
 
             private fun pushCompiled(compiled: com.etched.browser.browser.CompiledFilters) {
                 engine.settings.updateFilterRules(
@@ -499,7 +499,7 @@ class EtchedAppContainer(private val app: Application) {
 
     val syncManagerPort: SyncManagerPort by lazy {
         object : SyncManagerPort {
-            override val uiState = syncManager.uiState
+            override val uiState get() = syncManager.uiState
             override fun syncNow() = syncManager.syncNow()
             override fun setBackendKind(kind: com.etched.browser.browser.sync.SyncBackendKind) = syncManager.setBackendKind(kind)
             override fun setToggle(key: String, enabled: Boolean) = syncManager.setToggle(key, enabled)
