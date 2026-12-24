@@ -181,15 +181,30 @@ class BackdropLifecycleController {
         }
     }
 
+    private var surfaceWidthPx: Int = 0
+    private var surfaceHeightPx: Int = 0
+
     fun onSurfaceSizeChanged(widthPx: Int, heightPx: Int) {
         val valid = widthPx > 0 && heightPx > 0
         val becameValid = valid && !hasValidSurface
+        val resized = valid && hasValidSurface &&
+            (widthPx != surfaceWidthPx || heightPx != surfaceHeightPx)
         hasValidSurface = valid
+        if (valid) {
+            surfaceWidthPx = widthPx
+            surfaceHeightPx = heightPx
+        }
         if (!valid) {
             lifecycleEpoch++
             pendingCapture = true
-        } else if (becameValid && isForeground) {
-            lifecycleEpoch++
+        } else if (becameValid) {
+            pendingCapture = true
+            if (isForeground) lifecycleEpoch++
+        } else if (resized) {
+            // Rotation / split-screen resize while the surface stays valid:
+            // the backdrop region key changes, so the exposed frame filters
+            // to tint-only until a fresh capture lands. No epoch bump — the
+            // content/theme identity is unchanged, only the region moved.
             pendingCapture = true
         }
     }

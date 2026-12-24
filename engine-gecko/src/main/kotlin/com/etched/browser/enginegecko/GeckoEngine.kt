@@ -1510,7 +1510,16 @@ class GeckoEngine(
     fun closeLinkPeek() {
         peekGeckoView?.releaseSession()
         peekGeckoView = null
-        peekSession?.close()
+        peekSession?.let { ps ->
+            // Detach delegates before close (same teardown as destroy()):
+            // the peek delegates capture this engine, and link peek is an
+            // open/close-per-long-press path, so leaving them attached
+            // retains the whole delegate graph until GC.
+            runCatching { ps.progressDelegate = null }
+            runCatching { ps.navigationDelegate = null }
+            runCatching { ps.contentDelegate = null }
+            runCatching { ps.close() }
+        }
         peekSession = null
         _peekState.value = TabRuntimeState(tabId = "peek")
     }
