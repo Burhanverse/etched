@@ -86,6 +86,7 @@ import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
+import com.etched.browser.coreui.viewmodel.WebAppsViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
@@ -118,6 +119,14 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val webAppsViewModel: WebAppsViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                WebAppsViewModel(repository = appContainer.webAppsRepositoryPort)
+            },
+        )[WebAppsViewModel::class.java]
+    }
     private val profilesViewModel: ProfilesViewModel by lazy {
         ViewModelProvider(
             this,
@@ -323,7 +332,6 @@ class MainActivity : ComponentActivity() {
     }
     private var pendingSyncTreeUri by mutableStateOf<Uri?>(null)
     private var pendingSyncInspect by mutableStateOf<com.etched.browser.browser.sync.SyncFolderInspectResult?>(null)
-    private var webAppsListState by mutableStateOf<List<com.etched.browser.engineapi.WebAppRecord>>(emptyList())
     private var webAppIconsState by mutableStateOf<Map<String, Bitmap>>(emptyMap())
     private var pendingHomeShortcutState by mutableStateOf<com.etched.browser.coreui.screens.PendingHomeShortcut?>(null)
     private var pendingHomeShortcutIconMaskable: Boolean = false
@@ -337,7 +345,7 @@ class MainActivity : ComponentActivity() {
                 com.etched.browser.browser.WebAppIconFetcher.loadSavedIcon(app.iconPath)?.let { icons[app.id] = it }
             }
             runOnUiThread {
-                webAppsListState = apps
+                webAppsViewModel.onWebAppsUpdated(apps)
                 webAppIconsState = icons
             }
         }
@@ -662,6 +670,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        webAppsViewModel
         profilesViewModel
         placesViewModel
         appContainer.attachActivityBridge(activityUiBridge)
@@ -918,6 +927,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
             val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val webAppsUi by webAppsViewModel.state.collectAsStateWithLifecycle()
             val profilesUi by profilesViewModel.state.collectAsStateWithLifecycle()
             val placesUi by placesViewModel.state.collectAsStateWithLifecycle()
             var createdProfileSignalHandled by remember { mutableIntStateOf(0) }
@@ -1675,7 +1685,7 @@ class MainActivity : ComponentActivity() {
                             val remainingApps = placesDb.listAllWebApps()
                             runOnUiThread {
                                 profilesViewModel.onProfilesUpdated(all)
-                                webAppsListState = remainingApps
+                                webAppsViewModel.onWebAppsUpdated(remainingApps)
                                 webAppIconsState = webAppIconsState.filterKeys { k -> removedApps.none { it.id == k } }
                                 if (settingsStore.state.value.activeProfileId == profileId) {
                                     switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
@@ -1693,13 +1703,13 @@ class MainActivity : ComponentActivity() {
                     val curManifest = selectedId?.let { webAppManifestsMap[it] }
                         ?.takeIf { !(tabManager.currentState()?.isPrivate ?: false) }
                     val curInstalled = if (curManifest != null) {
-                        webAppsListState.firstOrNull {
+                        webAppsViewModel.state.value.installedApps.firstOrNull {
                             it.profileId == activeProfileId && it.startUrl == curManifest.startUrl
                         }
                     } else {
                         val curUrl = tabManager.currentState()?.url.orEmpty()
                         if (curUrl.startsWith("http", ignoreCase = true) && !(tabManager.currentState()?.isPrivate ?: false)) {
-                            webAppsListState.firstOrNull {
+                            webAppsViewModel.state.value.installedApps.firstOrNull {
                                 it.profileId == activeProfileId &&
                                     com.etched.browser.browser.WebAppManifestValidator.isInScope(curUrl, it)
                             }
@@ -1708,7 +1718,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     com.etched.browser.coreui.screens.ShellWebAppsState(
-                        installedApps = webAppsListState,
+                        installedApps = webAppsUi.installedApps,
                         appIcons = webAppIconsState,
                         currentTabManifest = curManifest,
                         currentTabInstalledApp = curInstalled,
@@ -1726,10 +1736,10 @@ class MainActivity : ComponentActivity() {
                         val origin = tabManifest?.origin ?: runCatching {
                             com.etched.browser.browser.WebAppManifestValidator.originOf(java.net.URI(st.url))
                         }.getOrNull().orEmpty()
-                        val existing = webAppsListState.firstOrNull {
+                        val existing = webAppsViewModel.state.value.installedApps.firstOrNull {
                             it.profileId == activeProfile.id && (it.startUrl == targetStartUrl || it.startUrl == st.url)
                         } ?: if (tabManifest != null) {
-                            webAppsListState.firstOrNull {
+                            webAppsViewModel.state.value.installedApps.firstOrNull {
                                 it.profileId == activeProfile.id &&
                                     !it.isSiteShortcut &&
                                     com.etched.browser.browser.WebAppManifestValidator.isInScope(st.url, it)
@@ -1898,7 +1908,7 @@ class MainActivity : ComponentActivity() {
                             )
                             val allApps = placesDb.listAllWebApps()
                             runOnUiThread {
-                                webAppsListState = allApps
+                                webAppsViewModel.onWebAppsUpdated(allApps)
                                 webAppIconsState = webAppIconsState + (appId to finalIcon)
                                 val msg = when {
                                     existingRecord != null -> "Updated ${record.name}"
@@ -1917,7 +1927,7 @@ class MainActivity : ComponentActivity() {
                         pendingHomeShortcutIconMaskable = false
                     },
                     onEditWebApp = { appId ->
-                        val app = webAppsListState.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
+                        val app = webAppsViewModel.state.value.installedApps.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
                         val defaultDomain = com.etched.browser.browser.SiteShortcutDomainPolicy.defaultDomainFor(app.startUrl)
                         pendingHomeShortcutRawIcon = null
                         pendingHomeShortcutIconMaskable = false
@@ -1941,7 +1951,7 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onPinAppShortcut = { appId ->
-                        val app = webAppsListState.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
+                        val app = webAppsViewModel.state.value.installedApps.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
                         val icon = webAppIconsState[app.id] ?: com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
                             raw = null,
@@ -1973,14 +1983,14 @@ class MainActivity : ComponentActivity() {
                             com.etched.browser.browser.WebAppShortcuts.disableWebAppShortcuts(applicationContext, listOf(appId))
                             val remaining = placesDb.listAllWebApps()
                             runOnUiThread {
-                                webAppsListState = remaining
+                                webAppsViewModel.onWebAppsUpdated(remaining)
                                 webAppIconsState = webAppIconsState - appId
                                 toastController.show("App uninstalled", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
                             }
                         }
                     },
                     onRefreshIcon = { appId ->
-                        val app = webAppsListState.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
+                        val app = webAppsViewModel.state.value.installedApps.firstOrNull { it.id == appId } ?: return@ShellWebAppsCallbacks
                         val ua = engine.currentUserAgent().orEmpty()
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
                         BgExecutors.io.execute {
@@ -2015,7 +2025,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onRefreshAllIcons = {
-                        val apps = webAppsListState
+                        val apps = webAppsViewModel.state.value.installedApps
                         if (apps.isEmpty()) return@ShellWebAppsCallbacks
                         val ua = engine.currentUserAgent().orEmpty()
                         val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)

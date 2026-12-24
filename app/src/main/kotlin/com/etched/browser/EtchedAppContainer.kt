@@ -62,6 +62,7 @@ import com.etched.browser.coreui.viewmodel.SettingsStorePort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
 import com.etched.browser.coreui.viewmodel.UpdaterPort
+import com.etched.browser.coreui.viewmodel.WebAppsRepositoryPort
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
@@ -424,6 +425,12 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val webAppsRepositoryPort: WebAppsRepositoryPort by lazy {
+        object : WebAppsRepositoryPort {
+            override fun listAllWebApps() = placesDb.listAllWebApps()
         }
     }
 
