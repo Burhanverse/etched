@@ -150,6 +150,8 @@ data class BrowserSettings(
     val activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     /** Local-only setting (never synced): open external http/https VIEW intents in temporary private preview. */
     val externalLinkPreviewEnabled: Boolean = false,
+    /** Persisted paged CommandSheet layout JSON (synced & backed up; empty = default 2-page layout). */
+    val commandSheetLayoutJson: String = "",
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -416,6 +418,7 @@ class BrowserSettingsStore internal constructor(
         activeProfileId = prefs.getString("active_profile_id", com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
             ?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
         externalLinkPreviewEnabled = prefs.getBoolean("external_link_preview_enabled", false),
+        commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
     )
 
     /**
@@ -520,6 +523,7 @@ class BrowserSettingsStore internal constructor(
         out["updaterAllowMetered"] = s.updaterAllowMetered.toString()
         out["updaterNotifyOnLaunch"] = s.updaterNotifyOnLaunch.toString()
         out["singleProfileMode"] = s.singleProfileMode.toString()
+        out["commandSheetLayoutJson"] = s.commandSheetLayoutJson
         return out
     }
 
@@ -637,6 +641,10 @@ class BrowserSettingsStore internal constructor(
         boolVal("updaterAllowMetered")?.let { s = s.copy(updaterAllowMetered = it); applied++ }
         boolVal("updaterNotifyOnLaunch")?.let { s = s.copy(updaterNotifyOnLaunch = it); applied++ }
         boolVal("singleProfileMode")?.let { s = s.copy(singleProfileMode = it); applied++ }
+        values["commandSheetLayoutJson"]?.takeIf { it.length <= 4096 }?.let {
+            val normalized = CommandSheetLayout.decode(it).encode()
+            s = s.copy(commandSheetLayoutJson = normalized); applied++
+        }
 
         persistSettings(s)
         return applied
@@ -740,6 +748,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("single_profile_mode", next.singleProfileMode)
             .putString("active_profile_id", next.activeProfileId)
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
+            .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

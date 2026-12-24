@@ -356,6 +356,7 @@ object SyncSettingsPolicy {
         "translationOfferEnabled",
         "translationDefaultProvider",
         "translationTargetLanguage",
+        "commandSheetLayoutJson",
     ) + SEARCH_GROUP_KEYS + DOH_GROUP_KEYS
 
     fun isAllowedKey(key: String): Boolean = key in ALLOWED_KEYS
@@ -394,6 +395,7 @@ object SyncSettingsPolicy {
             "undoCloseWindowSeconds" -> value.toIntOrNull()?.let { it in 0..30 } == true
             "translationDefaultProvider" -> value == "on_device" || value == "yandex"
             "translationTargetLanguage" -> value.length <= 16 && value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+            "commandSheetLayoutJson" -> value.length <= 4096
             else -> value == "true" || value == "false"
         }
     }
@@ -437,6 +439,7 @@ object SyncSettingsPolicy {
         "translationOfferEnabled" -> settings.translationOfferEnabled.toString()
         "translationDefaultProvider" -> settings.translationDefaultProvider
         "translationTargetLanguage" -> settings.translationTargetLanguage
+        "commandSheetLayoutJson" -> settings.commandSheetLayoutJson
         else -> null
     }
 
@@ -524,6 +527,7 @@ object SyncSettingsPolicy {
         "translationOfferEnabled" -> s.copy(translationOfferEnabled = v.toBoolean())
         "translationDefaultProvider" -> s.copy(translationDefaultProvider = v)
         "translationTargetLanguage" -> s.copy(translationTargetLanguage = v)
+        "commandSheetLayoutJson" -> s.copy(commandSheetLayoutJson = com.etched.browser.browser.CommandSheetLayout.decode(v).encode())
         else -> s
     }
 }
