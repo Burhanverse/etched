@@ -412,29 +412,46 @@ internal fun MainActivity.MainBrowserRoute() {
         val viewportCallbacks = remember { buildViewportCallbacks() }
         val downloadCallbacks = remember { buildDownloadCallbacks() }
         val securityCallbacks = remember { buildSecurityCallbacks() }
-        val navCallbacks = buildNavCallbacks(
-            currentState = currentState,
-            isBookmarked = isBookmarked,
-            thumbnailsMap = thumbnailsMap,
-            blurredThumbsMap = blurredThumbsMap,
-            faviconsMap = faviconsMap,
-            faviconStates = faviconStates,
-            privateFaviconStates = privateFaviconStates,
-            resolvedThemes = resolvedThemes,
-        )
-        val mediaAndPromptsCallbacks = buildMediaPromptsCallbacks(
-            currentState = currentState,
-            selectedId = selectedId,
-        )
-        val glassDebugLines = if (BuildConfig.DEBUG || settings.showDebugOverlay) {
-            val now = System.currentTimeMillis()
-            listOf(pillGlassController, overlayGlassController).map { ctrl ->
-                val info = ctrl.snapshotInfo()
-                val ageMs = if (info.capturedAtMs > 0L) now - info.capturedAtMs else -1L
-                "${info.surfaceName}: ${info.state} age=${ageMs}ms null=${info.nullCount} rec=${info.recycledCount}"
+        val navCallbacks = remember(
+            currentState,
+            isBookmarked,
+            thumbnailsMap,
+            blurredThumbsMap,
+            faviconsMap,
+            faviconStates,
+            privateFaviconStates,
+            resolvedThemes,
+        ) {
+            buildNavCallbacks(
+                currentState = currentState,
+                isBookmarked = isBookmarked,
+                thumbnailsMap = thumbnailsMap,
+                blurredThumbsMap = blurredThumbsMap,
+                faviconsMap = faviconsMap,
+                faviconStates = faviconStates,
+                privateFaviconStates = privateFaviconStates,
+                resolvedThemes = resolvedThemes,
+            )
+        }
+        val mediaAndPromptsCallbacks = remember(currentState.isPrivate, selectedId) {
+            buildMediaPromptsCallbacks(
+                currentState = currentState,
+                selectedId = selectedId,
+            )
+        }
+        val glassDebugLines = remember(
+            settings.showDebugOverlay,
+            pillBackdropState,
+            overlayBackdropState,
+        ) {
+            if (BuildConfig.DEBUG || settings.showDebugOverlay) {
+                listOf(pillGlassController, overlayGlassController).map { ctrl ->
+                    val info = ctrl.snapshotInfo()
+                    "${info.surfaceName}: ${info.state} cap=${info.capturedAtMs} null=${info.nullCount} rec=${info.recycledCount}"
+                }
+            } else {
+                emptyList()
             }
-        } else {
-            emptyList()
         }
 
         val translationUi by translationViewModel.state.collectAsStateWithLifecycle()
@@ -537,25 +554,38 @@ internal fun MainActivity.MainBrowserRoute() {
             securityCallbacks = securityCallbacks,
             mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
             syncState = syncUiState,
-            syncCallbacks = buildSyncCallbacks(pendingFolderInspect = syncPendingFolder.inspect),
-            profilesState = com.etched.browser.coreui.screens.ShellProfilesState(
-                profiles = profilesUi.profiles,
-                activeProfileId = settings.activeProfileId,
-                singleProfileMode = settings.singleProfileMode,
-            ),
-            profilesCallbacks = buildProfilesCallbacks(),
-            webAppsState = run {
+            syncCallbacks = remember(syncPendingFolder.inspect) {
+                buildSyncCallbacks(pendingFolderInspect = syncPendingFolder.inspect)
+            },
+            profilesState = remember(profilesUi.profiles, settings.activeProfileId, settings.singleProfileMode) {
+                com.etched.browser.coreui.screens.ShellProfilesState(
+                    profiles = profilesUi.profiles,
+                    activeProfileId = settings.activeProfileId,
+                    singleProfileMode = settings.singleProfileMode,
+                )
+            },
+            profilesCallbacks = remember { buildProfilesCallbacks() },
+            webAppsState = remember(
+                settings.activeProfileId,
+                selectedId,
+                webAppManifestsMap,
+                webAppsUi.installedApps,
+                webAppIconsState,
+                pendingHomeShortcutState,
+                currentState.url,
+                currentState.isPrivate,
+            ) {
                 val activeProfileId = settings.activeProfileId
                 val curManifest = selectedId?.let { webAppManifestsMap[it] }
-                    ?.takeIf { !(tabManager.currentState()?.isPrivate ?: false) }
+                    ?.takeIf { !currentState.isPrivate }
                 val curInstalled = if (curManifest != null) {
-                    webAppsViewModel.state.value.installedApps.firstOrNull {
+                    webAppsUi.installedApps.firstOrNull {
                         it.profileId == activeProfileId && it.startUrl == curManifest.startUrl
                     }
                 } else {
-                    val curUrl = tabManager.currentState()?.url.orEmpty()
-                    if (curUrl.startsWith("http", ignoreCase = true) && !(tabManager.currentState()?.isPrivate ?: false)) {
-                        webAppsViewModel.state.value.installedApps.firstOrNull {
+                    val curUrl = currentState.url
+                    if (curUrl.startsWith("http", ignoreCase = true) && !currentState.isPrivate) {
+                        webAppsUi.installedApps.firstOrNull {
                             it.profileId == activeProfileId &&
                                 com.etched.browser.browser.WebAppManifestValidator.isInScope(curUrl, it)
                         }
@@ -571,41 +601,51 @@ internal fun MainActivity.MainBrowserRoute() {
                     pendingShortcut = pendingHomeShortcutState,
                 )
             },
-            webAppsCallbacks = buildWebAppsCallbacks(
-                profiles = profilesUi.profiles,
-                webAppManifestsMap = webAppManifestsMap,
-            ),
-            aboutInfo = EtchedAboutInfo(
-                versionName = BuildConfig.VERSION_NAME,
-                versionCode = BuildConfig.VERSION_CODE,
-                buildType = BuildConfig.BUILD_TYPE,
-                commitHash = BuildConfig.GIT_COMMIT,
-                geckoViewVersion = BuildConfig.GECKO_VERSION,
-                firefoxCompatVersion = BuildConfig.GECKO_VERSION.substringBefore('.'),
-                extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
-            ),
+            webAppsCallbacks = remember(profilesUi.profiles, webAppManifestsMap) {
+                buildWebAppsCallbacks(
+                    profiles = profilesUi.profiles,
+                    webAppManifestsMap = webAppManifestsMap,
+                )
+            },
+            aboutInfo = remember {
+                EtchedAboutInfo(
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE,
+                    buildType = BuildConfig.BUILD_TYPE,
+                    commitHash = BuildConfig.GIT_COMMIT,
+                    geckoViewVersion = BuildConfig.GECKO_VERSION,
+                    firefoxCompatVersion = BuildConfig.GECKO_VERSION.substringBefore('.'),
+                    extensionsApiStatus = "Enabled (GeckoView WebExtensions)",
+                )
+            },
             toastController = toastController,
             translationState = translationUi,
-            translationCallbacks = translationViewModel.translationCallbacks(),
+            translationCallbacks = remember(translationViewModel) { translationViewModel.translationCallbacks() },
             updaterState = updaterUi,
-            updaterCallbacks = settingsViewModel.updaterCallbacks(),
-            peekContentSlot = {
-                AndroidView(
-                    factory = { ctx -> engine.createPeekView(ctx) },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            updaterCallbacks = remember(settingsViewModel) { settingsViewModel.updaterCallbacks() },
+            peekContentSlot = remember<@Composable () -> Unit> {
+                {
+                    AndroidView(
+                        factory = { ctx -> engine.createPeekView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             },
-            popupContentSlot = {
-                AndroidView(
-                    factory = { ctx -> engine.createPopupView(ctx) },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            popupContentSlot = remember<@Composable () -> Unit> {
+                {
+                    AndroidView(
+                        factory = { ctx -> engine.createPopupView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             },
-            engineContentSlot = {
-                AndroidView(
-                    factory = { ctx -> engine.createMainView(ctx) },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            engineContentSlot = remember<@Composable () -> Unit> {
+                {
+                    AndroidView(
+                        factory = { ctx -> engine.createMainView(ctx) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             },
             initialOverlay = if (debugOpenSync) {
                 com.etched.browser.coreui.EtchedOverlay.SETTINGS
