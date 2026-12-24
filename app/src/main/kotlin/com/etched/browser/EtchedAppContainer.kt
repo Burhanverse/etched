@@ -1,0 +1,703 @@
+// Copyright 2026 Etched Browser
+// SPDX-License-Identifier: GPL-3.0-only
+
+package com.etched.browser
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import com.etched.browser.browser.BgExecutors
+import com.etched.browser.browser.BlurredThumbnailCache
+import com.etched.browser.browser.BottomBarProbeStore
+import com.etched.browser.browser.BrowserSettingsStore
+import com.etched.browser.browser.DownloadStore
+import com.etched.browser.browser.FaviconStore
+import com.etched.browser.browser.FilterRuleStore
+import com.etched.browser.browser.HistoryBookmarkDb
+import com.etched.browser.browser.HostThemeColorCache
+import com.etched.browser.browser.TabManager
+import com.etched.browser.browser.TabStore
+import com.etched.browser.browser.ThemeColorResolver
+import com.etched.browser.browser.ThumbnailStore
+import com.etched.browser.browser.TranslationController
+import com.etched.browser.browser.download.AndroidDownloadNotifications
+import com.etched.browser.browser.download.DownloadDbStore
+import com.etched.browser.browser.download.DownloadHub
+import com.etched.browser.browser.download.DownloadManager
+import com.etched.browser.browser.download.DownloadNetworkMonitor
+import com.etched.browser.browser.download.MediaStoreDownloadStorage
+import com.etched.browser.browser.download.toDownloadManagerSettings
+import com.etched.browser.browser.sync.BackupClosedTabEntry
+import com.etched.browser.browser.sync.BackupSitePermission
+import com.etched.browser.browser.sync.BackupTabEntry
+import com.etched.browser.browser.sync.BackupWebAppEntry
+import com.etched.browser.browser.sync.DeviceBackupCodec
+import com.etched.browser.browser.sync.DeviceBackupSnapshot
+import com.etched.browser.browser.sync.EtchedSyncManager
+import com.etched.browser.browser.sync.SafSyncFolderBackend
+import com.etched.browser.browser.sync.SyncAmoPolicy
+import com.etched.browser.browser.sync.SyncExtensionEntry
+import com.etched.browser.browser.sync.SyncFolderBackend
+import com.etched.browser.browser.sync.SyncIds
+import com.etched.browser.browser.sync.SyncOpenTab
+import com.etched.browser.browser.updater.AppUpdaterManager
+import com.etched.browser.browser.updater.UpdateNotifications
+import com.etched.browser.browser.updater.UpdaterConfig
+import com.etched.browser.coreui.overlays.DownloadToastCoalescer
+import com.etched.browser.coreui.overlays.GlassToastKind
+import com.etched.browser.engineapi.BookmarkRecord
+import com.etched.browser.engineapi.BuiltInExtensions
+import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+import com.etched.browser.engineapi.DownloadItem
+import com.etched.browser.engineapi.ExternalDownloadRequest
+import com.etched.browser.engineapi.HistoryRecord
+import com.etched.browser.engineapi.LinkPeekRequest
+import com.etched.browser.engineapi.PageLoadEvent
+import com.etched.browser.engineapi.LoadProgressPhase
+import com.etched.browser.engineapi.ProfileInfo
+import com.etched.browser.engineapi.ShortcutRecord
+import com.etched.browser.enginegecko.GeckoEngine
+import com.etched.browser.synconline.AndroidKeyStoreWebDavCredentialStore
+import com.etched.browser.synconline.WebDavConfig
+import com.etched.browser.synconline.WebDavSyncBackend
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Process-scoped dependency container holding `applicationContext`-backed stores, the single
+ * [GeckoEngine] / `GeckoRuntime`, [TabManager], [DownloadManager], [EtchedSyncManager], and
+ * [TranslationController]. Survives Activity recreation (rotation, Don't Keep Activities) without
+ * creating duplicate runtimes or retaining any Activity/View context.
+ */
+class EtchedAppContainer(private val app: Application) {
+
+    /**
+     * Narrow callback bridge attached while a [MainActivity] is alive and cleared in `onDestroy()`.
+     * Never retains the Activity instance once detached.
+     */
+    interface ActivityUiBridge {
+        fun onOpenExtensionOptions(extId: String, url: String?)
+        fun onExternalUriRequested(uri: String)
+        fun onHistoryUpdated(profileId: String, items: List<HistoryRecord>)
+        fun onPlacesUpdated(
+            profileId: String,
+            bookmarks: List<BookmarkRecord>,
+            history: List<HistoryRecord>,
+            shortcuts: List<ShortcutRecord>,
+        )
+        fun onProfilesAndPlacesRestored(
+            profiles: List<ProfileInfo>,
+            activeProfileId: String,
+            bookmarks: List<BookmarkRecord>,
+            history: List<HistoryRecord>,
+            shortcuts: List<ShortcutRecord>,
+        )
+        fun onSettingsUpdated()
+        fun onToast(
+            message: String,
+            actionLabel: String? = null,
+            kind: GlassToastKind = GlassToastKind.INFO,
+            isError: Boolean = false,
+            leadingDownloadIcon: Boolean = false,
+            onAction: (() -> Unit)? = null,
+        )
+        fun onDownloadStarted(item: DownloadItem)
+        fun onDownloadCompleted(item: DownloadItem)
+        fun onDownloadFailed(item: DownloadItem)
+        fun onAlreadyDownloading(filename: String)
+        fun onExternalDownload(request: ExternalDownloadRequest)
+        fun onLinkLongPress(request: LinkPeekRequest)
+        fun onScheduleThemeSettleSampling(tabId: String, url: String, includeSeries: Boolean)
+        fun onFirstContentPaint()
+        fun onSchedulePillBackdropCapture(delayMs: Long)
+        fun onUnknownSourcesPermissionNeeded()
+        fun onRequestNotificationPermission()
+        fun onRestoreTabsToast(count: Int)
+        fun getActiveProfileContextId(profileId: String): String
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val appContext: Context = app.applicationContext
+
+    @Volatile
+    private var uiBridge: ActivityUiBridge? = null
+
+    @Volatile
+    var pendingWebDavConfig: WebDavConfig? = null
+
+    fun attachActivityBridge(bridge: ActivityUiBridge) {
+        uiBridge = bridge
+    }
+
+    fun detachActivityBridge(bridge: ActivityUiBridge) {
+        if (uiBridge === bridge) {
+            uiBridge = null
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    val settingsStore: BrowserSettingsStore by lazy { BrowserSettingsStore(appContext) }
+    val engine: GeckoEngine by lazy {
+        GeckoEngine(appContext, BuildConfig.DEBUG).also { eng ->
+            eng.onOpenExtensionOptionsPage = { extId, url ->
+                runOnMain { uiBridge?.onOpenExtensionOptions(extId, url) }
+            }
+            eng.onClearExtensionHistory = { sinceMs ->
+                val pid = settingsStore.state.value.activeProfileId
+                BgExecutors.io.execute {
+                    if (sinceMs <= 0L) placesDb.clearHistory(pid) else placesDb.clearHistorySince(pid, sinceMs)
+                    val updated = placesDb.listHistory(pid)
+                    runOnMain { uiBridge?.onHistoryUpdated(pid, updated) }
+                }
+            }
+            eng.onClearExtensionDownloads = {
+                downloadManagerInstance?.clearFinished()
+            }
+            eng.onExternalUriRequested = { uri ->
+                runOnMain { uiBridge?.onExternalUriRequested(uri) }
+            }
+        }
+    }
+
+    val placesDb: HistoryBookmarkDb by lazy { HistoryBookmarkDb(appContext) }
+    val tabStore: TabStore by lazy { TabStore(appContext.filesDir) }
+    val thumbnailStore: ThumbnailStore by lazy { ThumbnailStore(appContext.cacheDir) }
+    val blurredThumbnailCache: BlurredThumbnailCache by lazy { BlurredThumbnailCache() }
+    val downloadStore: DownloadStore by lazy { DownloadStore(appContext.filesDir) }
+    val hostThemeCache: HostThemeColorCache by lazy { HostThemeColorCache(appContext) }
+    val bottomBarProbeStore: BottomBarProbeStore by lazy {
+        BottomBarProbeStore(
+            debugLogger = if (BuildConfig.DEBUG) { msg -> android.util.Log.d("EtchedBottomBar", msg) } else null,
+        )
+    }
+
+    val faviconStore: FaviconStore by lazy {
+        FaviconStore(
+            cacheDir = appContext.cacheDir,
+            canFetch = { engine.isStarted },
+            fetcher = { url, origin, isPrivate -> engine.fetchFavicon(url, origin, isPrivate) },
+            userAgentProvider = { engine.currentUserAgent() },
+        )
+    }
+
+    val filterRuleStore: FilterRuleStore by lazy {
+        FilterRuleStore(
+            appContext,
+            appContext.filesDir,
+            userAgentProvider = { engine.currentUserAgent() },
+        )
+    }
+
+    val themeColorResolver: ThemeColorResolver by lazy {
+        ThemeColorResolver(
+            hostCache = hostThemeCache,
+            debugLogger = if (BuildConfig.DEBUG) {
+                { msg -> android.util.Log.d("etched.theme", msg) }
+            } else {
+                null
+            },
+        )
+    }
+
+    val webDavCredentialStore: AndroidKeyStoreWebDavCredentialStore by lazy {
+        AndroidKeyStoreWebDavCredentialStore(appContext)
+    }
+
+    val tabManager: TabManager by lazy {
+        TabManager(
+            engine = engine,
+            store = tabStore,
+            thumbnails = thumbnailStore,
+            settings = settingsStore,
+            themeResolver = themeColorResolver,
+            blurredThumbnails = blurredThumbnailCache,
+            bottomBarStore = bottomBarProbeStore,
+            faviconStore = faviconStore,
+            onNavigationSettledTrigger = { settledTabId, settledUrl ->
+                uiBridge?.onScheduleThemeSettleSampling(
+                    tabId = settledTabId,
+                    url = settledUrl,
+                    includeSeries = !ThemeColorResolver.isSpecialOrInternalPage(settledUrl),
+                )
+            },
+            onFirstContentPaint = {
+                uiBridge?.onFirstContentPaint()
+            },
+            onVisitRecorded = { visitProfileId, url, title ->
+                placesDb.recordVisit(visitProfileId, url, title)
+                val updatedHistory = placesDb.listHistory(visitProfileId, 50)
+                runOnMain { uiBridge?.onHistoryUpdated(visitProfileId, updatedHistory) }
+                uiBridge?.onSchedulePillBackdropCapture(100L)
+            },
+            onDownload = { url, fileName, bytes ->
+                uiBridge?.onExternalDownload(
+                    ExternalDownloadRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        tabId = runCatching { tabManager.currentState()?.tabId }.getOrNull().orEmpty(),
+                        url = url,
+                        filename = fileName,
+                        totalBytes = bytes,
+                        isPrivate = runCatching { tabManager.currentState()?.isPrivate == true }.getOrDefault(false),
+                    ),
+                )
+            },
+            onExternalDownloadCallback = { request ->
+                uiBridge?.onExternalDownload(request)
+            },
+            onTabClosedForDownloads = { tabId ->
+                downloadManagerInstance?.cancelTransfersForTab(tabId)
+            },
+            onLinkLongPressCallback = { req ->
+                uiBridge?.onLinkLongPress(req)
+            },
+        ).also { tm ->
+            if (BuildConfig.DEBUG) {
+                runCatching {
+                    val rec = Class.forName("com.etched.browser.progress.ProgressDebugRecorder")
+                    val instance = rec.getField("INSTANCE").get(null)
+                    val recordMethod = rec.getMethod(
+                        "record",
+                        String::class.java,
+                        PageLoadEvent::class.java,
+                        Boolean::class.javaPrimitiveType,
+                        LoadProgressPhase::class.java,
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                    )
+                    tm.setProgressDebugObserver { tabId, event, isSelected, result ->
+                        recordMethod.invoke(
+                            instance,
+                            tabId,
+                            event,
+                            isSelected,
+                            result.phase,
+                            result.progress,
+                            result.visible,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val translationController: TranslationController by lazy {
+        TranslationController(
+            engine = engine.translations,
+            settingsStore = settingsStore,
+            sessionPageTranslation = tabManager::sessionPageTranslation,
+            navigateReplacingHistory = tabManager::navigateReplacingHistory,
+            isNetworkMetered = {
+                appContext.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+            },
+            onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
+        ).also { tc ->
+            tabManager.translationController = tc
+        }
+    }
+
+    val updaterEffectiveEnabled: Boolean =
+        UpdaterConfig.isUpdaterAllowedForApplicationId(
+            buildFlagEnabled = BuildConfig.UPDATER_ENABLED,
+            applicationId = BuildConfig.APPLICATION_ID,
+        )
+
+    val updaterManager: AppUpdaterManager? by lazy {
+        if (!updaterEffectiveEnabled) {
+            null
+        } else {
+            val debugMockProvider: () -> String? = if (BuildConfig.DEBUG) {
+                {
+                    runCatching {
+                        val hook = Class.forName("com.etched.browser.updater.UpdaterDebugHook")
+                        val instance = hook.getField("INSTANCE").get(null)
+                        val method = hook.getMethod("mockBaseUrl", Context::class.java)
+                        method.invoke(instance, appContext) as? String
+                    }.getOrNull()
+                }
+            } else {
+                { null }
+            }
+            AppUpdaterManager(
+                appContext = appContext,
+                updaterEnabled = true,
+                installedVersionName = BuildConfig.VERSION_NAME,
+                installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                settingsStore = settingsStore,
+                isNetworkMetered = {
+                    appContext.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+                },
+                notifications = UpdateNotifications(
+                    context = appContext,
+                    iconResId = R.drawable.ic_launcher_monochrome,
+                    launchIntentFactory = {
+                        Intent(appContext, MainActivity::class.java).apply {
+                            action = UpdateNotifications.actionOpenUpdate(appContext.packageName)
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                    },
+                ),
+                debugMockBaseUrlProvider = debugMockProvider,
+                onUnknownSourcesPermissionNeeded = { runOnMain { uiBridge?.onUnknownSourcesPermissionNeeded() } },
+                onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
+                onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
+            )
+        }
+    }
+
+    @Volatile
+    var downloadManagerInstance: DownloadManager? = null
+        private set
+
+    private var downloadNetworkMonitor: DownloadNetworkMonitor? = null
+
+    fun ensureDownloadManager(): DownloadManager {
+        settingsStore.migrateUnmeteredDefaultOnce()
+        downloadManagerInstance?.let { return it }
+        synchronized(this) {
+            downloadManagerInstance?.let { return it }
+            val monitor = DownloadNetworkMonitor(appContext) {
+                downloadManagerInstance?.resumeWaiting()
+            }
+            downloadNetworkMonitor = monitor
+            val manager = DownloadManager(
+                transportProvider = { engine.downloadTransport },
+                storage = MediaStoreDownloadStorage(appContext),
+                store = DownloadDbStore(appContext),
+                settingsProvider = { settingsStore.state.value.toDownloadManagerSettings() },
+                notificationSink = AndroidDownloadNotifications(appContext),
+                serviceController = DownloadServiceControllerImpl(appContext),
+                networkProvider = { monitor.state() },
+                onExtensionInstall = { url ->
+                    runOnMain { engine.extensions.installFromUrl(url) { } }
+                },
+                onDownloadStarted = { item ->
+                    runOnMain { uiBridge?.onDownloadStarted(item) }
+                },
+                onDownloadCompleted = { item ->
+                    runOnMain { uiBridge?.onDownloadCompleted(item) }
+                },
+                onDownloadFailed = { item ->
+                    runOnMain { uiBridge?.onDownloadFailed(item) }
+                },
+                onAlreadyDownloading = { name ->
+                    runOnMain { uiBridge?.onAlreadyDownloading(name) }
+                },
+            )
+            downloadManagerInstance = manager
+            DownloadHub.manager = manager
+            monitor.register()
+            manager.ensureInitialized()
+            return manager
+        }
+    }
+
+    val syncManager: EtchedSyncManager by lazy {
+        EtchedSyncManager(
+            context = appContext,
+            placesDb = placesDb,
+            settingsStore = settingsStore,
+            openTabsProvider = {
+                tabManager.tabs.value
+                    .filter {
+                        !it.isPrivate &&
+                            it.profileId == DEFAULT_PROFILE_ID &&
+                            SyncIds.isAllowedSyncUrl(it.url)
+                    }
+                    .map {
+                        SyncOpenTab(
+                            url = it.url,
+                            title = it.title,
+                            lastActiveMs = it.lastActiveEpochMs,
+                        )
+                    }
+            },
+            onPlacesUpdated = {
+                val defaultPid = DEFAULT_PROFILE_ID
+                BgExecutors.io.execute {
+                    val b = placesDb.listBookmarksForProfile(defaultPid)
+                    val h = placesDb.listHistory(defaultPid, 50)
+                    val s = placesDb.listShortcuts(defaultPid)
+                    runOnMain { uiBridge?.onPlacesUpdated(defaultPid, b, h, s) }
+                }
+            },
+            onSettingsUpdated = {
+                runOnMain { uiBridge?.onSettingsUpdated() }
+            },
+            onScheduleBackends = { folderEnabled, webDavEnabled ->
+                EtchedSyncJobService.updateSchedule(
+                    appContext,
+                    folderEnabled = folderEnabled,
+                    webDavEnabled = webDavEnabled,
+                )
+            },
+            onRestoreSummary = { msg ->
+                runOnMain { uiBridge?.onToast(msg, kind = GlassToastKind.INFO) }
+            },
+            onlineBackendFactory = {
+                val cfg = pendingWebDavConfig ?: webDavCredentialStore.load()
+                cfg?.let { WebDavSyncBackend(it) }
+            },
+            hasNetwork = {
+                val cm = appContext.getSystemService(ConnectivityManager::class.java)
+                val net = cm?.activeNetwork
+                val caps = net?.let { cm.getNetworkCapabilities(it) }
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            },
+            onClearOnlineCredentials = {
+                pendingWebDavConfig = null
+                webDavCredentialStore.clear()
+            },
+            androidIdProvider = {
+                runCatching {
+                    Settings.Secure.getString(
+                        appContext.contentResolver,
+                        Settings.Secure.ANDROID_ID,
+                    )
+                }.getOrNull()
+            },
+            extensionsProvider = {
+                runCatching {
+                    engine.extensions.extensions.value
+                        .filter { !BuiltInExtensions.isBuiltIn(it) }
+                        .mapNotNull { ext ->
+                            val amo = ext.amoListingUrl
+                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                SyncExtensionEntry(
+                                    id = ext.id,
+                                    name = ext.name,
+                                    amoListingUrl = amo!!,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+            },
+            installedExtensionIdsProvider = {
+                runCatching { engine.extensions.extensions.value.map { it.id }.toSet() }.getOrDefault(emptySet())
+            },
+            onRestoreTabsLazily = { tabs ->
+                runOnMain {
+                    val count = tabManager.restoreTabsLazily(tabs)
+                    if (count > 0) {
+                        uiBridge?.onRestoreTabsToast(count)
+                    }
+                }
+            },
+            backupSnapshotBuilder = { vaultId, deviceId, nowMs, toggles ->
+                val profiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val selectedId = tabManager.selectedTabId.value
+                val nonPrivateTabs = tabManager.tabs.value.filter { !it.isPrivate }
+                val backupTabs = nonPrivateTabs.mapIndexedNotNull { idx, tab ->
+                    if (!SyncIds.isAllowedSyncUrl(tab.url) && tab.url != "about:blank") {
+                        null
+                    } else {
+                        BackupTabEntry(
+                            url = tab.url,
+                            title = tab.title,
+                            profileId = tab.profileId,
+                            order = idx,
+                            pinned = tab.pinned,
+                            desktopMode = tab.desktopMode,
+                            isActive = tab.id == selectedId,
+                            lastActiveMs = tab.lastActiveEpochMs,
+                        )
+                    }
+                }
+                val backupClosed = tabManager.closedTabs.value
+                    .filter { !it.record.isPrivate && SyncIds.isAllowedSyncUrl(it.record.url) }
+                    .map {
+                        BackupClosedTabEntry(
+                            id = it.record.id,
+                            url = it.record.url,
+                            title = it.record.title,
+                            profileId = it.record.profileId,
+                            closedAtMs = it.closedAtEpochMs,
+                        )
+                    }
+                val permEntries = runCatching { engine.sitePermissions.exportAllPermissions() }
+                    .getOrDefault(emptyMap())
+                    .flatMap { (ctx, list) ->
+                        list.map {
+                            BackupSitePermission(
+                                contextId = ctx,
+                                origin = it.origin,
+                                type = it.type.name,
+                                allowed = it.allowed,
+                            )
+                        }
+                    }
+                val langSettings = translationController.languageSettings.value.mapValues { it.value.name }
+                val neverSites = translationController.neverTranslateSites.value
+                val webApps = runCatching { placesDb.listAllWebApps() }
+                    .getOrDefault(emptyList())
+                    .map { BackupWebAppEntry.fromRecord(it) }
+                val allowedExts = runCatching {
+                    engine.extensions.extensions.value
+                        .filter { !BuiltInExtensions.isBuiltIn(it) }
+                        .mapNotNull { ext ->
+                            val amo = ext.amoListingUrl
+                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                SyncExtensionEntry(ext.id, ext.name, amo!!)
+                            } else {
+                                null
+                            }
+                        }
+                }.getOrDefault(emptyList())
+                DeviceBackupSnapshot(
+                    vaultId = vaultId,
+                    deviceId = deviceId,
+                    backedUpAtMs = nowMs,
+                    activeProfileId = settingsStore.state.value.activeProfileId,
+                    profiles = profiles,
+                    openTabs = backupTabs,
+                    closedTabs = backupClosed,
+                    settings = settingsStore.exportAllSettingsForBackup(),
+                    sitePermissions = permEntries,
+                    translationLanguageSettings = langSettings,
+                    translationNeverSites = neverSites,
+                    webApps = webApps,
+                    extensions = allowedExts,
+                    syncToggles = toggles,
+                )
+            },
+            onApplyFullBackup = { backup ->
+                val restored = ArrayList<String>()
+                val skipped = ArrayList<String>()
+
+                var restoredProfiles = 0
+                for (p in backup.profiles) {
+                    runCatching {
+                        placesDb.upsertRestoredProfile(p)
+                        restoredProfiles++
+                    }
+                }
+                val loadedProfiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val knownProfileIds = loadedProfiles.map { it.id }.toSet().ifEmpty {
+                    setOf(DEFAULT_PROFILE_ID)
+                }
+                val targetActiveProfile = backup.activeProfileId.takeIf { it in knownProfileIds }
+                    ?: DEFAULT_PROFILE_ID
+                if (restoredProfiles > 0) {
+                    restored.add("$restoredProfiles ${if (restoredProfiles == 1) "profile" else "profiles"}")
+                }
+
+                val settingsCount = settingsStore.applyRestoredSnapshotSettings(backup.settings)
+                if (settingsCount > 0) {
+                    restored.add("$settingsCount settings")
+                }
+
+                val permGrouped = DeviceBackupCodec.toSitePermissionRecords(backup.sitePermissions)
+                val permCount = engine.sitePermissions.importPermissions(permGrouped)
+                if (permCount > 0) {
+                    restored.add("$permCount site ${if (permCount == 1) "permission" else "permissions"}")
+                }
+
+                if (backup.translationLanguageSettings.isNotEmpty() || backup.translationNeverSites.isNotEmpty()) {
+                    translationController.applyRestoredExclusions(
+                        backup.translationLanguageSettings,
+                        backup.translationNeverSites,
+                    )
+                    val totalTrans = backup.translationLanguageSettings.size + backup.translationNeverSites.size
+                    restored.add("$totalTrans translation ${if (totalTrans == 1) "rule" else "rules"}")
+                }
+
+                var waCount = 0
+                for (wa in backup.webApps) {
+                    val rec = wa.toRecord()
+                    if (rec.profileId in knownProfileIds && placesDb.getWebAppById(rec.id) == null) {
+                        runCatching {
+                            placesDb.insertWebApp(rec)
+                            waCount++
+                        }
+                    }
+                }
+                if (waCount > 0) {
+                    restored.add("$waCount web ${if (waCount == 1) "app" else "apps"} (metadata)")
+                    skipped.add("Web app icons & home-screen shortcuts (re-pin from each app)")
+                }
+
+                val b = placesDb.listBookmarksForProfile(targetActiveProfile)
+                val h = placesDb.listHistory(targetActiveProfile, 50)
+                val s = placesDb.listShortcuts(targetActiveProfile)
+                val tabRestoreLatch = CountDownLatch(1)
+                var tabsRestoredCount = 0
+                var closedRestoredCount = 0
+                runOnMain {
+                    try {
+                        tabManager.profileContextIdResolver = { pid ->
+                            loadedProfiles.firstOrNull { it.id == pid }?.contextId ?: pid
+                        }
+                        val activeCtx = loadedProfiles.firstOrNull { it.id == targetActiveProfile }?.contextId
+                            ?: targetActiveProfile
+                        tabManager.activeProfileId = targetActiveProfile
+                        engine.sitePermissions.setActiveContext(activeCtx)
+                        settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
+                        uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
+                        uiBridge?.onSettingsUpdated()
+                        tabsRestoredCount = tabManager.restoreFullTabsSnapshot(
+                            tabsToRestore = backup.openTabs,
+                            knownProfileIds = knownProfileIds,
+                            restoredActiveProfileId = targetActiveProfile,
+                        )
+                        closedRestoredCount = tabManager.restoreClosedTabsSnapshot(
+                            items = backup.closedTabs,
+                            knownProfileIds = knownProfileIds,
+                        )
+                        tabManager.attachSelectedIfReady()
+                    } finally {
+                        tabRestoreLatch.countDown()
+                    }
+                }
+                tabRestoreLatch.await(5, TimeUnit.SECONDS)
+                if (tabsRestoredCount > 0) {
+                    restored.add("$tabsRestoredCount open ${if (tabsRestoredCount == 1) "tab" else "tabs"}")
+                    skipped.add("Open tab back/forward history (not stored in backups)")
+                }
+                if (closedRestoredCount > 0) {
+                    restored.add("$closedRestoredCount recently closed ${if (closedRestoredCount == 1) "tab" else "tabs"}")
+                }
+                if (backup.extensions.isNotEmpty()) {
+                    skipped.add("${backup.extensions.size} AMO ${if (backup.extensions.size == 1) "extension" else "extensions"} (offered for reinstall with confirmation)")
+                }
+                restored to skipped
+            },
+            backendFactory = { uri ->
+                if (BuildConfig.DEBUG && uri.scheme == "file") {
+                    runCatching {
+                        val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
+                        val instance = cls.getField("INSTANCE").get(null)
+                        val method = cls.getMethod("createDebugBackend", Uri::class.java)
+                        method.invoke(instance, uri) as? SyncFolderBackend
+                    }.getOrNull() ?: SafSyncFolderBackend(appContext, uri)
+                } else {
+                    SafSyncFolderBackend(appContext, uri)
+                }
+            },
+        )
+    }
+
+    /** Trim caches under memory pressure without destroying the live runtime. */
+    fun onTrimMemory(level: Int) {
+        if (level >= Application.TRIM_MEMORY_UI_HIDDEN) {
+            val aggressive = level >= Application.TRIM_MEMORY_BACKGROUND
+            thumbnailStore.trimMemory(aggressive)
+            blurredThumbnailCache.trimMemory(aggressive)
+        }
+    }
+}
