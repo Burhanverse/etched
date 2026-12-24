@@ -61,6 +61,7 @@ import com.etched.browser.coreui.viewmodel.ProfilesRepositoryPort
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
 import com.etched.browser.coreui.viewmodel.ShieldFilterPort
 import com.etched.browser.coreui.viewmodel.SyncManagerPort
+import com.etched.browser.coreui.viewmodel.TabsRepositoryPort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
 import com.etched.browser.coreui.viewmodel.UpdaterPort
@@ -427,6 +428,26 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val tabsRepositoryPort: TabsRepositoryPort by lazy {
+        object : TabsRepositoryPort {
+            override val tabs = tabManager.tabs
+            override val selectedTabId = tabManager.selectedTabId
+            override val runtimeStates = tabManager.runtimeStates
+            override val closedTabs = tabManager.closedTabs
+            override val archivedTabs = tabManager.archivedTabs
+            override val undoBannerTab = tabManager.undoBannerTab
+            override fun selectTab(tabId: String) = tabManager.selectTab(tabId)
+            override fun closeTab(tabId: String) = tabManager.closeTab(tabId)
+            override fun togglePinTab(tabId: String) = tabManager.togglePinTab(tabId)
+            override fun reopenClosedTab(closedId: String?) = tabManager.reopenClosedTab(closedId)
+            override fun restoreArchivedTab(archiveId: String) = tabManager.restoreArchivedTab(archiveId)
+            override fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean =
+                tabManager.setTabDesktopMode(tabId, enabled)
+            override fun dismissUndoBanner() = tabManager.clearUndoBanner()
+            override fun undoCloseLast() = tabManager.undoLastClose()
         }
     }
 

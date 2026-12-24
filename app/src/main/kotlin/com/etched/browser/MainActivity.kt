@@ -89,6 +89,7 @@ import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
 import com.etched.browser.coreui.viewmodel.ShieldViewModel
 import com.etched.browser.coreui.viewmodel.SyncViewModel
+import com.etched.browser.coreui.viewmodel.TabsViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.WebAppsViewModel
 import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
@@ -123,6 +124,12 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val tabsViewModel: TabsViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory { TabsViewModel(repository = appContainer.tabsRepositoryPort) },
+        )[TabsViewModel::class.java]
+    }
     private val shieldViewModel: ShieldViewModel by lazy {
         ViewModelProvider(
             this,
@@ -697,6 +704,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        tabsViewModel
         shieldViewModel
         extensionsViewModel
         syncViewModel
@@ -984,16 +992,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val settings = settingsUiState.settings
-            val tabs by tabManager.tabs.collectAsState()
-            val webAppManifestsMap by tabManager.webAppManifests.collectAsState()
-            val selectedId by tabManager.selectedTabId.collectAsState()
+            val tabs by tabsViewModel.tabs.collectAsStateWithLifecycle()
+            val webAppManifestsMap by tabManager.webAppManifests.collectAsStateWithLifecycle()
+            val selectedId by tabsViewModel.selectedTabId.collectAsStateWithLifecycle()
             LaunchedEffect(selectedId) {
                 activeScrollY = engine.currentActiveScrollY()
             }
-            val runtimeMap by tabManager.runtimeStates.collectAsState()
-            val closedTabs by tabManager.closedTabs.collectAsState()
-            val archivedTabs by tabManager.archivedTabs.collectAsState()
-            val undoTab by tabManager.undoBannerTab.collectAsState()
+            val runtimeMap by tabsViewModel.runtimeStates.collectAsStateWithLifecycle()
+            val closedTabs by tabsViewModel.closedTabs.collectAsStateWithLifecycle()
+            val archivedTabs by tabsViewModel.archivedTabs.collectAsStateWithLifecycle()
+            val undoTab by tabsViewModel.undoBannerTab.collectAsStateWithLifecycle()
             val extensions by extensionsViewModel.extensions.collectAsStateWithLifecycle()
             val extensionIcons by engine.extensionIcons.collectAsStateWithLifecycle()
             val pendingPrompt by extensionsViewModel.pendingPrompt.collectAsStateWithLifecycle()
