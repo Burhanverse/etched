@@ -158,18 +158,45 @@ class ProfileIsolationGuardTest {
         )
 
         val mainSrc = File(root, "app/src/main/kotlin/com/etched/browser/MainActivity.kt").readText()
-        assertFalse("MainActivity must not call implicit listBookmarks()", mainSrc.contains("placesDb.listBookmarks()"))
-        assertFalse("MainActivity must not call implicit listShortcuts()", mainSrc.contains("placesDb.listShortcuts()"))
-        assertFalse(
-            "MainActivity must not call implicit recordVisit(url, title)",
-            Regex("""placesDb\.recordVisit\s*\(\s*url\s*,""").containsMatchIn(mainSrc),
-        )
-        val placesUpdatedIdx = mainSrc.indexOf("onPlacesUpdated = {")
-        assertTrue("Expected onPlacesUpdated in MainActivity.kt", placesUpdatedIdx >= 0)
-        val placesUpdatedSlice = mainSrc.substring(placesUpdatedIdx, (placesUpdatedIdx + 600).coerceAtMost(mainSrc.length))
+        val containerSrc = File(root, "app/src/main/kotlin/com/etched/browser/EtchedAppContainer.kt").readText()
+        for ((name, src) in listOf("MainActivity" to mainSrc, "EtchedAppContainer" to containerSrc)) {
+            assertFalse("$name must not call implicit listBookmarks()", src.contains("placesDb.listBookmarks()"))
+            assertFalse("$name must not call implicit listShortcuts()", src.contains("placesDb.listShortcuts()"))
+            assertFalse(
+                "$name must not call implicit recordVisit(url, title)",
+                Regex("""placesDb\.recordVisit\s*\(\s*url\s*,""").containsMatchIn(src),
+            )
+        }
+        val placesUpdatedIdx = containerSrc.indexOf("onPlacesUpdated = {")
+        assertTrue("Expected onPlacesUpdated in EtchedAppContainer.kt", placesUpdatedIdx >= 0)
+        val placesUpdatedSlice = containerSrc.substring(placesUpdatedIdx, (placesUpdatedIdx + 600).coerceAtMost(containerSrc.length))
         assertTrue(
-            "onPlacesUpdated must check activeProfileIdNow() == defaultPid before updating UI state",
-            placesUpdatedSlice.contains("activeProfileIdNow() == defaultPid"),
+            "onPlacesUpdated in EtchedAppContainer must forward defaultPid explicitly",
+            placesUpdatedSlice.contains("defaultPid"),
+        )
+        val bridgeIdx = mainSrc.indexOf("override fun onPlacesUpdated(")
+        assertTrue("Expected onPlacesUpdated bridge in MainActivity.kt", bridgeIdx >= 0)
+        val bridgeSlice = mainSrc.substring(bridgeIdx, (bridgeIdx + 500).coerceAtMost(mainSrc.length))
+        assertTrue(
+            "MainActivity bridge onPlacesUpdated must forward profileId explicitly",
+            bridgeSlice.contains("placesViewModel.onPlacesUpdated(profileId"),
+        )
+        // The active-profile guard lives in PlacesViewModel (MVVM move):
+        // updates for a non-active profile must be dropped there.
+        val placesVmSrc = File(
+            root,
+            "core-ui/src/main/kotlin/com/etched/browser/coreui/viewmodel/PlacesViewModel.kt",
+        ).readText()
+        val vmIdx = placesVmSrc.indexOf("fun onPlacesUpdated(")
+        assertTrue("Expected onPlacesUpdated in PlacesViewModel.kt", vmIdx >= 0)
+        val vmSlice = placesVmSrc.substring(vmIdx, (vmIdx + 500).coerceAtMost(placesVmSrc.length))
+        assertTrue(
+            "PlacesViewModel onPlacesUpdated must drop updates for a non-active profile",
+            vmSlice.contains("isActive(profileId)"),
+        )
+        assertTrue(
+            "PlacesViewModel isActive must compare against the active profile id",
+            placesVmSrc.contains("activeProfileId() == profileId"),
         )
     }
 

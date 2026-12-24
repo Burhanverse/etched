@@ -206,6 +206,15 @@ class GeckoEngine(
     override val backdropCapture: com.etched.browser.engineapi.BackdropCapture
         get() = geckoBackdropCapture
 
+    /**
+     * Direct-bitmap backdrop capture (no PNG round-trip). The returned bitmap
+     * is caller-owned and must be recycled by the consumer.
+     */
+    suspend fun captureBackdropRegion(
+        region: com.etched.browser.engineapi.BackdropRegion,
+        maxDimensionPx: Int,
+    ): Bitmap? = geckoBackdropCapture.captureRegionBitmap(region, maxDimensionPx)
+
     override suspend fun sampleTopStripColor(topOffsetPx: Int): Int? =
         geckoBackdropCapture.sampleTopStripArgb(topOffsetPx)
 
@@ -1501,7 +1510,16 @@ class GeckoEngine(
     fun closeLinkPeek() {
         peekGeckoView?.releaseSession()
         peekGeckoView = null
-        peekSession?.close()
+        peekSession?.let { ps ->
+            // Detach delegates before close (same teardown as destroy()):
+            // the peek delegates capture this engine, and link peek is an
+            // open/close-per-long-press path, so leaving them attached
+            // retains the whole delegate graph until GC.
+            runCatching { ps.progressDelegate = null }
+            runCatching { ps.navigationDelegate = null }
+            runCatching { ps.contentDelegate = null }
+            runCatching { ps.close() }
+        }
         peekSession = null
         _peekState.value = TabRuntimeState(tabId = "peek")
     }

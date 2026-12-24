@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -220,6 +221,7 @@ fun Modifier.etchedCachedSoftShadow(
     val blurPx = with(density) { elevation.toPx().coerceAtLeast(1f) }
     val dyPx = with(density) { yOffset.toPx() }
     val cacheHolder = remember { arrayOfNulls<Pair<Long, androidx.compose.ui.graphics.ImageBitmap>>(1) }
+    val shadowRecycleHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     this.drawWithCache {
         val w = size.width
@@ -252,7 +254,20 @@ fun Modifier.etchedCachedSoftShadow(
             }
             c.drawRoundRect(sx, sy, sx + sw, sy + sh, sr, sr, clearPaint)
             val img = bmp.asImageBitmap()
+            val replaced = cacheHolder[0]?.second
             cacheHolder[0] = key to img
+            // The previous size's shadow bitmap leaves the holder here;
+            // recycle it (delayed, mirroring BackdropSource) instead of
+            // leaking its native pixels on every size/theme change.
+            val replacedBmp = replaced?.asAndroidBitmap()
+            if (replacedBmp != null && replacedBmp !== bmp && !replacedBmp.isRecycled) {
+                runCatching {
+                    shadowRecycleHandler.postDelayed(
+                        { if (!replacedBmp.isRecycled) replacedBmp.recycle() },
+                        250L,
+                    )
+                }.onFailure { if (!replacedBmp.isRecycled) replacedBmp.recycle() }
+            }
             img
         }
         val dstOffset = IntOffset((-pad).roundToInt(), (-pad).roundToInt())
@@ -509,7 +524,24 @@ internal object SnapshotBlurCache {
     private const val MAX_DIM_PX = 270
     private const val BLUR_RADIUS = 10
 
-    private val cache = object : LruCache<Long, Bitmap>(MAX_ENTRIES) {}
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    // Value pairs a weak ref to the source snapshot with its blurred copy.
+    // The weak ref guards the identity-hash key: after a snapshot is recycled
+    // and collected, a different bitmap may reuse its identity hash (and the
+    // usual capture dimensions), which must never hit another page's blur.
+    private val cache = object : LruCache<Long, Pair<java.lang.ref.WeakReference<Bitmap>, Bitmap>>(MAX_ENTRIES) {
+        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: Pair<java.lang.ref.WeakReference<Bitmap>, Bitmap>, newValue: Pair<java.lang.ref.WeakReference<Bitmap>, Bitmap>?) {
+            recycleDelayed(oldValue.second)
+            super.entryRemoved(evicted, key, oldValue, newValue)
+        }
+    }
+
+    private fun recycleDelayed(bmp: Bitmap?) {
+        if (bmp == null || bmp.isRecycled) return
+        runCatching { mainHandler.postDelayed({ if (!bmp.isRecycled) bmp.recycle() }, 250L) }
+            .onFailure { if (!bmp.isRecycled) bmp.recycle() }
+    }
 
     private fun keyFor(snapshot: Bitmap): Long =
         (System.identityHashCode(snapshot).toLong() shl 32) xor
@@ -519,11 +551,12 @@ internal object SnapshotBlurCache {
     fun get(snapshot: Bitmap): Bitmap? {
         if (snapshot.isRecycled || snapshot.width <= 0 || snapshot.height <= 0) return null
         val cached = cache.get(keyFor(snapshot)) ?: return null
-        if (cached.isRecycled) {
+        val blurred = cached.second
+        if (cached.first.get() !== snapshot || blurred.isRecycled) {
             cache.remove(keyFor(snapshot))
             return null
         }
-        return cached
+        return blurred
     }
 
     fun computeDownscaledDimensions(width: Int, height: Int, maxDim: Int = MAX_DIM_PX): Pair<Int, Int> {
@@ -547,7 +580,7 @@ internal object SnapshotBlurCache {
         } ?: return null
         boxBlur3Pass(argb, BLUR_RADIUS)
         synchronized(this) {
-            cache.put(keyFor(snapshot), argb)
+            cache.put(keyFor(snapshot), java.lang.ref.WeakReference(snapshot) to argb)
         }
         return argb
     }

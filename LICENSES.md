@@ -65,3 +65,8 @@
 - **Artifacts:** `org.ogce:xpp3:1.1.6`, `com.google.guava:guava:33.7.2-jre`, `org.slf4j:slf4j-api:2.0.19`, `com.github.spotbugs:spotbugs-annotations:4.10.5`
 - **License:** Indiana University Extreme! Lab (BSD-style) / `Apache-2.0` / `MIT` / `LGPL-2.1-or-later`
 - **Source:** https://github.com/google/guava, https://www.slf4j.org/, https://github.com/spotbugs/spotbugs (transitive dependencies of `dav4jvm` inside `:sync-online`; `org.ogce:xpp3` is used in JVM unit tests only).
+
+## AndroidX Lifecycle
+- **Artifacts:** `androidx.lifecycle:lifecycle-viewmodel:2.11.0`, `androidx.lifecycle:lifecycle-runtime-compose:2.11.0`
+- **License:** Apache License 2.0 (`Apache-2.0`)
+- **Source:** https://developer.android.com/jetpack/androidx/releases/lifecycle

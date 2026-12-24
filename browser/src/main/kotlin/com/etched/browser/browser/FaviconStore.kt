@@ -57,8 +57,37 @@ class FaviconStore(
     private val dir = File(cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
     private val legacyDir = File(cacheDir, "favicons")
 
-    private val regularLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_REGULAR_MEM_ENTRIES) {}
-    private val privateLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_PRIVATE_MEM_ENTRIES) {}
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    private fun recycleDelayedReady(oldValue: FaviconLoadState.Ready, newValue: FaviconLoadState.Ready?) {
+        if (oldValue.bitmap === newValue?.bitmap || oldValue.bitmap.isRecycled) return
+        runCatching {
+            mainHandler.postDelayed({ if (!oldValue.bitmap.isRecycled) oldValue.bitmap.recycle() }, 250L)
+        }.onFailure { if (!oldValue.bitmap.isRecycled) oldValue.bitmap.recycle() }
+    }
+
+    private val regularLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_REGULAR_MEM_ENTRIES) {
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: FaviconLoadState.Ready,
+            newValue: FaviconLoadState.Ready?,
+        ) {
+            recycleDelayedReady(oldValue, newValue)
+            super.entryRemoved(evicted, key, oldValue, newValue)
+        }
+    }
+    private val privateLru = object : LruCache<String, FaviconLoadState.Ready>(MAX_PRIVATE_MEM_ENTRIES) {
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: FaviconLoadState.Ready,
+            newValue: FaviconLoadState.Ready?,
+        ) {
+            recycleDelayedReady(oldValue, newValue)
+            super.entryRemoved(evicted, key, oldValue, newValue)
+        }
+    }
 
     private val regularNegativeCache = ConcurrentHashMap<String, Long>()
     private val privateNegativeCache = ConcurrentHashMap<String, Long>()

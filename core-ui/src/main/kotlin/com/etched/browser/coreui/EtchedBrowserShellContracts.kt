@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.ClearTimeRange
 import com.etched.browser.browser.download.DuplicatePrompt
@@ -59,6 +62,7 @@ data class ShellTabState(
     val downloads: List<DownloadItem>,
     val shortcuts: List<ShortcutRecord> = emptyList(),
     val activeScrollY: Int = 0,
+    val activeScrollYProvider: () -> Int = { activeScrollY },
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */
@@ -79,6 +83,19 @@ data class ShellSecurityState(
     val extensionProcessDisabled: Boolean = false,
 )
 
+/**
+ * Live backdrop bitmaps, held outside [ShellVisualState] so a new captured
+ * frame (33 ms while scrolling, 66 ms during video) invalidates only the
+ * scopes that draw a backdrop instead of recomposing route and shell.
+ * Written by the app-side bridge; read by pill/mini/find/pull glass and the
+ * overlay backdrop context. Null means tint-only (no matching frame yet).
+ */
+@Stable
+class ShellBackdropSnapshots {
+    var pillBackdropSnapshot by mutableStateOf<Bitmap?>(null)
+    var overlaySnapshot by mutableStateOf<Bitmap?>(null)
+}
+
 /** Dynamic theming, backdrop snapshots, and startup safe-mode banner state for the shell. */
 @Stable
 data class ShellVisualState(
@@ -87,9 +104,8 @@ data class ShellVisualState(
     val pageStatusBarColor: Int? = null,
     val coldStartThumb: Bitmap? = null,
     val showColdStartThumb: Boolean = false,
-    val overlaySnapshot: Bitmap? = null,
+    val backdropSnapshots: ShellBackdropSnapshots = ShellBackdropSnapshots(),
     val inAppPipPageSnapshot: Bitmap? = null,
-    val pillBackdropSnapshot: Bitmap? = null,
     val bottomBarReport: BottomBarReport? = null,
     val pillBackdropState: GlassBlurState = GlassBlurState.READY,
     val overlayBackdropArgb: Int? = null,
@@ -187,6 +203,8 @@ data class ShellViewportCallbacks(
     val onBrowserChromeOwnsImeChanged: (Boolean) -> Unit = {},
     val onRegisterPullTouchHandler: ((PullGestureHandler?) -> Unit) = {},
     val onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
+    /** Reports which backdrop channels currently have a visible consumer, so periodic refresh can skip hidden ones. */
+    val onBackdropConsumersChanged: (pillActive: Boolean, fullActive: Boolean) -> Unit = { _, _ -> },
 )
 
 /** Download manager lifecycle, transfer actions, and prompt resolution callbacks. */

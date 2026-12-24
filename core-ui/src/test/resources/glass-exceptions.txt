@@ -1,4 +1,4 @@
 # Glass consistency exceptions: <path-substring>|<line-token>|<reason>
 # Each entry excuses lines containing the token in files matching the path;
 # stale entries fail the test.
-EtchedBrowserShell.kt|startPageBlur|Sanctioned start-page backdrop blur for the tab switcher (Compose content cannot use snapshot blur)
+ShellViewportAndChrome.kt|startPageBlur|Sanctioned start-page backdrop blur for the tab switcher (Compose content cannot use snapshot blur)

@@ -33,6 +33,18 @@ class GeckoBackdropCapture(
 ) : BackdropCapture {
 
     override suspend fun captureRegion(region: BackdropRegion, maxDimensionPx: Int): ByteArray? {
+        val bmp = captureRegionBitmap(region, maxDimensionPx) ?: return null
+        return encode(bmp)
+    }
+
+    /**
+     * Direct-bitmap capture for the shared backdrop pipeline: transfers bitmap
+     * ownership to the caller with no PNG encode/decode round-trip (the old
+     * path cost a full compress + decode + byte-array copy per capture, which
+     * delayed the published frame during scroll/video). Null means secure/DRM
+     * or unavailable (tint-only glass upstream). Caller must recycle.
+     */
+    suspend fun captureRegionBitmap(region: BackdropRegion, maxDimensionPx: Int): Bitmap? {
         val view = withContext(Dispatchers.Main.immediate) { viewProvider() } ?: return null
         if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return null
         val location = IntArray(2)
@@ -56,7 +68,7 @@ class GeckoBackdropCapture(
                 viaPixelCopy.recycle()
                 return null
             }
-            return encode(viaPixelCopy)
+            return viaPixelCopy
         }
         return capturePixelsFallback(view, clipped, maxDimensionPx)
     }
@@ -181,7 +193,7 @@ class GeckoBackdropCapture(
         view: GeckoView,
         rect: Rect,
         maxDimensionPx: Int,
-    ): ByteArray? {
+    ): Bitmap? {
         val full = suspendCancellableCoroutine<Bitmap?> { cont ->
             runCatching {
                 view.capturePixels().accept(
@@ -211,8 +223,14 @@ class GeckoBackdropCapture(
                 if (isAllBlack(scaled)) {
                     scaled.recycle()
                     null
+                } else if (scaled === crop) {
+                    // Subset bitmap shares the full frame's buffer, which the
+                    // finally below recycles; hand the caller an owned copy.
+                    val owned = scaled.copy(Bitmap.Config.ARGB_8888, false)
+                    crop.recycle()
+                    owned
                 } else {
-                    encodeOnIo(scaled)
+                    scaled
                 }
             } catch (t: Throwable) {
                 null

@@ -145,4 +145,39 @@ class GlassBackdropStateTest {
         assertTrue(lc.lifecycleEpoch > epochBeforeTrim)
         assertTrue(lc.shouldCaptureNow())
     }
+
+    @Test
+    fun backdropLifecycleMarksPendingCaptureOnResizeWhileSurfaceStaysValid() {
+        val lc = BackdropLifecycleController()
+        lc.onStart()
+        lc.onResume()
+        lc.onSurfaceSizeChanged(1080, 2400)
+        lc.markCaptureDispatched()
+        assertFalse(lc.shouldCaptureNow())
+
+        // Rotation / split-screen: surface stays valid but size changes.
+        // Region key changes, so a fresh capture must be pending — without
+        // an epoch bump, since content/theme identity did not change.
+        val epochBeforeResize = lc.lifecycleEpoch
+        lc.onSurfaceSizeChanged(2400, 1080)
+        assertEquals(epochBeforeResize, lc.lifecycleEpoch)
+        assertTrue(lc.shouldCaptureNow())
+        lc.markCaptureDispatched()
+        assertFalse(lc.shouldCaptureNow())
+
+        // Same-size surfaceChanged events must not retrigger captures.
+        lc.onSurfaceSizeChanged(2400, 1080)
+        assertFalse(lc.shouldCaptureNow())
+    }
+
+    @Test
+    fun backdropLifecycleRemembersSurfaceReadyWhileBackgrounded() {
+        val lc = BackdropLifecycleController()
+        lc.onSurfaceSizeChanged(1080, 2400)
+        assertFalse(lc.shouldCaptureNow()) // never capture while backgrounded
+
+        lc.onStart()
+        lc.onResume()
+        assertTrue(lc.shouldCaptureNow()) // captured once foregrounded
+    }
 }

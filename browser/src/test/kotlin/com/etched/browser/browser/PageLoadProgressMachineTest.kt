@@ -240,10 +240,12 @@ class PageLoadProgressMachineTest {
         assertFalse(
             File(root, "app/src/release/kotlin/com/etched/browser/progress/ProgressDebugRecorder.kt").exists(),
         )
+        val containerSrc = File(root, "app/src/main/kotlin/com/etched/browser/EtchedAppContainer.kt").readText()
         val mainActivity = File(root, "app/src/main/kotlin/com/etched/browser/MainActivity.kt").readText()
-        val idx = mainActivity.indexOf("ProgressDebugRecorder")
-        assertTrue("MainActivity should reference ProgressDebugRecorder only under BuildConfig.DEBUG", idx >= 0)
-        val preceding = mainActivity.substring(maxOf(0, idx - 200), idx)
+        val hostSrc = if (containerSrc.contains("ProgressDebugRecorder")) containerSrc else mainActivity
+        val idx = hostSrc.indexOf("ProgressDebugRecorder")
+        assertTrue("Host should reference ProgressDebugRecorder only under BuildConfig.DEBUG", idx >= 0)
+        val preceding = hostSrc.substring(maxOf(0, idx - 200), idx)
         assertTrue(preceding.contains("BuildConfig.DEBUG"))
     }
 }
