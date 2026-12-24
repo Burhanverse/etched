@@ -143,6 +143,7 @@ class BrowserSettingsStoreTest {
             translationTargetLanguage = "fr",
             translationWifiOnlyModels = false,
             translationYandexConsent = true,
+            externalLinkPreviewEnabled = true,
             updaterAutoCheckEnabled = false,
             updaterChannel = com.etched.browser.browser.updater.UpdateChannel.BETA,
             updaterAllowMetered = true,
