@@ -115,7 +115,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
-    private val appContainer: EtchedAppContainer get() = (application as EtchedApp).container
+    internal val appContainer: EtchedAppContainer get() = (application as EtchedApp).container
     internal val settingsStore get() = appContainer.settingsStore
     internal val engine get() = appContainer.engine
     private val tabStore get() = appContainer.tabStore
@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
     private val hostThemeCache get() = appContainer.hostThemeCache
     internal val themeColorResolver get() = appContainer.themeColorResolver
     internal val bottomBarProbeStore get() = appContainer.bottomBarProbeStore
-    private val updaterEffectiveEnabled get() = appContainer.updaterEffectiveEnabled
+    internal val updaterEffectiveEnabled get() = appContainer.updaterEffectiveEnabled
     internal val settingsViewModel: SettingsViewModel by lazy {
         ViewModelProvider(
             this,
@@ -230,11 +230,11 @@ class MainActivity : ComponentActivity() {
             },
         )[SettingsViewModel::class.java]
     }
-    private val downloadManagerInstance get() = appContainer.downloadManagerInstance
+    internal val downloadManagerInstance get() = appContainer.downloadManagerInstance
     internal var pendingWebDavConfig: com.etched.browser.synconline.WebDavConfig?
         get() = appContainer.pendingWebDavConfig
         set(value) { appContainer.pendingWebDavConfig = value }
-    private var downloadCollectorsStarted = false
+    internal var downloadCollectorsStarted = false
     private val activityUiBridge = object : EtchedAppContainer.ActivityUiBridge {
         override fun onOpenExtensionOptions(extId: String, url: String?) {
             openExtensionOptions(extId, url)
@@ -420,8 +420,11 @@ class MainActivity : ComponentActivity() {
         tabManager.switchActiveProfile(target.id)
         placesViewModel.refreshForProfile(target.id)
     }
-    private val pendingThemeSampleRunnables = ArrayList<Runnable>()
-    private var themeSettleGeneration = 0L
+    /** Created on first omnibox focus only; null until then (cold start untouched). */
+    internal var suggestionProvider: RemoteSuggestionProvider? = null
+
+    internal val pendingThemeSampleRunnables = ArrayList<Runnable>()
+    internal var themeSettleGeneration = 0L
 
     /**
      * Shared live backdrop pipeline for every glass surface (pill + overlays).
@@ -471,58 +474,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun fullRegionPx(): com.etched.browser.engineapi.BackdropRegion {
-        val w = window.decorView.width.coerceAtLeast(1)
-        val h = window.decorView.height.coerceAtLeast(1)
-        return com.etched.browser.engineapi.BackdropRegion(0, 0, w, h)
-    }
-
-    internal fun pillRegionPx(): com.etched.browser.engineapi.BackdropRegion {
-        val w = window.decorView.width.coerceAtLeast(1)
-        val h = window.decorView.height.coerceAtLeast(1)
-        val cropH = (h * 0.16f).toInt().coerceIn(1, h)
-        val isTopToolbar = settingsStore.state.value.toolbarPosition ==
-            com.etched.browser.browser.ToolbarPosition.TOP
-        return if (isTopToolbar) {
-            com.etched.browser.engineapi.BackdropRegion(0, 0, w, cropH)
-        } else {
-            com.etched.browser.engineapi.BackdropRegion(0, h - cropH, w, h)
-        }
-    }
-
-    /**
-     * Current backdrop content identity: a frame is valid only while this is
-     * unchanged (same tab, same URL, same theme epoch). Any change nulls the
-     * exposed snapshots (tint-only) until a matching capture lands — a stale
-     * frame from another tab/page is never shown.
-     */
-    internal fun currentContentKey(): com.etched.browser.coreui.theme.BackdropContentKey {
-        val s = settingsStore.state.value
-        val epoch = java.util.Objects.hash(
-            s.accentIndex, s.useMaterialYou, s.themeMode,
-            s.matchActiveTabColors, themeRefreshTick, backdropLifecycleEpoch,
-        )
-        return com.etched.browser.coreui.theme.BackdropContentKey(
-            tabId = tabManager.selectedTabId.value,
-            url = runCatching { tabManager.currentState()?.url }.getOrNull(),
-            themeEpoch = epoch,
-        )
-    }
-
-    private fun pillBackdropKey(): com.etched.browser.coreui.theme.BackdropKey {
-        val r = pillRegionPx()
-        return com.etched.browser.coreui.theme.BackdropKey(currentContentKey(), r.width, r.height)
-    }
-
-    internal fun fullBackdropKey(): com.etched.browser.coreui.theme.BackdropKey {
-        val r = fullRegionPx()
-        return com.etched.browser.coreui.theme.BackdropKey(currentContentKey(), r.width, r.height)
-    }
-
-    /** Created on first omnibox focus only; null until then (cold start untouched). */
-    private var suggestionProvider: RemoteSuggestionProvider? = null
-
-    private fun ensureSuggestionProvider(): RemoteSuggestionProvider =
+    internal fun ensureSuggestionProvider(): RemoteSuggestionProvider =
         suggestionProvider ?: RemoteSuggestionProvider(
             engine.suggestionTransport ?: HttpSuggestionTransport { engine.currentUserAgent() },
         ).also { suggestionProvider = it }
@@ -551,28 +503,28 @@ class MainActivity : ComponentActivity() {
     internal var activeScrollY by mutableIntStateOf(0)
     internal val pillGlassController = GlassSurfaceController("pill")
     internal val overlayGlassController = GlassSurfaceController("overlay")
-    private val backdropLifecycle = com.etched.browser.coreui.theme.BackdropLifecycleController()
+    internal val backdropLifecycle = com.etched.browser.coreui.theme.BackdropLifecycleController()
     internal var backdropLifecycleEpoch by mutableIntStateOf(0)
     private var crossWindowBlurListener: java.util.function.Consumer<Boolean>? = null
     private var overlayCaptureSeq = 0L
     private var pillCaptureSeq = 0L
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var pillCaptureRunnable: Runnable? = null
-    private var clearInAppPipRunnable: Runnable? = null
+    internal val mainHandler = Handler(Looper.getMainLooper())
+    internal var pillCaptureRunnable: Runnable? = null
+    internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal var inAppPipActive by mutableStateOf(false)
-    private val inAppPipState = MutableStateFlow(false)
+    internal val inAppPipState = MutableStateFlow(false)
     internal var videoOnlyPresentation by mutableStateOf(false)
     internal var pipRestorationCoverActive by mutableStateOf(false)
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
-    private var notifPermissionRequested = false
-    private val mediaScope = MainScope()
+    internal var notifPermissionRequested = false
+    internal val mediaScope = MainScope()
     private val mediaCommandGateway = MediaCommandGateway()
-    private lateinit var pipController: MainActivityPictureInPictureController
+    internal lateinit var pipController: MainActivityPictureInPictureController
 
-    private val requestNotifPermissionLauncher =
+    internal val requestNotifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
     internal val unknownSourcesLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -600,11 +552,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val exportBookmarksLauncher =
+    internal val exportBookmarksLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
             if (uri != null) exportBookmarksTo(uri)
         }
-    private val importBookmarksLauncher =
+    internal val importBookmarksLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importBookmarksFrom(uri)
         }
@@ -619,52 +571,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-
-    private fun exportBookmarksTo(uri: Uri) {
-        BgExecutors.io.execute {
-            val ok = runCatching {
-                val html = BookmarksHtml.export(
-                    placesDb.listBookmarksForProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
-                )
-                val stream = contentResolver.openOutputStream(uri, "wt")
-                    ?: throw java.io.IOException("Unable to open output stream")
-                stream.use { it.write(html.toByteArray()) }
-            }.isSuccess
-            runOnUiThread {
-                if (!ok) {
-                    toastController.show(
-                        message = "Export failed",
-                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                        isError = true,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun importBookmarksFrom(uri: Uri) {
-        val pid = activeProfileIdNow()
-        BgExecutors.io.execute {
-            val added = runCatching {
-                val stream = contentResolver.openInputStream(uri)
-                    ?: throw java.io.IOException("Unable to open input stream")
-                val html = stream.use { BookmarksHtml.readBoundedUtf8(it) }
-                placesDb.importBookmarks(pid, BookmarksHtml.parse(html))
-            }.getOrNull()
-            runOnUiThread {
-                placesViewModel.refreshForProfile(pid)
-                val failed = added == null
-                val msg = if (failed) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
-                toastController.show(
-                    message = msg,
-                    kind = if (failed) com.etched.browser.coreui.overlays.GlassToastKind.ERROR else com.etched.browser.coreui.overlays.GlassToastKind.INFO,
-                    isError = failed,
-                )
-            }
-        }
-    }
-
-    @Volatile internal var securityPromptActive: Boolean = false
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
@@ -1022,24 +928,6 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    private fun dispatchDebugSyncIntent(intent: Intent) {
-        if (!BuildConfig.DEBUG) return
-        if (!intent.hasExtra("debug_sync_cmd") && !intent.hasExtra("debug_sync_ui")) return
-        runCatching {
-            val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
-            val instance = cls.getField("INSTANCE").get(null)
-            val method = cls.getMethod(
-                "handleDebugIntent",
-                Context::class.java,
-                Intent::class.java,
-                com.etched.browser.browser.sync.EtchedSyncManager::class.java,
-                HistoryBookmarkDb::class.java,
-                BrowserSettingsStore::class.java,
-            )
-            method.invoke(instance, applicationContext, intent, syncManager, placesDb, settingsStore)
-        }
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleViewIntent(intent)
@@ -1048,631 +936,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun buildNavCallbacks(
-        currentState: TabRuntimeState,
-        isBookmarked: Boolean,
-        thumbnailsMap: Map<String, Bitmap>,
-        blurredThumbsMap: Map<String, Bitmap>,
-        faviconsMap: Map<String, Bitmap>,
-        faviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
-        privateFaviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
-        resolvedThemes: Map<String, com.etched.browser.browser.ResolvedTabTheme>,
-    ): ShellNavigationCallbacks = ShellNavigationCallbacks(
-        thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
-        blurredThumbnailProvider = { id ->
-            blurredThumbsMap[id] ?: blurredThumbnailCache.getCached(id, thumbnailStore.versionFor(id))
-        },
-        onPrefetchBlurredThumbnails = { ids ->
-            val currentTabs = tabManager.tabs.value
-            for (id in ids) {
-                val rec = currentTabs.firstOrNull { it.id == id }
-                val src = thumbnailsMap[id] ?: thumbnailStore.getCached(id)
-                if (src != null) {
-                    blurredThumbnailCache.request(
-                        tabId = id,
-                        source = src,
-                        version = thumbnailStore.versionFor(id),
-                        isPrivate = rec?.isPrivate == true,
-                    )
-                }
-            }
-        },
-        // Reading faviconStates/privateFaviconStates subscribes the caller, so icons appear once loaded.
-        faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
-        faviconForTab = { url, isPrivate ->
-            if (isPrivate) {
-                privateFaviconStates.let { faviconStore.iconFor(url, isPrivate = true) }
-            } else {
-                faviconStates.let { faviconStore.iconFor(url, isPrivate = false) }
-            }
-        },
-        faviconStateFor = { url, isPrivate ->
-            if (isPrivate) {
-                privateFaviconStates.let { faviconStore.get(url, isPrivate = true) }
-            } else {
-                faviconStates.let { faviconStore.get(url, isPrivate = false) }
-            }
-        },
-        cachedFaviconStateFor = { url, isPrivate ->
-            if (isPrivate) {
-                privateFaviconStates.let { faviconStore.cachedOnly(url, isPrivate = true) }
-            } else {
-                faviconStates.let { faviconStore.cachedOnly(url, isPrivate = false) }
-            }
-        },
-        pageColorFor = { id -> resolvedThemes[id]?.statusBarColor },
-        onCaptureOverlaySnapshot = {
-            captureOverlayAndThumbnail()
-            thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
-        },
-        onSelectTab = { id ->
-            captureCurrentThumbnail()
-            activeScrollY = 0
-            tabManager.selectTab(id)
-            schedulePillBackdropCapture(120L)
-        },
-        onCloseTab = { tabId ->
-            val closing = tabManager.tabs.value.firstOrNull { it.id == tabId }
-            tabManager.closeTab(tabId)
-            if (closing?.isPrivate == true) suggestionProvider?.clearCache()
-        },
-        onTogglePinTab = { tabManager.togglePinTab(it) },
-        onUndoClose = { tabManager.undoLastClose() },
-        onReopenClosed = { tabManager.reopenClosedTab(it) },
-        onRestoreArchived = { tabManager.restoreArchivedTab(it) },
-        onNewTab = { priv ->
-            pillGlassController.invalidate()
-            pillBackdropState = pillGlassController.state
-            tabManager.openNewTab(tabManager.defaultNewTabUrl(), priv)
-        },
-        onCloseAllTabs = { priv ->
-            if (priv) suggestionProvider?.clearCache()
-            tabManager.closeAllTabs(priv)
-        },
-        onNavigate = { navigateFromInput(it, com.etched.browser.engineapi.InputSource.TYPED) },
-        onBack = { tabManager.currentSession()?.goBack() },
-        onExitFullscreen = { tabManager.currentSession()?.exitFullScreen() },
-        onForward = { tabManager.currentSession()?.goForward() },
-        onReloadOrStop = {
-            val s = tabManager.currentSession()
-            if (currentState.isLoading) s?.stop() else s?.reload()
-        },
-        onCopyLink = {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
-            val clip = ClipData.newPlainText("URL", currentState.url)
-            if (com.etched.browser.engineapi.UrlParser.isExtensionPage(currentState.url) &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-            ) {
-                clip.description.extras = android.os.PersistableBundle().apply {
-                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                }
-            }
-            cm?.setPrimaryClip(clip)
-        },
-        onShare = {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, currentState.title)
-                putExtra(Intent.EXTRA_TEXT, currentState.url)
-            }
-            startActivity(Intent.createChooser(send, currentState.title))
-        },
-        onToggleBookmark = {
-            val pid = tabManager.tabs.value.firstOrNull { it.id == currentState.tabId }?.profileId ?: activeProfileIdNow()
-            placesViewModel.onToggleBookmark(pid, currentState.url, currentState.title)
-        },
-        onDeleteBookmark = { url ->
-            placesViewModel.onDeleteBookmark(activeProfileIdNow(), url)
-        },
-        onRenameBookmark = { url, newTitle ->
-            placesViewModel.onRenameBookmark(activeProfileIdNow(), url, newTitle)
-        },
-        onSetBookmarkFolder = { url, folder ->
-            placesViewModel.onSetBookmarkFolder(activeProfileIdNow(), url, folder)
-        },
-        onImportBookmarks = {
-            importBookmarksLauncher.launch(arrayOf("text/html", "text/plain", "application/octet-stream"))
-        },
-        onExportBookmarks = { exportBookmarksLauncher.launch("bookmarks.html") },
-        onToggleReader = { engine.toggleReaderMode() },
-        onDeleteHistory = { url ->
-            placesViewModel.onDeleteHistory(activeProfileIdNow(), url)
-        },
-        onFindInPage = { q, fwd -> tabManager.currentSession()?.findInPage(q, fwd) },
-        onClearFind = { tabManager.currentSession()?.clearFind() },
-        onClearFindForTab = { tabManager.clearFindFor(it) },
-        onToggleDesktop = { enabled ->
-            tabManager.selectedTabId.value?.let { tabManager.setTabDesktopMode(it, enabled) }
-        },
-        onUpdateSettings = { transform ->
-            settingsStore.update(transform)
-            applyEngineSettings()
-        },
-        onClearData = { opts, range ->
-            val pid = activeProfileIdNow()
-            if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
-                themeColorResolver.clearPersistedHostCache()
-            }
-            if (com.etched.browser.engineapi.ClearDataOption.CACHE in opts ||
-                com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts
-            ) {
-                faviconStore.clearAll()
-            }
-            suggestionProvider?.clearCache()
-            engine.storage.clear(opts) {
-                if (com.etched.browser.engineapi.ClearDataOption.HISTORY in opts) {
-                    val cutoff = range.windowMs?.let { System.currentTimeMillis() - it }
-                    placesViewModel.onClearHistory(pid, cutoff)
-                }
-            }
-        },
-        suggestionProviderFactory = { ensureSuggestionProvider() },
-        onClearSearchHistory = {
-            placesViewModel.onClearSearchHistory(activeProfileIdNow())
-        },
-        onSetDefaultSearchEngine = { selectedEngine ->
-            settingsStore.update { it.copy(searchEngineId = selectedEngine.id) }
-            applyEngineSettings()
-        },
-        onToggleShortcutForCurrent = { title, url ->
-            val pid = tabManager.currentState()?.let { st ->
-                tabManager.tabs.value.firstOrNull { it.id == st.tabId }?.profileId
-            } ?: activeProfileIdNow()
-            placesViewModel.onToggleShortcutForCurrent(
-                title,
-                url,
-                isPrivate = tabManager.currentState()?.isPrivate == true,
-                profileId = pid,
-            )
-        },
-        onAddShortcut = { title, url -> placesViewModel.onAddShortcut(title, url, isPrivate = false) },
-        onEditShortcut = { id, title, url, color ->
-            placesViewModel.onEditShortcut(activeProfileIdNow(), id, title, url, color)
-        },
-        onRemoveShortcut = { id ->
-            placesViewModel.state.value.shortcuts.firstOrNull { it.id == id }
-                ?.let { placesViewModel.onRemoveShortcutWithUndo(it) }
-        },
-        onReorderShortcuts = { ids ->
-            placesViewModel.onReorderShortcuts(activeProfileIdNow(), ids)
-        },
-        onOpenUrlInNewTab = { url -> tabManager.openNewTab(url, isPrivate = false) },
-        onRemoveClosedTab = { tabManager.removeClosedTab(it) },
-        onClearClosedTabs = { tabManager.clearClosedTabs() },
-        onMoveTaskToBack = { moveTaskToBack(true) },
-        onFinishActivity = { finish() },
-        onBackDecision = { decision ->
-            recordDiag("back:$decision finishing=$isFinishing")
-            android.util.Log.i("EtchedBack", "decision=$decision")
-        },
-    )
-
-    internal fun buildViewportCallbacks(): ShellViewportCallbacks = ShellViewportCallbacks(
-        onRevealPillRequest = { schedulePillBackdropCapture(0L) },
-        onDynamicToolbarChanged = { reservationPx, clippingPx ->
-            engine.setDynamicToolbar(reservationPx, clippingPx)
-        },
-        onSafeAreaInsetsChanged = { topPx, rightPx, bottomPx, leftPx ->
-            engine.setSafeAreaInsets(topPx, rightPx, bottomPx, leftPx)
-        },
-        onBrowserChromeOwnsImeChanged = { ownsIme ->
-            engine.setBrowserChromeOwnsIme(ownsIme)
-        },
-        onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
-        onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
-    )
-
-    internal fun buildDownloadCallbacks(): ShellDownloadCallbacks = ShellDownloadCallbacks(
-        onOpenSystemDownloads = { ensureDownloadManager() },
-        onConfirmPendingDownload = { name -> downloadManagerInstance?.confirmPending(name) },
-        onDismissPendingDownload = { downloadManagerInstance?.cancelPending() },
-        onDuplicateOpenExisting = {
-            val prompt = downloadsViewModel.state.value.duplicatePrompt
-            downloadManagerInstance?.resolveDuplicate(DuplicateAction.OPEN_EXISTING)
-            val existing = downloadsViewModel.findExistingForDuplicate(prompt)
-            if (existing != null) openDownloadItem(existing)
-        },
-        onDuplicateDownloadAgain = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN) },
-        onDuplicateCancel = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL) },
-        onOpenCompletedDownload = { item -> openDownloadItem(item) },
-        onDownloadLink = { url ->
-            val current = tabManager.currentState()
-            shellNavigationViewModel.dismissLinkPeek()
-            engine.closeLinkPeek()
-            handleExternalDownloadRequest(
-                ExternalDownloadRequest(
-                    requestId = UUID.randomUUID().toString(),
-                    tabId = current?.tabId.orEmpty(),
-                    url = url,
-                    filename = url.substringBefore('?').substringAfterLast('/').ifBlank { "download" },
-                    isPrivate = current?.isPrivate == true,
-                    source = ExternalDownloadSource.CONTEXT_MENU,
-                ),
-            )
-        },
-        onPauseDownload = { id -> downloadManagerInstance?.pause(id) },
-        onResumeDownload = { id ->
-            val mgr = downloadManagerInstance
-            val item = mgr?.item(id)
-            if (item?.status == DownloadStatus.FAILED) mgr.requeue(id) else mgr?.resume(id)
-        },
-        onCancelDownload = { id -> downloadManagerInstance?.cancel(id) },
-        onDeleteDownload = { id -> downloadManagerInstance?.delete(id) },
-        onRenameDownload = { id, name -> downloadManagerInstance?.rename(id, name) },
-        onClearFinishedDownloads = { downloadManagerInstance?.clearFinished() },
-        onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url) },
-        onSetDownloadSpeedLimit = { id, limit -> downloadManagerInstance?.setSpeedLimit(id, limit) },
-        onSetDownloadParts = { id, parts -> downloadManagerInstance?.setParts(id, parts) },
-        onDownloadsPageOpened = { ensureDownloadManager() },
-    )
-
-    internal fun buildSecurityCallbacks(): ShellSecurityCallbacks = ShellSecurityCallbacks(
-        onDismissExtensionEvent = { extensionsViewModel.clearInstallEvent() },
-        onSetSitePermission = { origin, type, allowed ->
-            shieldViewModel.setSitePermission(origin, type, allowed)
-        },
-        onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
-        onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },
-        onToggleRemoteList = { id, enabled -> shieldViewModel.toggleRemoteList(id, enabled) },
-        onRefreshRemoteList = { id -> shieldViewModel.refreshRemoteList(id) },
-        onRefreshAllRemoteLists = { shieldViewModel.refreshAllRemoteLists() },
-        onRemoveRemoteList = { id -> shieldViewModel.removeRemoteList(id) },
-        onTestShieldUrl = { url -> shieldViewModel.testUrl(url) },
-        onInstallUBlock = { cb -> extensionsViewModel.installUBlockOrigin(cb) },
-        onInstallExtensionUrl = { url, cb -> extensionsViewModel.installFromUrl(url, cb) },
-        onSetExtensionEnabled = { id, en -> extensionsViewModel.setEnabled(id, en) },
-        onSetExtensionPrivate = { id, priv -> extensionsViewModel.setAllowedInPrivate(id, priv) },
-        onSetExtensionPinned = { id, pin -> extensionsViewModel.setPinned(id, pin) },
-        onUpdateExtension = { id -> extensionsViewModel.update(id) },
-        onOpenExtensionOptions = { id -> openExtensionOptions(id) },
-        onRefreshExtensions = { extensionsViewModel.refresh() },
-        onTriggerExtensionAction = { id ->
-            extensionsViewModel.triggerAction(id, tabManager.selectedTabId.value)
-        },
-        onRemoveExtension = { id -> extensionsViewModel.uninstall(id) },
-        onDismissPopup = {
-            engine.clearPopupView()
-            extensionsViewModel.dismissPopup()
-        },
-        onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
-    )
-
-    internal fun buildMediaPromptsCallbacks(
-        currentState: TabRuntimeState,
-        selectedId: String?,
-    ): ShellMediaAndPromptsCallbacks = ShellMediaAndPromptsCallbacks(
-        onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
-        onMiniPlayerActiveChanged = { active, tabId -> engine.setMiniPlayerMode(active, tabId) },
-        onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
-        onMediaTogglePlayPause = {
-            if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
-        },
-        onMediaNext = { engine.media.nextTrack() },
-        onMediaStop = {
-            clearInAppPipState()
-            engine.media.stop()
-            MediaPlaybackService.stop(this@MainActivity)
-        },
-        onEnterInAppPip = { _ -> enterInAppPipWithBackdrop() },
-        onExitInAppPip = { clearInAppPipState() },
-        onEnterSystemPip = {
-            pipController.requestPictureInPicture(
-                mediaState = engine.media.state.value,
-                selectedTabId = tabManager.selectedTabId.value,
-                switchToTab = { tabId -> tabManager.selectTab(tabId) },
-            )
-        },
-        onRefreshCastRoutes = { shellNavigationViewModel.updateCastRoutes(CastHelper.listRoutes(this@MainActivity)) },
-        onSelectCastRoute = { routeId ->
-            CastHelper.selectRoute(this@MainActivity, routeId)
-            shellNavigationViewModel.updateCastRoutes(CastHelper.listRoutes(this@MainActivity))
-        },
-        onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
-        onOpenPeekInTab = { url ->
-            val wasExternal = shellNavigationViewModel.state.value.activeLinkPeek?.isExternalPreview == true
-            shellNavigationViewModel.dismissLinkPeek()
-            engine.closeLinkPeek()
-            tabManager.openNewTab(
-                url,
-                isPrivate = if (wasExternal) false else currentState.isPrivate,
-                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
-            )
-        },
-        onOpenPeekInBackground = { url ->
-            shellNavigationViewModel.dismissLinkPeek()
-            engine.closeLinkPeek()
-            tabManager.openNewTab(
-                url,
-                isPrivate = currentState.isPrivate,
-                source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
-            )
-            if (selectedId != null) tabManager.selectTab(selectedId)
-        },
-        onDismissLinkPeek = {
-            shellNavigationViewModel.dismissLinkPeek()
-            engine.closeLinkPeek()
-        },
-        onCompleteWebPrompt = { id, outcome -> engine.completeWebPrompt(id, outcome) },
-    )
-
-    /** Lazily creates the native download manager (first download / Downloads page). Cold start untouched. */
-    private fun ensureDownloadManager(): DownloadManager {
-        val manager = appContainer.ensureDownloadManager()
-        attachDownloadCollectors(manager)
-        return manager
-    }
-
-    private fun attachDownloadCollectors(manager: DownloadManager) {
-        if (downloadCollectorsStarted) return
-        downloadCollectorsStarted = true
-        mediaScope.launch {
-            manager.downloads.collect { items ->
-                downloadsViewModel.onManagerDownloadsUpdated(items)
-            }
-        }
-        mediaScope.launch {
-            manager.pendingConfirm.collect { downloadsViewModel.onPendingConfirmChanged(it) }
-        }
-        mediaScope.launch {
-            manager.duplicatePrompt.collect { downloadsViewModel.onDuplicatePromptChanged(it) }
-        }
-    }
-
-    private fun handleExternalDownloadRequest(request: ExternalDownloadRequest) {
-        requestNotifPermissionOnce()
-        if (request.tabId.isBlank()) {
-            val current = runCatching { tabManager.currentState() }.getOrNull()
-            val withTab = request.copy(tabId = current?.tabId.orEmpty())
-            ensureDownloadManager().handleExternal(withTab)
-        } else {
-            ensureDownloadManager().handleExternal(request)
-        }
-    }
-
-    private fun requestNotifPermissionOnce() {
-        if (notifPermissionRequested) return
-        notifPermissionRequested = true
-        if (Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            runCatching { requestNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        }
-    }
-
-    private fun openDownloadItem(item: DownloadItem) {
-        if (item.status != DownloadStatus.COMPLETE) return
-        val uriStr = item.contentUri
-        if (uriStr.isNullOrBlank()) {
-            if (item.url.startsWith("https://", ignoreCase = true) || item.url.startsWith("http://", ignoreCase = true)) {
-                runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
-                }
-            }
-            return
-        }
-        val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
-        if (!uri.scheme.equals("content", ignoreCase = true)) return
-        val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
-        if (com.etched.browser.browser.download.DownloadFilenameResolver.isApkDownload(item.filename, mime)) {
-            downloadsViewModel.requestApkOpen(item, uri.toString())
-            return
-        }
-        launchDownloadOpenIntent(uri, mime)
-    }
-
-    internal fun launchDownloadOpenIntent(uri: Uri, mime: String) {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-            )
-        }
-        runCatching { startActivity(intent) }
-    }
-
-    private fun navigateFromInput(
-        rawInput: String,
-        source: com.etched.browser.engineapi.InputSource = com.etched.browser.engineapi.InputSource.TYPED,
-    ) {
-        when (val outcome = tabManager.navigateCurrent(rawInput, source, engine.extensions.extensions.value)) {
-            is TabManager.NavigationOutcome.Navigated -> Unit
-            is TabManager.NavigationOutcome.ExternalIntent -> {
-                shellNavigationViewModel.setPendingExternalUri(outcome.uri)
-            }
-            is TabManager.NavigationOutcome.Rejected -> {
-                toastController.show(
-                    message = outcome.message,
-                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                    isError = true,
-                )
-            }
-        }
-    }
-
-    private fun openExtensionOptions(extensionId: String, explicitUrl: String? = null): Boolean {
-        val ext = engine.extensions.extensions.value.firstOrNull { it.id == extensionId }
-        val isPrivate = tabManager.currentState()?.isPrivate == true
-        if (ext == null) {
-            val fallbackUrl = explicitUrl?.trim()
-            if (!fallbackUrl.isNullOrBlank() && com.etched.browser.engineapi.UrlParser.isExtensionPage(fallbackUrl)) {
-                if (isPrivate) {
-                    toastController.show(
-                        message = "Extension isn't allowed in private tabs",
-                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                        isError = true,
-                    )
-                    return false
-                }
-                tabManager.openDirectUrl(fallbackUrl, isPrivate = false, reuseBlankCurrent = true)
-                return true
-            }
-            toastController.show(
-                message = "Extension not found",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                isError = true,
-            )
-            return false
-        }
-        if (!ext.enabled) {
-            toastController.show(
-                message = "Enable ${ext.name} to open its options",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                isError = true,
-            )
-            return false
-        }
-        if (isPrivate && !ext.allowedInPrivate) {
-            toastController.show(
-                message = "${ext.name} isn't allowed in private tabs",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                isError = true,
-            )
-            return false
-        }
-        if (!ext.openOptionsPageInTab && explicitUrl.isNullOrBlank()) {
-            engine.extensions.openOptions(extensionId)
-            return true
-        }
-        val url = (explicitUrl?.takeIf { it.isNotBlank() } ?: ext.optionsPageUrl)?.trim()
-        if (url.isNullOrBlank()) {
-            toastController.show(
-                message = "${ext.name} has no options page",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                isError = true,
-            )
-            return false
-        }
-        tabManager.openDirectUrl(url, isPrivate = isPrivate, reuseBlankCurrent = true)
-        return true
-    }
-
-    internal fun launchExternalUri(rawUri: String) {
-        try {
-            val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
-                Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
-                    if (action != null && action != Intent.ACTION_VIEW) {
-                        throw SecurityException("Unsupported external action")
-                    }
-                    if (`package` == packageName) {
-                        throw SecurityException("Self-targeting intent rejected")
-                    }
-                    action = Intent.ACTION_VIEW
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                    clipData = null
-                    flags = flags and (
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                        ).inv()
-                }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                }
-            }
-            startActivity(viewIntent)
-        } catch (_: Throwable) {
-            toastController.show(
-                message = "No app available to open this link",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                isError = true,
-            )
-        }
-    }
-
-    private fun handleViewIntent(intent: Intent?) {
-        if (intent?.action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
-            val appId = intent.getStringExtra(com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
-            if (!appId.isNullOrEmpty()) {
-                launchWebAppById(appId)
-            }
-            return
-        }
-        if (updaterEffectiveEnabled &&
-            intent?.action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
-        ) {
-            settingsViewModel.onOpenUpdateSheet()
-            return
-        }
-        // Security: external VIEW / SEND intents must never open internal moz-extension:// or file:// pages.
-        when (intent?.action) {
-            Intent.ACTION_VIEW -> {
-                val raw = intent.dataString ?: return
-                when (
-                    val classified = com.etched.browser.engineapi.UrlParser.classify(
-                        raw,
-                        source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
-                    )
-                ) {
-                    is com.etched.browser.engineapi.UrlClassification.Url -> {
-                        if (com.etched.browser.browser.ExternalLinkPreviewPolicy.shouldOpenInPreview(
-                                settingEnabled = settingsStore.state.value.externalLinkPreviewEnabled,
-                                intentAction = intent.action,
-                                classified = classified,
-                            )
-                        ) {
-                            captureOverlayAndThumbnail()
-                            shellNavigationViewModel.showLinkPeek(
-                                com.etched.browser.engineapi.LinkPeekRequest(
-                                    url = classified.url,
-                                    isExternalPreview = true,
-                                ),
-                            )
-                            engine.openLinkPeek(classified.url, isPrivate = true)
-                        } else {
-                            tabManager.openNewTab(
-                                classified.url,
-                                isPrivate = false,
-                                source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
-                            )
-                        }
-                    }
-                    is com.etched.browser.engineapi.UrlClassification.Search ->
-                        tabManager.openNewTab(raw, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
-                    is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
-                        shellNavigationViewModel.setPendingExternalUri(classified.uri)
-                    is com.etched.browser.engineapi.UrlClassification.Blocked,
-                    is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
-                    -> toastController.show(
-                        message = "Can't open this address",
-                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                        isError = true,
-                    )
-                }
-            }
-            Intent.ACTION_SEND -> {
-                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() } ?: return
-                when (
-                    val classified = com.etched.browser.engineapi.UrlParser.classify(
-                        shared,
-                        source = com.etched.browser.engineapi.InputSource.SHARE_IN,
-                    )
-                ) {
-                    is com.etched.browser.engineapi.UrlClassification.Url ->
-                        tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
-                    is com.etched.browser.engineapi.UrlClassification.Search ->
-                        tabManager.openNewTab(shared, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
-                    is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
-                        shellNavigationViewModel.setPendingExternalUri(classified.uri)
-                    is com.etched.browser.engineapi.UrlClassification.Blocked,
-                    is com.etched.browser.engineapi.UrlClassification.UnknownScheme,
-                    -> toastController.show(
-                        message = "Can't open this address",
-                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                        isError = true,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun applyEngineSettings() {
+    internal fun applyEngineSettings() {
         settingsStore.migrateGpcDefaultOnce()
         val s = settingsStore.state.value
         engine.settings.setTrackingProtection(s.trackingProtection)
@@ -1692,58 +956,6 @@ class MainActivity : ComponentActivity() {
         )
         engine.settings.setTextZoomPercent(s.textZoomPercent)
         engine.settings.setBackgroundAudioEnabled(s.backgroundAudioEnabled)
-    }
-
-    internal fun schedulePillBackdropCapture(delayMs: Long = 150L) {
-        pillCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
-        val r = Runnable {
-            val activeUrl = tabManager.currentState()?.url
-            if (activeUrl == null || activeUrl == "about:blank") {
-                pillGlassController.invalidate()
-                pillBackdropState = pillGlassController.state
-                return@Runnable
-            }
-            pillGlassController.onCaptureRequested()
-            pillBackdropState = pillGlassController.state
-            // Scheduled captures (navigation, tab switch, reveal) are already
-            // debounced by the postDelayed above — always force the capture.
-            backdropSource.requestPill(pillRegionPx(), pillBackdropKey(), force = true)
-        }
-        pillCaptureRunnable = r
-        mainHandler.postDelayed(r, delayMs)
-    }
-
-    private fun captureOverlayAndThumbnail() {
-        val activeUrl = tabManager.currentState()?.url
-        if (activeUrl == "about:blank") {
-            overlayGlassController.invalidate()
-            overlayBackdropState = overlayGlassController.state
-            overlayBackdropArgb = null
-            return
-        }
-        val id = tabManager.selectedTabId.value
-        overlayGlassController.onCaptureRequested()
-        overlayBackdropState = overlayGlassController.state
-        // Live backdrop via the shared source (region capture, downscaled).
-        backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
-        // Tab thumbnail still uses a full capturePixels readback (full-res copy).
-        captureThumbnailOnly(id)
-    }
-
-    private fun captureThumbnailOnly(tabId: String?) {
-        if (tabId == null) return
-        engine.captureVisiblePixels { bmp ->
-            if (bmp != null && !bmp.isRecycled) {
-                tabManager.saveThumbnail(tabId, bmp)
-            }
-        }
-    }
-
-    private fun captureCurrentThumbnail() {
-        val id = tabManager.selectedTabId.value ?: return
-        engine.captureVisiblePixels { bmp ->
-            if (bmp != null) tabManager.saveThumbnail(id, bmp)
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1770,140 +982,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun scheduleThemeSettleSampling(tabId: String, url: String, includeSeries: Boolean) {
-        pendingThemeSampleRunnables.forEach(mainHandler::removeCallbacks)
-        pendingThemeSampleRunnables.clear()
-        val settingsNow = settingsStore.state.value
-        if (!settingsNow.statusBarFollowsPage && !settingsNow.matchActiveTabColors) return
-        if (!backdropLifecycle.isForeground) return
-        if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(url)) return
-        val gen = ++themeSettleGeneration
-        val delays = if (includeSeries) longArrayOf(150L, 400L, 1_000L, 2_500L) else longArrayOf(120L)
-        delays.forEach { delayMs ->
-            val r = Runnable {
-                if (gen != themeSettleGeneration || !backdropLifecycle.isForeground) return@Runnable
-                if (tabManager.selectedTabId.value != tabId) return@Runnable
-                engine.requestThemeProbe()
-                sampleActiveTabTopStrip(tabId, url)
-            }
-            pendingThemeSampleRunnables += r
-            mainHandler.postDelayed(r, delayMs)
-        }
-    }
-
-    internal fun sampleActiveTabTopStrip(tabId: String, url: String) {
-        if (!backdropLifecycle.isForeground || !engine.isStarted) return
-        if (com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(url)) return
-        val isPrivate = tabManager.tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
-        mediaScope.launch {
-            val sampled = engine.sampleTopStripColor(topOffsetPx = 0)
-            themeColorResolver.onRenderedTopStripSampled(tabId, url, isPrivate, sampled)
-        }
-    }
-
-    private fun maybeDispatchResumeBackdropCapture() {
-        val activeId = tabManager.selectedTabId.value
-        val activeUrlNow = tabManager.currentState()?.url ?: "about:blank"
-        if (activeId != null) {
-            scheduleThemeSettleSampling(activeId, activeUrlNow, includeSeries = false)
-        }
-        if (!backdropLifecycle.shouldCaptureNow()) return
-        val activeUrl = tabManager.currentState()?.url
-        if (activeUrl == null || activeUrl == "about:blank") {
-            backdropLifecycle.markCaptureDispatched()
-            return
-        }
-        backdropLifecycle.markCaptureDispatched()
-        pillGlassController.invalidate()
-        pillBackdropState = pillGlassController.state
-        overlayGlassController.invalidate()
-        overlayBackdropState = overlayGlassController.state
-        schedulePillBackdropCapture(80L)
-        mainHandler.postDelayed({
-            if (backdropLifecycle.isForeground && backdropLifecycle.hasValidSurface &&
-                tabManager.currentState()?.url != "about:blank"
-            ) {
-                overlayGlassController.onCaptureRequested()
-                overlayBackdropState = overlayGlassController.state
-                backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
-            }
-        }, 80L)
-    }
-
-    private fun ownerKeyFrom(ms: com.etched.browser.engineapi.MediaPlaybackState): MediaOwnerKey =
-        MediaOwnerKey(
-            tabId = ms.tabId,
-            profileId = ms.profileId,
-            sessionToken = ms.sessionToken,
-            viewToken = ms.viewToken,
-            navigationGeneration = ms.navigationGeneration,
-            isPrivate = ms.isPrivate,
-        )
-
-    private fun buildServiceSnapshot(ms: com.etched.browser.engineapi.MediaPlaybackState?): BoundedMediaSnapshot? {
-        if (ms == null || !ms.isActive || ms.isPrivate) return null
-        val owner = ownerKeyFrom(ms)
-        if (!owner.isValid) return null
-        val durationSec = if (ms.durationMs > 0L) ms.durationMs / 1000.0 else Double.POSITIVE_INFINITY
-        val positionSec = if (ms.positionMs >= 0L) ms.positionMs / 1000.0 else -1.0
-        val base = MediaIdentityRules.buildBoundedSnapshot(
-            owner = owner,
-            rawTitle = ms.title,
-            rawUrl = ms.origin.ifBlank { tabManager.runtimeStates.value[ms.tabId]?.url.orEmpty() },
-            positionSeconds = positionSec,
-            durationSeconds = durationSec,
-            playbackRate = ms.playbackRate.toDouble(),
-            isPlaying = ms.isPlaying,
-            hasVideo = ms.hasVideo,
-            videoWidth = ms.videoWidth,
-            videoHeight = ms.videoHeight,
-        ) ?: return null
-        return if (ms.canSeek && ms.durationMs > 0L) base else base.copy(canSeek = false)
-    }
-
-    private fun enterInAppPipWithBackdrop() {
-        val prev = inAppPipPageSnapshot
-        var entered = false
-        val activate = {
-            if (!entered) {
-                entered = true
-                inAppPipState.value = true
-                inAppPipActive = true
-            }
-        }
-        val fallback = Runnable { activate() }
-        mainHandler.postDelayed(fallback, 180L)
-        engine.captureVisiblePixels { bmp ->
-            mainHandler.removeCallbacks(fallback)
-            if (bmp != null && !bmp.isRecycled) {
-                val copy = runCatching {
-                    bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
-                }.getOrNull()
-                if (!bmp.isRecycled) bmp.recycle()
-                runOnUiThread {
-                    inAppPipPageSnapshot = copy
-                    if (prev != null && prev !== copy && !prev.isRecycled) {
-                        mainHandler.postDelayed({ if (!prev.isRecycled) prev.recycle() }, 250L)
-                    }
-                    activate()
-                }
-            } else {
-                runOnUiThread { activate() }
-            }
-        }
-    }
-
-    private fun clearInAppPipState() {
-        clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
-        clearInAppPipRunnable = null
-        inAppPipState.value = false
-        inAppPipActive = false
-        val old = inAppPipPageSnapshot
-        inAppPipPageSnapshot = null
-        if (old != null && !old.isRecycled) {
-            mainHandler.postDelayed({ if (!old.isRecycled) old.recycle() }, 250L)
-        }
-    }
+    internal fun buildViewportCallbacks(): ShellViewportCallbacks = ShellViewportCallbacks(
+        onRevealPillRequest = { schedulePillBackdropCapture(0L) },
+        onDynamicToolbarChanged = { reservationPx, clippingPx ->
+            engine.setDynamicToolbar(reservationPx, clippingPx)
+        },
+        onSafeAreaInsetsChanged = { topPx, rightPx, bottomPx, leftPx ->
+            engine.setSafeAreaInsets(topPx, rightPx, bottomPx, leftPx)
+        },
+        onBrowserChromeOwnsImeChanged = { ownsIme ->
+            engine.setBrowserChromeOwnsIme(ownsIme)
+        },
+        onRegisterPullTouchHandler = { handler -> engine.pullGestureHandler = handler },
+        onRegisterViewportTapHandler = { handler -> engine.onViewportTap = handler },
+    )
 
     override fun onDestroy() {
         clearInAppPipState()
@@ -2030,7 +1122,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Records exit/back diagnostics (no URLs) so unexpected closes are visible without a PC. */
-    private fun recordDiag(event: String) {
+    internal fun recordDiag(event: String) {
         runCatching {
             val prefs = getSharedPreferences("etched_diag", MODE_PRIVATE)
             prefs.edit()
