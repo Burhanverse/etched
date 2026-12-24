@@ -42,6 +42,7 @@ import com.etched.browser.browser.sync.SyncCrypto
 import com.etched.browser.browser.sync.SyncExtensionEntry
 import com.etched.browser.browser.sync.SyncFolderInspectResult
 import com.etched.browser.browser.sync.SyncRemoteDevice
+import com.etched.browser.browser.sync.BackupWebAppEntry
 import com.etched.browser.browser.sync.SyncStatusKind
 import com.etched.browser.browser.sync.SyncUiState
 import com.etched.browser.coreui.components.etchedClickable
@@ -82,6 +83,8 @@ data class ShellSyncCallbacks(
     val onPreviewWebDavRestore: (passphrase: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val onInstallRestoredExtensions: (List<SyncExtensionEntry>) -> Unit = {},
     val onDismissExtensionRestore: () -> Unit = {},
+    val onPinRestoredShortcut: (BackupWebAppEntry) -> Unit = {},
+    val onDismissShortcutRestore: () -> Unit = {},
     val onClearRestoreSummary: () -> Unit = {},
     val onClearNotice: () -> Unit = {},
     val onRemoveDevice: (deviceId: String, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
@@ -545,6 +548,51 @@ fun SyncSettingsScreen(
         )
     }
 
+    if (syncState.shortcutRestorePrompt.isNotEmpty() && syncState.restorePrompt == null && syncState.restoreSummary == null && syncState.extensionRestorePrompt.isEmpty()) {
+        EtchedDialog(
+            title = "Pin restored app shortcuts",
+            confirmLabel = "Done",
+            dismissLabel = null,
+            onConfirm = callbacks.onDismissShortcutRestore,
+            onDismiss = callbacks.onDismissShortcutRestore,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Android asks for confirmation before pinning each home-screen shortcut. Tap any app below to pin it now.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    syncState.shortcutRestorePrompt.take(12).forEach { wa ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(EtchedThemeTokens.colors.dockFill)
+                                .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Pin ${wa.name}") {
+                                    callbacks.onPinRestoredShortcut(wa)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = wa.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = "Pin",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.primary,
+                            )
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     if (syncState.extensionRestorePrompt.isNotEmpty() && syncState.restorePrompt == null && syncState.restoreSummary == null) {
         ExtensionRestoreDialog(
             extensions = syncState.extensionRestorePrompt,
@@ -580,10 +628,16 @@ private fun RestoreDeviceDialog(
     val matched = prompt.matchedCandidate
 
     if (matched != null) {
+        val backupLine = if (matched.backedUpAtMs > 0L) {
+            "Last backup ${formatSyncTime(matched.backedUpAtMs)}"
+        } else {
+            "Last seen ${formatSyncTime(matched.lastSeenMs)}"
+        }
         val tabNote = when {
-            matched.syncToggles?.openTabs == false -> "Open-tab sync was off, so tabs cannot be restored."
+            matched.hasFullBackup && matched.lastTabs.isNotEmpty() -> "${matched.lastTabs.size} open ${if (matched.lastTabs.size == 1) "tab" else "tabs"}, profiles, settings, permissions & history will be restored."
+            !matched.hasFullBackup && matched.syncToggles?.openTabs == false -> "Older backup has no full snapshot and open-tab sync was off."
             matched.lastTabs.isNotEmpty() -> "${matched.lastTabs.size} open ${if (matched.lastTabs.size == 1) "tab" else "tabs"} will reopen lazily."
-            else -> "No open tabs saved."
+            else -> "Bookmarks, history, shortcuts, and settings will be restored."
         }
         val extNote = if (matched.extensions.isNotEmpty()) {
             " ${matched.extensions.size} AMO ${if (matched.extensions.size == 1) "extension" else "extensions"} will be offered after restore."
@@ -591,9 +645,9 @@ private fun RestoreDeviceDialog(
             ""
         }
         EtchedDialog(
-            title = "Welcome back: restore this phone",
-            confirmLabel = if (working) "Restoring…" else "Restore this phone",
-            dismissLabel = "Set up as new",
+            title = "Restore everything",
+            confirmLabel = if (working) "Restoring…" else "Restore everything",
+            dismissLabel = "Just link and merge",
             onConfirm = {
                 if (working) return@EtchedDialog
                 working = true
@@ -614,12 +668,12 @@ private fun RestoreDeviceDialog(
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "${matched.deviceName} · Last seen ${formatSyncTime(matched.lastSeenMs)}",
+                        text = "${matched.deviceName} · $backupLine",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "$tabNote$extNote Sync settings and device name will be restored. Logins, cookies, passwords, and extension data do not come back.",
+                        text = "$tabNote$extNote Android shortcuts ask for confirmation per pin. Cookies, logins, passwords, private tabs, and form data do not come back.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -630,38 +684,45 @@ private fun RestoreDeviceDialog(
             },
         )
     } else {
+        val defaultCandId = remember(prompt.candidates) {
+            prompt.candidates.maxByOrNull { maxOf(it.backedUpAtMs, it.lastSeenMs) }?.deviceId
+        }
+        var selectedCandId by remember(prompt.candidates) { mutableStateOf(defaultCandId) }
         EtchedDialog(
-            title = "Choose a device to restore",
-            confirmLabel = if (working) "Setting up…" else "This is a new device",
-            dismissLabel = "Cancel",
+            title = "Restore everything",
+            confirmLabel = if (working) "Restoring…" else "Restore everything",
+            dismissLabel = "Just link and merge",
             onConfirm = {
                 if (working) return@EtchedDialog
                 working = true
-                onRestore(null) { msg ->
+                err = null
+                onRestore(selectedCandId) { msg ->
                     working = false
                     err = msg
                 }
             },
-            onDismiss = onCancel,
+            onDismiss = {
+                if (working) return@EtchedDialog
+                working = true
+                onRestore(null) { msg ->
+                    working = false
+                    if (msg != null) err = msg else onCancel()
+                }
+            },
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "No previous entry matched this phone. Pick one to restore its name, settings, and tabs, or set up as new. Logins, cookies, passwords, and extension data do not come back.",
+                        text = "This device gets its own identity. Pick which backup's tabs and device settings to restore, or just link and merge. Cookies, logins, passwords, private tabs, and form data do not come back.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                     prompt.candidates.take(8).forEach { cand ->
+                        val isSelected = cand.deviceId == selectedCandId
                         RestoreCandidateRow(
                             candidate = cand,
+                            selected = isSelected,
                             enabled = !working,
-                            onClick = {
-                                working = true
-                                err = null
-                                onRestore(cand.deviceId) { msg ->
-                                    working = false
-                                    err = msg
-                                }
-                            },
+                            onClick = { selectedCandId = cand.deviceId },
                         )
                     }
                     if (!err.isNullOrBlank()) {
@@ -676,20 +737,22 @@ private fun RestoreDeviceDialog(
 @Composable
 private fun RestoreCandidateRow(
     candidate: RestoreDeviceCandidate,
+    selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
+    val rowBg = if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else tokens.dockFill
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(tokens.dockFill)
+            .background(rowBg)
             .then(
                 if (enabled) {
-                    Modifier.etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Restore ${candidate.deviceName}", onClick = onClick)
+                    Modifier.etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Select ${candidate.deviceName}", onClick = onClick)
                 } else {
                     Modifier
                 },
@@ -707,14 +770,28 @@ private fun RestoreCandidateRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(candidate.deviceName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
             val tabInfo = when {
-                candidate.syncToggles?.openTabs == false -> "Tab sync was off"
+                candidate.hasFullBackup && candidate.lastTabs.isNotEmpty() -> "${candidate.lastTabs.size} saved ${if (candidate.lastTabs.size == 1) "tab" else "tabs"}"
+                !candidate.hasFullBackup && candidate.syncToggles?.openTabs == false -> "Tab sync was off"
                 candidate.lastTabs.isNotEmpty() -> "${candidate.lastTabs.size} saved ${if (candidate.lastTabs.size == 1) "tab" else "tabs"}"
                 else -> "No saved tabs"
             }
+            val timeInfo = if (candidate.backedUpAtMs > 0L) {
+                "Last backup ${formatSyncTime(candidate.backedUpAtMs)}"
+            } else {
+                "Last seen ${formatSyncTime(candidate.lastSeenMs)}"
+            }
             Text(
-                text = "Last seen ${formatSyncTime(candidate.lastSeenMs)} · $tabInfo",
+                text = "$timeInfo · $tabInfo",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            SolarIcon(
+                icon = SolarIcons.CHECK,
+                contentDescription = "Selected",
+                tint = scheme.primary,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

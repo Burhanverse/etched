@@ -78,6 +78,7 @@ data class SyncUiState(
     val differentVaultPrompt: DifferentVaultPrompt? = null,
     val restorePrompt: RestoreDevicePrompt? = null,
     val extensionRestorePrompt: List<SyncExtensionEntry> = emptyList(),
+    val shortcutRestorePrompt: List<BackupWebAppEntry> = emptyList(),
     val restoreSummary: RestoreSummary? = null,
     val noticeMessage: String? = null,
 ) {
@@ -328,6 +329,7 @@ class EtchedSyncManager(
             differentVaultPrompt = _uiStateOrNull()?.differentVaultPrompt,
             restorePrompt = _uiStateOrNull()?.restorePrompt,
             extensionRestorePrompt = _uiStateOrNull()?.extensionRestorePrompt.orEmpty(),
+            shortcutRestorePrompt = _uiStateOrNull()?.shortcutRestorePrompt.orEmpty(),
             restoreSummary = _uiStateOrNull()?.restoreSummary,
             noticeMessage = _uiStateOrNull()?.noticeMessage,
         )
@@ -419,6 +421,16 @@ class EtchedSyncManager(
         placesDb.syncVaultId = vaultId
         placesDb.hlcProvider = { clock.tick().encode() }
         HlcTimestamp.parse(prefs.getString(KEY_LAST_HLC, null))?.let { clock.restore(it) }
+
+        // One-time history backfill: reset peer cursors once so devices upload history older than 90 days.
+        if (!prefs.getBoolean(KEY_HISTORY_BACKFILL_V1, false)) {
+            val ed = prefs.edit().putBoolean(KEY_HISTORY_BACKFILL_V1, true)
+            for (kind in enabledBackendKinds()) {
+                ed.remove(bKey(kind, "peer_cursors"))
+                ed.putBoolean(bKey(kind, "pending_changes"), true)
+            }
+            ed.apply()
+        }
 
         val keyLoad = keyVault.loadMasterKey()
         if (keyLoad.status == KeyVaultLoadResult.KEY_LOST_REENTER_PASSPHRASE) {
@@ -829,6 +841,7 @@ class EtchedSyncManager(
                         val candidates = storage.scanDeviceCandidates(meta.vaultId, masterKey, localHash)
                         if (candidates.isNotEmpty()) {
                             val matched = candidates.firstOrNull { it.isCurrentPhoneMatch }
+                            val primary = matched ?: candidates.maxByOrNull { maxOf(it.backedUpAtMs, it.lastSeenMs) }
                             pendingRestoreJoin = PendingRestoreJoin(
                                 targetKind = kind,
                                 treeUri = treeUri,
@@ -843,6 +856,10 @@ class EtchedSyncManager(
                                     folderName = folderName,
                                     matchedCandidate = matched,
                                     candidates = candidates,
+                                    tabCount = primary?.lastTabs?.size ?: 0,
+                                    lastSyncMs = candidates.maxOfOrNull { it.lastSeenMs } ?: 0L,
+                                    hasFullBackup = primary?.hasFullBackup == true,
+                                    backedUpAtMs = primary?.backedUpAtMs ?: 0L,
                                 ),
                             )
                             return@withBackend
@@ -964,10 +981,24 @@ class EtchedSyncManager(
 
         var notice: String? = null
         var missingExts: List<SyncExtensionEntry> = emptyList()
+        val reuseIdentity = restoredCandidate != null && restoredCandidate.isCurrentPhoneMatch
         if (restoredCandidate != null) {
-            editor.putString(KEY_DEVICE_ID, restoredCandidate.deviceId)
-            editor.putString(KEY_DEVICE_NAME, restoredCandidate.deviceName)
-            editor.putLong(bKey(kind, "local_seq"), maxOf(restoredCandidate.maxSeq, remoteMaxSeq))
+            if (reuseIdentity) {
+                editor.putString(KEY_DEVICE_ID, restoredCandidate.deviceId)
+                editor.putString(KEY_DEVICE_NAME, restoredCandidate.deviceName)
+                editor.putLong(bKey(kind, "local_seq"), maxOf(restoredCandidate.maxSeq, remoteMaxSeq))
+                // Drop the restored device from cached peer devices so it never shows as a ghost "other device".
+                val filteredPeers = parseCachedDevices(prefs.getString(KEY_DEVICES_CACHE, null))
+                    .filterNot { it.deviceId == restoredCandidate.deviceId }
+                editor.putString(KEY_DEVICES_CACHE, encodeCachedDevicesJson(filteredPeers))
+                clock = HybridLogicalClock(restoredCandidate.deviceId, nowMs)
+            } else {
+                // Brand-new phone restoring everything from another device keeps a brand-new device identity.
+                val freshId = UUID.randomUUID().toString()
+                editor.putString(KEY_DEVICE_ID, freshId)
+                editor.putLong(bKey(kind, "local_seq"), 0L)
+                clock = HybridLogicalClock(freshId, nowMs)
+            }
             restoredCandidate.syncToggles?.let { t ->
                 editor.putBoolean(KEY_SYNC_BOOKMARKS, t.bookmarks)
                     .putBoolean(KEY_SYNC_SHORTCUTS, t.shortcuts)
@@ -976,8 +1007,8 @@ class EtchedSyncManager(
                     .putBoolean(KEY_SYNC_TABS, t.openTabs)
                     .putBoolean(KEY_AUTO_SYNC, t.autoSync)
             }
-            if (restoredCandidate.syncToggles?.openTabs == false) {
-                notice = "Open-tab sync was off on this backup, so tabs couldn't be restored."
+            if (!restoredCandidate.hasFullBackup && restoredCandidate.syncToggles?.openTabs == false) {
+                notice = "Open-tab sync was off on this older backup, so tabs couldn't be restored."
                 pendingTabsToRestore = emptyList()
             } else if (restoredCandidate.lastTabs.isNotEmpty()) {
                 pendingTabsToRestore = restoredCandidate.lastTabs
@@ -986,11 +1017,6 @@ class EtchedSyncManager(
             missingExts = restoredCandidate.extensions.filter {
                 SyncAmoPolicy.isAllowedAmoListingUrl(it.amoListingUrl) && it.id !in installedIds
             }
-            // Drop the restored device from cached peer devices so it never shows as a ghost "other device".
-            val filteredPeers = parseCachedDevices(prefs.getString(KEY_DEVICES_CACHE, null))
-                .filterNot { it.deviceId == restoredCandidate.deviceId }
-            editor.putString(KEY_DEVICES_CACHE, encodeCachedDevicesJson(filteredPeers))
-            clock = HybridLogicalClock(restoredCandidate.deviceId, nowMs)
         } else {
             val freshId = UUID.randomUUID().toString()
             editor.putString(KEY_DEVICE_ID, freshId)
@@ -1141,11 +1167,12 @@ class EtchedSyncManager(
                     restoredCandidate = candidate,
                     remoteMaxSeq = remoteMaxSeq,
                 )
-                // Pull and merge ALL devices (including our own restored device directory!) before pushing anything.
+                // Pull and merge ALL devices (including our own restored device directory when reusing identity!) before pushing anything.
+                val reuseIdentity = candidate != null && candidate.isCurrentPhoneMatch
                 runSyncInternal(
                     isInitialJoin = true,
                     onlyKind = pending.targetKind,
-                    includeOwnDeviceOnPull = candidate != null,
+                    includeOwnDeviceOnPull = reuseIdentity,
                 )
 
                 val restoredItems = ArrayList<String>()
@@ -1185,8 +1212,10 @@ class EtchedSyncManager(
                 } else {
                     null
                 }
+                val restoredShortcutsToPin = savedRemoteBackup?.webApps.orEmpty()
                 _uiState.value = deriveUiState().copy(
                     restoreSummary = summary,
+                    shortcutRestorePrompt = restoredShortcutsToPin,
                 )
             } finally {
                 suppressBackupOverwrite = false
@@ -1197,6 +1226,10 @@ class EtchedSyncManager(
 
     fun clearRestoreSummary() {
         _uiState.value = _uiState.value.copy(restoreSummary = null)
+    }
+
+    fun clearShortcutRestorePrompt() {
+        _uiState.value = _uiState.value.copy(shortcutRestorePrompt = emptyList())
     }
 
     fun cancelRestoreJoin() {
@@ -2340,6 +2373,7 @@ class EtchedSyncManager(
         const val KEY_DEVICE_NAME = "sync_device_name"
         const val KEY_LAST_SYNC_MS = "sync_last_sync_ms"
         const val KEY_LAST_BACKUP_MS = "sync_last_backup_ms"
+        const val KEY_HISTORY_BACKFILL_V1 = "sync_history_backfill_v1"
         const val KEY_LAST_HLC = "sync_last_hlc"
         const val KEY_LOCAL_SEQ = "sync_local_seq"
         const val KEY_PEER_CURSORS = "sync_peer_cursors"

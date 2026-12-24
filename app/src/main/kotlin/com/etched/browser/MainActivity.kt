@@ -1956,6 +1956,30 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismissExtensionRestore = { syncManager.clearExtensionRestorePrompt() },
+                    onPinRestoredShortcut = { wa ->
+                        val rec = wa.toRecord()
+                        val canvasPx = com.etched.browser.browser.WebAppShortcuts.launcherCanvasSizePx(applicationContext)
+                        val icon = com.etched.browser.browser.WebAppIconFetcher.loadSavedIcon(
+                            com.etched.browser.browser.WebAppIconFetcher.iconFile(filesDir, rec.id).absolutePath,
+                        ) ?: com.etched.browser.browser.WebAppShortcuts.createAdaptiveIcon(
+                            raw = null,
+                            label = rec.shortName.ifBlank { rec.name },
+                            backgroundColorArgb = rec.backgroundColorArgb ?: rec.themeColorArgb,
+                            isMaskable = false,
+                            canvasSizePx = canvasPx,
+                        )
+                        val ok = com.etched.browser.browser.WebAppShortcuts.pinWebAppShortcut(
+                            context = applicationContext,
+                            app = rec,
+                            iconBitmap = icon,
+                            trampolineActivityClass = MainActivity::class.java,
+                        )
+                        toastController.show(
+                            if (ok) "Confirm pin for ${rec.name}" else "Could not request shortcut pin",
+                            kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                        )
+                    },
+                    onDismissShortcutRestore = { syncManager.clearShortcutRestorePrompt() },
                     onClearRestoreSummary = { syncManager.clearRestoreSummary() },
                     onClearNotice = { syncManager.clearNoticeMessage() },
                     onRemoveDevice = { devId, cb ->
