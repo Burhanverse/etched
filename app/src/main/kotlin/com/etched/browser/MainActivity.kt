@@ -2289,7 +2289,7 @@ class MainActivity : ComponentActivity() {
                                 scope = existingRecord?.scope ?: pending.existingScope ?: manifest?.scope ?: "$origin/",
                                 origin = origin,
                                 display = existingRecord?.display ?: manifest?.display ?: com.etched.browser.engineapi.WebAppDisplayMode.STANDALONE,
-                                orientation = existingRecord?.orientation ?: manifest?.orientation ?: com.etched.browser.engineapi.WebAppOrientation.UNSPECIFIED,
+                                orientation = existingRecord?.orientation ?: manifest?.orientation ?: com.etched.browser.engineapi.WebAppOrientation.ANY,
                                 themeColorArgb = pending.themeColorArgb ?: existingRecord?.themeColorArgb,
                                 backgroundColorArgb = pending.backgroundColorArgb ?: existingRecord?.backgroundColorArgb,
                                 iconPath = savedPath,
