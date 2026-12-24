@@ -59,6 +59,7 @@ import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.viewmodel.PlacesRepositoryPort
 import com.etched.browser.coreui.viewmodel.ProfilesRepositoryPort
 import com.etched.browser.coreui.viewmodel.SettingsStorePort
+import com.etched.browser.coreui.viewmodel.ShieldFilterPort
 import com.etched.browser.coreui.viewmodel.SyncManagerPort
 import com.etched.browser.coreui.viewmodel.TranslationEnginePort
 import com.etched.browser.coreui.viewmodel.TranslationTabPort
@@ -426,6 +427,52 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val shieldFilterPort: ShieldFilterPort by lazy {
+        object : ShieldFilterPort {
+            override val config = filterRuleStore.config
+            override val syncingListIds = filterRuleStore.syncingListIds
+
+            private fun pushCompiled(compiled: com.etched.browser.browser.CompiledFilters) {
+                engine.settings.updateFilterRules(
+                    compiled.blockedDomains,
+                    compiled.blockedPatterns,
+                    compiled.allowlistedHosts,
+                )
+            }
+
+            override fun update(transform: (com.etched.browser.engineapi.FilterRuleConfig) -> com.etched.browser.engineapi.FilterRuleConfig) {
+                filterRuleStore.update(transform) { pushCompiled(it) }
+            }
+
+            override fun addRemoteList(url: String, name: String, onError: (String?) -> Unit) {
+                filterRuleStore.addRemoteList(url, name) { result, compiled ->
+                    if (compiled != null) pushCompiled(compiled)
+                    runOnMain { onError(result.exceptionOrNull()?.message) }
+                }
+            }
+
+            override fun toggleRemoteList(id: String, enabled: Boolean) {
+                filterRuleStore.toggleRemoteList(id, enabled) { pushCompiled(it) }
+            }
+
+            override fun refreshRemoteList(id: String) {
+                filterRuleStore.refreshRemoteList(id) { _, compiled ->
+                    if (compiled != null) pushCompiled(compiled)
+                }
+            }
+
+            override fun refreshAllRemoteLists() {
+                filterRuleStore.refreshAllRemoteLists { pushCompiled(it) }
+            }
+
+            override fun removeRemoteList(id: String) {
+                filterRuleStore.removeRemoteList(id) { pushCompiled(it) }
+            }
+
+            override fun testUrl(url: String): String? = filterRuleStore.testUrl(url)
         }
     }
 

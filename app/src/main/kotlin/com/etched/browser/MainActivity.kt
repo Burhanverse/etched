@@ -87,6 +87,7 @@ import com.etched.browser.coreui.viewmodel.ExtensionsViewModel
 import com.etched.browser.coreui.viewmodel.PlacesViewModel
 import com.etched.browser.coreui.viewmodel.ProfilesViewModel
 import com.etched.browser.coreui.viewmodel.SettingsViewModel
+import com.etched.browser.coreui.viewmodel.ShieldViewModel
 import com.etched.browser.coreui.viewmodel.SyncViewModel
 import com.etched.browser.coreui.viewmodel.TranslationViewModel
 import com.etched.browser.coreui.viewmodel.WebAppsViewModel
@@ -122,6 +123,19 @@ class MainActivity : ComponentActivity() {
     private val downloadStore get() = appContainer.downloadStore
     private val filterRuleStore get() = appContainer.filterRuleStore
     private val tabManager get() = appContainer.tabManager
+    private val shieldViewModel: ShieldViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                ShieldViewModel(
+                    filterPort = appContainer.shieldFilterPort,
+                    permissionsController = engine.sitePermissions,
+                    blockedRequests = engine.blockedRequests,
+                    permissionRadarLog = engine.permissionRadarLog,
+                )
+            },
+        )[ShieldViewModel::class.java]
+    }
     private val extensionsViewModel: ExtensionsViewModel by lazy {
         ViewModelProvider(
             this,
@@ -683,6 +697,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         settingsViewModel
+        shieldViewModel
         extensionsViewModel
         syncViewModel
         downloadsViewModel
@@ -983,12 +998,12 @@ class MainActivity : ComponentActivity() {
             val extensionIcons by engine.extensionIcons.collectAsStateWithLifecycle()
             val pendingPrompt by extensionsViewModel.pendingPrompt.collectAsStateWithLifecycle()
             val extensionInstallEvent by extensionsViewModel.installEvents.collectAsStateWithLifecycle()
-            val sitePermissions by engine.sitePermissions.permissions.collectAsState()
-            val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
-            val blockedRequests by engine.blockedRequests.collectAsState()
-            val permissionRadarLog by engine.permissionRadarLog.collectAsState()
-            val filterConfig by filterRuleStore.config.collectAsState()
-            val syncingRemoteIds by filterRuleStore.syncingListIds.collectAsState()
+            val sitePermissions by shieldViewModel.sitePermissions.collectAsStateWithLifecycle()
+            val pendingPermPrompt by shieldViewModel.pendingPermissionPrompt.collectAsStateWithLifecycle()
+            val blockedRequests by shieldViewModel.blockedRequests.collectAsStateWithLifecycle()
+            val permissionRadarLog by shieldViewModel.permissionRadarLog.collectAsStateWithLifecycle()
+            val filterConfig by shieldViewModel.filterConfig.collectAsStateWithLifecycle()
+            val syncingRemoteIds by shieldViewModel.syncingRemoteIds.collectAsStateWithLifecycle()
             val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
             val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
             val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
@@ -2495,68 +2510,15 @@ class MainActivity : ComponentActivity() {
     private fun buildSecurityCallbacks(): ShellSecurityCallbacks = ShellSecurityCallbacks(
         onDismissExtensionEvent = { extensionsViewModel.clearInstallEvent() },
         onSetSitePermission = { origin, type, allowed ->
-            engine.sitePermissions.setPermission(origin, type, allowed)
+            shieldViewModel.setSitePermission(origin, type, allowed)
         },
-        onUpdateFilterConfig = { transform ->
-            filterRuleStore.update(transform) { compiled ->
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
-            }
-        },
-        onAddRemoteList = { url, name, onError ->
-            filterRuleStore.addRemoteList(url, name) { result, compiled ->
-                if (compiled != null) {
-                    engine.settings.updateFilterRules(
-                        compiled.blockedDomains,
-                        compiled.blockedPatterns,
-                        compiled.allowlistedHosts,
-                    )
-                }
-                runOnUiThread { onError(result.exceptionOrNull()?.message) }
-            }
-        },
-        onToggleRemoteList = { id, enabled ->
-            filterRuleStore.toggleRemoteList(id, enabled) { compiled ->
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
-            }
-        },
-        onRefreshRemoteList = { id ->
-            filterRuleStore.refreshRemoteList(id) { _, compiled ->
-                if (compiled != null) {
-                    engine.settings.updateFilterRules(
-                        compiled.blockedDomains,
-                        compiled.blockedPatterns,
-                        compiled.allowlistedHosts,
-                    )
-                }
-            }
-        },
-        onRefreshAllRemoteLists = {
-            filterRuleStore.refreshAllRemoteLists { compiled ->
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
-            }
-        },
-        onRemoveRemoteList = { id ->
-            filterRuleStore.removeRemoteList(id) { compiled ->
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
-            }
-        },
-        onTestShieldUrl = { url -> filterRuleStore.testUrl(url) },
+        onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
+        onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },
+        onToggleRemoteList = { id, enabled -> shieldViewModel.toggleRemoteList(id, enabled) },
+        onRefreshRemoteList = { id -> shieldViewModel.refreshRemoteList(id) },
+        onRefreshAllRemoteLists = { shieldViewModel.refreshAllRemoteLists() },
+        onRemoveRemoteList = { id -> shieldViewModel.removeRemoteList(id) },
+        onTestShieldUrl = { url -> shieldViewModel.testUrl(url) },
         onInstallUBlock = { cb -> extensionsViewModel.installUBlockOrigin(cb) },
         onInstallExtensionUrl = { url, cb -> extensionsViewModel.installFromUrl(url, cb) },
         onSetExtensionEnabled = { id, en -> extensionsViewModel.setEnabled(id, en) },
