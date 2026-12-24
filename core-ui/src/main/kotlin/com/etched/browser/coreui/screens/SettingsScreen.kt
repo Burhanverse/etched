@@ -141,6 +141,7 @@ internal val SETTINGS_INDEX = listOf(
     SearchableSetting("gpc", "Global Privacy Control", "gpc signal", SettingsDestination.PRIVACY, "Privacy & security", { s, _ -> if (s.gpcEnabled) "On" else "Off" }),
     SearchableSetting("archive_hours", "Archive Inactive Tabs", "idle tabs hours days", SettingsDestination.TABS, "Tabs & startup", { s, _ -> formatArchiveHours(s.archiveAfterHours) }),
     SearchableSetting("restore_launch", "Restore Tabs on Launch", "startup session lazy", SettingsDestination.TABS, "Tabs & startup", { s, _ -> if (s.restoreTabsOnLaunch) "On" else "Off" }),
+    SearchableSetting("external_link_preview", "External Link Preview", "preview peek temporary private links", SettingsDestination.TABS, "Tabs & startup", { s, _ -> if (s.externalLinkPreviewEnabled) "On" else "Off" }),
     SearchableSetting("closed_size", "Closed-Tab History Size", "reopen buffer 25", SettingsDestination.TABS, "Tabs & startup", { s, _ -> "${s.closedTabHistoryLimit} tabs" }),
     SearchableSetting("new_tab_behavior", "New Tab Behavior", "start page blank", SettingsDestination.TABS, "Tabs & startup", { s, _ -> if (s.newTabBehavior == NewTabBehavior.START_PAGE) "Start page" else "Blank" }),
     SearchableSetting("undo_window", "Undo Close Window", "snackbar timer 6s", SettingsDestination.TABS, "Tabs & startup", { s, _ -> "${s.undoCloseWindowSeconds}s" }),
@@ -1265,6 +1266,13 @@ private fun TabsStartupPage(
                 summary = if (settings.restoreTabsOnLaunch) "Lazy restore previous session" else "Start with a fresh tab",
                 checked = settings.restoreTabsOnLaunch,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(restoreTabsOnLaunch = it) } },
+            )
+            EtchedSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "External link preview",
+                summary = "Open links from other apps in a temporary private view. Sites appear signed out.",
+                checked = settings.externalLinkPreviewEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(externalLinkPreviewEnabled = it) } },
             )
             EtchedRow(
                 icon = SolarIcons.HISTORY,

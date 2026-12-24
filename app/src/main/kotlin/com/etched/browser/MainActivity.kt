@@ -3281,11 +3281,12 @@ class MainActivity : ComponentActivity() {
         },
         onOpenSystemCast = { CastHelper.openSystemCastSettings(this@MainActivity) },
         onOpenPeekInTab = { url ->
+            val wasExternal = activeLinkPeek?.isExternalPreview == true
             activeLinkPeek = null
             engine.closeLinkPeek()
             tabManager.openNewTab(
                 url,
-                isPrivate = currentState.isPrivate,
+                isPrivate = if (wasExternal) false else currentState.isPrivate,
                 source = com.etched.browser.engineapi.InputSource.WEB_NAVIGATION,
             )
         },
@@ -3593,8 +3594,27 @@ class MainActivity : ComponentActivity() {
                         source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
                     )
                 ) {
-                    is com.etched.browser.engineapi.UrlClassification.Url ->
-                        tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
+                    is com.etched.browser.engineapi.UrlClassification.Url -> {
+                        if (com.etched.browser.browser.ExternalLinkPreviewPolicy.shouldOpenInPreview(
+                                settingEnabled = settingsStore.state.value.externalLinkPreviewEnabled,
+                                intentAction = intent.action,
+                                classified = classified,
+                            )
+                        ) {
+                            captureOverlayAndThumbnail()
+                            activeLinkPeek = com.etched.browser.engineapi.LinkPeekRequest(
+                                url = classified.url,
+                                isExternalPreview = true,
+                            )
+                            engine.openLinkPeek(classified.url, isPrivate = true)
+                        } else {
+                            tabManager.openNewTab(
+                                classified.url,
+                                isPrivate = false,
+                                source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
+                            )
+                        }
+                    }
                     is com.etched.browser.engineapi.UrlClassification.Search ->
                         tabManager.openNewTab(raw, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
                     is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
