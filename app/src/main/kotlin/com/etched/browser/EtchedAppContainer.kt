@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import com.etched.browser.browser.BgExecutors
+import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.BlurredThumbnailCache
 import com.etched.browser.browser.BottomBarProbeStore
 import com.etched.browser.browser.BrowserSettingsStore
@@ -49,9 +50,12 @@ import com.etched.browser.browser.sync.SyncIds
 import com.etched.browser.browser.sync.SyncOpenTab
 import com.etched.browser.browser.updater.AppUpdaterManager
 import com.etched.browser.browser.updater.UpdateNotifications
+import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdaterConfig
 import com.etched.browser.coreui.overlays.DownloadToastCoalescer
 import com.etched.browser.coreui.overlays.GlassToastKind
+import com.etched.browser.coreui.viewmodel.SettingsStorePort
+import com.etched.browser.coreui.viewmodel.UpdaterPort
 import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
@@ -70,6 +74,7 @@ import com.etched.browser.synconline.WebDavSyncBackend
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Process-scoped dependency container holding `applicationContext`-backed stores, the single
@@ -356,6 +361,45 @@ class EtchedAppContainer(private val app: Application) {
                 onRequestNotificationPermission = { runOnMain { uiBridge?.onRequestNotificationPermission() } },
                 onToast = { msg -> runOnMain { uiBridge?.onToast(msg) } },
             )
+        }
+    }
+
+    val settingsStorePort: SettingsStorePort by lazy {
+        object : SettingsStorePort {
+            override val state: StateFlow<BrowserSettings> get() = settingsStore.state
+            override fun update(transform: (BrowserSettings) -> BrowserSettings) =
+                settingsStore.update(transform)
+        }
+    }
+
+    val updaterPort: UpdaterPort? by lazy {
+        updaterManager?.let { manager ->
+            object : UpdaterPort {
+                override val state get() = manager.state
+                override val bannerRelease get() = manager.bannerRelease
+                override val lastCheckedAtMs get() = manager.lastCheckedAtMs
+                override val hasPendingUpdate get() = manager.hasPendingUpdate
+                override val showWhatsNewBanner get() = manager.showWhatsNewBanner
+                override val launchToastRelease get() = manager.launchToastRelease
+                override val skippedVersionFlow get() = manager.skippedVersionFlow
+                override val isFirstLaunchFreshInstall get() = manager.isFirstLaunchFreshInstall
+                override val launchShownThisLaunch get() = manager.launchShownThisLaunch
+                override val launchDismissedThisSession get() = manager.launchDismissedThisSession
+                override fun checkForUpdates(manual: Boolean) = manager.checkForUpdates(manual)
+                override fun startDownload(release: UpdateRelease) = manager.startDownload(release)
+                override fun cancelDownload() = manager.cancelDownload()
+                override fun installReadyApk() = manager.installReadyApk()
+                override fun skipVersion(release: UpdateRelease) = manager.skipVersion(release)
+                override fun dismissBanner(markShown: Boolean) = manager.dismissBanner(markShown)
+                override fun dismissWhatsNewBanner() = manager.dismissWhatsNewBanner()
+                override fun markLaunchToastShown() = manager.markLaunchToastShown()
+                override fun consumeLaunchToast(dismissed: Boolean) = manager.consumeLaunchToast(dismissed)
+                override fun onHostResumed() = manager.onHostResumed()
+                override fun onAppIdleAfterFirstFrame() = manager.onAppIdleAfterFirstFrame()
+                override fun onAppForegrounded() = manager.onAppForegrounded()
+                override fun onAppBackgrounded(isChangingConfigurations: Boolean) =
+                    manager.onAppBackgrounded(isChangingConfigurations)
+            }
         }
     }
 

@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
 import com.etched.browser.browser.BrowserSettings
@@ -80,6 +82,8 @@ import com.etched.browser.coreui.ShellTabState
 import com.etched.browser.coreui.ShellViewportCallbacks
 import com.etched.browser.coreui.ShellVisualState
 import com.etched.browser.coreui.screens.EtchedAboutInfo
+import com.etched.browser.coreui.viewmodel.SettingsViewModel
+import com.etched.browser.coreui.viewmodel.etchedViewModelFactory
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurfaceController
 import com.etched.browser.engineapi.BookmarkRecord
@@ -119,7 +123,19 @@ class MainActivity : ComponentActivity() {
     private val themeColorResolver get() = appContainer.themeColorResolver
     private val bottomBarProbeStore get() = appContainer.bottomBarProbeStore
     private val updaterEffectiveEnabled get() = appContainer.updaterEffectiveEnabled
-    private val updaterManager get() = appContainer.updaterManager
+    private val settingsViewModel: SettingsViewModel by lazy {
+        ViewModelProvider(
+            this,
+            etchedViewModelFactory {
+                SettingsViewModel(
+                    settingsStore = appContainer.settingsStorePort,
+                    updater = appContainer.updaterPort,
+                    updaterEnabled = appContainer.updaterEffectiveEnabled,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                )
+            },
+        )[SettingsViewModel::class.java]
+    }
     private val downloadManagerInstance get() = appContainer.downloadManagerInstance
     private var pendingWebDavConfig: com.etched.browser.synconline.WebDavConfig?
         get() = appContainer.pendingWebDavConfig
@@ -254,7 +270,7 @@ class MainActivity : ComponentActivity() {
             schedulePillBackdropCapture(delayMs)
         }
         override fun onUnknownSourcesPermissionNeeded() {
-            showUnknownSourcesDialog = true
+            settingsViewModel.onUnknownSourcesPermissionNeeded()
         }
         override fun onRequestNotificationPermission() {
             if (Build.VERSION.SDK_INT >= 33 &&
@@ -576,9 +592,6 @@ class MainActivity : ComponentActivity() {
     private val inAppPipState = MutableStateFlow(false)
     private var videoOnlyPresentation by mutableStateOf(false)
     private var pipRestorationCoverActive by mutableStateOf(false)
-    private var openUpdateSheetSignal by mutableIntStateOf(0)
-    private var openChangelogSignal by mutableIntStateOf(0)
-    private var showUnknownSourcesDialog by mutableStateOf(false)
     private val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
     private var notifPermissionRequested = false
@@ -590,7 +603,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
     private val unknownSourcesLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            updaterManager?.onHostResumed()
+            settingsViewModel.onHostResumed()
         }
 
     private val pipActionReceiver = object : BroadcastReceiver() {
@@ -720,6 +733,7 @@ class MainActivity : ComponentActivity() {
                 wallpaperColorsListener = listener
             }
         }
+        settingsViewModel
         appContainer.attachActivityBridge(activityUiBridge)
         if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
@@ -974,7 +988,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val settings by settingsStore.state.collectAsState()
+            var unknownSourcesSignalHandled by remember { mutableIntStateOf(0) }
+            val settingsUiState by settingsViewModel.state.collectAsStateWithLifecycle()
+            val settings = settingsUiState.settings
             val tabs by tabManager.tabs.collectAsState()
             val webAppManifestsMap by tabManager.webAppManifests.collectAsState()
             val selectedId by tabManager.selectedTabId.collectAsState()
@@ -1276,27 +1292,32 @@ class MainActivity : ComponentActivity() {
                     pageUrl = currentState.url,
                 )
 
-            val updater = updaterManager
-            val updaterStateValue = updater?.state?.collectAsState()?.value
-                ?: com.etched.browser.browser.updater.UpdateState.Idle
-            val updaterBannerRelease = updater?.bannerRelease?.collectAsState()?.value
-            val updaterLastCheckedMs = updater?.lastCheckedAtMs?.collectAsState()?.value ?: 0L
-            val updaterHasPending = updater?.hasPendingUpdate?.collectAsState()?.value ?: false
-            val updaterShowWhatsNew = updater?.showWhatsNewBanner?.collectAsState()?.value ?: false
-            val updaterLaunchToastRelease = updater?.launchToastRelease?.collectAsState()?.value
-            val updaterSkippedVersion = updater?.skippedVersionFlow?.collectAsState()?.value
-            val updaterFreshInstall = updater?.isFirstLaunchFreshInstall?.collectAsState()?.value ?: false
+            val updaterUi = settingsUiState.updater
+            LaunchedEffect(settingsUiState.openUnknownSourcesSettingsSignal) {
+                if (settingsUiState.openUnknownSourcesSettingsSignal > 0 &&
+                    settingsUiState.openUnknownSourcesSettingsSignal != unknownSourcesSignalHandled
+                ) {
+                    unknownSourcesSignalHandled = settingsUiState.openUnknownSourcesSettingsSignal
+                    runCatching {
+                        unknownSourcesLauncher.launch(
+                            com.etched.browser.browser.updater.UpdateInstaller.unknownSourcesSettingsIntent(
+                                this@MainActivity,
+                            ),
+                        )
+                    }
+                }
+            }
 
-            LaunchedEffect(updaterShowWhatsNew) {
-                if (updaterShowWhatsNew && updater != null) {
-                    updater.dismissWhatsNewBanner()
+            LaunchedEffect(settingsUiState.showWhatsNewBanner) {
+                if (settingsUiState.showWhatsNewBanner) {
+                    settingsViewModel.onDismissWhatsNewBanner()
                     toastController.show(
                         message = getString(
                             com.etched.browser.coreui.R.string.updater_whats_new_toast,
                             BuildConfig.VERSION_NAME,
                         ),
                         actionLabel = getString(com.etched.browser.coreui.R.string.updater_whats_new_action),
-                        onAction = { openChangelogSignal++ },
+                        onAction = { settingsViewModel.onOpenChangelog() },
                     )
                 }
             }
@@ -2208,57 +2229,8 @@ class MainActivity : ComponentActivity() {
                         translationController.refreshSettingsLists()
                     },
                 ),
-                updaterState = com.etched.browser.coreui.ShellUpdaterState(
-                    enabled = updaterEffectiveEnabled,
-                    state = updaterStateValue,
-                    bannerRelease = updaterBannerRelease,
-                    lastCheckedAtMs = updaterLastCheckedMs,
-                    hasPendingUpdate = updaterHasPending,
-                    installedVersionName = BuildConfig.VERSION_NAME,
-                    showUnknownSourcesDialog = showUnknownSourcesDialog,
-                    openSheetSignal = openUpdateSheetSignal,
-                    openChangelogSignal = openChangelogSignal,
-                    launchToastRelease = updaterLaunchToastRelease,
-                    skippedVersion = updaterSkippedVersion,
-                    launchToastShownThisLaunch = updater?.launchShownThisLaunch ?: false,
-                    launchToastDismissedThisSession = updater?.launchDismissedThisSession ?: false,
-                    isFirstLaunchAfterFreshInstall = updaterFreshInstall,
-                ),
-                updaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(
-                    onCheckUpdates = { updaterManager?.checkForUpdates(manual = true) },
-                    onStartDownload = { release -> updaterManager?.startDownload(release) },
-                    onCancelDownload = { updaterManager?.cancelDownload() },
-                    onInstallReady = { updaterManager?.installReadyApk() },
-                    onSkipVersion = { release -> updaterManager?.skipVersion(release) },
-                    onDismissBanner = { updaterManager?.dismissBanner(markShown = true) },
-                    onOpenUnknownSourcesSettings = {
-                        showUnknownSourcesDialog = false
-                        runCatching {
-                            unknownSourcesLauncher.launch(
-                                com.etched.browser.browser.updater.UpdateInstaller.unknownSourcesSettingsIntent(this@MainActivity),
-                            )
-                        }
-                    },
-                    onDismissUnknownSourcesDialog = { showUnknownSourcesDialog = false },
-                    onSetAutoCheck = { enabled ->
-                        settingsStore.update { it.copy(updaterAutoCheckEnabled = enabled) }
-                    },
-                    onSetChannel = { channel ->
-                        settingsStore.update { it.copy(updaterChannel = channel) }
-                    },
-                    onSetAllowMetered = { allow ->
-                        settingsStore.update { it.copy(updaterAllowMetered = allow) }
-                    },
-                    onSetNotifyOnLaunch = { enabled ->
-                        settingsStore.update { it.copy(updaterNotifyOnLaunch = enabled) }
-                    },
-                    onMarkLaunchToastShown = {
-                        updaterManager?.markLaunchToastShown()
-                    },
-                    onConsumeLaunchToast = { dismissed ->
-                        updaterManager?.consumeLaunchToast(dismissed)
-                    },
-                ),
+                updaterState = updaterUi,
+                updaterCallbacks = settingsViewModel.updaterCallbacks(),
                 peekContentSlot = {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
@@ -2333,7 +2305,7 @@ class MainActivity : ComponentActivity() {
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
                         translationController.refreshRuntimeSupport()
-                        updaterManager?.onAppIdleAfterFirstFrame()
+                        settingsViewModel.onAppIdleAfterFirstFrame()
                         EtchedSyncJobService.activeManager = syncManager
                         placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
                         tabManager.onNonPrivateTabsChanged = {
@@ -3109,7 +3081,7 @@ class MainActivity : ComponentActivity() {
         if (updaterEffectiveEnabled &&
             intent?.action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
         ) {
-            openUpdateSheetSignal++
+            settingsViewModel.onOpenUpdateSheet()
             return
         }
         // Security: external VIEW / SEND intents must never open internal moz-extension:// or file:// pages.
@@ -3492,7 +3464,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         toastController.setForeground(true)
-        updaterManager?.onAppForegrounded()
+        settingsViewModel.onAppForegrounded()
         if (syncManager.isEnabledFast) syncManager.onAppStart()
         backdropLifecycle.onStart()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
@@ -3522,7 +3494,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
-        updaterManager?.onHostResumed()
+        settingsViewModel.onHostResumed()
         backdropLifecycle.onResume()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         maybeDispatchResumeBackdropCapture()
@@ -3553,7 +3525,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         toastController.setForeground(false)
-        updaterManager?.onAppBackgrounded(isChangingConfigurations)
+        settingsViewModel.onAppBackgrounded(isChangingConfigurations)
         if (!isChangingConfigurations && syncManager.isEnabledFast) {
             syncManager.onAppBackground(clearOnExitEnabled = false)
         }
