@@ -3102,6 +3102,10 @@ private fun ShellMenuOverlay(
         },
         onAddHomeShortcut = webAppsCallbacks.onAddHomeShortcut,
         onCreateSiteShortcut = webAppsCallbacks.onRequestCreateSiteShortcut,
+        commandSheetLayoutJson = settings.commandSheetLayoutJson,
+        onUpdateCommandSheetLayout = { json ->
+            navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }
+        },
     )
 }
 
