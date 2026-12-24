@@ -17,6 +17,7 @@ enum class ThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
+    BLACK,
 }
 
 enum class TabLayoutMode(val label: String, val shortLabel: String) {
@@ -60,7 +61,6 @@ data class BrowserSettings(
     /** Status-bar backdrop follows the active page's top color (on = seamless). */
     val statusBarFollowsPage: Boolean = true,
     val glassEnabled: Boolean = true,
-    val glassIntensity: Float = 0.78f,
     /** Off (default): back at the last tab/homepage backgrounds the task. On: second back press exits. */
     val exitOnBackAtHomepage: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -305,7 +305,6 @@ class BrowserSettingsStore internal constructor(
         matchActiveTabColors = prefs.getBoolean("match_tab_colors", true),
         statusBarFollowsPage = prefs.getBoolean("statusbar_follows_page", true),
         glassEnabled = prefs.getBoolean("glass_enabled", true),
-        glassIntensity = prefs.getFloat("glass_intensity", 0.78f),
         exitOnBackAtHomepage = prefs.getBoolean("exit_on_back_at_homepage", false),
         themeMode = runCatching {
             ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
@@ -459,9 +458,9 @@ class BrowserSettingsStore internal constructor(
         out["matchActiveTabColors"] = s.matchActiveTabColors.toString()
         out["statusBarFollowsPage"] = s.statusBarFollowsPage.toString()
         out["glassEnabled"] = s.glassEnabled.toString()
-        out["glassIntensity"] = s.glassIntensity.toString()
         out["exitOnBackAtHomepage"] = s.exitOnBackAtHomepage.toString()
-        out["themeMode"] = s.themeMode.name
+        out["themeMode"] = if (s.themeMode == ThemeMode.BLACK) ThemeMode.DARK.name else s.themeMode.name
+        out["amoledBlack"] = (s.themeMode == ThemeMode.BLACK).toString()
         out["tabLayout"] = s.tabLayout.name
         out["tabLayoutExplicit"] = s.tabLayoutExplicit.toString()
         out["trackingProtection"] = s.trackingProtection.name
@@ -547,11 +546,22 @@ class BrowserSettingsStore internal constructor(
         boolVal("matchActiveTabColors")?.let { s = s.copy(matchActiveTabColors = it); applied++ }
         boolVal("statusBarFollowsPage")?.let { s = s.copy(statusBarFollowsPage = it); applied++ }
         boolVal("glassEnabled")?.let { s = s.copy(glassEnabled = it); applied++ }
-        values["glassIntensity"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)?.let {
-            s = s.copy(glassIntensity = it); applied++
-        }
+        // Ignore legacy "glassIntensity" keys in older backups without failing restore.
         boolVal("exitOnBackAtHomepage")?.let { s = s.copy(exitOnBackAtHomepage = it); applied++ }
-        values["themeMode"]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(themeMode = it); applied++ }
+        val amoledFlag = boolVal("amoledBlack")
+        values["themeMode"]?.let { v ->
+            val parsed = ThemeMode.entries.firstOrNull { it.name == v }
+            if (parsed != null) {
+                val effective = if (parsed == ThemeMode.DARK && amoledFlag == true) ThemeMode.BLACK else parsed
+                s = s.copy(themeMode = effective)
+                applied++
+            }
+        } ?: run {
+            if (amoledFlag == true && s.themeMode == ThemeMode.DARK) {
+                s = s.copy(themeMode = ThemeMode.BLACK)
+                applied++
+            }
+        }
         values["tabLayout"]?.let { v -> TabLayoutMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(tabLayout = it); applied++ }
         boolVal("tabLayoutExplicit")?.let { s = s.copy(tabLayoutExplicit = it); applied++ }
         values["trackingProtection"]?.let { v -> TrackingProtectionLevel.entries.firstOrNull { it.name == v } }?.let { s = s.copy(trackingProtection = it); applied++ }
@@ -675,7 +685,6 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("match_tab_colors", next.matchActiveTabColors)
             .putBoolean("statusbar_follows_page", next.statusBarFollowsPage)
             .putBoolean("glass_enabled", next.glassEnabled)
-            .putFloat("glass_intensity", next.glassIntensity)
             .putBoolean("exit_on_back_at_homepage", next.exitOnBackAtHomepage)
             .putString("theme_mode", next.themeMode.name)
             .putString("tab_layout", next.tabLayout.name)

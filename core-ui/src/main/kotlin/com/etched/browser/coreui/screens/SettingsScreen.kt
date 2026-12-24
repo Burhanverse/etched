@@ -403,7 +403,7 @@ private fun SettingsMainPage(
     }
 
     val appearanceSummary = buildString {
-        append(if (glass) "Glass ${(settings.glassIntensity * 100).roundToInt()}%" else "Classic")
+        append(if (glass) "Glass" else "Classic")
         append(" · ")
         append(settings.themeMode.label())
     }
@@ -492,6 +492,13 @@ private fun SettingsMainPage(
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.WEB_APPS) },
             )
+            SettingsGroupRow(
+                icon = SolarIcons.EXTENSIONS,
+                title = "Extensions",
+                summary = extSummary,
+                showChevron = true,
+                onClick = { onNavigate(SettingsDestination.EXTENSIONS) },
+            )
         }
 
         SettingsCategoryLabel("Privacy & data")
@@ -509,17 +516,6 @@ private fun SettingsMainPage(
                 summary = if (syncState.enabled) "On" else "Off",
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.SYNC) },
-            )
-        }
-
-        SettingsCategoryLabel("Add-ons")
-        SettingsGroupedCard(glassEnabled = glass) {
-            SettingsGroupRow(
-                icon = SolarIcons.EXTENSIONS,
-                title = "Extensions",
-                summary = extSummary,
-                showChevron = true,
-                onClick = { onNavigate(SettingsDestination.EXTENSIONS) },
             )
         }
 
@@ -593,136 +589,6 @@ private fun SettingsMainPage(
 }
 
 @Composable
-private fun SettingsHeroPreviewCard(settings: BrowserSettings) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    val glass = settings.glassEnabled
-    val pillFill = if (glass) tokens.dockFill else scheme.surfaceContainerHigh
-    val tileFill = if (glass) tokens.tileFill else scheme.surfaceContainerHighest
-
-    SettingsGlassCard(glassEnabled = glass) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Live Preview",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = scheme.primary,
-            )
-            Text(
-                text = buildString {
-                    append(if (settings.useMaterialYou) "Dynamic" else EtchedPalette.preset(settings.accentIndex).name)
-                    append(" · ")
-                    append(if (glass) "${(settings.glassIntensity * 100).roundToInt()}% glass" else "Classic")
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        // Mini 2-tile row preview + mini 4-pill bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(tileFill)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SolarIcon(SolarIcons.SEARCH, null, tint = scheme.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Find", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(scheme.primaryContainer)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SolarIcon(SolarIcons.DESKTOP, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Desktop", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pillFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(SolarIcons.OUTLINE_ADD, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(CircleShape)
-                    .background(pillFill)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "e",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onPrimaryContainer,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "etched.app",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pillFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("2", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = scheme.primary)
-            }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pillFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(SolarIcons.OUTLINE_MENU_VERTICAL, null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun AppearancePage(
     settings: BrowserSettings,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
@@ -738,16 +604,19 @@ private fun AppearancePage(
     }
 
     EtchedPage(title = "Appearance", glassEnabled = glass, onBack = onBack) {
-        SettingsHeroPreviewCard(settings = settings)
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val themeColumns = if (config.fontScale >= 1.2f || config.screenWidthDp < 380) 2 else 4
 
         SettingsCategoryLabel("Theme & colors")
         SettingsGroupedCard(glassEnabled = glass) {
             SettingsPreviewTiles(
                 title = "Theme",
+                columns = themeColumns,
                 options = listOf(
                     PreviewTileOption(ThemeMode.SYSTEM, "System") { _, _ -> ThemePreviewGraphic(ThemeMode.SYSTEM) },
                     PreviewTileOption(ThemeMode.LIGHT, "Light") { _, _ -> ThemePreviewGraphic(ThemeMode.LIGHT) },
                     PreviewTileOption(ThemeMode.DARK, "Dark") { _, _ -> ThemePreviewGraphic(ThemeMode.DARK) },
+                    PreviewTileOption(ThemeMode.BLACK, "Black") { _, _ -> ThemePreviewGraphic(ThemeMode.BLACK) },
                 ),
                 selected = settings.themeMode,
                 onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
@@ -829,16 +698,6 @@ private fun AppearancePage(
                 summary = if (glass) "Translucent blur & soft shadow" else "Classic solid panels",
                 checked = glass,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(glassEnabled = it) } },
-            )
-            Spacer(Modifier.height(6.dp))
-            SettingsSliderRow(
-                icon = SolarIcons.TUNING,
-                title = "Glass Intensity",
-                valueLabel = "${(settings.glassIntensity * 100).roundToInt()}%",
-                value = settings.glassIntensity.coerceIn(0.66f, 0.78f),
-                valueRange = 0.66f..0.78f,
-                enabled = glass,
-                onValueChange = { alpha -> onUpdateSettings { s -> s.copy(glassIntensity = alpha) } },
             )
         }
 

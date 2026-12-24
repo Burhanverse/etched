@@ -614,7 +614,7 @@ fun EtchedBrowserShell(
                     snapshot = visualState.overlaySnapshot,
                     backdropState = visualState.pillBackdropState,
                     glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
+                    glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                 ),
                 toast = {
                     GlassToastHost(
@@ -1832,7 +1832,7 @@ private fun BoxScope.ShellViewportAndMediaLayer(
                 VideoMiniPlayerChrome(
                     state = mediaState,
                     glassEnabled = settings.glassEnabled,
-                    glassIntensity = settings.glassIntensity,
+                    glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                     onExpand = {
                         mediaAndPromptsCallbacks.onExitInAppPip()
                         ui.overlay = EtchedOverlay.NONE
@@ -1916,7 +1916,7 @@ private fun BoxScope.ShellViewportAndMediaLayer(
             com.etched.browser.coreui.theme.GlassSurface(
                 hazeState = null,
                 glassEnabled = settings.glassEnabled,
-                glassIntensity = settings.glassIntensity,
+                glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                 shape = RoundedCornerShape(999.dp),
                 hasHazeSource = false,
                 elevated = true,
@@ -2056,7 +2056,7 @@ private fun BoxScope.ShellViewportAndMediaLayer(
             backdropState = visualState.pillBackdropState,
             isCroppedBackdrop = !isStartPage,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onFocusMediaTab = {
                 ui.mediaChromeTouchTick++
                 if (mediaState.tabId.isNotBlank()) mediaAndPromptsCallbacks.onFocusMediaTab(mediaState.tabId)
@@ -2176,7 +2176,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
             com.etched.browser.coreui.theme.GlassSurface(
                 hazeState = null,
                 glassEnabled = settings.glassEnabled,
-                glassIntensity = settings.glassIntensity,
+                glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                 shape = CircleShape,
                 hasHazeSource = false,
                 backdropSnapshot = visualState.pillBackdropSnapshot,
@@ -2268,7 +2268,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
                 backdropState = visualState.pillBackdropState,
                 isCroppedBackdrop = true,
                 glassEnabled = settings.glassEnabled,
-                glassIntensity = settings.glassIntensity,
+                glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
                 onOpenTabSwitcher = {
                     ui.switcherInitialArchive = false
                     navCallbacks.onCaptureOverlaySnapshot()
@@ -2374,7 +2374,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
             backdropState = visualState.pillBackdropState,
             isCroppedBackdrop = true,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onQueryChange = { changed ->
                 val controller = ui.findControllers.getOrPut(tabState.selectedTabId.orEmpty()) { FindBarController() }
                 if (controller.onQueryChange(changed)) {
@@ -2401,7 +2401,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
         detectedLangCode = translationState.tabState.detectedLang,
         pageUrl = translationState.tabState.pageUrl,
         glassEnabled = settings.glassEnabled,
-        glassIntensity = settings.glassIntensity,
+        glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         onTranslateClick = {
             translationCallbacks.onDismissOffer()
             onOpenTranslate()
@@ -2428,7 +2428,7 @@ private fun BoxScope.ShellChromeAndFindLayer(
         visible = showUpdateBanner,
         versionName = updaterState.bannerRelease?.versionName.orEmpty(),
         glassEnabled = settings.glassEnabled,
-        glassIntensity = settings.glassIntensity,
+        glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         onUpdateClick = {
             updaterCallbacks.onDismissBanner()
             onOpenUpdateSheet()
@@ -2615,7 +2615,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             historySuggestions = tabState.history,
             suggestionsEnabled = settings.searchSuggestionsEnabled,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             isLoading = currentState.isLoading,
             onSubmit = {
                 ui.overlay = EtchedOverlay.NONE
@@ -2690,7 +2690,7 @@ private fun ShellOmniboxAndTabSwitcherLayer(
             faviconForTab = navCallbacks.faviconForTab,
             pageColorFor = navCallbacks.pageColorFor,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onSelectTab = {
                 ui.switcherInitialArchive = false
                 navCallbacks.onSelectTab(it)
@@ -2933,7 +2933,7 @@ private fun ShellOverlayScreensLayer(
             installedVersionName = updaterState.installedVersionName,
             showUnknownSourcesDialog = updaterState.showUnknownSourcesDialog,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onStartDownload = updaterCallbacks.onStartDownload,
             onCancelDownload = updaterCallbacks.onCancelDownload,
             onInstallReady = updaterCallbacks.onInstallReady,
@@ -2970,7 +2970,7 @@ private fun ShellOverlayScreensLayer(
             onSetNeverSite = translationCallbacks.onSetNeverSite,
             onDismiss = onDismissTranslateSheet,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         )
     }
 }
@@ -3021,7 +3021,7 @@ private fun ShellMenuOverlay(
         blockedCountOnTab = securityState.blockedRequests[currentState.tabId].orEmpty().size,
         canReopenClosed = tabState.closedTabs.isNotEmpty(),
         glassEnabled = settings.glassEnabled,
-        glassIntensity = settings.glassIntensity,
+        glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         onDismiss = {
             ui.menuInitialDownloads = false
             ui.overlay = EtchedOverlay.NONE
@@ -3316,7 +3316,7 @@ private fun ShellFloatingSheetsLayer(
         CastRouteSheet(
             routes = mediaAndPromptsState.castRoutes,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onRefresh = mediaAndPromptsCallbacks.onRefreshCastRoutes,
             onSelectRoute = mediaAndPromptsCallbacks.onSelectCastRoute,
             onOpenSystemCast = mediaAndPromptsCallbacks.onOpenSystemCast,
@@ -3330,7 +3330,7 @@ private fun ShellFloatingSheetsLayer(
             request = linkPeek,
             peekState = mediaAndPromptsState.peekState,
             glassEnabled = settings.glassEnabled,
-            glassIntensity = settings.glassIntensity,
+            glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onOpenInTab = mediaAndPromptsCallbacks.onOpenPeekInTab,
             onOpenInBackground = mediaAndPromptsCallbacks.onOpenPeekInBackground,
             onCopyUrl = { url ->
