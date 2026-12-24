@@ -148,6 +148,8 @@ data class BrowserSettings(
     /** Local-only multi-profile settings (never synced across devices). */
     val singleProfileMode: Boolean = true,
     val activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    /** Local-only setting (never synced): open external http/https VIEW intents in temporary private preview. */
+    val externalLinkPreviewEnabled: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -413,6 +415,7 @@ class BrowserSettingsStore internal constructor(
         singleProfileMode = prefs.getBoolean("single_profile_mode", true),
         activeProfileId = prefs.getString("active_profile_id", com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
             ?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+        externalLinkPreviewEnabled = prefs.getBoolean("external_link_preview_enabled", false),
     )
 
     /**
@@ -736,6 +739,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("updater_notify_on_launch", next.updaterNotifyOnLaunch)
             .putBoolean("single_profile_mode", next.singleProfileMode)
             .putString("active_profile_id", next.activeProfileId)
+            .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

@@ -220,6 +220,8 @@ data class LinkPeekRequest(
     val imageUri: String? = null,
     /** Gecko ContextElement.type (TYPE_IMAGE = 2 in GV 162); 0 = unknown/link. */
     val elementType: Int = 0,
+    /** True when opened from another app's http/https VIEW intent as a temporary private preview. */
+    val isExternalPreview: Boolean = false,
 )
 
 enum class CookieBlockingPolicy(val label: String) {
