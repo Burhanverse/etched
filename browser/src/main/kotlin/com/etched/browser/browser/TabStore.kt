@@ -7,8 +7,13 @@ import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.TabRecord
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Flat-file tab persistence:
@@ -125,22 +130,26 @@ class TabStore(private val filesDir: File) {
             val arr = root.optJSONArray("tabs") ?: JSONArray()
             val list = ArrayList<TabRecord>(arr.length())
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    TabRecord(
-                        id = o.getString("id"),
-                        url = o.getString("url"),
-                        title = o.optString("title", "New Tab"),
-                        lastActiveEpochMs = o.optLong("lastActive", 0L),
-                        pinned = o.optBoolean("pinned", false),
-                        desktopMode = o.optBoolean("desktop", false),
-                        isPrivate = false,
-                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-                    ),
-                )
+                val o = arr.optJSONObject(i) ?: continue
+                try {
+                    list.add(
+                        TabRecord(
+                            id = o.getString("id"),
+                            url = o.getString("url"),
+                            title = o.optString("title", "New Tab"),
+                            lastActiveEpochMs = o.optLong("lastActive", 0L),
+                            pinned = o.optBoolean("pinned", false),
+                            desktopMode = o.optBoolean("desktop", false),
+                            isPrivate = false,
+                            profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                        ),
+                    )
+                } catch (e: JSONException) {
+                    android.util.Log.w(TAG, "Skipping malformed tab record at index $i", e)
+                }
             }
-            list to selectedId
+            list to selectedId?.takeIf { id -> list.any { it.id == id } }
         } catch (_: Exception) {
             emptyList<TabRecord>() to null
         }
@@ -152,20 +161,24 @@ class TabStore(private val filesDir: File) {
             val arr = JSONArray(closedFile.readText(Charsets.UTF_8))
             val list = ArrayList<ClosedTabRecord>(arr.length())
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val rec = TabRecord(
-                    id = o.getString("id"),
-                    url = o.getString("url"),
-                    title = o.optString("title", "Closed Tab"),
-                    lastActiveEpochMs = o.optLong("lastActive", 0L),
-                    pinned = o.optBoolean("pinned", false),
-                    desktopMode = o.optBoolean("desktop", false),
-                    isPrivate = false,
-                    profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                        ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-                )
-                val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }
-                list.add(ClosedTabRecord(rec, st, o.optLong("closedAt", 0L)))
+                val o = arr.optJSONObject(i) ?: continue
+                try {
+                    val rec = TabRecord(
+                        id = o.getString("id"),
+                        url = o.getString("url"),
+                        title = o.optString("title", "Closed Tab"),
+                        lastActiveEpochMs = o.optLong("lastActive", 0L),
+                        pinned = o.optBoolean("pinned", false),
+                        desktopMode = o.optBoolean("desktop", false),
+                        isPrivate = false,
+                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    )
+                    val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }
+                    list.add(ClosedTabRecord(rec, st, o.optLong("closedAt", 0L)))
+                } catch (e: JSONException) {
+                    android.util.Log.w(TAG, "Skipping malformed closed-tab record at index $i", e)
+                }
             }
             list.takeLast(MAX_CLOSED)
         } catch (_: Exception) {
@@ -179,17 +192,21 @@ class TabStore(private val filesDir: File) {
             val arr = JSONArray(archiveFile.readText(Charsets.UTF_8))
             val list = ArrayList<ArchivedTabRecord>(arr.length())
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    ArchivedTabRecord(
-                        id = o.getString("id"),
-                        url = o.getString("url"),
-                        title = o.optString("title", "Archived Tab"),
-                        archivedAtEpochMs = o.optLong("archivedAt", 0L),
-                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-                    ),
-                )
+                val o = arr.optJSONObject(i) ?: continue
+                try {
+                    list.add(
+                        ArchivedTabRecord(
+                            id = o.getString("id"),
+                            url = o.getString("url"),
+                            title = o.optString("title", "Archived Tab"),
+                            archivedAtEpochMs = o.optLong("archivedAt", 0L),
+                            profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
+                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                        ),
+                    )
+                } catch (e: JSONException) {
+                    android.util.Log.w(TAG, "Skipping malformed archived-tab record at index $i", e)
+                }
             }
             list
         } catch (_: Exception) {
@@ -200,14 +217,29 @@ class TabStore(private val filesDir: File) {
     private fun writeAtomic(target: File, content: String) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            target.writeText(content, Charsets.UTF_8)
-            tmp.delete()
+        try {
+            FileOutputStream(tmp).use { output ->
+                output.write(content.toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (e: IOException) {
+            try {
+                Files.deleteIfExists(tmp.toPath())
+            } catch (cleanupError: IOException) {
+                e.addSuppressed(cleanupError)
+            }
+            throw e
         }
     }
 
     companion object {
         const val MAX_CLOSED = 25
+        private const val TAG = "TabStore"
     }
 }
