@@ -2906,6 +2906,12 @@ private fun ShellOverlayScreensLayer(
                     navCallbacks.onClearData(opts, com.etched.browser.browser.ClearTimeRange.ALL_TIME)
                     ui.overlay = EtchedOverlay.SETTINGS
                 },
+                onClearWithRange = { opts, range ->
+                    navCallbacks.onClearData(opts, range)
+                    ui.overlay = EtchedOverlay.SETTINGS
+                },
+                onImportBookmarks = navCallbacks.onImportBookmarks,
+                onExportBookmarks = navCallbacks.onExportBookmarks,
                 onBack = { ui.overlay = EtchedOverlay.SETTINGS },
             )
         }

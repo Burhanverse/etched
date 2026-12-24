@@ -802,65 +802,12 @@ internal fun HomepageCustomizeSheet(
         title = "Customize homepage",
         onDismiss = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            EtchedSwitchRow(
-                icon = SolarIcons.BOOKMARK,
-                title = "Shortcuts",
-                summary = if (settings.homepageShortcutsEnabled) "Your saved sites" else "Section hidden",
-                checked = settings.homepageShortcutsEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageShortcutsEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.UNDO,
-                title = "Recently closed",
-                summary = if (settings.homepageRecentClosedEnabled) "Restore closed tabs" else "Section hidden",
-                checked = settings.homepageRecentClosedEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageRecentClosedEnabled = it) } },
-            )
-            EtchedSwitchRow(
-                icon = SolarIcons.HISTORY,
-                title = "Fill with most visited",
-                summary = if (settings.homepageFillMostVisited) "Empty slots show top sites" else "Only your shortcuts",
-                checked = settings.homepageFillMostVisited,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(homepageFillMostVisited = it) } },
-            )
-            Text(
-                "Shortcut rows",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            EtchedSegmented(
-                options = listOf(1 to "1 row", 2 to "2 rows", 3 to "3 rows"),
-                selected = settings.homepageShortcutsRows,
-                enabled = settings.homepageShortcutsEnabled,
-                onSelect = { rows -> onUpdateSettings { it.copy(homepageShortcutsRows = rows) } },
-            )
-            Text(
-                "Section order",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            EtchedSegmented(
-                options = listOf(true to "Shortcuts first", false to "Recently closed first"),
-                selected = settings.homepageShortcutsFirst,
-                onSelect = { first -> onUpdateSettings { it.copy(homepageShortcutsFirst = first) } },
-            )
-            Text(
-                "Recently closed shown",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            EtchedSegmented(
-                options = listOf(3 to "3", 5 to "5", 8 to "8"),
-                selected = settings.homepageRecentClosedCount,
-                enabled = settings.homepageRecentClosedEnabled,
-                onSelect = { count -> onUpdateSettings { it.copy(homepageRecentClosedCount = count) } },
-            )
-            EtchedRow(
-                icon = SolarIcons.OUTLINE_TRASH,
-                title = "Clear recently closed",
-                summary = "Removes all closed-tab entries",
-                onClick = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HomepageSettingsContent(
+                settings = settings,
+                glassEnabled = settings.glassEnabled,
+                onUpdateSettings = onUpdateSettings,
+                onClearClosedTabs = {
                     onClearClosed()
                     onDismiss()
                 },
@@ -1067,49 +1014,19 @@ fun ClearDataScreen(
     glassEnabled: Boolean = true,
     onClear: (Set<ClearDataOption>) -> Unit,
     onBack: () -> Unit,
+    onClearWithRange: ((Set<ClearDataOption>, com.etched.browser.browser.ClearTimeRange) -> Unit)? = null,
+    onImportBookmarks: () -> Unit = {},
+    onExportBookmarks: () -> Unit = {},
 ) {
-    var selected by remember {
-        mutableStateOf(setOf(ClearDataOption.HISTORY, ClearDataOption.CACHE))
-    }
-    val scheme = MaterialTheme.colorScheme
-
-    EtchedPage(
-        title = "Clear Browsing Data",
-        glassEnabled = glassEnabled,
+    DataStoragePage(
+        settings = BrowserSettings(glassEnabled = glassEnabled),
+        onClearData = { opts, range ->
+            if (onClearWithRange != null) onClearWithRange(opts, range) else onClear(opts)
+        },
+        onImportBookmarks = onImportBookmarks,
+        onExportBookmarks = onExportBookmarks,
         onBack = onBack,
-    ) {
-        EtchedSection(title = "Clear", glassEnabled = glassEnabled) {
-            ClearDataOption.entries.forEach { opt ->
-                val label = when (opt) {
-                    ClearDataOption.HISTORY -> "History"
-                    ClearDataOption.CACHE -> "Cache & site icons"
-                    ClearDataOption.COOKIES -> "Cookies"
-                    ClearDataOption.SITE_DATA -> "Site Data"
-                    ClearDataOption.SITE_SETTINGS -> "Site Permissions"
-                }
-                EtchedSwitchRow(
-                    icon = SolarIcons.TRASH,
-                    title = label,
-                    summary = if (opt in selected) "Included" else "Excluded",
-                    checked = opt in selected,
-                    onCheckedChange = { checked ->
-                        selected = if (checked) selected + opt else selected - opt
-                    },
-                )
-            }
-        }
-        Button(
-            enabled = selected.isNotEmpty(),
-            onClick = { onClear(selected) },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = scheme.errorContainer,
-                contentColor = scheme.onErrorContainer,
-            ),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Text("Clear Data")
-        }
-    }
+    )
 }
 
 @Composable
