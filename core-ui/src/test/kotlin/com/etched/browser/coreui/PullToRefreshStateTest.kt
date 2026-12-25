@@ -13,24 +13,65 @@ import org.junit.Test
 
 class PullToRefreshStateTest {
 
-    private fun machine(thresholdPx: Float = 100f, clock: () -> Long = { 0L }) =
-        PullToRefreshStateMachine(thresholdPx = thresholdPx, clockMs = clock)
+    private fun machine(
+        triggerPx: Float = 100f,
+        deadZonePx: Float = 0f,
+        maxOvershootPx: Float = 30f,
+        clock: () -> Long = { 0L },
+    ) = PullToRefreshStateMachine(
+        triggerFingerTravelPx = triggerPx,
+        deadZonePx = deadZonePx,
+        maxOvershootPx = maxOvershootPx,
+        clockMs = clock,
+    )
 
     @Test
     fun resistanceCurveIsMonotonicDeceleratingAndBounded() {
-        val sm = machine()
-        val distances = listOf(0f, 25f, 50f, 100f, 200f, 400f, 1000f).map { sm.resistedDistance(it) }
-        assertEquals(0f, distances.first(), 0.001f)
+        val sm = machine(triggerPx = 100f, deadZonePx = 20f, maxOvershootPx = 30f)
+        // Dead zone produces 0 visual travel.
+        assertEquals(0f, sm.resistedDistance(0f), 0.001f)
+        assertEquals(0f, sm.resistedDistance(20f), 0.001f)
+        // Pre-trigger uses 0.5x drag rate.
+        assertEquals(25f, sm.resistedDistance(70f), 0.001f)
+        assertEquals(50f, sm.resistedDistance(120f), 0.001f)
+
+        val distances = listOf(45f, 70f, 120f, 220f, 420f, 1020f).map { sm.resistedDistance(it) }
         for (i in 1 until distances.size) {
             assertTrue("monotonic at $i", distances[i] > distances[i - 1])
         }
-        // Bounded by 1.5x threshold and crossing threshold near raw=threshold.
-        assertTrue(distances.last() <= 100f * PullRefreshLayout.MAX_TRAVEL_FACTOR)
-        assertTrue("trigger near raw threshold", sm.resistedDistance(100f) >= 95f)
-        // Decelerating: equal raw steps yield shrinking resisted steps.
-        val step1 = sm.resistedDistance(100f) - sm.resistedDistance(50f)
-        val step2 = sm.resistedDistance(200f) - sm.resistedDistance(150f)
-        assertTrue(step1 > step2)
+        // Bounded by triggerVisualPx (50f) + maxOvershootPx (30f).
+        assertTrue(distances.last() <= 80f)
+        // Post-trigger resistance is heavier than pre-trigger.
+        val preStep = sm.resistedDistance(120f) - sm.resistedDistance(70f)
+        val postStep = sm.resistedDistance(220f) - sm.resistedDistance(170f)
+        assertTrue(preStep > postStep)
+    }
+
+    @Test
+    fun armHapticFiresAtMostOncePerGestureAndPullBackCancels() {
+        val sm = machine(triggerPx = 100f, deadZonePx = 20f)
+        sm.onDown(true)
+        sm.onConfirmed(50f)
+        val armed = sm.onProgress(130f)
+        assertEquals(PullRefreshPhase.ARMED, armed.phase)
+        assertTrue(armed.justArmed)
+
+        // Pulling back disarms; crossing again does NOT re-fire justArmed.
+        val disarmed = sm.onProgress(90f)
+        assertEquals(PullRefreshPhase.PULLING, disarmed.phase)
+        assertFalse(disarmed.justArmed)
+        val reArmed = sm.onProgress(130f)
+        assertEquals(PullRefreshPhase.ARMED, reArmed.phase)
+        assertFalse(reArmed.justArmed)
+
+        // Pulling back below threshold and releasing cancels cleanly.
+        assertFalse(sm.onRelease(90f, "https://example.org"))
+        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+
+        // Next gesture can fire justArmed again.
+        sm.onDown(true)
+        sm.onConfirmed(50f)
+        assertTrue(sm.onProgress(130f).justArmed)
     }
 
     @Test

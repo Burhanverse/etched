@@ -106,6 +106,9 @@ class GeckoEngine(
     private val _peekState = MutableStateFlow(TabRuntimeState(tabId = "peek"))
     val peekState: StateFlow<TabRuntimeState> = _peekState.asStateFlow()
     private var activeSession: GeckoSessionWrapper? = null
+    private var lastActiveScrollX: Int = 0
+    private var lastActiveScrollY: Int = 0
+    private var lastActiveScrollAtMs: Long = 0L
     private var pendingPopupSession: GeckoSession? = null
     private var wasBackgrounded = false
 
@@ -1201,15 +1204,17 @@ class GeckoEngine(
         private var downY = 0f
         private var downTimeMs = 0L
         private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        private val deadZonePx = tapSlop +
+            com.etched.browser.engineapi.PullRefreshConfig.DEAD_ZONE_EXTRA_DP * resources.displayMetrics.density
 
         // Pull-to-refresh takeover state for the current gesture.
         private var pullMode = PullTouchPolicy.MODE_PASSED
         private var pullReported = false
-
-        // Last PanZoom detail captured asynchronously (accept() callbacks
-        // dispatch via the main Handler, never synchronously — reading the
-        // result inline returns null, which previously deadlocked confirm).
-        private var lastPullDetail: PanZoomController.InputResultDetail? = null
+        private var touchGestureGen = 0L
+        private var downDetail: PanZoomController.InputResultDetail? = null
+        private var moveDetail: PanZoomController.InputResultDetail? = null
+        private var scrollYAtDown = 0
+        private var multiTouchSeen = false
 
         private fun ptrLog(message: String) {
             val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -1223,15 +1228,29 @@ class GeckoEngine(
 
         /**
          * Forwards one event to PanZoom and returns the most recently
-         * captured detail (from this event if it completed synchronously,
-         * otherwise the previous event's async callback). Never blocks.
+         * captured detail for the current gesture (never stale across gestures).
          */
-        private fun forwardWithDetail(event: MotionEvent): PanZoomController.InputResultDetail? {
+        private fun forwardWithDetail(
+            event: MotionEvent,
+            isMove: Boolean = false,
+        ): PanZoomController.InputResultDetail? {
+            val gen = touchGestureGen
+            val action = event.actionMasked
             try {
-                onTouchEventForDetailResult(event).accept({ lastPullDetail = it }, {})
+                onTouchEventForDetailResult(event).accept(
+                    { detail ->
+                        if (gen != touchGestureGen) return@accept
+                        if (action == MotionEvent.ACTION_DOWN) {
+                            downDetail = detail
+                        } else if (isMove) {
+                            moveDetail = detail
+                        }
+                    },
+                    {},
+                )
             } catch (_: Throwable) {
             }
-            return lastPullDetail
+            return if (isMove) moveDetail else downDetail
         }
 
         private fun sendSynthetic(action: Int, event: MotionEvent) {
@@ -1245,11 +1264,11 @@ class GeckoEngine(
 
         private fun inSystemGestureEdge(x: Float): Boolean {
             val insets = latestRootWindowInsets?.getInsets(WindowInsetsCompat.Type.systemGestures())
-            val edgePx = if (insets != null && (insets.left > 0 || insets.right > 0)) {
+            if (insets != null && (insets.left > 0 || insets.right > 0)) {
                 return x < insets.left.toFloat() + tapSlop || x > width - insets.right - tapSlop
-            } else {
-                24f * resources.displayMetrics.density
             }
+            val edgePx = com.etched.browser.engineapi.PullRefreshConfig.EDGE_EXCLUSION_FALLBACK_DP *
+                resources.displayMetrics.density
             return x < edgePx || x > width - edgePx
         }
 
@@ -1265,21 +1284,32 @@ class GeckoEngine(
             val action = event.actionMasked
             when (action) {
                 MotionEvent.ACTION_DOWN -> {
+                    touchGestureGen++
                     downX = event.x
                     downY = event.y
                     downTimeMs = event.downTime
-                    lastPullDetail = null
+                    downDetail = null
+                    moveDetail = null
+                    multiTouchSeen = false
+                    scrollYAtDown = currentActiveScrollY()
                     val inEdge = inSystemGestureEdge(event.x)
-                    val gateAllowed = !inEdge &&
-                        (pullGestureHandler?.onPullDown() ?: false)
+                    val downAllowed = PullTouchPolicy.canStartOnDown(
+                        inEdge = inEdge,
+                        scrollYAtDown = scrollYAtDown,
+                        nowMs = event.eventTime,
+                        lastActiveScrollAtMs = lastActiveScrollAtMs,
+                        gateAllowed = pullGestureHandler != null,
+                    )
+                    val gateAllowed = downAllowed && (pullGestureHandler?.onPullDown() ?: false)
                     pullReported = gateAllowed
                     pullMode = if (gateAllowed) PullTouchPolicy.MODE_UNDECIDED else PullTouchPolicy.MODE_PASSED
                     ptrLog(
                         "down x=${event.x.toInt()} y=${event.y.toInt()} edge=$inEdge gate=$gateAllowed " +
-                            "handler=${pullGestureHandler != null} scrollY=${currentActiveScrollY()}",
+                            "handler=${pullGestureHandler != null} scrollY=$scrollYAtDown",
                     )
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                    multiTouchSeen = true
                     if (pullMode == PullTouchPolicy.MODE_CONSUMED) {
                         // Multi-touch/pinch wins: hand the stream back to the engine.
                         abortPullWithHandback(event)
@@ -1324,12 +1354,19 @@ class GeckoEngine(
                 }
             }
 
-            val detail = forwardWithDetail(event)
+            val detail = forwardWithDetail(event, isMove = action == MotionEvent.ACTION_MOVE)
 
             if (pullMode == PullTouchPolicy.MODE_UNDECIDED && action == MotionEvent.ACTION_MOVE) {
                 val dy = event.y - downY
                 val dx = event.x - downX
                 when {
+                    multiTouchSeen || event.pointerCount > 1 -> {
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        if (pullReported) {
+                            pullGestureHandler?.onPullCancelled()
+                            pullReported = false
+                        }
+                    }
                     PullTouchPolicy.isPageOwnedStart(dy, dx, tapSlop) -> {
                         pullMode = PullTouchPolicy.MODE_PASSED
                         if (pullReported) {
@@ -1337,15 +1374,27 @@ class GeckoEngine(
                             pullReported = false
                         }
                     }
-                    PullTouchPolicy.shouldConfirmPull(dy, dx, tapSlop) &&
-                        PullTouchPolicy.canConfirmPull(
-                            dyFromDown = dy,
-                            dxFromDown = dx,
-                            touchSlopPx = tapSlop,
-                            handledResult = detail?.handledResult(),
-                            overscrollDirections = detail?.overscrollDirections(),
-                            scrollY = currentActiveScrollY(),
-                        ) -> {
+                    PullTouchPolicy.isDetailVetoed(
+                        handledResult = detail?.handledResult(),
+                        scrollableDirections = detail?.scrollableDirections(),
+                        overscrollDirections = detail?.overscrollDirections(),
+                    ) -> {
+                        pullMode = PullTouchPolicy.MODE_PASSED
+                        if (pullReported) {
+                            pullGestureHandler?.onPullCancelled()
+                            pullReported = false
+                        }
+                    }
+                    PullTouchPolicy.canConfirmPull(
+                        dyFromDown = dy,
+                        dxFromDown = dx,
+                        deadZonePx = deadZonePx,
+                        handledResult = detail?.handledResult(),
+                        scrollableDirections = detail?.scrollableDirections(),
+                        overscrollDirections = detail?.overscrollDirections(),
+                        scrollYAtDown = scrollYAtDown,
+                        currentScrollY = currentActiveScrollY(),
+                    ) -> {
                         // Confirmed pull: cancel the engine's pan cleanly and own the stream.
                         ptrLog(
                             "confirm dy=${dy.toInt()} dx=${dx.toInt()} scrollY=${currentActiveScrollY()} " +
@@ -1754,6 +1803,11 @@ class GeckoEngine(
             },
             onScrollChangedCallback = { scrollTabId, sx, sy ->
                 if (activeSession?.tabId == scrollTabId) {
+                    if (sx != lastActiveScrollX || sy != lastActiveScrollY) {
+                        lastActiveScrollX = sx
+                        lastActiveScrollY = sy
+                        lastActiveScrollAtMs = android.os.SystemClock.uptimeMillis()
+                    }
                     onActiveScrollChanged?.invoke(sx, sy)
                 }
             },
@@ -2504,6 +2558,9 @@ class GeckoEngine(
     override fun attachSession(session: EngineTabSession?) {
         val wrapper = session as? GeckoSessionWrapper
         activeSession = wrapper
+        lastActiveScrollX = 0
+        lastActiveScrollY = wrapper?.currentScrollY ?: 0
+        lastActiveScrollAtMs = 0L
         publishResolvedMediaState()
         val view = geckoView ?: return
         if (miniPlayerActive) {
