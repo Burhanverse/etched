@@ -318,9 +318,9 @@ class GeckoEngine(
         runCatching { themePort?.disconnect() }
         themePort = null
 
-        runCatching { geckoView?.releaseSession() }
+        releaseGeckoSessionFromView(geckoView)
         geckoView = null
-        runCatching { mainGeckoView?.releaseSession() }
+        releaseGeckoSessionFromView(mainGeckoView)
         mainGeckoView = null
         runCatching { popupGeckoView?.releaseSession() }
         popupGeckoView = null
@@ -1208,6 +1208,81 @@ class GeckoEngine(
     }
 
     private inner class EtchedGeckoView(context: Context) : GeckoSafeAreaBridge(context) {
+        private var autofillAllowed: Boolean = false
+        private var lastBoundSession: GeckoSession? = null
+
+        init {
+            applyAutofillBoundary(false)
+        }
+
+        private fun applyAutofillBoundary(allow: Boolean) {
+            autofillAllowed = allow
+            importantForAutofill = if (allow) {
+                android.view.View.IMPORTANT_FOR_AUTOFILL_AUTO
+            } else {
+                android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
+            if (autofillEnabled != allow) {
+                autofillEnabled = allow
+            }
+        }
+
+        override fun dispatchProvideAutofillStructure(structure: android.view.ViewStructure, flags: Int) {
+            if (autofillAllowed) {
+                super.dispatchProvideAutofillStructure(structure, flags)
+            }
+        }
+
+        fun releaseSessionWithAutofillCleanup() {
+            val bound = session
+            if (bound?.autofillDelegate is ForwardingAutofillDelegate) {
+                bound.autofillDelegate = null
+            }
+            releaseSession()
+        }
+
+        fun bindSessionWithAutofill(next: GeckoSession?) {
+            val prev = lastBoundSession
+            if (GeckoAutofillPolicy.shouldCancelAutofillOnSwitch(prev, next)) {
+                applyAutofillBoundary(false)
+                if (prev?.autofillDelegate is ForwardingAutofillDelegate) {
+                    prev.autofillDelegate = null
+                }
+                runCatching {
+                    context.getSystemService(AutofillManager::class.java)?.cancel()
+                }
+            }
+            if (next == null) {
+                if (session != null) {
+                    releaseSessionWithAutofillCleanup()
+                }
+                lastBoundSession = null
+                applyAutofillBoundary(false)
+                return
+            }
+            val allow = GeckoAutofillPolicy.isAutofillAllowed(
+                hasSession = true,
+                isPrivate = next.settings.usePrivateMode,
+            )
+            if (session !== next) {
+                if (autofillEnabled != allow) {
+                    autofillEnabled = allow
+                }
+                releaseSessionWithAutofillCleanup()
+                setSession(next)
+                if (allow) {
+                    val geckoDelegate = next.autofillDelegate
+                    if (geckoDelegate != null && geckoDelegate !is ForwardingAutofillDelegate) {
+                        next.autofillDelegate = ForwardingAutofillDelegate(geckoDelegate) { autofillAllowed }
+                    }
+                } else {
+                    next.autofillDelegate = null
+                }
+            }
+            lastBoundSession = next
+            applyAutofillBoundary(allow)
+        }
+
         fun replaySafeAreaInsets() {
             if (!hasInitialSafeAreaInsets) return
             dispatchSafeAreaInsets(safeAreaTopPx, safeAreaRightPx, safeAreaBottomPx, safeAreaLeftPx)
@@ -1571,7 +1646,10 @@ class GeckoEngine(
     }
 
     fun createPeekView(context: Context): android.view.View {
-        val view = GeckoView(context)
+        val view = GeckoView(context).apply {
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            autofillEnabled = false
+        }
         peekGeckoView = view
         val current = peekSession
         if (current != null && view.session !== current) {
@@ -1699,17 +1777,39 @@ class GeckoEngine(
         _peekState.value = TabRuntimeState(tabId = "peek")
     }
 
+    private fun bindGeckoSessionToView(view: GeckoView, next: GeckoSession?) {
+        if (view is EtchedGeckoView) {
+            view.bindSessionWithAutofill(next)
+            return
+        }
+        if (next == null) {
+            if (view.session != null) view.releaseSession()
+            return
+        }
+        if (view.session !== next) {
+            view.releaseSession()
+            view.setSession(next)
+        }
+    }
+
+    private fun releaseGeckoSessionFromView(view: GeckoView?) {
+        if (view == null) return
+        runCatching {
+            if (view is EtchedGeckoView) {
+                view.bindSessionWithAutofill(null)
+            } else {
+                view.releaseSession()
+            }
+        }
+    }
+
     private fun bindView(view: GeckoView) {
         // GeckoView(context) already defaults to SurfaceView with its SurfaceHolder.Callback
         // registered. Never call setViewBackend(BACKEND_SURFACE_VIEW) here: in GeckoView 162,
         // SurfaceViewWrapper.useSurfaceView() creates a new MagnifiableSurfaceView without
         // re-adding mListenerWrapper to its SurfaceHolder, leaving the SurfaceView black.
         geckoView = view
-        val current = activeSession?.session
-        if (current != null && view.session !== current) {
-            view.releaseSession()
-            view.setSession(current)
-        }
+        bindGeckoSessionToView(view, activeSession?.session)
         lastAppliedReservationPx = -1
         lastAppliedClippingPx = -1
         replaySafeAreaOnView(view)
@@ -1910,7 +2010,6 @@ class GeckoEngine(
             runtime = rt,
             listener = listener,
             promptQueue = promptQueue,
-            autofillViewProvider = { geckoView },
             onContentBlockedCallback = { blockedTabId, event ->
                 recordBlockedEvent(blockedTabId, event)
             },
@@ -2687,22 +2786,16 @@ class GeckoEngine(
                 liveSessions.firstOrNull { !it.isPrivateTab && it.tabId == id }
             }
             if (miniOwner != null && !inPictureInPicture && wrapper?.tabId != miniOwner.tabId) {
-                if (view.session !== miniOwner.session) {
-                    view.releaseSession()
-                    view.setSession(miniOwner.session)
-                }
+                bindGeckoSessionToView(view, miniOwner.session)
                 return
             }
         }
         val gecko = wrapper?.session
         if (gecko == null) {
-            view.releaseSession()
+            releaseGeckoSessionFromView(view)
             return
         }
-        if (view.session !== gecko) {
-            view.releaseSession()
-            view.setSession(gecko)
-        }
+        bindGeckoSessionToView(view, gecko)
         replaySafeAreaOnView(view)
         view.post { replaySafeAreaOnView(view) }
         onActiveScrollChanged?.invoke(0, wrapper.currentScrollY)
@@ -2734,10 +2827,7 @@ class GeckoEngine(
             wrapper.setKeepMediaActive(true)
             wrapper.session.setActive(true)
             geckoView?.let { view ->
-                if (view.session !== wrapper.session) {
-                    view.releaseSession()
-                    view.setSession(wrapper.session)
-                }
+                bindGeckoSessionToView(view, wrapper.session)
             }
             sendPipVideoIsolation(true)
             reconcileKeepMediaActive()
@@ -2756,13 +2846,7 @@ class GeckoEngine(
                 pipOwnerNavGen = 0L
                 reconcileKeepMediaActive()
                 geckoView?.let { view ->
-                    val activeGecko = activeSession?.session
-                    if (activeGecko != null && view.session !== activeGecko) {
-                        view.releaseSession()
-                        view.setSession(activeGecko)
-                    } else if (activeGecko == null && view.session != null) {
-                        view.releaseSession()
-                    }
+                    bindGeckoSessionToView(view, activeSession?.session)
                 }
             }
         }
@@ -2770,7 +2854,7 @@ class GeckoEngine(
 
     override fun detachSession(): EngineTabSession? {
         activeSession = null
-        geckoView?.releaseSession()
+        releaseGeckoSessionFromView(geckoView)
         return null
     }
 
@@ -2809,10 +2893,7 @@ class GeckoEngine(
         view.post {
             wrapper.ensureOpen()
             if (resumeMedia) wrapper.setKeepMediaActive(true)
-            if (view.session !== wrapper.session) {
-                view.releaseSession()
-                view.setSession(wrapper.session)
-            }
+            bindGeckoSessionToView(view, wrapper.session)
             wrapper.setActive(true)
             wrapper.session.setFocused(true)
             replaySafeAreaOnView(view)
@@ -2855,7 +2936,6 @@ private class GeckoSessionWrapper(
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val promptQueue: WebPromptQueue,
-    private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
@@ -3952,34 +4032,6 @@ private class GeckoSessionWrapper(
                             (mediaFeaturesMask == 0L || (mediaFeaturesMask and MediaSession.Feature.SEEK_TO) != 0L),
                     )
                 }
-            }
-        }
-
-        session.autofillDelegate = object : Autofill.Delegate {
-            override fun onSessionStart(session: GeckoSession) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.requestAutofill(view)
-            }
-
-            override fun onSessionCommit(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.commit()
-            }
-
-            override fun onSessionCancel(session: GeckoSession) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.cancel()
-            }
-
-            override fun onNodeFocus(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                val bounds = android.graphics.Rect(0, 0, view.width, view.height)
-                view.context.getSystemService(AutofillManager::class.java)?.notifyViewEntered(view, data.id, bounds)
-            }
-
-            override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.notifyViewExited(view, data.id)
             }
         }
 
