@@ -1,5 +1,11 @@
 # Keep GeckoView classes & native JNI entrypoints under R8
 -keep class org.mozilla.geckoview.** { *; }
+-keep class org.mozilla.gecko.WebAuthnCredentialManager { *; }
+-keep class org.mozilla.gecko.WebAuthnCredentialManager$* { *; }
+-keepnames class com.google.android.gms.fido.** implements android.os.Parcelable
+-keepclassmembers class com.google.android.gms.fido.** implements android.os.Parcelable {
+    static android.os.Parcelable$Creator CREATOR;
+}
 -dontwarn org.mozilla.geckoview.**
 -keepattributes *Annotation*
 

@@ -193,6 +193,62 @@ class GeckoEngine(
     var onClearExtensionHistory: ((Long) -> Unit)? = null
     var onClearExtensionDownloads: ((Long) -> Unit)? = null
 
+    @Volatile
+    private var activityLauncher: GeckoIntentSenderLauncher? = null
+
+    fun registerActivityLauncher(launcher: GeckoIntentSenderLauncher) {
+        activityLauncher = launcher
+        runtime?.let { syncRuntimeActivityDelegate(it) }
+    }
+
+    fun unregisterActivityLauncher(launcher: GeckoIntentSenderLauncher) {
+        if (activityLauncher === launcher) {
+            activityLauncher = null
+            runtime?.let { syncRuntimeActivityDelegate(it) }
+        }
+    }
+
+    private fun syncRuntimeActivityDelegate(rt: GeckoRuntime) {
+        val applyDelegate = Runnable {
+            val currentLauncher = activityLauncher
+            if (currentLauncher == null) {
+                rt.activityDelegate = null
+                return@Runnable
+            }
+            rt.activityDelegate = GeckoRuntime.ActivityDelegate { pendingIntent ->
+                if (pendingIntent == null) {
+                    return@ActivityDelegate GeckoResult.fromException(
+                        IllegalArgumentException("Missing PendingIntent"),
+                    )
+                }
+                val launcher = activityLauncher ?: return@ActivityDelegate GeckoResult.fromException(
+                    IllegalStateException("No active Activity"),
+                )
+                val result = GeckoResult<android.content.Intent>()
+                val completed = AtomicBoolean(false)
+                launcher.startIntentSenderForResult(pendingIntent.intentSender) { data ->
+                    if (completed.compareAndSet(false, true)) {
+                        // WebAuthnTokenManager dereferences the Intent without a null check,
+                        // so cancellations must complete exceptionally rather than with null.
+                        if (data != null) {
+                            result.complete(data)
+                        } else {
+                            result.completeExceptionally(
+                                java.util.concurrent.CancellationException("Activity result cancelled"),
+                            )
+                        }
+                    }
+                }
+                result
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyDelegate.run()
+        } else {
+            mainHandler.post(applyDelegate)
+        }
+    }
+
     val extensionIcons: StateFlow<Map<String, Bitmap>>
         get() = extensionsManager.extensionIcons
 
@@ -1723,6 +1779,7 @@ class GeckoEngine(
                 }.also { sharedRuntime = it }
             }
             runtime = created
+            syncRuntimeActivityDelegate(created)
             applyDownloadPrefs()
             applyIdentityPrefs(created)
             extensionsManager.attachRuntime(created)

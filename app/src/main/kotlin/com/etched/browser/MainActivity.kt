@@ -624,6 +624,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         appContainer.attachActivityBridge(activityUiBridge)
+        WebAuthnController(this, engine) {
+            tabManager.currentSession()?.exitFullScreen()
+        }
         if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         }

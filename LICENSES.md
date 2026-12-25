@@ -75,3 +75,8 @@
 - **Artifacts:** `androidx.lifecycle:lifecycle-viewmodel:2.11.0`, `androidx.lifecycle:lifecycle-runtime-compose:2.11.0`
 - **License:** Apache License 2.0 (`Apache-2.0`)
 - **Source:** https://developer.android.com/jetpack/androidx/releases/lifecycle
+
+## Koan Passkey Activity Bridge & System Autofill Boundary (adapted)
+- **Source:** `https://github.com/Nerzouille/Koan` (c) 2026 Nerzouille
+- **License:** MIT License (`MIT`)
+- **Usage:** Activity result routing for GeckoView's passkey `ActivityDelegate` (`app/.../WebAuthnController.kt`, PR #16) and system autofill `GeckoView` / `Autofill.Delegate` boundary wrapping (`engine-gecko/.../GeckoAutofillGuard.kt`, PR #17) adapted from Koan's Android Components implementation into Etched's GeckoView layer; adapted files retain the MIT copyright notice.

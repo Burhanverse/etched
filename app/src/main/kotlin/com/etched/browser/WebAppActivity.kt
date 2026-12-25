@@ -101,6 +101,11 @@ class WebAppActivity : ComponentActivity() {
         appRecord = record
         profileContextId = profile.contextId
         sessionTabId = "webapp_${record.id}"
+        WebAuthnController(this, engine) {
+            if (runtimeState.isFullscreen) {
+                session?.exitFullScreen()
+            }
+        }
         liveThemeColorArgb = record.themeColorArgb
         appIconBitmap = WebAppIconFetcher.loadSavedIcon(record.iconPath)
         lastLoadedUrl = savedInstanceState?.getString(KEY_LAST_URL)
