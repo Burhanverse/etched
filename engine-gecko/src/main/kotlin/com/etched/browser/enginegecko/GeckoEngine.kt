@@ -1215,6 +1215,11 @@ class GeckoEngine(
         private var moveDetail: PanZoomController.InputResultDetail? = null
         private var scrollYAtDown = 0
         private var multiTouchSeen = false
+        private var hasLastMove = false
+        private var lastMoveX = 0f
+        private var lastMoveY = 0f
+        private var lastMoveEventTime = 0L
+        private var lastMoveMetaState = 0
 
         private fun ptrLog(message: String) {
             val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -1244,6 +1249,17 @@ class GeckoEngine(
                             downDetail = detail
                         } else if (isMove) {
                             moveDetail = detail
+                            if (pullMode == PullTouchPolicy.MODE_UNDECIDED && hasLastMove && detail != null) {
+                                evaluateUndecidedMove(
+                                    dy = lastMoveY - downY,
+                                    dx = lastMoveX - downX,
+                                    detail = detail,
+                                    eventTime = lastMoveEventTime,
+                                    x = lastMoveX,
+                                    y = lastMoveY,
+                                    metaState = lastMoveMetaState,
+                                )
+                            }
                         }
                     },
                     {},
@@ -1253,12 +1269,81 @@ class GeckoEngine(
             return if (isMove) moveDetail else downDetail
         }
 
-        private fun sendSynthetic(action: Int, event: MotionEvent) {
-            val synthetic = MotionEvent.obtain(downTimeMs, event.eventTime, action, event.x, event.y, event.metaState)
+        private fun sendSyntheticAt(
+            action: Int,
+            eventTime: Long,
+            x: Float,
+            y: Float,
+            metaState: Int,
+        ) {
+            val synthetic = MotionEvent.obtain(downTimeMs, eventTime, action, x, y, metaState)
             try {
                 forwardWithDetail(synthetic)
             } finally {
                 synthetic.recycle()
+            }
+        }
+
+        private fun sendSynthetic(action: Int, event: MotionEvent) {
+            sendSyntheticAt(action, event.eventTime, event.x, event.y, event.metaState)
+        }
+
+        private fun evaluateUndecidedMove(
+            dy: Float,
+            dx: Float,
+            detail: PanZoomController.InputResultDetail?,
+            eventTime: Long,
+            x: Float,
+            y: Float,
+            metaState: Int,
+        ) {
+            if (pullMode != PullTouchPolicy.MODE_UNDECIDED) return
+            when {
+                multiTouchSeen -> {
+                    pullMode = PullTouchPolicy.MODE_PASSED
+                    if (pullReported) {
+                        pullGestureHandler?.onPullCancelled()
+                        pullReported = false
+                    }
+                }
+                PullTouchPolicy.isPageOwnedStart(dy, dx, tapSlop) -> {
+                    pullMode = PullTouchPolicy.MODE_PASSED
+                    if (pullReported) {
+                        pullGestureHandler?.onPullCancelled()
+                        pullReported = false
+                    }
+                }
+                PullTouchPolicy.isDetailVetoed(
+                    handledResult = detail?.handledResult(),
+                    scrollableDirections = detail?.scrollableDirections(),
+                    overscrollDirections = detail?.overscrollDirections(),
+                ) -> {
+                    pullMode = PullTouchPolicy.MODE_PASSED
+                    if (pullReported) {
+                        pullGestureHandler?.onPullCancelled()
+                        pullReported = false
+                    }
+                }
+                PullTouchPolicy.canConfirmPull(
+                    dyFromDown = dy,
+                    dxFromDown = dx,
+                    deadZonePx = deadZonePx,
+                    handledResult = detail?.handledResult(),
+                    scrollableDirections = detail?.scrollableDirections(),
+                    overscrollDirections = detail?.overscrollDirections(),
+                    scrollYAtDown = scrollYAtDown,
+                    currentScrollY = currentActiveScrollY(),
+                ) -> {
+                    ptrLog(
+                        "confirm dy=${dy.toInt()} dx=${dx.toInt()} scrollY=${currentActiveScrollY()} " +
+                            "detail=${detail?.handledResult()} " +
+                            "scrollable=${detail?.scrollableDirections()} overscroll=${detail?.overscrollDirections()}",
+                    )
+                    sendSyntheticAt(MotionEvent.ACTION_CANCEL, eventTime, x, y, metaState)
+                    pullMode = PullTouchPolicy.MODE_CONSUMED
+                    pullGestureHandler?.onPullConfirmed()
+                    pullGestureHandler?.onPullProgress(dy)
+                }
             }
         }
 
@@ -1291,6 +1376,7 @@ class GeckoEngine(
                     downDetail = null
                     moveDetail = null
                     multiTouchSeen = false
+                    hasLastMove = false
                     scrollYAtDown = currentActiveScrollY()
                     val inEdge = inSystemGestureEdge(event.x)
                     val downAllowed = PullTouchPolicy.canStartOnDown(
@@ -1354,59 +1440,30 @@ class GeckoEngine(
                 }
             }
 
-            val detail = forwardWithDetail(event, isMove = action == MotionEvent.ACTION_MOVE)
-
-            if (pullMode == PullTouchPolicy.MODE_UNDECIDED && action == MotionEvent.ACTION_MOVE) {
-                val dy = event.y - downY
-                val dx = event.x - downX
-                when {
-                    multiTouchSeen || event.pointerCount > 1 -> {
-                        pullMode = PullTouchPolicy.MODE_PASSED
-                        if (pullReported) {
-                            pullGestureHandler?.onPullCancelled()
-                            pullReported = false
-                        }
-                    }
-                    PullTouchPolicy.isPageOwnedStart(dy, dx, tapSlop) -> {
-                        pullMode = PullTouchPolicy.MODE_PASSED
-                        if (pullReported) {
-                            pullGestureHandler?.onPullCancelled()
-                            pullReported = false
-                        }
-                    }
-                    PullTouchPolicy.isDetailVetoed(
-                        handledResult = detail?.handledResult(),
-                        scrollableDirections = detail?.scrollableDirections(),
-                        overscrollDirections = detail?.overscrollDirections(),
-                    ) -> {
-                        pullMode = PullTouchPolicy.MODE_PASSED
-                        if (pullReported) {
-                            pullGestureHandler?.onPullCancelled()
-                            pullReported = false
-                        }
-                    }
-                    PullTouchPolicy.canConfirmPull(
-                        dyFromDown = dy,
-                        dxFromDown = dx,
-                        deadZonePx = deadZonePx,
-                        handledResult = detail?.handledResult(),
-                        scrollableDirections = detail?.scrollableDirections(),
-                        overscrollDirections = detail?.overscrollDirections(),
-                        scrollYAtDown = scrollYAtDown,
-                        currentScrollY = currentActiveScrollY(),
-                    ) -> {
-                        // Confirmed pull: cancel the engine's pan cleanly and own the stream.
-                        ptrLog(
-                            "confirm dy=${dy.toInt()} dx=${dx.toInt()} scrollY=${currentActiveScrollY()} " +
-                                "detail=${detail?.handledResult()} " +
-                                "scrollable=${detail?.scrollableDirections()} overscroll=${detail?.overscrollDirections()}",
-                        )
-                        sendSynthetic(MotionEvent.ACTION_CANCEL, event)
-                        pullMode = PullTouchPolicy.MODE_CONSUMED
-                        pullGestureHandler?.onPullConfirmed()
-                        pullGestureHandler?.onPullProgress(dy)
-                    }
+            val isMove = action == MotionEvent.ACTION_MOVE
+            if (isMove) {
+                hasLastMove = true
+                lastMoveX = event.x
+                lastMoveY = event.y
+                lastMoveEventTime = event.eventTime
+                lastMoveMetaState = event.metaState
+                if (event.pointerCount > 1) {
+                    multiTouchSeen = true
                 }
+            }
+
+            val detail = forwardWithDetail(event, isMove = isMove)
+
+            if (pullMode == PullTouchPolicy.MODE_UNDECIDED && isMove) {
+                evaluateUndecidedMove(
+                    dy = event.y - downY,
+                    dx = event.x - downX,
+                    detail = detail,
+                    eventTime = event.eventTime,
+                    x = event.x,
+                    y = event.y,
+                    metaState = event.metaState,
+                )
             } else if (pullMode == PullTouchPolicy.MODE_UNDECIDED &&
                 (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullReported
             ) {

@@ -13,12 +13,16 @@ import kotlin.math.abs
  * INPUT_RESULT_HANDLED=1, HANDLED_CONTENT=2, SCROLLABLE_FLAG_TOP=1,
  * OVERSCROLL_FLAG_VERTICAL=2).
  *
- * Semantics (PanZoomController docs): the SCROLLABLE flags name directions
- * the container CANNOT scroll to — TOP set means "already at the top, cannot
- * scroll further up". Only INPUT_RESULT_HANDLED (consumed by PanZoom for
- * panning) with both SCROLLABLE_FLAG_TOP and OVERSCROLL_FLAG_VERTICAL means
- * the page and any inner scroller under the finger are at the top and the
- * page does not handle or opt out of overscroll.
+ * Semantics (PanZoomController docs & Mozilla InputResultDetail.canOverscrollTop,
+ * verified against GV 162):
+ * - SCROLLABLE_FLAG_TOP set (!= 0) means the container CAN still scroll
+ *   toward the top (i.e. NOT at top). Unset (== 0) means at top.
+ * - OVERSCROLL_FLAG_VERTICAL set (!= 0) means vertical overscroll is allowed
+ *   (not disabled by overscroll-behavior: none/contain).
+ * - INPUT_RESULT_HANDLED_CONTENT (2) means the page's own JS/content owns
+ *   the touch (maps, canvases, inner scrollers). Both INPUT_RESULT_HANDLED (1)
+ *   and INPUT_RESULT_UNHANDLED (0, e.g. short non-scrollable pages) allow
+ *   browser PTR when at top with vertical overscroll available.
  */
 object PullTouchPolicy {
 
@@ -26,14 +30,25 @@ object PullTouchPolicy {
     const val MODE_CONSUMED = 1
     const val MODE_PASSED = 2
 
-    fun pageCannotScrollUp(
+    /**
+     * Matches Mozilla's InputResultDetail.canOverscrollTop():
+     * not handled by content, TOP not scrollable, vertical overscroll allowed.
+     */
+    fun canOverscrollTop(
         handledResult: Int,
         scrollableDirections: Int,
         overscrollDirections: Int,
     ): Boolean =
-        handledResult == PanZoomController.INPUT_RESULT_HANDLED &&
-            (scrollableDirections and PanZoomController.SCROLLABLE_FLAG_TOP) != 0 &&
+        handledResult != PanZoomController.INPUT_RESULT_HANDLED_CONTENT &&
+            handledResult != PanZoomController.INPUT_RESULT_IGNORED &&
+            (scrollableDirections and PanZoomController.SCROLLABLE_FLAG_TOP) == 0 &&
             (overscrollDirections and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
+
+    fun pageCannotScrollUp(
+        handledResult: Int,
+        scrollableDirections: Int,
+        overscrollDirections: Int,
+    ): Boolean = canOverscrollTop(handledResult, scrollableDirections, overscrollDirections)
 
     /**
      * DOWN-time eligibility gate:
@@ -58,8 +73,10 @@ object PullTouchPolicy {
 
     /**
      * Returns true when a PanZoom detail result explicitly vetoes PTR
-     * (page/content owns the touch, inner scroller can still scroll up, or
-     * site opted out via overscroll-behavior).
+     * (page/content owns the touch, container/inner scroller can still scroll
+     * up, or site opted out via overscroll-behavior).
+     * Returns false while detail is null (pending) so async arrival never
+     * prematurely cancels the gesture.
      */
     fun isDetailVetoed(
         handledResult: Int?,
@@ -67,9 +84,13 @@ object PullTouchPolicy {
         overscrollDirections: Int?,
     ): Boolean {
         if (handledResult == null) return false
-        if (handledResult != PanZoomController.INPUT_RESULT_HANDLED) return true
+        if (handledResult == PanZoomController.INPUT_RESULT_HANDLED_CONTENT ||
+            handledResult == PanZoomController.INPUT_RESULT_IGNORED
+        ) {
+            return true
+        }
         if (scrollableDirections != null &&
-            (scrollableDirections and PanZoomController.SCROLLABLE_FLAG_TOP) == 0
+            (scrollableDirections and PanZoomController.SCROLLABLE_FLAG_TOP) != 0
         ) {
             return true
         }
@@ -85,8 +106,7 @@ object PullTouchPolicy {
      * Full confirmation decision. Requires:
      * - downward-dominant beyond touchSlop + deadZonePx (~2:1 vertical intent);
      * - page scroll offset 0 both at DOWN and now;
-     * - a non-null PanZoom MOVE detail confirming INPUT_RESULT_HANDLED,
-     *   SCROLLABLE_FLAG_TOP, and OVERSCROLL_FLAG_VERTICAL.
+     * - a non-null PanZoom detail satisfying [canOverscrollTop].
      */
     fun canConfirmPull(
         dyFromDown: Float,
@@ -100,10 +120,10 @@ object PullTouchPolicy {
     ): Boolean {
         if (!shouldConfirmPull(dyFromDown, dxFromDown, deadZonePx)) return false
         if (scrollYAtDown != 0 || currentScrollY != 0) return false
-        if (handledResult == null) return false
-        return !isDetailVetoed(handledResult, scrollableDirections, overscrollDirections) &&
-            scrollableDirections != null &&
-            overscrollDirections != null
+        if (handledResult == null || scrollableDirections == null || overscrollDirections == null) {
+            return false
+        }
+        return canOverscrollTop(handledResult, scrollableDirections, overscrollDirections)
     }
 
     /** Downward-dominant beyond dead zone: the pull may take over the stream. */

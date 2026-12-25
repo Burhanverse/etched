@@ -9,19 +9,25 @@ import org.junit.Test
 
 class PullTouchPolicyTest {
 
-    // PanZoomController constants (javap GV 162): HANDLED=1, HANDLED_CONTENT=2,
-    // UNHANDLED=0, SCROLLABLE_FLAG_TOP=1, OVERSCROLL_FLAG_VERTICAL=2.
+    // PanZoomController constants (javap GV 162): UNHANDLED=0, HANDLED=1,
+    // HANDLED_CONTENT=2, IGNORED=3, SCROLLABLE_FLAG_TOP=1,
+    // SCROLLABLE_FLAG_BOTTOM=4, OVERSCROLL_FLAG_VERTICAL=2.
     @Test
-    fun onlyHandledAtTopWithVerticalOverscrollIsEligible() {
-        assertTrue(PullTouchPolicy.pageCannotScrollUp(1, 1, 2))
-        // Content owns the touch (its own scroller / PTR / selection).
-        assertFalse(PullTouchPolicy.pageCannotScrollUp(2, 1, 2))
-        assertFalse(PullTouchPolicy.pageCannotScrollUp(0, 1, 2))
-        // Can still scroll up: not at the top.
-        assertFalse(PullTouchPolicy.pageCannotScrollUp(1, 0, 2))
-        // Site opted out of browser PTR via overscroll-behavior.
-        assertFalse(PullTouchPolicy.pageCannotScrollUp(1, 1, 0))
-        assertFalse(PullTouchPolicy.pageCannotScrollUp(1, 1, 1))
+    fun onlyNotContentHandledAtTopWithVerticalOverscrollIsEligible() {
+        // Long page at top (logged: handled=1, scrollable=4, overscroll=3).
+        assertTrue(PullTouchPolicy.canOverscrollTop(1, 4, 3))
+        // Short non-scrollable page (logged: handled=0, scrollable=0, overscroll=3).
+        assertTrue(PullTouchPolicy.canOverscrollTop(0, 0, 3))
+        // Content owns the touch (inner scroller / map preventDefault).
+        assertFalse(PullTouchPolicy.canOverscrollTop(2, 5, 3))
+        assertFalse(PullTouchPolicy.canOverscrollTop(2, 0, 0))
+        assertFalse(PullTouchPolicy.canOverscrollTop(3, 0, 3))
+        // SCROLLABLE_FLAG_TOP set (1): can still scroll up (mid-page or inner scroller).
+        assertFalse(PullTouchPolicy.canOverscrollTop(1, 5, 3))
+        assertFalse(PullTouchPolicy.canOverscrollTop(1, 1, 2))
+        // Site opted out of vertical overscroll (logged: overscroll=1 or 0).
+        assertFalse(PullTouchPolicy.canOverscrollTop(1, 4, 1))
+        assertFalse(PullTouchPolicy.canOverscrollTop(1, 0, 0))
     }
 
     @Test
@@ -86,40 +92,45 @@ class PullTouchPolicyTest {
 
     @Test
     fun isDetailVetoedDetectsPageOwnedInnerScrollersAndOverscrollOptOut() {
+        // Pending (null) detail must NOT veto so async callbacks can arrive.
         assertFalse(PullTouchPolicy.isDetailVetoed(null, null, null))
-        assertFalse(PullTouchPolicy.isDetailVetoed(1, 1, 2))
-        // Content handled / unhandled.
-        assertTrue(PullTouchPolicy.isDetailVetoed(2, 1, 2))
-        assertTrue(PullTouchPolicy.isDetailVetoed(0, 1, 2))
-        // Inner scroller can still scroll up (SCROLLABLE_FLAG_TOP not set).
-        assertTrue(PullTouchPolicy.isDetailVetoed(1, 0, 2))
-        // overscroll-behavior: none / contain (OVERSCROLL_FLAG_VERTICAL not set).
-        assertTrue(PullTouchPolicy.isDetailVetoed(1, 1, 0))
-        assertTrue(PullTouchPolicy.isDetailVetoed(1, 1, 1))
+        // Logged long page at top (1, 4, 3) and short page (0, 0, 3): not vetoed.
+        assertFalse(PullTouchPolicy.isDetailVetoed(1, 4, 3))
+        assertFalse(PullTouchPolicy.isDetailVetoed(0, 0, 3))
+        // Content handled / ignored (inner scroller, map preventDefault).
+        assertTrue(PullTouchPolicy.isDetailVetoed(2, 5, 3))
+        assertTrue(PullTouchPolicy.isDetailVetoed(2, 0, 0))
+        assertTrue(PullTouchPolicy.isDetailVetoed(3, 0, 3))
+        // Mid-page scroll (logged: 1, 5, 3): SCROLLABLE_FLAG_TOP set -> vetoed.
+        assertTrue(PullTouchPolicy.isDetailVetoed(1, 5, 3))
+        // overscroll-behavior-y: none (logged: 1, 4, 1) -> vetoed.
+        assertTrue(PullTouchPolicy.isDetailVetoed(1, 4, 1))
+        assertTrue(PullTouchPolicy.isDetailVetoed(1, 0, 0))
     }
 
     @Test
-    fun canConfirmPullRequiresNonNullDetailAtTopAndStrictVerticalIntent() {
+    fun canConfirmPullWithLoggedDeviceTuplesAndPendingNull() {
         val deadZone = 50f
-        // Missing detail never confirms.
+        // Pending (null) detail: does not confirm yet, but isDetailVetoed stays false.
+        assertFalse(PullTouchPolicy.isDetailVetoed(null, null, null))
         assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, null, null, null, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, null, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 1, null, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, null, 3, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 4, null, 0, 0))
+        // Late arrival of logged long-page (1, 4, 3) or short-page (0, 0, 3) tuple: confirms.
+        assertTrue(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 4, 3, 0, 0))
+        assertTrue(PullTouchPolicy.canConfirmPull(80f, 30f, deadZone, 0, 0, 3, 0, 0))
         // Not at top at DOWN or now: never confirms.
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 1, 2, 1, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 1, 2, 0, 40))
-        // Content handled / unhandled / inner scroller / overscroll opt-out: denied.
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 2, 1, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 0, 1, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 0, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 1, 0, 0, 0))
-        // Handled at top with vertical overscroll and 2:1 downward travel past dead zone: confirms.
-        assertTrue(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 1, 2, 0, 0))
-        assertTrue(PullTouchPolicy.canConfirmPull(80f, 30f, deadZone, 1, 1, 2, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 4, 3, 1, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 4, 3, 0, 40))
+        // Logged mid-page (1, 5, 3), inner scroller (2, 5, 3), map (2, 0, 0), overscroll-none (1, 4, 1): denied.
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 5, 3, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 2, 5, 3, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 2, 0, 0, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 0f, deadZone, 1, 4, 1, 0, 0))
         // Within dead zone or < 2:1 vertical intent: denied.
-        assertFalse(PullTouchPolicy.canConfirmPull(45f, 0f, deadZone, 1, 1, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(80f, 45f, deadZone, 1, 1, 2, 0, 0))
-        assertFalse(PullTouchPolicy.canConfirmPull(-80f, 0f, deadZone, 1, 1, 2, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(45f, 0f, deadZone, 1, 4, 3, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(80f, 45f, deadZone, 1, 4, 3, 0, 0))
+        assertFalse(PullTouchPolicy.canConfirmPull(-80f, 0f, deadZone, 1, 4, 3, 0, 0))
     }
 
     @Test
