@@ -217,13 +217,16 @@ internal fun computeToastBottomGapDp(
     pillHiddenFraction: Float,
     mediaState: com.etched.browser.engineapi.MediaPlaybackState?,
     mediaChromeHiddenFraction: Float,
+    findOpen: Boolean = false,
+    findBarHeightPx: Int = 0,
 ): androidx.compose.ui.unit.Dp {
     val density = LocalDensity.current
     val navBottomPx = with(density) { WindowInsets.navigationBars.getBottom(density) }
     val pillVisibleDp = if (!hideChrome && overlay == EtchedOverlay.NONE && !isTopToolbar && !imeVisible) {
-        val measuredPillAboveNavPx = ((pillHeightPx - navBottomPx).takeIf { it > 0 }
+        val activeBarPx = if (findOpen && findBarHeightPx > 0) findBarHeightPx else pillHeightPx
+        val measuredPillAboveNavPx = ((activeBarPx - navBottomPx).takeIf { it > 0 }
             ?: with(density) { 68.dp.roundToPx() })
-        with(density) { measuredPillAboveNavPx.toDp() } * (1f - pillHiddenFraction)
+        with(density) { measuredPillAboveNavPx.toDp() } * (if (findOpen) 1f else (1f - pillHiddenFraction))
     } else {
         0.dp
     }
@@ -956,6 +959,7 @@ internal fun rememberShellSafeAreaState(
     isTopToolbar: Boolean,
     isInPipMode: Boolean,
     pillHiddenFraction: Float,
+    bottomDockFraction: Float,
     chromeOwnsIme: Boolean,
     animationsEnabled: Boolean,
     viewportCallbacks: ShellViewportCallbacks,
@@ -1012,11 +1016,9 @@ internal fun rememberShellSafeAreaState(
                 navigationBottomPx = 0,
             )
         } else {
-            SafeAreaRules.pillRegionPx(
-                pillHeightPx = with(density) { 48.dp.roundToPx() },
-                pillBottomMarginPx = with(density) { DockedBarGeometry.BOTTOM_MARGIN_DP.dp.roundToPx() },
-                navigationBottomPx = systemInsetsPx.navigationBottomPx,
-            )
+            with(density) {
+                DockedBarGeometry.totalRegionDp(bottomDockFraction, 0f).dp.roundToPx()
+            } + systemInsetsPx.navigationBottomPx
         }
     } else {
         0
