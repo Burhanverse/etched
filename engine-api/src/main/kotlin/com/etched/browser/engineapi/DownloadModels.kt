@@ -160,7 +160,6 @@ class DownloadResponseCapture(val expectedBytes: Long) {
 
     fun beforeRead() {
         synchronized(monitor) {
-            while (!registered && !cancelled && error == null) monitor.wait()
             while (paused && !cancelled && error == null) monitor.wait()
         }
         check(!cancelled) { "Download capture cancelled" }

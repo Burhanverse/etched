@@ -83,4 +83,75 @@ class DownloadResponseStagerTest {
             directory.delete()
         }
     }
+
+    @Test fun alwaysClosesStreamAndEnforcesSizeAndDiskLimits() {
+        val directory = Files.createTempDirectory("etched-response-stager-limits").toFile()
+        try {
+            var closed = false
+            val badIdStream = object : java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) {
+                override fun close() {
+                    closed = true
+                    super.close()
+                }
+            }
+            var threw = false
+            try {
+                DownloadResponseStager(directory).stage("!!!", badIdStream)
+            } catch (_: java.io.IOException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertTrue("stream must close on invalid requestId", closed)
+
+            var capClosed = false
+            val bigStream = object : java.io.ByteArrayInputStream(ByteArray(32)) {
+                override fun close() {
+                    capClosed = true
+                    super.close()
+                }
+            }
+            threw = false
+            try {
+                DownloadResponseStager(directory, maxBytes = 16L).stage("too-big", bigStream)
+            } catch (_: java.io.IOException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertTrue("stream must close when exceeding maxBytes", capClosed)
+            assertEquals(0, directory.listFiles()?.size ?: 0)
+
+            var spaceClosed = false
+            val spaceStream = object : java.io.ByteArrayInputStream(ByteArray(16)) {
+                override fun close() {
+                    spaceClosed = true
+                    super.close()
+                }
+            }
+            threw = false
+            try {
+                DownloadResponseStager(
+                    directory,
+                    minFreeSpaceBytes = 100L,
+                    availableBytesProvider = { 50L },
+                ).stage("no-space", spaceStream)
+            } catch (_: java.io.IOException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertTrue("stream must close on low disk space", spaceClosed)
+            assertEquals(0, directory.listFiles()?.size ?: 0)
+        } finally {
+            directory.listFiles()?.forEach { it.delete() }
+            directory.delete()
+        }
+    }
+
+    @Test fun captureDoesNotBlockBeforeMarkPersisted() {
+        val capture = DownloadResponseCapture(4L)
+        capture.beforeRead()
+        capture.reportBytes(4L)
+        capture.complete()
+        assertEquals(4L, capture.bytesCopied)
+        assertTrue(capture.isFinished)
+    }
 }

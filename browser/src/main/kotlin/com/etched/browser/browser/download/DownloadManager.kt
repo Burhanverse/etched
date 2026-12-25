@@ -162,7 +162,10 @@ class DownloadManager(
             initialized = true
         }
         scope.launch {
-            storage.sweepStaleParts()
+            val activePaths = synchronized(itemsMutex) {
+                mutableItems.values.mapNotNull { it.sourceTempPath }.toSet()
+            }
+            storage.sweepStaleParts(activePaths = activePaths)
             val restored = store.loadAll()
             synchronized(itemsMutex) {
                 for (row in restored) {
@@ -334,25 +337,31 @@ class DownloadManager(
             deleteDrained(request)
             return
         }
-        // Duplicate check first (same destination/display name).
+        // Duplicate check first (off main thread — MediaStore IPC).
         val filename = resolveFilename(request)
-        val existingNames = storage.existingDisplayNames() + synchronized(itemsMutex) {
-            mutableItems.values.filter { it.status == DownloadStatus.COMPLETE }.map { it.filename }
+        scope.launch {
+            val existingNames = storage.existingDisplayNames() + synchronized(itemsMutex) {
+                mutableItems.values
+                    .filter { it.status == DownloadStatus.COMPLETE && it.isPrivate == request.isPrivate }
+                    .map { it.filename }
+            }
+            val duplicate = DuplicatePolicy.findDuplicate(filename, existingNames)
+            if (duplicate != null) {
+                _duplicatePrompt.value = DuplicatePrompt(
+                    request = request,
+                    existingName = duplicate,
+                    existingUri = synchronized(itemsMutex) {
+                        mutableItems.values.firstOrNull {
+                            it.status == DownloadStatus.COMPLETE &&
+                                it.isPrivate == request.isPrivate &&
+                                it.filename.equals(duplicate, true)
+                        }?.contentUri
+                    },
+                )
+                return@launch
+            }
+            proceedAfterDuplicateCheck(request, filename)
         }
-        val duplicate = DuplicatePolicy.findDuplicate(filename, existingNames)
-        if (duplicate != null) {
-            _duplicatePrompt.value = DuplicatePrompt(
-                request = request,
-                existingName = duplicate,
-                existingUri = synchronized(itemsMutex) {
-                    mutableItems.values.firstOrNull {
-                        it.status == DownloadStatus.COMPLETE && it.filename.equals(duplicate, true)
-                    }?.contentUri
-                },
-            )
-            return
-        }
-        proceedAfterDuplicateCheck(request, filename)
     }
 
     private fun proceedAfterDuplicateCheck(request: ExternalDownloadRequest, filename: String) {
@@ -426,14 +435,25 @@ class DownloadManager(
         return when {
             fromCd != null -> DownloadFilenameResolver.refineForMime(fromCd, mime)
             request.filename.isNotBlank() && request.filename != "download" ->
-                DownloadFilenameResolver.resolve(sourceUrl.ifBlank { request.url }, cd, mime)
+                DownloadFilenameResolver.refineForMime(request.filename, mime)
             else -> DownloadFilenameResolver.resolve(sourceUrl, cd, mime)
         }
     }
 
     private fun deleteDrained(request: ExternalDownloadRequest) {
         request.captureState?.cancel()
-        request.drainedTempPath?.let { capturedResponseFile(it, request.isPrivate)?.delete() }
+        val path = request.drainedTempPath ?: return
+        val isPrivate = request.isPrivate
+        storeWriter.execute {
+            runCatching { capturedResponseFile(path, isPrivate)?.delete() }
+        }
+    }
+
+    private fun deleteCapturedPathAsync(path: String?, isPrivate: Boolean) {
+        if (path == null) return
+        storeWriter.execute {
+            runCatching { capturedResponseFile(path, isPrivate)?.delete() }
+        }
     }
 
     private fun capturedResponseFile(path: String, isPrivate: Boolean): File? = runCatching {
@@ -501,7 +521,7 @@ class DownloadManager(
             sourceTempPath = null, capturePending = false,
         )
         cleanupPartial(current, deletePart = true)
-        current.sourceTempPath?.let { capturedResponseFile(it, current.isPrivate)?.delete() }
+        deleteCapturedPathAsync(current.sourceTempPath, current.isPrivate)
         activeParts.remove(id)
         update(cancelled)
         checkpoint(cancelled)
@@ -535,7 +555,7 @@ class DownloadManager(
         controls[id]?.cancel()
         jobs[id]?.cancel()
         cleanupPartial(current, deletePart = true)
-        current.sourceTempPath?.let { capturedResponseFile(it, current.isPrivate)?.delete() }
+        deleteCapturedPathAsync(current.sourceTempPath, current.isPrivate)
         current.contentUri?.let { uriStr ->
             runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri -> storage.delete(uri) }
         }
@@ -585,12 +605,20 @@ class DownloadManager(
         // DL-14: private items are purged on session close regardless of status —
         // completed private downloads must not linger in the list after the tab closes.
         var purgedAny = false
+        _pendingConfirm.value?.takeIf { it.isPrivate && it.tabId == tabId }?.let {
+            _pendingConfirm.value = null
+            deleteDrained(it)
+        }
+        _duplicatePrompt.value?.takeIf { it.request.isPrivate && it.request.tabId == tabId }?.let {
+            _duplicatePrompt.value = null
+            deleteDrained(it.request)
+        }
         for (item in affected.filter { it.isPrivate }) {
             controls[item.id]?.cancel()
             jobs[item.id]?.cancel()
             captureStates[item.id]?.cancel()
             cleanupPartial(item, deletePart = true)
-            item.sourceTempPath?.let { capturedResponseFile(it, item.isPrivate)?.delete() }
+            deleteCapturedPathAsync(item.sourceTempPath, item.isPrivate)
             captureStates.remove(item.id)
             synchronized(itemsMutex) { mutableItems.remove(item.id) }
             notificationSink.remove(item.id)
@@ -1174,6 +1202,10 @@ class DownloadManager(
         var fin = (item(id) ?: current).copy(status = DownloadStatus.FINALIZING, generation = generation)
         update(fin)
         val displayName = DownloadFilenameResolver.deduplicate(fin.filename, storage.existingDisplayNames())
+        if (!storage.hasFreeSpace(partFile.length())) {
+            failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
+            return
+        }
         val uri = withContext(Dispatchers.IO) {
             storage.commitPartFile(partFile, displayName, fin.mimeType) { pct ->
                 val cur = item(id)
@@ -1203,6 +1235,11 @@ class DownloadManager(
         val current = item(id) ?: return
         update(current.copy(status = DownloadStatus.FINALIZING, totalBytes = file.length(), generation = generation))
         val displayName = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
+        if (!storage.hasFreeSpace(file.length())) {
+            deleteCapturedPathAsync(current.sourceTempPath ?: file.absolutePath, current.isPrivate)
+            failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
+            return
+        }
         val uri = withContext(Dispatchers.IO) {
             storage.commitPartFile(file, displayName, current.mimeType) { pct ->
                 val cur = item(id)
@@ -1229,14 +1266,16 @@ class DownloadManager(
         update(done)
         if (DownloadPrivacyPolicy.shouldPersist(done)) {
             storeWriter.execute {
-                runCatching { store.upsert(done) }
-                    .onSuccess { file.delete() }
-                    .onFailure {
-                        android.util.Log.e(TAG, "Could not persist completed download row id=$id", it)
-                    }
+                try {
+                    store.upsert(done)
+                } catch (e: Throwable) {
+                    android.util.Log.e(TAG, "Could not persist completed download row id=$id", e)
+                } finally {
+                    runCatching { file.delete() }
+                }
             }
         } else {
-            file.delete()
+            storeWriter.execute { runCatching { file.delete() } }
         }
         onDownloadCompleted(done)
     }

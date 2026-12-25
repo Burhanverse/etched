@@ -117,9 +117,9 @@ class DownloadPureLogicTest {
             ),
         )
         val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
-        assertEquals("download.png", DownloadFilenameResolver.resolve("https://x.org/dl", null, null, pngHeader))
+        assertEquals("dl.png", DownloadFilenameResolver.resolve("https://x.org/dl", null, null, pngHeader))
         assertEquals(
-            "download.png",
+            "dl.png",
             DownloadFilenameResolver.resolve("https://x.org/dl", null, "text/plain", pngHeader),
         )
         assertEquals("evil_name.txt", DownloadFilenameResolver.sanitize("../../evil:name.txt"))

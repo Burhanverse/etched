@@ -52,17 +52,33 @@ class MediaStoreDownloadStorage(context: Context) {
         }
 
     /** Deletes stale transfer parts and unfinished response captures; returns swept count. */
-    fun sweepStaleParts(maxAgeMs: Long = DEFAULT_STALE_PART_AGE_MS): Int {
+    fun sweepStaleParts(
+        maxAgeMs: Long = DEFAULT_STALE_PART_AGE_MS,
+        activePaths: Set<String> = emptySet(),
+    ): Int {
         val cutoff = System.currentTimeMillis() - maxAgeMs
         var swept = 0
         partDir().listFiles()?.forEach { file ->
             if (file.isFile && file.lastModified() < cutoff && file.delete()) swept++
         }
         responseStagingDir().listFiles()?.forEach { file ->
-            if (file.isFile && file.name.endsWith(".partial") && file.delete()) swept++
+            if (file.isFile &&
+                file.name.endsWith(".partial") &&
+                file.lastModified() < cutoff &&
+                file.absolutePath !in activePaths &&
+                file.delete()
+            ) {
+                swept++
+            }
         }
         responseStagingDir(isPrivate = true).listFiles()?.forEach { file ->
-            if (file.isFile && file.delete()) swept++
+            if (file.isFile &&
+                file.lastModified() < cutoff &&
+                file.absolutePath !in activePaths &&
+                file.delete()
+            ) {
+                swept++
+            }
         }
         val drainDir = File(appContext.cacheDir, "etched-downloads")
         drainDir.listFiles()?.forEach { file ->

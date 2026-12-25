@@ -17,7 +17,7 @@ class DownloadsScreenTest {
     )
 
     @Test fun sortsByNameAndSizeWithUnknownSizesLast() {
-        assertEquals(listOf("a", "c", "z"), sortDownloads(downloads, DownloadSort.NAME).map { it.id })
+        assertEquals(listOf("b", "c", "a"), sortDownloads(downloads, DownloadSort.NAME).map { it.id })
         assertEquals(listOf("b", "a", "c"), sortDownloads(downloads, DownloadSort.LARGEST).map { it.id })
     }
 

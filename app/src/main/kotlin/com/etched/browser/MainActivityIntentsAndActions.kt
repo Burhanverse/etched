@@ -207,23 +207,35 @@ internal fun MainActivity.attachDownloadCollectors(manager: DownloadManager) {
     }
 }
 
+internal fun MainActivity.isClosableBlankPopupTab(tabId: String): Boolean {
+    val tabs = tabManager.tabs.value
+    if (tabs.size <= 1) return false
+    val tab = tabs.firstOrNull { it.id == tabId } ?: return false
+    if (tab.url != "about:blank" && tab.url != "about:empty") return false
+    if (tab.title == "New Tab") return false
+    val rt = tabManager.runtimeStates.value[tabId]
+    return rt == null || (!rt.canGoBack && !rt.canGoForward)
+}
+
 internal fun MainActivity.handleExternalDownloadRequest(request: ExternalDownloadRequest) {
     requestNotifPermissionOnce()
     val blankPopupTabId = request.tabId.takeIf {
         request.source in setOf(ExternalDownloadSource.HTTP_RESPONSE, ExternalDownloadSource.INLINE_DRAIN) &&
-            tabManager.tabs.value.any { tab ->
-                tab.id == request.tabId && (tab.url == "about:blank" || tab.url == "about:empty")
-            }
+            isClosableBlankPopupTab(it)
     }
     if (blankPopupTabId != null) {
         ensureDownloadManager().handleExternal(request.copy(tabId = ""))
         val capture = request.captureState
         if (capture == null || capture.isFinished) {
-            tabManager.closeTab(blankPopupTabId)
+            if (isClosableBlankPopupTab(blankPopupTabId)) {
+                tabManager.closeTab(blankPopupTabId)
+            }
         } else {
             mediaScope.launch {
                 withContext(Dispatchers.IO) { capture.awaitFinished() }
-                tabManager.closeTab(blankPopupTabId)
+                if (!isDestroyed && isClosableBlankPopupTab(blankPopupTabId)) {
+                    tabManager.closeTab(blankPopupTabId)
+                }
             }
         }
         return
@@ -281,7 +293,7 @@ internal fun MainActivity.shareDownloadItem(item: DownloadItem) {
         clipData = android.content.ClipData.newUri(contentResolver, item.filename, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    startActivity(Intent.createChooser(send, "Share ${item.filename}"))
+    runCatching { startActivity(Intent.createChooser(send, "Share ${item.filename}")) }
 }
 
 internal fun MainActivity.launchDownloadOpenIntent(uri: Uri, mime: String) {
