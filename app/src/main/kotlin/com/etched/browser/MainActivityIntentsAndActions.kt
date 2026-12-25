@@ -208,11 +208,11 @@ internal fun MainActivity.attachDownloadCollectors(manager: DownloadManager) {
 }
 
 internal fun MainActivity.isClosableBlankPopupTab(tabId: String): Boolean {
+    if (!tabManager.isUncommittedPopupTab(tabId)) return false
     val tabs = tabManager.tabs.value
     if (tabs.size <= 1) return false
     val tab = tabs.firstOrNull { it.id == tabId } ?: return false
     if (tab.url != "about:blank" && tab.url != "about:empty") return false
-    if (tab.title == "New Tab") return false
     val rt = tabManager.runtimeStates.value[tabId]
     return rt == null || (!rt.canGoBack && !rt.canGoForward)
 }
@@ -224,17 +224,22 @@ internal fun MainActivity.handleExternalDownloadRequest(request: ExternalDownloa
             isClosableBlankPopupTab(it)
     }
     if (blankPopupTabId != null) {
-        ensureDownloadManager().handleExternal(request.copy(tabId = ""))
+        val effectiveTabId = if (request.isPrivate) {
+            tabManager.popupParentTabId(blankPopupTabId).orEmpty()
+        } else {
+            ""
+        }
+        ensureDownloadManager().handleExternal(request.copy(tabId = effectiveTabId))
         val capture = request.captureState
         if (capture == null || capture.isFinished) {
             if (isClosableBlankPopupTab(blankPopupTabId)) {
-                tabManager.closeTab(blankPopupTabId)
+                tabManager.closeTransientPopupTab(blankPopupTabId)
             }
         } else {
             mediaScope.launch {
                 withContext(Dispatchers.IO) { capture.awaitFinished() }
                 if (!isDestroyed && isClosableBlankPopupTab(blankPopupTabId)) {
-                    tabManager.closeTab(blankPopupTabId)
+                    tabManager.closeTransientPopupTab(blankPopupTabId)
                 }
             }
         }

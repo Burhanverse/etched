@@ -592,6 +592,18 @@ class GeckoExtensionsManager(
                 session: GeckoSession,
                 uri: String,
             ): GeckoResult<GeckoSession> {
+                val clean = uri.trim()
+                if (clean.isNotEmpty() && !clean.equals("about:blank", true) && !clean.equals("about:empty", true)) {
+                    val allowed = UrlParser.isSafeNavigationUrl(
+                        url = clean,
+                        fromUserGesture = false,
+                        isDirectNavigation = false,
+                        triggerUri = extensionOrigin,
+                        currentPageUrl = extensionOrigin,
+                        extensionSessionOrigin = extensionOrigin,
+                    )
+                    if (!allowed) return GeckoResult.fromValue(null)
+                }
                 val newTab = GeckoSession()
                 onCreateTabSession(uri, false, true, false, newTab, extensionOrigin ?: UrlParser.extensionOrigin(uri))
                 dismissPopup()
@@ -602,7 +614,20 @@ class GeckoExtensionsManager(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
             ): GeckoResult<AllowOrDeny> {
+                val allowed = UrlParser.isSafeNavigationUrl(
+                    url = request.uri,
+                    fromUserGesture = request.hasUserGesture,
+                    isDirectNavigation = request.isDirectNavigation,
+                    triggerUri = request.triggerUri,
+                    currentPageUrl = extensionOrigin,
+                    extensionSessionOrigin = extensionOrigin,
+                )
+                if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
                 if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
+                    val lower = request.uri.trim().lowercase()
+                    if (lower.startsWith("blob:") || lower.startsWith("data:")) {
+                        return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                    }
                     onOpenTab(request.uri)
                     dismissPopup()
                     return GeckoResult.fromValue(AllowOrDeny.DENY)

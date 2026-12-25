@@ -1,6 +1,7 @@
 // Copyright 2026 Etched Browser
 // SPDX-License-Identifier: GPL-3.0-only
 
+// Adapted from ClintGecko (c) jhaiian, GPL-3.0
 // Adapted from Petal (GPL-3.0-or-later)
 package com.etched.browser.enginegecko
 
@@ -1464,8 +1465,15 @@ class GeckoEngine(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
             ): GeckoResult<AllowOrDeny> {
-                val lower = request.uri.trim().lowercase()
-                val allowed = lower.startsWith("http://") || lower.startsWith("https://")
+                val compact = request.uri.filterNot { it <= ' ' || it == '\u007F' }.lowercase()
+                val safe = UrlParser.isSafeNavigationUrl(
+                    url = request.uri,
+                    fromUserGesture = request.hasUserGesture,
+                    isDirectNavigation = request.isDirectNavigation,
+                    triggerUri = request.triggerUri,
+                    currentPageUrl = _peekState.value.url,
+                )
+                val allowed = safe && (compact.startsWith("http://") || compact.startsWith("https://"))
                 return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
         }
@@ -1675,6 +1683,7 @@ class GeckoEngine(
         initialUrl: String = "about:blank",
         initialExtensionOrigin: String? = null,
         contextId: String? = null,
+        openerPageUrl: String? = null,
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
@@ -1689,6 +1698,39 @@ class GeckoEngine(
             existingSession = existingSession,
             initialUrl = initialUrl,
             initialExtensionOrigin = initialExtensionOrigin,
+            openerPageUrl = openerPageUrl,
+            onCreateChildSession = { parentTabId, parentUrl, childIsPrivate, childContextId, childExtOrigin, childUri ->
+                if (!listener.supportsNewTabSessions) {
+                    null
+                } else {
+                    val builder = GeckoSessionSettings.Builder()
+                        .usePrivateMode(childIsPrivate)
+                        .suspendMediaWhenInactive(!backgroundAudioEnabled)
+                        .useTrackingProtection(currentTrackingProtectionLevel != TrackingProtectionLevel.OFF)
+                    if (!childIsPrivate && !childContextId.isNullOrBlank()) {
+                        builder.contextId(childContextId)
+                    }
+                    // Must stay unopened: GeckoSession.onNewSession opens the returned instance.
+                    val childGeckoSession = GeckoSession(builder.build())
+                    val childTabId = java.util.UUID.randomUUID().toString()
+                    val wrapper = createSessionInternal(
+                        tabId = childTabId,
+                        isPrivate = childIsPrivate,
+                        listener = listener,
+                        existingSession = childGeckoSession,
+                        initialUrl = "about:blank",
+                        initialExtensionOrigin = childExtOrigin,
+                        contextId = childContextId,
+                        openerPageUrl = parentUrl,
+                    )
+                    if (listener.onNewTabSession(childUri, childIsPrivate, parentTabId, wrapper)) {
+                        childGeckoSession
+                    } else {
+                        wrapper.close()
+                        null
+                    }
+                }
+            },
             isDebug = isDebug,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
             useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
@@ -2626,6 +2668,8 @@ private class GeckoSessionWrapper(
     existingSession: GeckoSession? = null,
     initialUrl: String = "about:blank",
     initialExtensionOrigin: String? = null,
+    openerPageUrl: String? = null,
+    private val onCreateChildSession: ((parentTabId: String, parentUrl: String?, isPrivate: Boolean, contextId: String?, extensionOrigin: String?, uri: String) -> GeckoSession?)? = null,
     private val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
@@ -2664,9 +2708,13 @@ private class GeckoSessionWrapper(
     override val pageTranslation: com.etched.browser.engineapi.PageTranslationController
         get() = translationController
     private var lastUrl: String = initialUrl.ifBlank { "about:blank" }
+    private var pendingOpenerUrl: String? = openerPageUrl?.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" }
     private var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
     private var userStopped = false
     val currentUrl: String get() = lastUrl
+
+    private fun effectivePageUrl(): String? =
+        lastUrl.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" } ?: pendingOpenerUrl
 
     fun themeHost(): String = UrlParser.displayHost(lastUrl)
 
@@ -3324,6 +3372,9 @@ private class GeckoSessionWrapper(
                     translationController.reset()
                 }
                 lastUrl = cleanUrl
+                if (cleanUrl != "about:blank" && cleanUrl != "about:empty") {
+                    pendingOpenerUrl = null
+                }
                 if (!UrlParser.isExtensionPage(cleanUrl)) {
                     extensionSessionOrigin = null
                 }
@@ -3372,9 +3423,17 @@ private class GeckoSessionWrapper(
                     fromUserGesture = request.hasUserGesture,
                     isDirectNavigation = request.isDirectNavigation,
                     triggerUri = request.triggerUri,
-                    currentPageUrl = lastUrl,
+                    currentPageUrl = effectivePageUrl(),
                     extensionSessionOrigin = extensionSessionOrigin,
                 )
+                if (isDebug && !allowed) {
+                    val scheme = request.uri.substringBefore(':').lowercase().take(24)
+                    val triggerScheme = request.triggerUri?.substringBefore(':')?.lowercase()?.take(24) ?: "null"
+                    android.util.Log.d(
+                        "EtchedNav",
+                        "DENY scheme=$scheme trigger=$triggerScheme direct=${request.isDirectNavigation} gesture=${request.hasUserGesture} target=${request.target}",
+                    )
+                }
                 if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
                 if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
@@ -3386,6 +3445,32 @@ private class GeckoSessionWrapper(
                 session: GeckoSession,
                 uri: String,
             ): GeckoResult<GeckoSession> {
+                val clean = uri.trim()
+                if (clean.isNotEmpty() && !clean.equals("about:blank", true) && !clean.equals("about:empty", true)) {
+                    if (UrlParser.classify(clean) is com.etched.browser.engineapi.UrlClassification.ExternalIntent) {
+                        return GeckoResult.fromValue(null)
+                    }
+                    val allowed = UrlParser.isSafeNavigationUrl(
+                        url = clean,
+                        fromUserGesture = false,
+                        isDirectNavigation = false,
+                        triggerUri = effectivePageUrl(),
+                        currentPageUrl = effectivePageUrl(),
+                        extensionSessionOrigin = extensionSessionOrigin,
+                    )
+                    if (!allowed) return GeckoResult.fromValue(null)
+                }
+                val child = onCreateChildSession?.invoke(
+                    tabId,
+                    effectivePageUrl(),
+                    isPrivate,
+                    contextId,
+                    if (UrlParser.isExtensionPage(lastUrl)) extensionSessionOrigin else null,
+                    uri,
+                )
+                if (child != null) {
+                    return GeckoResult.fromValue(child)
+                }
                 if (UrlParser.isExtensionPage(lastUrl)) {
                     listener.onOpenExtensionTab(uri, isPrivate)
                 } else {
@@ -3996,10 +4081,15 @@ private class GeckoSessionWrapper(
                 name.equals("Last-Modified", ignoreCase = true)
         }
         val mime = header("Content-Type")?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        val fallbackName = if (response.uri.startsWith("http://", true) || response.uri.startsWith("https://", true)) {
+            response.uri.substringBefore('?').substringAfterLast('/').ifBlank { "download" }
+        } else {
+            "download"
+        }
         val crudeName = header("Content-Disposition")
             ?.substringAfter("filename=", "")?.trim()?.trim('"')?.substringBefore(';')
             ?.takeIf { it.isNotBlank() }
-            ?: response.uri.substringBefore('?').substringAfterLast('/').ifBlank { "download" }
+            ?: fallbackName
         val requestId = UUID.randomUUID().toString()
         fun baseRequest(total: Long, drainedPath: String?) = ExternalDownloadRequest(
             requestId = requestId,

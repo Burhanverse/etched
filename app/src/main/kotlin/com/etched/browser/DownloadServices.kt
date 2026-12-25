@@ -18,7 +18,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.etched.browser.browser.download.DownloadHub
 import com.etched.browser.browser.download.DownloadServiceController
@@ -40,8 +42,15 @@ class DownloadForegroundService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         }.isSuccess
-        if (!started) {
-            stopSelf(startId)
+        val shouldStop = synchronized(lock) {
+            instance = this
+            inForeground = started
+            startRequested = false
+            val active = runCatching { DownloadHub.manager?.activeCount() }.getOrNull() ?: 0
+            !started || stopRequested || active == 0
+        }
+        if (shouldStop) {
+            stopForegroundAndSelf()
         }
         return START_NOT_STICKY
     }
@@ -49,7 +58,36 @@ class DownloadForegroundService : Service() {
     override fun onTimeout(startId: Int) {
         // API 35 system timeout for dataSync FGS: pause, checkpoint, stop.
         DownloadHub.manager?.pauseAllForTimeout()
-        stopSelf(startId)
+        stopForegroundAndSelf()
+    }
+
+    override fun onDestroy() {
+        synchronized(lock) {
+            if (instance === this) {
+                instance = null
+                inForeground = false
+                startRequested = false
+                stopRequested = false
+            }
+        }
+        super.onDestroy()
+    }
+
+    private fun refreshNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    private fun stopForegroundAndSelf() {
+        synchronized(lock) {
+            inForeground = false
+            startRequested = false
+            stopRequested = false
+            if (instance === this) instance = null
+        }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     private fun buildNotification(): Notification {
@@ -93,12 +131,57 @@ class DownloadForegroundService : Service() {
         const val NOTIFICATION_ID = 9100
         const val EXTRA_OPEN_DOWNLOADS = "etched_open_downloads"
 
+        private val lock = Any()
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private var startRequested = false
+        private var inForeground = false
+        private var stopRequested = false
+        private var instance: DownloadForegroundService? = null
+
         fun start(context: Context) {
-            runCatching { context.startForegroundService(Intent(context, DownloadForegroundService::class.java)) }
+            val running: DownloadForegroundService?
+            synchronized(lock) {
+                stopRequested = false
+                if (inForeground) {
+                    running = instance
+                } else {
+                    if (startRequested) return
+                    startRequested = true
+                    running = null
+                }
+            }
+            if (running != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    running.refreshNotification()
+                } else {
+                    mainHandler.post { running.refreshNotification() }
+                }
+                return
+            }
+            val started = runCatching {
+                context.startForegroundService(Intent(context, DownloadForegroundService::class.java))
+            }.isSuccess
+            if (!started) {
+                synchronized(lock) { startRequested = false }
+            }
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, DownloadForegroundService::class.java)) }
+            val running: DownloadForegroundService?
+            synchronized(lock) {
+                if (!startRequested && !inForeground) return
+                stopRequested = true
+                running = if (inForeground) instance else null
+            }
+            // If startForegroundService is still in-flight before onStartCommand, defer stop until
+            // onStartCommand calls startForeground() so Android never throws ForegroundServiceDidNotStartInTimeException.
+            if (running != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    running.stopForegroundAndSelf()
+                } else {
+                    mainHandler.post { running.stopForegroundAndSelf() }
+                }
+            }
         }
     }
 }

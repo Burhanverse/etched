@@ -297,16 +297,153 @@ object UrlParser {
             }
             return false
         }
-        if (compact.startsWith("file:") ||
-            compact.startsWith("data:") ||
-            compact.startsWith("blob:")
-        ) {
+        if (compact.startsWith("file:")) {
             return isDirectNavigation
+        }
+        if (compact.startsWith("blob:")) {
+            if (isDirectNavigation) return true
+            val targetOrigin = blobInnerOrigin(url) ?: return false
+            val cleanTrigger = triggerUri?.trim().orEmpty()
+            if (cleanTrigger.isNotEmpty()) {
+                val triggerOrigin = originOf(cleanTrigger) ?: return false
+                return triggerOrigin == targetOrigin
+            }
+            if (!currentPageUrl.isNullOrBlank()) {
+                return originOf(currentPageUrl) == targetOrigin
+            }
+            if (!extensionSessionOrigin.isNullOrBlank()) {
+                return extensionOrigin(extensionSessionOrigin) == targetOrigin
+            }
+            return false
+        }
+        if (compact.startsWith("data:")) {
+            if (isDirectNavigation) return true
+            val sourceUrl = triggerUri?.trim()?.takeIf { it.isNotEmpty() } ?: currentPageUrl
+            val sourceOrigin = sourceUrl?.let { httpOrigin(it) }
+            return isSafeContentDataDownload(compact, sourceOrigin)
         }
         if (EXTERNAL_SCHEMES.any { compact.startsWith("$it:") }) {
             return fromUserGesture
         }
         return false
+    }
+
+    private val SAFE_DATA_DOWNLOAD_MIMES = setOf(
+        "application/octet-stream",
+        "application/force-download",
+        "application/download",
+        "binary/octet-stream",
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/webp",
+        "image/gif",
+        "image/bmp",
+        "image/avif",
+        "image/x-icon",
+        "image/vnd.microsoft.icon",
+        "text/plain",
+        "text/csv",
+        "text/tab-separated-values",
+        "text/markdown",
+        "text/calendar",
+        "text/vcard",
+        "application/json",
+        "application/pdf",
+        "application/zip",
+        "application/gzip",
+        "application/x-gzip",
+        "application/x-tar",
+        "application/x-7z-compressed",
+    )
+
+    private fun isSafeContentDataDownload(compactDataUrl: String, sourceOrigin: String?): Boolean {
+        if (sourceOrigin == null || httpOrigin(sourceOrigin) == null) return false
+        val commaIdx = compactDataUrl.indexOf(',')
+        if (commaIdx < 0) return false
+        val header = compactDataUrl.substring(5, commaIdx)
+        val mediaType = header.substringBefore(';').trim().lowercase()
+        if (mediaType.isEmpty()) return false
+        if (mediaType.endsWith("+xml") ||
+            mediaType == "text/html" ||
+            mediaType == "text/xml" ||
+            mediaType == "application/xml" ||
+            mediaType.contains("javascript") ||
+            mediaType.contains("ecmascript") ||
+            mediaType.startsWith("multipart/") ||
+            mediaType == "message/rfc822"
+        ) {
+            return false
+        }
+        if (mediaType in SAFE_DATA_DOWNLOAD_MIMES) return true
+        val slashIdx = mediaType.indexOf('/')
+        if (slashIdx <= 0 || slashIdx == mediaType.lastIndex) return false
+        return mediaType.startsWith("audio/") ||
+            mediaType.startsWith("video/") ||
+            mediaType.startsWith("font/")
+    }
+
+    internal fun originOf(url: String): String? = httpOrigin(url) ?: extensionOrigin(url)
+
+    private fun blobInnerOrigin(url: String): String? {
+        val trimmed = url.trim()
+        if (!trimmed.lowercase().startsWith("blob:")) return null
+        val inner = trimmed.substring(5).trim()
+        val innerLower = inner.lowercase()
+        if (innerLower.isEmpty() ||
+            innerLower.startsWith("null") ||
+            innerLower.startsWith("file:") ||
+            innerLower.startsWith("data:") ||
+            innerLower.startsWith("blob:")
+        ) {
+            return null
+        }
+        return originOf(inner)
+    }
+
+    private fun httpOrigin(url: String): String? {
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase()
+        val scheme = when {
+            lower.startsWith("http://") -> "http"
+            lower.startsWith("https://") -> "https"
+            else -> return null
+        }
+        val authority = trimmed.substring(scheme.length + 3)
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+        if (authority.isBlank() || authority.contains('@')) return null
+        if (authority.any { it <= ' ' || it == '\u007F' }) return null
+        val host: String
+        val port: Int?
+        if (authority.startsWith("[")) {
+            val closeIdx = authority.indexOf(']')
+            if (closeIdx <= 1) return null
+            host = authority.substring(0, closeIdx + 1).lowercase()
+            val rest = authority.substring(closeIdx + 1)
+            if (rest.isEmpty()) {
+                port = null
+            } else if (rest.startsWith(":")) {
+                port = rest.substring(1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else {
+                return null
+            }
+        } else {
+            val colonIdx = authority.indexOf(':')
+            if (colonIdx < 0) {
+                host = authority.lowercase()
+                port = null
+            } else {
+                if (authority.indexOf(':', colonIdx + 1) >= 0) return null
+                host = authority.substring(0, colonIdx).lowercase()
+                port = authority.substring(colonIdx + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            }
+        }
+        if (host.isBlank()) return null
+        val includePort = port != null &&
+            !((scheme == "http" && port == 80) || (scheme == "https" && port == 443))
+        return if (includePort) "$scheme://$host:$port" else "$scheme://$host"
     }
 
     fun isExtensionPage(url: String): Boolean =

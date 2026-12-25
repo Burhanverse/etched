@@ -58,6 +58,15 @@ interface EngineSessionListener {
 
     fun onOpenExtensionTab(url: String, isPrivate: Boolean) = onOpenNewTab(url, isPrivate)
 
+    val supportsNewTabSessions: Boolean get() = false
+
+    fun onNewTabSession(
+        url: String,
+        isPrivate: Boolean,
+        parentTabId: String,
+        session: EngineTabSession,
+    ): Boolean = false
+
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
 
     /** Unified download pipeline entry; default preserves the legacy forwarding contract. */
