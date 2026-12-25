@@ -110,6 +110,18 @@ class DownloadPureLogicTest {
     @Test fun filenameResolution() {
         assertEquals("report.pdf", DownloadFilenameResolver.resolve("https://x.org/a/report.pdf", null, "application/pdf"))
         assertEquals("data file.zip", DownloadFilenameResolver.resolve("https://x.org/dl", "attachment; filename=\"data file.zip\"", "application/zip"))
+        assertEquals(
+            "diagram image.png",
+            DownloadFilenameResolver.extractContentDispositionFilename(
+                "attachment; filename=\"fallback.png\"; filename*=UTF-8''diagram%20image.png",
+            ),
+        )
+        val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+        assertEquals("download.png", DownloadFilenameResolver.resolve("https://x.org/dl", null, null, pngHeader))
+        assertEquals(
+            "download.png",
+            DownloadFilenameResolver.resolve("https://x.org/dl", null, "text/plain", pngHeader),
+        )
         assertEquals("evil_name.txt", DownloadFilenameResolver.sanitize("../../evil:name.txt"))
         assertEquals("file.bin", DownloadFilenameResolver.resolve("https://x.org/file.bin?x=1", null, null))
         assertEquals("download.mp4", DownloadFilenameResolver.resolve("https://x.org/download", null, "video/mp4"))

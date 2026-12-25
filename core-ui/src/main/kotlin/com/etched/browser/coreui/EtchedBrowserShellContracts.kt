@@ -217,6 +217,7 @@ data class ShellDownloadCallbacks(
     val onDuplicateDownloadAgain: () -> Unit = {},
     val onDuplicateCancel: () -> Unit = {},
     val onOpenCompletedDownload: (DownloadItem) -> Unit = {},
+    val onShareCompletedDownload: (DownloadItem) -> Unit = {},
     val onDownloadLink: (String) -> Unit = {},
     val onPauseDownload: (String) -> Unit = {},
     val onResumeDownload: (String) -> Unit = {},

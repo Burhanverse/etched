@@ -119,6 +119,12 @@ object DownloadFilenameResolver {
         return MIME_TO_EXTENSION[normalized]
     }
 
+    fun mimeTypeForExtension(extension: String?): String? =
+        extension?.let { ext -> MIME_TO_EXTENSION.entries.firstOrNull { it.value.equals(ext, ignoreCase = true) }?.key }
+
+    fun refineForMime(name: String, mimeType: String?, headerBytes: ByteArray? = null): String =
+        refine(sanitize(name), mimeType, headerBytes)
+
     fun sniffExtension(headerBytes: ByteArray): String? {
         if (headerBytes.size < 2) return null
 

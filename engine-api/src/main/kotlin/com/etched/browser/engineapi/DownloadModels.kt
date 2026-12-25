@@ -62,6 +62,8 @@ data class DownloadItem(
     val completedPartsMask: Long = 0L,
     val partOffsets: String = "",
     val contentUri: String? = null,
+    val sourceTempPath: String? = null,
+    val capturePending: Boolean = false,
     val host: String = "",
     val createdAt: Long = 0L,
     val completedAt: Long = 0L,
@@ -109,8 +111,8 @@ enum class ExternalDownloadSource { HTTP_RESPONSE, INLINE_DRAIN, CONTEXT_MENU }
 
 /**
  * One pipeline entry for every download trigger (onExternalResponse + long-press menu).
- * [drainedTempPath] is set when an inline (blob:/data:) body was already drained to a
- * private cache temp file by the engine. Headers never contain Cookie/Authorization.
+ * [drainedTempPath] is set when the engine captured the browser's actual response body
+ * to an app-private staging file. Headers never contain Cookie/Authorization.
  */
 data class ExternalDownloadRequest(
     val requestId: String,
@@ -127,6 +129,8 @@ data class ExternalDownloadRequest(
     val lastModified: String? = null,
     val headers: Map<String, String> = emptyMap(),
     val drainedTempPath: String? = null,
+    val captureError: String? = null,
+    val captureState: DownloadResponseCapture? = null,
     val source: ExternalDownloadSource = ExternalDownloadSource.HTTP_RESPONSE,
 ) {
     val isHttp: Boolean get() =
@@ -136,13 +140,107 @@ data class ExternalDownloadRequest(
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 }
 
-enum class DownloadRoute { DRAIN_INLINE, REFETCH_HTTP, EXTENSION_INSTALL, IGNORE }
+class DownloadResponseCapture(val expectedBytes: Long) {
+    private val monitor = java.lang.Object()
+    @Volatile private var paused = false
+    @Volatile private var cancelled = false
+    @Volatile private var registered = false
+    @Volatile var bytesCopied: Long = 0L
+        private set
+    @Volatile var isFinished: Boolean = false
+        private set
+    @Volatile var error: String? = null
+        private set
+    @Volatile private var cancelAction: (() -> Unit)? = null
+
+    fun setCancelAction(action: () -> Unit) {
+        cancelAction = action
+        if (cancelled) runCatching { action() }
+    }
+
+    fun beforeRead() {
+        synchronized(monitor) {
+            while (!registered && !cancelled && error == null) monitor.wait()
+            while (paused && !cancelled && error == null) monitor.wait()
+        }
+        check(!cancelled) { "Download capture cancelled" }
+        check(error == null) { error ?: "Download capture failed" }
+    }
+
+    fun reportBytes(bytes: Long) {
+        beforeRead()
+        bytesCopied = bytes
+    }
+
+    fun pause() {
+        synchronized(monitor) { paused = true }
+    }
+
+    fun resume() {
+        synchronized(monitor) {
+            paused = false
+            monitor.notifyAll()
+        }
+    }
+
+    fun markPersisted() {
+        synchronized(monitor) {
+            registered = true
+            monitor.notifyAll()
+        }
+    }
+
+    fun awaitFinished() {
+        synchronized(monitor) {
+            while (!isFinished) monitor.wait()
+        }
+    }
+
+    fun cancel() {
+        synchronized(monitor) {
+            cancelled = true
+            registered = true
+            paused = false
+            isFinished = true
+            monitor.notifyAll()
+        }
+        runCatching { cancelAction?.invoke() }
+    }
+
+    fun complete() {
+        synchronized(monitor) {
+            isFinished = true
+            registered = true
+            monitor.notifyAll()
+        }
+    }
+
+    fun fail(message: String) {
+        synchronized(monitor) {
+            if (error == null) error = message
+            isFinished = true
+            registered = true
+            monitor.notifyAll()
+        }
+    }
+}
+
+enum class DownloadRoute {
+    DRAIN_INLINE,
+    CAPTURE_HTTP_RESPONSE,
+    CAPTURED_RESPONSE,
+    CAPTURE_ERROR,
+    REFETCH_HTTP,
+    EXTENSION_INSTALL,
+    IGNORE,
+}
 
 /** Routing policy shared by the Gecko adapter (engine-gecko) and the manager (:browser). */
 object DownloadRouting {
     fun route(request: ExternalDownloadRequest): DownloadRoute {
         val uri = request.url
         val mime = request.mimeType?.lowercase()
+        if (request.captureError != null) return DownloadRoute.CAPTURE_ERROR
         val isXpi = uri.substringBefore('?').endsWith(".xpi", ignoreCase = true) ||
             mime == "application/x-xpinstall" || mime == "application/x-mozilla-xpinstall"
         if (isXpi) {
@@ -156,6 +254,10 @@ object DownloadRouting {
             return DownloadRoute.DRAIN_INLINE
         }
         if (request.statusCode == 0 && request.drainedTempPath != null) return DownloadRoute.DRAIN_INLINE
+        if (request.drainedTempPath != null) return DownloadRoute.CAPTURED_RESPONSE
+        if (request.source == ExternalDownloadSource.HTTP_RESPONSE && request.isHttp) {
+            return DownloadRoute.CAPTURE_HTTP_RESPONSE
+        }
         if (request.isHttp) return DownloadRoute.REFETCH_HTTP
         return DownloadRoute.IGNORE
     }

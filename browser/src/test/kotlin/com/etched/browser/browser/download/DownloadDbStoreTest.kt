@@ -27,6 +27,8 @@ class DownloadDbStoreTest {
         lastModified = "Wed, 01 Jan 2025 00:00:00 GMT",
         partMap = "0-4999:4000;5000-9999:0",
         contentUri = "content://media/external/downloads/42",
+        sourceTempPath = "/data/user/0/com.etched/files/download-response-staging/response-1.tmp",
+        capturePending = true,
         host = "example.org",
         createdAt = 123L,
         completedAt = 456L,
@@ -56,6 +58,8 @@ class DownloadDbStoreTest {
         assertEquals(item.lastModified, restored.lastModified)
         assertEquals(item.partMap, restored.partMap)
         assertEquals(item.contentUri, restored.contentUri)
+        assertEquals(item.sourceTempPath, restored.sourceTempPath)
+        assertEquals(item.capturePending, restored.capturePending)
         assertEquals(item.host, restored.host)
         assertEquals(item.createdAt, restored.createdAt)
         assertEquals(item.referer, restored.referer)

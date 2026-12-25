@@ -330,6 +330,7 @@ internal fun MainActivity.buildDownloadCallbacks(): ShellDownloadCallbacks = She
     onDuplicateDownloadAgain = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.DOWNLOAD_AGAIN) },
     onDuplicateCancel = { downloadManagerInstance?.resolveDuplicate(DuplicateAction.CANCEL) },
     onOpenCompletedDownload = { item -> openDownloadItem(item) },
+    onShareCompletedDownload = { item -> shareDownloadItem(item) },
     onDownloadLink = { url ->
         val current = tabManager.currentState()
         shellNavigationViewModel.dismissLinkPeek()

@@ -23,7 +23,8 @@ object DownloadRowMapper {
     val COLUMNS = listOf(
         "id", "url", "filename", "mime", "total", "downloaded", "status", "wait_reason",
         "failure_kind", "failure_status", "failure_message", "etag", "last_modified",
-        "part_map", "completed_mask", "part_offsets", "public_uri", "host", "created_at",
+        "part_map", "completed_mask", "part_offsets", "public_uri", "source_path", "capture_pending",
+        "host", "created_at",
         "completed_at", "referer", "user_agent", "is_private", "resumable", "retry_enabled",
         "unmetered_only", "retry_attempt", "retry_delay_sec", "speed_limit", "split_parts",
         "multi_parts", "tab_id",
@@ -47,6 +48,8 @@ object DownloadRowMapper {
         "completed_mask" to item.completedPartsMask,
         "part_offsets" to item.partOffsets,
         "public_uri" to item.contentUri,
+        "source_path" to item.sourceTempPath,
+        "capture_pending" to if (item.capturePending) 1 else 0,
         "host" to item.host,
         "created_at" to item.createdAt,
         "completed_at" to item.completedAt,
@@ -94,6 +97,8 @@ object DownloadRowMapper {
             completedPartsMask = l("completed_mask"),
             partOffsets = s("part_offsets").orEmpty(),
             contentUri = s("public_uri"),
+            sourceTempPath = s("source_path"),
+            capturePending = b("capture_pending"),
             host = s("host").orEmpty(),
             createdAt = l("created_at"),
             completedAt = l("completed_at"),
@@ -131,7 +136,8 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
                     failure_kind TEXT, failure_status INTEGER, failure_message TEXT,
                     etag TEXT, last_modified TEXT, part_map TEXT,
                     completed_mask INTEGER NOT NULL, part_offsets TEXT,
-                    public_uri TEXT, host TEXT, created_at INTEGER NOT NULL,
+                    public_uri TEXT, source_path TEXT, capture_pending INTEGER NOT NULL DEFAULT 0,
+                    host TEXT, created_at INTEGER NOT NULL,
                     completed_at INTEGER, referer TEXT, user_agent TEXT,
                     is_private INTEGER NOT NULL, resumable INTEGER NOT NULL,
                     retry_enabled INTEGER NOT NULL, unmetered_only INTEGER NOT NULL,
@@ -143,8 +149,12 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL("DROP TABLE IF EXISTS downloads")
-            onCreate(db)
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN source_path TEXT")
+            }
+            if (oldVersion < 3) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN capture_pending INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 
@@ -212,6 +222,6 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
 
     companion object {
         const val DB_NAME = "etched_downloads.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 3
     }
 }

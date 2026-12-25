@@ -78,6 +78,23 @@ internal enum class DownloadCategory(val label: String) {
     ALL("All"), ACTIVE("Active"), MEDIA("Media"), DOCS("Docs"), APKS("APKs")
 }
 
+internal enum class DownloadSort(val label: String) {
+    NEWEST("Newest"), OLDEST("Oldest"), NAME("Name"), LARGEST("Largest")
+}
+
+internal fun sortDownloads(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem> = when (sort) {
+    DownloadSort.NEWEST -> items.sortedByDescending { it.createdAt }
+    DownloadSort.OLDEST -> items.sortedBy { it.createdAt }
+    DownloadSort.NAME -> items.sortedWith(
+        compareBy<DownloadItem> { it.filename.lowercase(Locale.ROOT) }
+            .thenByDescending { it.createdAt },
+    )
+    DownloadSort.LARGEST -> items.sortedWith(
+        compareByDescending<DownloadItem> { it.totalBytes.takeIf { size -> size >= 0L } ?: Long.MIN_VALUE }
+            .thenByDescending { it.createdAt },
+    )
+}
+
 internal fun downloadCategoryOf(item: DownloadItem): Set<DownloadCategory> {
     val ext = item.filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val mime = item.mimeType?.lowercase(Locale.ROOT).orEmpty()
@@ -271,6 +288,7 @@ fun DownloadsDrawerContent(
     hazeState: HazeState?,
     glassEnabled: Boolean,
     onOpen: (DownloadItem) -> Unit,
+    onShare: (DownloadItem) -> Unit = {},
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
@@ -286,6 +304,7 @@ fun DownloadsDrawerContent(
     onOptionsRequest: (DownloadItem) -> Unit = {},
 ) {
     var category by remember { mutableStateOf(DownloadCategory.ALL) }
+    var sort by remember { mutableStateOf(DownloadSort.NEWEST) }
     var query by remember { mutableStateOf("") }
     var manualUrl by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<String?>(null) }
@@ -294,13 +313,13 @@ fun DownloadsDrawerContent(
     // overlays rendered inside this scrollable drawer would land off-screen.
 
     val scheme = MaterialTheme.colorScheme
-    val filtered = downloads.filter { item ->
+    val filtered = sortDownloads(downloads.filter { item ->
         val inCategory = category == DownloadCategory.ALL || category in downloadCategoryOf(item)
         val matchesQuery = query.isBlank() ||
             item.filename.contains(query, ignoreCase = true) ||
             item.host.contains(query, ignoreCase = true)
         inCategory && matchesQuery
-    }
+    }, sort)
     val hasFinished = downloads.any { it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED }
 
     // Category chips
@@ -323,6 +342,33 @@ fun DownloadsDrawerContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(cat.label, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Sort", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        DownloadSort.entries.forEach { option ->
+            val selected = option == sort
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (selected) scheme.secondaryContainer
+                        else scheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                    )
+                    .etchedClickable(RoundedCornerShape(20.dp), onClickLabel = "Sort by ${option.label}") {
+                        sort = option
+                    }
+                    .padding(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(option.label, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -434,6 +480,7 @@ fun DownloadsDrawerContent(
                 renameText = renameText,
                 onRenameTextChange = { renameText = it },
                 onOpen = { onOpen(item) },
+                onShare = { onShare(item) },
                 onPause = { onPause(item.id) },
                 onResume = { onResume(item.id) },
                 onCancel = { onCancel(item.id) },
@@ -465,6 +512,7 @@ private fun DownloadRow(
     renameText: String,
     onRenameTextChange: (String) -> Unit,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
@@ -594,6 +642,7 @@ private fun DownloadRow(
                 } else {
                     when (item.status) {
                         DownloadStatus.COMPLETE -> {
+                            DownloadIconButton(SolarIcons.SHARE, "Share download", onShare)
                             DownloadIconButton(SolarIcons.OUTLINE_EDIT, "Rename download", onRenameStart)
                             DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
                         }
