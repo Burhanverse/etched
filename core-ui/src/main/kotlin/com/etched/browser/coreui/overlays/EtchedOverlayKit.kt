@@ -1011,3 +1011,44 @@ fun WebPromptOverlay(
         )
     }
 }
+
+@Composable
+fun ExternalAppPromptDialog(
+    title: String,
+    message: String,
+    rememberHost: String?,
+    onConfirm: (remember: Boolean) -> Unit,
+    onDismiss: (remember: Boolean) -> Unit,
+) {
+    var rememberChoice by remember(title, message, rememberHost) { mutableStateOf(false) }
+    EtchedDialog(
+        title = title,
+        message = message,
+        confirmLabel = "Open",
+        dismissLabel = "Stay in browser",
+        onConfirm = { onConfirm(rememberChoice) },
+        onDismiss = { onDismiss(rememberChoice) },
+        content = if (!rememberHost.isNullOrBlank()) {
+            {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .etchedClickable(shape = RoundedCornerShape(12.dp)) { rememberChoice = !rememberChoice }
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = rememberChoice,
+                        onCheckedChange = { rememberChoice = it },
+                    )
+                    Text(
+                        text = "Remember for $rememberHost",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        } else {
+            null
+        },
+    )
+}

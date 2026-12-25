@@ -335,6 +335,10 @@ class TabManager(
         return NavigationOutcome.Navigated(targetUrl)
     }
 
+    fun loadInTab(tabId: String, url: String) {
+        loadUrlInTab(tabId, url)
+    }
+
     private fun loadUrlInTab(tabId: String, url: String) {
         _tabs.value.firstOrNull { it.id == tabId }?.let {
             it.url = url

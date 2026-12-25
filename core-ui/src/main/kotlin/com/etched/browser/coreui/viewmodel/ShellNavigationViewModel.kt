@@ -11,9 +11,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+data class PendingExternalAppRequest(
+    val uri: String,
+    val host: String,
+    val appLabel: String?,
+    val tabId: String?,
+    val isPrivate: Boolean,
+    val fallbackUrl: String? = null,
+    val isHttpAppLink: Boolean = false,
+)
+
 data class ShellNavigationUiState(
     val openFindNonce: Int = 0,
     val pendingExternalUri: String? = null,
+    val pendingExternalRequest: PendingExternalAppRequest? = null,
     val activeLinkPeek: LinkPeekRequest? = null,
     val castRoutes: List<CastRouteInfo> = emptyList(),
 )
@@ -32,11 +43,38 @@ class ShellNavigationViewModel : ViewModel() {
     }
 
     fun setPendingExternalUri(uri: String?) {
-        _state.update { it.copy(pendingExternalUri = uri) }
+        _state.update {
+            it.copy(
+                pendingExternalUri = uri,
+                pendingExternalRequest = uri?.let { raw ->
+                    PendingExternalAppRequest(
+                        uri = raw,
+                        host = "",
+                        appLabel = null,
+                        tabId = null,
+                        isPrivate = false,
+                    )
+                },
+            )
+        }
+    }
+
+    fun setPendingExternalRequest(request: PendingExternalAppRequest?) {
+        _state.update {
+            it.copy(
+                pendingExternalUri = request?.uri,
+                pendingExternalRequest = request,
+            )
+        }
     }
 
     fun dismissPendingExternalUri() {
-        _state.update { it.copy(pendingExternalUri = null) }
+        _state.update {
+            it.copy(
+                pendingExternalUri = null,
+                pendingExternalRequest = null,
+            )
+        }
     }
 
     fun showLinkPeek(request: LinkPeekRequest) {

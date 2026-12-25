@@ -389,3 +389,14 @@ data class SearchEngine(
         }
     }
 }
+
+enum class AppLinksMode(val label: String) {
+    ASK("Ask"),
+    ALWAYS("Always"),
+    NEVER("Never"),
+}
+
+enum class AppLinkSiteChoice {
+    ALWAYS_OPEN,
+    STAY_IN_BROWSER,
+}

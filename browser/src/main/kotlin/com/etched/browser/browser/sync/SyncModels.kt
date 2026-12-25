@@ -353,6 +353,7 @@ object SyncSettingsPolicy {
         "closedTabHistoryLimit",
         "undoCloseWindowSeconds",
         "desktopByDefault",
+        "appLinksMode",
         "translationOfferEnabled",
         "translationDefaultProvider",
         "translationTargetLanguage",
@@ -381,6 +382,7 @@ object SyncSettingsPolicy {
             "newTabBehavior" -> NewTabBehavior.entries.any { it.name == value }
             "trackingProtection" -> TrackingProtectionLevel.entries.any { it.name == value }
             "cookieBlockingPolicy" -> CookieBlockingPolicy.entries.any { it.name == value }
+            "appLinksMode" -> com.etched.browser.engineapi.AppLinksMode.entries.any { it.name == value }
             "dohMode" -> DohMode.entries.any { it.name == value }
             "dohProvider" -> DohProvider.entries.any { it.name == value }
             "dohCustomUrl" -> value.isEmpty() || (SyncIds.isAllowedSyncUrl(value) && value.lowercase().startsWith("https://"))
@@ -533,6 +535,7 @@ object SyncSettingsPolicy {
         "closedTabHistoryLimit" -> s.copy(closedTabHistoryLimit = v.toInt())
         "undoCloseWindowSeconds" -> s.copy(undoCloseWindowSeconds = v.toInt())
         "desktopByDefault" -> s.copy(desktopByDefault = v.toBoolean())
+        "appLinksMode" -> s.copy(appLinksMode = com.etched.browser.engineapi.AppLinksMode.valueOf(v))
         "translationOfferEnabled" -> s.copy(translationOfferEnabled = v.toBoolean())
         "translationDefaultProvider" -> s.copy(translationDefaultProvider = v)
         "translationTargetLanguage" -> s.copy(translationTargetLanguage = v)

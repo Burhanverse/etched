@@ -230,6 +230,8 @@ class MainActivity : ComponentActivity() {
             },
         )[SettingsViewModel::class.java]
     }
+    internal val appLinkPreferenceStore get() = appContainer.appLinkPreferenceStore
+    internal val appLinkHandler get() = appContainer.appLinkHandler
     internal val downloadManagerInstance get() = appContainer.downloadManagerInstance
     internal var pendingWebDavConfig: com.etched.browser.synconline.WebDavConfig?
         get() = appContainer.pendingWebDavConfig
@@ -241,6 +243,16 @@ class MainActivity : ComponentActivity() {
         }
         override fun onExternalUriRequested(uri: String) {
             shellNavigationViewModel.setPendingExternalUri(uri)
+        }
+        override fun onExternalAppPrompt(request: com.etched.browser.coreui.viewmodel.PendingExternalAppRequest) {
+            shellNavigationViewModel.setPendingExternalRequest(request)
+        }
+        override fun onNoAppAvailableToast() {
+            toastController.show(
+                message = "No app available to open this link",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
         }
         override fun onHistoryUpdated(profileId: String, items: List<HistoryRecord>) {
             placesViewModel.onHistoryUpdated(profileId, items)

@@ -150,6 +150,8 @@ data class BrowserSettings(
     val activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     /** Local-only setting (never synced): open external http/https VIEW intents in temporary private preview. */
     val externalLinkPreviewEnabled: Boolean = false,
+    val appLinksMode: com.etched.browser.engineapi.AppLinksMode =
+        com.etched.browser.engineapi.AppLinksMode.ASK,
     /** Persisted paged CommandSheet layout JSON (synced & backed up; empty = default 2-page layout). */
     val commandSheetLayoutJson: String = "",
 ) {
@@ -417,6 +419,12 @@ class BrowserSettingsStore internal constructor(
         activeProfileId = prefs.getString("active_profile_id", com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
             ?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
         externalLinkPreviewEnabled = prefs.getBoolean("external_link_preview_enabled", false),
+        appLinksMode = runCatching {
+            com.etched.browser.engineapi.AppLinksMode.valueOf(
+                prefs.getString("app_links_mode", com.etched.browser.engineapi.AppLinksMode.ASK.name)
+                    ?: com.etched.browser.engineapi.AppLinksMode.ASK.name,
+            )
+        }.getOrDefault(com.etched.browser.engineapi.AppLinksMode.ASK),
         commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
     )
 
@@ -566,6 +574,7 @@ class BrowserSettingsStore internal constructor(
         boolVal("tabLayoutExplicit")?.let { s = s.copy(tabLayoutExplicit = it); applied++ }
         values["trackingProtection"]?.let { v -> TrackingProtectionLevel.entries.firstOrNull { it.name == v } }?.let { s = s.copy(trackingProtection = it); applied++ }
         values["cookieBlockingPolicy"]?.let { v -> CookieBlockingPolicy.entries.firstOrNull { it.name == v } }?.let { s = s.copy(cookieBlockingPolicy = it); applied++ }
+        values["appLinksMode"]?.let { v -> com.etched.browser.engineapi.AppLinksMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(appLinksMode = it); applied++ }
         values["dohMode"]?.let { v -> DohMode.entries.firstOrNull { it.name == v } }?.let { s = s.copy(dohMode = it); applied++ }
         values["dohProvider"]?.let { v -> DohProvider.entries.firstOrNull { it.name == v } }?.let { s = s.copy(dohProvider = it); applied++ }
         values["dohCustomUrl"]?.takeIf {
@@ -757,6 +766,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("single_profile_mode", next.singleProfileMode)
             .putString("active_profile_id", next.activeProfileId)
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
+            .putString("app_links_mode", next.appLinksMode.name)
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
             .apply()
         if (next.onboardingCompleted) {

@@ -190,6 +190,7 @@ class GeckoEngine(
 
     var onOpenExtensionOptionsPage: ((extensionId: String, url: String) -> Unit)? = null
     var onExternalUriRequested: ((String) -> Unit)? = null
+    var onAppLinkNavigation: ((AppLinkNavRequest) -> AppLinkNavOutcome)? = null
     var onClearExtensionHistory: ((Long) -> Unit)? = null
     var onClearExtensionDownloads: ((Long) -> Unit)? = null
 
@@ -298,6 +299,7 @@ class GeckoEngine(
         activeListener = null
         onOpenExtensionOptionsPage = null
         onExternalUriRequested = null
+        onAppLinkNavigation = null
         onViewportTouchUp = null
         onViewportTap = null
         onActiveScrollChanged = null
@@ -2035,6 +2037,9 @@ class GeckoEngine(
             onExternalUriRequested = { uri ->
                 onExternalUriRequested?.invoke(uri)
             },
+            onAppLinkNavigation = { req ->
+                onAppLinkNavigation?.invoke(req) ?: AppLinkNavOutcome.LoadInBrowser
+            },
             requestThemeProbeCallback = {
                 requestThemeProbe()
             },
@@ -2941,6 +2946,7 @@ private class GeckoSessionWrapper(
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onAmoXpiRequested: (String) -> Unit = {},
     private val onExternalUriRequested: (String) -> Unit = {},
+    private val onAppLinkNavigation: (AppLinkNavRequest) -> AppLinkNavOutcome = { AppLinkNavOutcome.LoadInBrowser },
     private val requestThemeProbeCallback: () -> Unit = {},
     private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
@@ -3676,7 +3682,31 @@ private class GeckoSessionWrapper(
                 }
                 if (UrlParser.classify(request.uri) is com.etched.browser.engineapi.UrlClassification.ExternalIntent) {
                     if (request.hasUserGesture) {
-                        onExternalUriRequested(request.uri)
+                        val callback = onAppLinkNavigation
+                        val outcome = callback(
+                            AppLinkNavRequest(
+                                tabId = tabId,
+                                url = request.uri,
+                                currentPageUrl = effectivePageUrl(),
+                                isPrivate = isPrivate,
+                                hasUserGesture = request.hasUserGesture,
+                                isDirectNavigation = request.isDirectNavigation,
+                                isRedirect = request.isRedirect,
+                                isExternalScheme = true,
+                            ),
+                        )
+                        when (outcome) {
+                            AppLinkNavOutcome.LoadInBrowser -> onExternalUriRequested(request.uri)
+                            AppLinkNavOutcome.HandledExternally -> Unit
+                            is AppLinkNavOutcome.LoadFallback -> {
+                                wrapperMainHandler.post {
+                                    if (!isClosed && session.isOpen) {
+                                        lastDispatchedLoadUrl = outcome.url
+                                        session.loadUri(outcome.url)
+                                    }
+                                }
+                            }
+                        }
                     }
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
@@ -3699,6 +3729,38 @@ private class GeckoSessionWrapper(
                 if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
                 if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                if (request.hasUserGesture &&
+                    !request.isDirectNavigation &&
+                    !request.isRedirect &&
+                    (request.uri.startsWith("http://", ignoreCase = true) ||
+                        request.uri.startsWith("https://", ignoreCase = true))
+                ) {
+                    val outcome = onAppLinkNavigation(
+                        AppLinkNavRequest(
+                            tabId = tabId,
+                            url = request.uri,
+                            currentPageUrl = effectivePageUrl(),
+                            isPrivate = isPrivate,
+                            hasUserGesture = true,
+                            isDirectNavigation = false,
+                            isRedirect = false,
+                            isExternalScheme = false,
+                        ),
+                    )
+                    when (outcome) {
+                        AppLinkNavOutcome.LoadInBrowser -> Unit
+                        AppLinkNavOutcome.HandledExternally -> return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        is AppLinkNavOutcome.LoadFallback -> {
+                            wrapperMainHandler.post {
+                                if (!isClosed && session.isOpen) {
+                                    lastDispatchedLoadUrl = outcome.url
+                                    session.loadUri(outcome.url)
+                                }
+                            }
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                    }
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
