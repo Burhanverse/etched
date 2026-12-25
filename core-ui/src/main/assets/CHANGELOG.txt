@@ -1,5 +1,27 @@
 # Etched Changelog
 
+## 0.6.0 (2026-12-25)
+
+### New
+- Encrypted sync across devices using folders or cloud servers.
+- Full browser backup and restore right from onboarding.
+- Separate browsing profiles with custom names and icons.
+- Install websites as standalone web apps and shortcuts.
+- Interactive extension popups, toolbar actions, and recovery pages.
+- Preview external links in a temporary private sheet.
+
+### Improved
+- Redesigned grouped Settings with a pure Black theme.
+- Editable paged command menu with customizable action tiles.
+- Perimeter loading ring on the floating address bar.
+- Smoother frosted glass rendering and lower memory usage.
+
+### Fixed
+- More reliable file downloads, including generated page files.
+- Safer tab saving and recovery across app restarts.
+- More accurate pull to refresh sensitivity and settling.
+- Consistent docked and floating bars across screen sizes.
+
 ## 0.5.2 (2026-12-21)
 
 ### New
@@ -54,24 +76,5 @@
 - Pages no longer shift upward when the keyboard opens.
 - Tab previews no longer appear cropped on the sides.
 - Prevented startup crashes when opening the app.
-
-## 0.4.1 (2026-12-18)
-
-### New
-- Reload pages by pulling down anywhere.
-- Bottom bar docks on pages with their own bar.
-- Pick floating, docked, or automatic bottom bars.
-
-### Improved
-- Page colors now adapt the status bar smoothly.
-- App accents stay matched to each page.
-- Messages and download alerts share frosted styling.
-- Background audio now starts turned off.
-
-### Fixed
-- Pull to refresh now works every time.
-- Blur returns correctly after leaving the app.
-- Status bar seams and stray colors are gone.
-- Docked bar edges now meet the screen cleanly.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

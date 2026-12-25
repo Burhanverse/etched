@@ -1,0 +1,7 @@
+- Encrypted sync across devices with full backup and restore.
+- Separate browsing profiles with custom names and icons.
+- Install websites as standalone web apps and shortcuts.
+- Interactive extension popups and temporary private link previews.
+- Redesigned Settings with a Black theme and editable menu.
+- Perimeter loading ring and smoother frosted glass performance.
+- Improved downloads, tab recovery, pull to refresh, and docked bars.
