@@ -51,6 +51,7 @@ class GeckoExtensionsManager(
     private val onExtensionDownload: (url: String, filename: String?, isPrivate: Boolean) -> Unit = { _, _, _ -> },
     private val onClearHistorySince: (sinceMs: Long) -> Unit = {},
     private val onClearDownloadsSince: (sinceMs: Long) -> Unit = {},
+    private val activeSessionContextIdProvider: (isPrivate: Boolean) -> String? = { null },
 ) : ExtensionsController {
 
     private val prefs = context.applicationContext.getSharedPreferences("etched_extensions", Context.MODE_PRIVATE)
@@ -387,11 +388,10 @@ class GeckoExtensionsManager(
                 if (isPrivate && !isExtensionAllowed(source)) {
                     return GeckoResult.fromValue(null)
                 }
-                val newSession = GeckoSession(
-                    GeckoSessionSettings.Builder()
-                        .usePrivateMode(isPrivate)
-                        .build(),
-                )
+                val builder = GeckoSessionSettings.Builder()
+                    .usePrivateMode(isPrivate)
+                activeSessionContextIdProvider(isPrivate)?.let { builder.contextId(it) }
+                val newSession = GeckoSession(builder.build())
                 val origin = UrlParser.extensionOrigin(source.metaData.baseUrl.orEmpty())
                     ?: UrlParser.extensionOrigin(createDetails.url.orEmpty())
                 onCreateTabSession(
@@ -604,7 +604,9 @@ class GeckoExtensionsManager(
                     )
                     if (!allowed) return GeckoResult.fromValue(null)
                 }
-                val newTab = GeckoSession()
+                val builder = GeckoSessionSettings.Builder()
+                activeSessionContextIdProvider(false)?.let { builder.contextId(it) }
+                val newTab = GeckoSession(builder.build())
                 onCreateTabSession(uri, false, true, false, newTab, extensionOrigin ?: UrlParser.extensionOrigin(uri))
                 dismissPopup()
                 return GeckoResult.fromValue(newTab)

@@ -5,6 +5,21 @@ package com.etched.browser.engineapi
 
 const val DEFAULT_PROFILE_ID = "default"
 
+object SessionContextPolicy {
+    /**
+     * Maps a profile context ID to GeckoView's `GeckoSessionSettings.Builder.contextId`.
+     * Private tabs and the Default profile return `null` so they use Gecko's native default
+     * storage context (matching stock Firefox and pre-profile cookies). Secondary profiles
+     * return their non-empty context ID for isolated cookies/storage.
+     */
+    fun geckoSessionContextId(profileContextId: String?, isPrivate: Boolean): String? {
+        if (isPrivate) return null
+        val clean = profileContextId?.trim().orEmpty()
+        if (clean.isEmpty() || clean == DEFAULT_PROFILE_ID) return null
+        return clean
+    }
+}
+
 data class ProfileInfo(
     val id: String,
     val name: String,

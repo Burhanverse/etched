@@ -181,6 +181,9 @@ class GeckoEngine(
         onClearDownloadsSince = { sinceMs ->
             onClearExtensionDownloads?.invoke(sinceMs)
         },
+        activeSessionContextIdProvider = { isPrivate ->
+            com.etched.browser.engineapi.SessionContextPolicy.geckoSessionContextId(activeContextId, isPrivate)
+        },
     )
 
     private var activeListener: EngineSessionListener? = null
@@ -1813,8 +1816,10 @@ class GeckoEngine(
                         .usePrivateMode(childIsPrivate)
                         .suspendMediaWhenInactive(!backgroundAudioEnabled)
                         .useTrackingProtection(currentTrackingProtectionLevel != TrackingProtectionLevel.OFF)
-                    if (!childIsPrivate && !childContextId.isNullOrBlank()) {
-                        builder.contextId(childContextId)
+                    val geckoCtx = com.etched.browser.engineapi.SessionContextPolicy
+                        .geckoSessionContextId(childContextId, childIsPrivate)
+                    if (geckoCtx != null) {
+                        builder.contextId(geckoCtx)
                     }
                     // Must stay unopened: GeckoSession.onNewSession opens the returned instance.
                     val childGeckoSession = GeckoSession(builder.build())
@@ -2951,8 +2956,10 @@ private class GeckoSessionWrapper(
                 .usePrivateMode(isPrivate)
                 .suspendMediaWhenInactive(suspendMediaWhenInactive)
                 .useTrackingProtection(useTrackingProtection)
-            if (!isPrivate && !contextId.isNullOrBlank()) {
-                builder.contextId(contextId)
+            val geckoCtx = com.etched.browser.engineapi.SessionContextPolicy
+                .geckoSessionContextId(contextId, isPrivate)
+            if (geckoCtx != null) {
+                builder.contextId(geckoCtx)
             }
             val settings = builder.build()
             session = GeckoSession(settings)

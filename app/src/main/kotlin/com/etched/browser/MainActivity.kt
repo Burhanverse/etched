@@ -823,6 +823,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val initialProfileId = settingsStore.state.value.activeProfileId
+        tabManager.activeProfileId = initialProfileId
+        engine.sitePermissions.setActiveContext(initialProfileId)
+
         tabManager.loadInitialSnapshotAsync { selected ->
             tabManager.attachSelectedIfReady()
             thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
