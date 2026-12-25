@@ -475,24 +475,27 @@ internal fun rememberShellBottomDockFraction(
         isTopToolbar ||
         imeVisible ||
         ThemeColorResolver.isSpecialOrInternalPage(tabState.currentState.url)
-    val bottomDockTarget = DockedBarRules.resolveTarget(
-        style = settings.bottomBarStyle,
-        autoDocked = bottomAutoDocked,
-        suppressed = bottomSuppressed,
-        chromeHidden = hideChrome,
-    )
-    var bottomAppliedTarget by remember(bottomGenerationKey) { mutableStateOf(false) }
+    var autoAppliedDocked by remember { mutableStateOf(false) }
     val bottomMorphBusy = pillHideBlocked || ui.pillDragging || findOpen
-    LaunchedEffect(bottomDockTarget, bottomMorphBusy) {
-        if (DockedBarRules.shouldApplyTarget(bottomMorphBusy)) {
-            if (bottomAppliedTarget != bottomDockTarget) {
-                bottomAppliedTarget = bottomDockTarget
+    LaunchedEffect(settings.bottomBarStyle, bottomGenerationKey, bottomAutoDocked, bottomMorphBusy) {
+        if (settings.bottomBarStyle != BottomBarStyle.AUTO) {
+            if (autoAppliedDocked) autoAppliedDocked = false
+        } else if (DockedBarRules.shouldApplyTarget(settings.bottomBarStyle, bottomMorphBusy)) {
+            if (autoAppliedDocked != bottomAutoDocked) {
+                autoAppliedDocked = bottomAutoDocked
                 bottomLastMorphChangeMs = System.currentTimeMillis()
             }
         }
     }
+    val resolvedDocked = DockedBarRules.resolveTarget(
+        style = settings.bottomBarStyle,
+        autoDocked = autoAppliedDocked,
+        suppressed = bottomSuppressed,
+        chromeHidden = hideChrome,
+        isTopToolbar = isTopToolbar,
+    )
     val bottomDockFraction by animateFloatAsState(
-        targetValue = if (bottomAppliedTarget && !isTopToolbar) 1f else 0f,
+        targetValue = if (resolvedDocked) 1f else 0f,
         animationSpec = if (animationsEnabled) {
             tween(
                 durationMillis = DockedBarGeometry.MORPH_DURATION_MS,
@@ -503,7 +506,7 @@ internal fun rememberShellBottomDockFraction(
         },
         label = "bottomDockMorph",
     )
-    return bottomAppliedTarget to bottomDockFraction
+    return resolvedDocked to bottomDockFraction
 }
 
 @Composable

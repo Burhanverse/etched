@@ -214,11 +214,19 @@ class BottomConflictDeciderTest {
     @Test
     fun `setting overrides and suppression resolve the target`() {
         assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.FLOATING, true, false, false))
+        assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.FLOATING, true, false, false, isTopToolbar = false))
         assertTrue(DockedBarRules.resolveTarget(BottomBarStyle.DOCKED, false, false, false))
+        assertTrue(DockedBarRules.resolveTarget(BottomBarStyle.DOCKED, false, suppressed = true, chromeHidden = false))
         assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.DOCKED, false, false, true))
+        assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.DOCKED, false, false, false, isTopToolbar = true))
         assertTrue(DockedBarRules.resolveTarget(BottomBarStyle.AUTO, true, false, false))
         assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.AUTO, true, true, false))
+        assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.AUTO, true, false, false, isTopToolbar = true))
         assertFalse(DockedBarRules.resolveTarget(BottomBarStyle.AUTO, false, false, false))
+        assertTrue(DockedBarRules.shouldApplyTarget(BottomBarStyle.DOCKED, busy = true))
+        assertTrue(DockedBarRules.shouldApplyTarget(BottomBarStyle.FLOATING, busy = true))
+        assertFalse(DockedBarRules.shouldApplyTarget(BottomBarStyle.AUTO, busy = true))
+        assertTrue(DockedBarRules.shouldApplyTarget(BottomBarStyle.AUTO, busy = false))
         assertEquals(BottomBarStyle.AUTO, BottomBarStyle.valueOf("AUTO"))
     }
 
