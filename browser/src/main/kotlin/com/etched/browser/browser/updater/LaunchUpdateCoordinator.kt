@@ -167,6 +167,21 @@ class LaunchUpdateCoordinator(
     fun hasShownOrDismissedThisLaunch(): Boolean = shownThisLaunch || dismissedThisSession
 }
 
+object LaunchCheckFlightPolicy {
+    fun shouldResetIdleScheduleOnBackground(
+        isChangingConfigurations: Boolean,
+        firstFrameIdleCompleted: Boolean,
+    ): Boolean = !isChangingConfigurations && !firstFrameIdleCompleted
+
+    fun shouldRunIdleOnForeground(
+        updaterEnabled: Boolean,
+        firstFrameIdleCompleted: Boolean,
+    ): Boolean = updaterEnabled && !firstFrameIdleCompleted
+
+    fun resolveEffectiveManual(manual: Boolean, coalescedManual: Boolean): Boolean =
+        manual || coalescedManual
+}
+
 object LaunchUpdateSessionState {
     val instance: LaunchUpdateCoordinator by lazy { LaunchUpdateCoordinator() }
 }

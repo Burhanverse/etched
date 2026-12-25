@@ -478,4 +478,47 @@ class UpdaterTest {
         assertFalse(UpdaterConfig.isUpdaterAllowedForApplicationId(false, "com.etched.browser"))
         assertFalse(UpdaterConfig.isUpdaterAllowedForApplicationId(true, "com.etched.browser.other"))
     }
+
+    @Test
+    fun launchCheckFlightPolicyRecoversEarlyBackgroundAndCoalescesManualCheck() {
+        assertTrue(
+            LaunchCheckFlightPolicy.shouldResetIdleScheduleOnBackground(
+                isChangingConfigurations = false,
+                firstFrameIdleCompleted = false,
+            ),
+        )
+        assertFalse(
+            LaunchCheckFlightPolicy.shouldResetIdleScheduleOnBackground(
+                isChangingConfigurations = true,
+                firstFrameIdleCompleted = false,
+            ),
+        )
+        assertFalse(
+            LaunchCheckFlightPolicy.shouldResetIdleScheduleOnBackground(
+                isChangingConfigurations = false,
+                firstFrameIdleCompleted = true,
+            ),
+        )
+        assertTrue(
+            LaunchCheckFlightPolicy.shouldRunIdleOnForeground(
+                updaterEnabled = true,
+                firstFrameIdleCompleted = false,
+            ),
+        )
+        assertFalse(
+            LaunchCheckFlightPolicy.shouldRunIdleOnForeground(
+                updaterEnabled = false,
+                firstFrameIdleCompleted = false,
+            ),
+        )
+        assertFalse(
+            LaunchCheckFlightPolicy.shouldRunIdleOnForeground(
+                updaterEnabled = true,
+                firstFrameIdleCompleted = true,
+            ),
+        )
+        assertTrue(LaunchCheckFlightPolicy.resolveEffectiveManual(manual = false, coalescedManual = true))
+        assertTrue(LaunchCheckFlightPolicy.resolveEffectiveManual(manual = true, coalescedManual = false))
+        assertFalse(LaunchCheckFlightPolicy.resolveEffectiveManual(manual = false, coalescedManual = false))
+    }
 }

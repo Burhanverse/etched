@@ -73,6 +73,7 @@ class AppUpdaterManager(
     val isFirstLaunchFreshInstall: StateFlow<Boolean> = _isFirstLaunchFreshInstall.asStateFlow()
 
     private val checkInFlight = AtomicBoolean(false)
+    private val manualCheckRequestedWhileInFlight = AtomicBoolean(false)
     private val downloadInFlight = AtomicBoolean(false)
     private val cancelDownloadFlag = AtomicBoolean(false)
     private val networkCheckCounter = AtomicInteger(0)
@@ -105,55 +106,60 @@ class AppUpdaterManager(
             cache.lastSeenVersionCode = installedVersionCode
 
             BgExecutors.network.execute {
-                // Keep any ready/partial cached file for the currently cached release so resume survives process death.
-                val cachedRelease = cache.cachedJson?.let {
-                    UpdateReleaseParser.parseLatestEligibleRelease(
-                        jsonBody = it,
-                        channel = settingsStore.state.value.updaterChannel,
-                        supportedAbis = supportedAbis,
-                        debugMockBaseUrl = debugMockBaseUrlProvider(),
-                    )
-                }
-                val keepVer = if (cachedRelease != null &&
-                    SemanticVersion.isNewer(
-                        cachedRelease.versionName,
-                        cachedRelease.versionCode,
-                        installedVersionName,
-                        installedVersionCode,
-                    )
-                ) {
-                    cachedRelease.versionName
-                } else {
-                    null
-                }
-                downloader.cleanupStaleFiles(keepVersionName = keepVer)
-                if (cachedRelease != null && keepVer != null) {
-                    val file = downloader.targetFileFor(cachedRelease)
-                    if (file.isFile && file.length() == cachedRelease.apkSizeBytes) {
-                        val shaUrl = cachedRelease.sha256SumsUrl
-                        val expectedSha = if (shaUrl != null) {
-                            checker.fetchSha256Sums(shaUrl)?.let { content ->
-                                UpdateReleaseParser.parseSha256Sums(content, cachedRelease.apkFileName)
-                            }
-                        } else {
-                            null
-                        }
-                        val verified = (shaUrl == null || expectedSha != null) &&
-                            verifier.verify(file, expectedSha, cachedRelease.apkSizeBytes) is ApkVerifyResult.Valid
-                        if (verified) {
-                            _hasPendingUpdate.value = true
-                            _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
-                        } else {
-                            file.delete()
-                            if (cache.skippedVersion != cachedRelease.versionName) {
-                                _hasPendingUpdate.value = true
-                            }
-                        }
-                    } else if (cache.skippedVersion != cachedRelease.versionName) {
-                        _hasPendingUpdate.value = true
+                try {
+                    // Keep any ready/partial cached file for the currently cached release so resume survives process death.
+                    val cachedRelease = cache.cachedJson?.let {
+                        UpdateReleaseParser.parseLatestEligibleRelease(
+                            jsonBody = it,
+                            channel = settingsStore.state.value.updaterChannel,
+                            supportedAbis = supportedAbis,
+                            debugMockBaseUrl = debugMockBaseUrlProvider(),
+                        )
                     }
+                    val keepVer = if (cachedRelease != null &&
+                        SemanticVersion.isNewer(
+                            cachedRelease.versionName,
+                            cachedRelease.versionCode,
+                            installedVersionName,
+                            installedVersionCode,
+                        )
+                    ) {
+                        cachedRelease.versionName
+                    } else {
+                        null
+                    }
+                    downloader.cleanupStaleFiles(keepVersionName = keepVer)
+                    if (cachedRelease != null && keepVer != null) {
+                        val file = downloader.targetFileFor(cachedRelease)
+                        if (file.isFile && file.length() == cachedRelease.apkSizeBytes) {
+                            val shaUrl = cachedRelease.sha256SumsUrl
+                            val expectedSha = if (shaUrl != null) {
+                                checker.fetchSha256Sums(shaUrl)?.let { content ->
+                                    UpdateReleaseParser.parseSha256Sums(content, cachedRelease.apkFileName)
+                                }
+                            } else {
+                                null
+                            }
+                            val verified = (shaUrl == null || expectedSha != null) &&
+                                verifier.verify(file, expectedSha, cachedRelease.apkSizeBytes) is ApkVerifyResult.Valid
+                            if (verified) {
+                                _hasPendingUpdate.value = true
+                                _state.value = UpdateState.ReadyToInstall(cachedRelease, file.absolutePath)
+                            } else {
+                                file.delete()
+                                if (cache.skippedVersion != cachedRelease.versionName) {
+                                    _hasPendingUpdate.value = true
+                                }
+                            }
+                        } else if (cache.skippedVersion != cachedRelease.versionName) {
+                            _hasPendingUpdate.value = true
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Never wedge launch checks if cache inspection fails.
+                } finally {
+                    firstFrameIdleCompleted = true
                 }
-                firstFrameIdleCompleted = true
                 triggerLaunchCheckInternal()
             }
         }
@@ -165,12 +171,23 @@ class AppUpdaterManager(
         if (!isChangingConfigurations) {
             pendingLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
             pendingLaunchRunnable = null
+            if (LaunchCheckFlightPolicy.shouldResetIdleScheduleOnBackground(
+                    isChangingConfigurations = false,
+                    firstFrameIdleCompleted = firstFrameIdleCompleted,
+                )
+            ) {
+                idleScheduled = false
+            }
         }
         launchCoordinator.onAppBackgrounded(isChangingConfigurations = isChangingConfigurations)
     }
 
     fun onAppForegrounded() {
-        if (!updaterEnabled || !firstFrameIdleCompleted) return
+        if (!updaterEnabled) return
+        if (LaunchCheckFlightPolicy.shouldRunIdleOnForeground(updaterEnabled, firstFrameIdleCompleted)) {
+            onAppIdleAfterFirstFrame()
+            return
+        }
         if (!launchCoordinator.shouldRecheckOnForeground()) return
         pendingLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
         val task = Runnable {
@@ -241,19 +258,32 @@ class AppUpdaterManager(
 
     fun checkForUpdates(manual: Boolean, forLaunchToast: Boolean = false) {
         if (!updaterEnabled) return
-        if (!checkInFlight.compareAndSet(false, true)) return
+        if (!checkInFlight.compareAndSet(false, true)) {
+            if (manual && !downloadInFlight.get()) {
+                manualCheckRequestedWhileInFlight.set(true)
+                _state.value = UpdateState.Checking
+            }
+            return
+        }
         if (downloadInFlight.get()) {
+            manualCheckRequestedWhileInFlight.set(false)
             checkInFlight.set(false)
             return
         }
         if (manual) {
+            manualCheckRequestedWhileInFlight.set(false)
             _state.value = UpdateState.Checking
         }
         BgExecutors.network.execute {
             try {
                 networkCheckCounter.incrementAndGet()
                 val channel = settingsStore.state.value.updaterChannel
-                when (val outcome = checker.check(channel = channel, manual = manual)) {
+                val outcome = checker.check(channel = channel, manual = manual)
+                val effectiveManual = LaunchCheckFlightPolicy.resolveEffectiveManual(
+                    manual = manual,
+                    coalescedManual = manualCheckRequestedWhileInFlight.getAndSet(false),
+                )
+                when (outcome) {
                     is CheckOutcome.UpdateFound -> {
                         _lastCheckedAtMs.value = outcome.checkedAtMs
                         val rel = outcome.release
@@ -266,9 +296,9 @@ class AppUpdaterManager(
                             _hasPendingUpdate.value = !isSkipped
                             _state.value = UpdateState.Available(rel)
                         }
-                        if (!manual && !isSkipped && forLaunchToast && !launchCoordinator.hasShownOrDismissedThisLaunch()) {
+                        if (!effectiveManual && !isSkipped && forLaunchToast && !launchCoordinator.hasShownOrDismissedThisLaunch()) {
                             _launchToastRelease.value = rel
-                        } else if (!manual && !forLaunchToast && UpdateScheduler.shouldShowBanner(
+                        } else if (!effectiveManual && !forLaunchToast && UpdateScheduler.shouldShowBanner(
                                 releaseVersion = rel.versionName,
                                 skippedVersion = cache.skippedVersion,
                                 lastBannerVersion = cache.lastBannerVersion,
@@ -285,19 +315,19 @@ class AppUpdaterManager(
                         _hasPendingUpdate.value = false
                         _bannerRelease.value = null
                         _launchToastRelease.value = null
-                        if (manual) {
+                        if (effectiveManual) {
                             _state.value = UpdateState.UpToDate(outcome.checkedAtMs)
                         }
                     }
                     is CheckOutcome.RateLimited -> {
-                        if (!manual) {
+                        if (!effectiveManual) {
                             launchCoordinator.markCheckFailed()
                         } else {
                             _state.value = UpdateState.Error("GitHub rate limit reached. Try again later.")
                         }
                     }
                     is CheckOutcome.Failed -> {
-                        if (!manual) {
+                        if (!effectiveManual) {
                             launchCoordinator.markCheckFailed()
                         } else {
                             _state.value = UpdateState.Error(outcome.message)
@@ -305,6 +335,7 @@ class AppUpdaterManager(
                     }
                 }
             } finally {
+                manualCheckRequestedWhileInFlight.set(false)
                 checkInFlight.set(false)
             }
         }
