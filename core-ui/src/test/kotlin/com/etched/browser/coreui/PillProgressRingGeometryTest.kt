@@ -131,12 +131,40 @@ class PillProgressRingGeometryTest {
     }
 
     @Test
-    fun `floating and docked ring alphas crossfade smoothly mid-load`() {
+    fun `floating and docked ring alphas are mutually exclusive at endpoints and crossfade`() {
+        assertEquals(1f, PillProgressRingGeometry.floatingRingAlpha(0f, 1f), 0.001f)
+        assertEquals(0f, PillProgressRingGeometry.dockedRingAlpha(0f, 1f), 0.001f)
+        assertEquals(0f, PillProgressRingGeometry.floatingRingAlpha(1f, 1f), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.dockedRingAlpha(1f, 1f), 0.001f)
         for (step in 0..10) {
             val f = step / 10f
             val sum = PillProgressRingGeometry.floatingRingAlpha(f, 1f) +
                 PillProgressRingGeometry.dockedRingAlpha(f, 1f)
-            assertTrue("Alpha sum dropped unexpectedly at morph=$f: $sum", sum >= 0.45f)
+            assertEquals("Alpha sum must stay 1.0 at morph=$f", 1f, sum, 0.001f)
         }
+    }
+
+    @Test
+    fun `resolveIndicatorMode selects one indicator for the active bar mode`() {
+        assertEquals(
+            PillProgressRingGeometry.PillProgressIndicatorMode.FLOATING_RING,
+            PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = false, morphFraction = 0f),
+        )
+        assertEquals(
+            PillProgressRingGeometry.PillProgressIndicatorMode.FLOATING_RING,
+            PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = false, morphFraction = 0.49f),
+        )
+        assertEquals(
+            PillProgressRingGeometry.PillProgressIndicatorMode.DOCKED_EDGE,
+            PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = false, morphFraction = 0.5f),
+        )
+        assertEquals(
+            PillProgressRingGeometry.PillProgressIndicatorMode.DOCKED_EDGE,
+            PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = false, morphFraction = 1f),
+        )
+        assertEquals(
+            PillProgressRingGeometry.PillProgressIndicatorMode.FLOATING_RING,
+            PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = true, morphFraction = 1f),
+        )
     }
 }
