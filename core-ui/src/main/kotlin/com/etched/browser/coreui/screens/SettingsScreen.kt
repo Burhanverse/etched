@@ -787,6 +787,11 @@ private fun AppearancePage(
     }
 }
 
+internal fun shouldWarnCookiePolicy(
+    current: CookieBlockingPolicy,
+    target: CookieBlockingPolicy,
+): Boolean = target == CookieBlockingPolicy.BLOCK_ALL && current != CookieBlockingPolicy.BLOCK_ALL
+
 @Composable
 private fun PrivacyPage(
     settings: BrowserSettings,
@@ -800,6 +805,7 @@ private fun PrivacyPage(
 ) {
     val glass = settings.glassEnabled
     var showCookiePicker by remember { mutableStateOf(false) }
+    var pendingBlockAllCookiesConfirm by remember { mutableStateOf(false) }
     var showDohProviderPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
     val shieldSummary = remember(filterConfig) {
@@ -949,8 +955,29 @@ private fun PrivacyPage(
             options = CookieBlockingPolicy.entries.map { it to it.label },
             selected = settings.cookieBlockingPolicy,
             glassEnabled = glass,
-            onSelect = { policy -> onUpdateSettings { it.copy(cookieBlockingPolicy = policy) } },
+            onSelect = { policy ->
+                if (shouldWarnCookiePolicy(settings.cookieBlockingPolicy, policy)) {
+                    pendingBlockAllCookiesConfirm = true
+                } else {
+                    onUpdateSettings { it.copy(cookieBlockingPolicy = policy) }
+                }
+            },
             onDismiss = { showCookiePicker = false },
+        )
+    }
+
+    if (pendingBlockAllCookiesConfirm) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Block all cookies?",
+            message = "Blocking all cookies will sign you out and stop website sign-ins from working.",
+            confirmLabel = "Block all",
+            dismissLabel = "Cancel",
+            isDestructive = true,
+            onConfirm = {
+                pendingBlockAllCookiesConfirm = false
+                onUpdateSettings { it.copy(cookieBlockingPolicy = CookieBlockingPolicy.BLOCK_ALL) }
+            },
+            onDismiss = { pendingBlockAllCookiesConfirm = false },
         )
     }
 
