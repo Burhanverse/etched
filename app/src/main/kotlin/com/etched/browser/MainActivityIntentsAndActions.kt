@@ -107,11 +107,13 @@ import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.MediaPlaybackState
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.enginegecko.GeckoEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 
@@ -205,8 +207,39 @@ internal fun MainActivity.attachDownloadCollectors(manager: DownloadManager) {
     }
 }
 
+internal fun MainActivity.isClosableBlankPopupTab(tabId: String): Boolean {
+    val tabs = tabManager.tabs.value
+    if (tabs.size <= 1) return false
+    val tab = tabs.firstOrNull { it.id == tabId } ?: return false
+    if (tab.url != "about:blank" && tab.url != "about:empty") return false
+    if (tab.title == "New Tab") return false
+    val rt = tabManager.runtimeStates.value[tabId]
+    return rt == null || (!rt.canGoBack && !rt.canGoForward)
+}
+
 internal fun MainActivity.handleExternalDownloadRequest(request: ExternalDownloadRequest) {
     requestNotifPermissionOnce()
+    val blankPopupTabId = request.tabId.takeIf {
+        request.source in setOf(ExternalDownloadSource.HTTP_RESPONSE, ExternalDownloadSource.INLINE_DRAIN) &&
+            isClosableBlankPopupTab(it)
+    }
+    if (blankPopupTabId != null) {
+        ensureDownloadManager().handleExternal(request.copy(tabId = ""))
+        val capture = request.captureState
+        if (capture == null || capture.isFinished) {
+            if (isClosableBlankPopupTab(blankPopupTabId)) {
+                tabManager.closeTab(blankPopupTabId)
+            }
+        } else {
+            mediaScope.launch {
+                withContext(Dispatchers.IO) { capture.awaitFinished() }
+                if (!isDestroyed && isClosableBlankPopupTab(blankPopupTabId)) {
+                    tabManager.closeTab(blankPopupTabId)
+                }
+            }
+        }
+        return
+    }
     if (request.tabId.isBlank()) {
         val current = runCatching { tabManager.currentState() }.getOrNull()
         val withTab = request.copy(tabId = current?.tabId.orEmpty())
@@ -247,6 +280,20 @@ internal fun MainActivity.openDownloadItem(item: DownloadItem) {
         return
     }
     launchDownloadOpenIntent(uri, mime)
+}
+
+internal fun MainActivity.shareDownloadItem(item: DownloadItem) {
+    if (item.status != DownloadStatus.COMPLETE) return
+    val uri = item.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
+    if (!uri.scheme.equals("content", ignoreCase = true)) return
+    val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = android.content.ClipData.newUri(contentResolver, item.filename, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { startActivity(Intent.createChooser(send, "Share ${item.filename}")) }
 }
 
 internal fun MainActivity.launchDownloadOpenIntent(uri: Uri, mime: String) {

@@ -1,6 +1,7 @@
 // Copyright 2026 Etched Browser
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from ClintGecko (c) jhaiian, GPL-3.0 — ClintDownloadManager / DownloadsQueue / DownloadLifecycle (dispatch)
+// Adapted from Petal (GPL-3.0-or-later)
 
 package com.etched.browser.browser.download
 
@@ -8,6 +9,7 @@ import android.net.Uri
 import com.etched.browser.engineapi.DownloadFailure
 import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.DownloadRequest
+import com.etched.browser.engineapi.DownloadResponseCapture
 import com.etched.browser.engineapi.DownloadRoute
 import com.etched.browser.engineapi.DownloadRouting
 import com.etched.browser.engineapi.DownloadStatus
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -112,6 +115,7 @@ class DownloadManager(
     // releasing a slot its replacement already took).
     private val transferSlots = ConcurrentHashMap<String, Long>()
     private val activeParts = ConcurrentHashMap<String, MutableList<PartRange>>()
+    private val captureStates = ConcurrentHashMap<String, DownloadResponseCapture>()
     private val generations = DownloadGenerations()
     private val notificationQueue = DownloadNotificationQueue()
     private val interceptTokens = InterceptTokenSet()
@@ -158,11 +162,44 @@ class DownloadManager(
             initialized = true
         }
         scope.launch {
-            storage.sweepStaleParts()
+            val activePaths = synchronized(itemsMutex) {
+                mutableItems.values.mapNotNull { it.sourceTempPath }.toSet()
+            }
+            storage.sweepStaleParts(activePaths = activePaths)
             val restored = store.loadAll()
             synchronized(itemsMutex) {
                 for (row in restored) {
                     val resumed = when {
+                        row.capturePending -> {
+                            val staged = row.sourceTempPath
+                                ?.let { capturedResponseFile(it, row.isPrivate) }
+                                ?.takeIf { it.isFile }
+                            if (staged != null &&
+                                (row.totalBytes <= 0L || staged.length() == row.totalBytes)
+                            ) {
+                                row.copy(
+                                    status = DownloadStatus.QUEUED,
+                                    capturePending = false,
+                                    bytesDownloaded = staged.length(),
+                                    totalBytes = staged.length(),
+                                    failure = null,
+                                    speedBytesPerSec = 0L,
+                                )
+                            } else {
+                                row.copy(
+                                    status = DownloadStatus.FAILED,
+                                    capturePending = false,
+                                    sourceTempPath = null,
+                                    failure = DownloadFailure(
+                                        FailureKind.TRANSIENT,
+                                        null,
+                                        "Interrupted while saving the browser response; start the download again.",
+                                    ),
+                                    retryEnabled = false,
+                                    speedBytesPerSec = 0L,
+                                )
+                            }
+                        }
                         row.status in DownloadStatus.TRANSFER_PHASE ||
                             row.status == DownloadStatus.FINALIZING -> row.copy(
                             status = DownloadStatus.QUEUED,
@@ -171,7 +208,11 @@ class DownloadManager(
                         )
                         else -> row
                     }
+                    if (row.capturePending && resumed.status == DownloadStatus.FAILED) {
+                        row.sourceTempPath?.let { capturedResponseFile(it, row.isPrivate)?.delete() }
+                    }
                     mutableItems[resumed.id] = resumed
+                    if (resumed != row) checkpoint(resumed)
                 }
             }
             publish()
@@ -265,6 +306,17 @@ class DownloadManager(
                 deleteDrained(request)
                 return
             }
+            DownloadRoute.CAPTURE_HTTP_RESPONSE -> {
+                startFromRequest(
+                    request.copy(captureError = "The browser response body was not captured."),
+                    resolveFilename(request),
+                )
+                return
+            }
+            DownloadRoute.CAPTURE_ERROR -> {
+                startFromRequest(request, resolveFilename(request))
+                return
+            }
             else -> Unit
         }
         // Intercept idempotency: a second delivery of the same response
@@ -285,25 +337,31 @@ class DownloadManager(
             deleteDrained(request)
             return
         }
-        // Duplicate check first (same destination/display name).
+        // Duplicate check first (off main thread — MediaStore IPC).
         val filename = resolveFilename(request)
-        val existingNames = storage.existingDisplayNames() + synchronized(itemsMutex) {
-            mutableItems.values.filter { it.status == DownloadStatus.COMPLETE }.map { it.filename }
+        scope.launch {
+            val existingNames = storage.existingDisplayNames() + synchronized(itemsMutex) {
+                mutableItems.values
+                    .filter { it.status == DownloadStatus.COMPLETE && it.isPrivate == request.isPrivate }
+                    .map { it.filename }
+            }
+            val duplicate = DuplicatePolicy.findDuplicate(filename, existingNames)
+            if (duplicate != null) {
+                _duplicatePrompt.value = DuplicatePrompt(
+                    request = request,
+                    existingName = duplicate,
+                    existingUri = synchronized(itemsMutex) {
+                        mutableItems.values.firstOrNull {
+                            it.status == DownloadStatus.COMPLETE &&
+                                it.isPrivate == request.isPrivate &&
+                                it.filename.equals(duplicate, true)
+                        }?.contentUri
+                    },
+                )
+                return@launch
+            }
+            proceedAfterDuplicateCheck(request, filename)
         }
-        val duplicate = DuplicatePolicy.findDuplicate(filename, existingNames)
-        if (duplicate != null) {
-            _duplicatePrompt.value = DuplicatePrompt(
-                request = request,
-                existingName = duplicate,
-                existingUri = synchronized(itemsMutex) {
-                    mutableItems.values.firstOrNull {
-                        it.status == DownloadStatus.COMPLETE && it.filename.equals(duplicate, true)
-                    }?.contentUri
-                },
-            )
-            return
-        }
-        proceedAfterDuplicateCheck(request, filename)
     }
 
     private fun proceedAfterDuplicateCheck(request: ExternalDownloadRequest, filename: String) {
@@ -377,19 +435,45 @@ class DownloadManager(
         return when {
             fromCd != null -> DownloadFilenameResolver.refineForMime(fromCd, mime)
             request.filename.isNotBlank() && request.filename != "download" ->
-                DownloadFilenameResolver.resolve(sourceUrl.ifBlank { request.url }, cd, mime)
+                DownloadFilenameResolver.refineForMime(request.filename, mime)
             else -> DownloadFilenameResolver.resolve(sourceUrl, cd, mime)
         }
     }
 
     private fun deleteDrained(request: ExternalDownloadRequest) {
-        request.drainedTempPath?.let { runCatching { File(it).delete() } }
+        request.captureState?.cancel()
+        val path = request.drainedTempPath ?: return
+        val isPrivate = request.isPrivate
+        storeWriter.execute {
+            runCatching { capturedResponseFile(path, isPrivate)?.delete() }
+        }
     }
+
+    private fun deleteCapturedPathAsync(path: String?, isPrivate: Boolean) {
+        if (path == null) return
+        storeWriter.execute {
+            runCatching { capturedResponseFile(path, isPrivate)?.delete() }
+        }
+    }
+
+    private fun capturedResponseFile(path: String, isPrivate: Boolean): File? = runCatching {
+        val root = storage.responseStagingDir(isPrivate).canonicalFile
+        val file = File(path).canonicalFile
+        file.takeIf { it.parentFile == root }
+    }.getOrNull()
 
     // ---- Lifecycle operations ----
 
     fun pause(id: String, reason: DownloadWaitReason = DownloadWaitReason.USER) {
         val current = item(id) ?: return
+        captureStates[id]?.let { capture ->
+            capture.pause()
+            val paused = current.copy(status = DownloadStatus.PAUSED, waitReason = reason, speedBytesPerSec = 0L)
+            update(paused)
+            checkpoint(paused)
+            updateService()
+            return
+        }
         controls[id]?.cancel()
         jobs[id]?.cancel()
         val paused = DownloadLifecycle.pause(current, reason) ?: current.copy(
@@ -409,6 +493,7 @@ class DownloadManager(
         if (current.status in DownloadStatus.TERMINAL && current.status != DownloadStatus.FAILED) return
         // DL-01: explicit user resume overrides the unmetered-only wait for this item.
         val resumed = DownloadLifecycle.userResume(current)
+        captureStates[id]?.resume()
         update(resumed)
         checkpoint(resumed)
         launchTransfer(id)
@@ -419,21 +504,28 @@ class DownloadManager(
         synchronized(itemsMutex) { mutableItems.values.toList() }
             .filter { it.status == DownloadStatus.PAUSED && it.waitReason != DownloadWaitReason.USER }
             .filter { DownloadLifecycle.waitIsOver(it, network.available, network.metered) }
-            .forEach { launchTransfer(it.id) }
+            .forEach {
+                captureStates[it.id]?.resume()
+                launchTransfer(it.id)
+            }
     }
 
     fun cancel(id: String) {
         val current = item(id) ?: return
         controls[id]?.cancel()
         jobs[id]?.cancel()
+        captureStates[id]?.cancel()
         val cancelled = current.copy(
             status = DownloadStatus.CANCELLED, waitReason = DownloadWaitReason.NONE,
             speedBytesPerSec = 0L, generation = generations.next(id),
+            sourceTempPath = null, capturePending = false,
         )
         cleanupPartial(current, deletePart = true)
+        deleteCapturedPathAsync(current.sourceTempPath, current.isPrivate)
         activeParts.remove(id)
         update(cancelled)
         checkpoint(cancelled)
+        captureStates.remove(id)
         notificationSink.remove(id)
         notificationQueue.clear(id)
         updateService()
@@ -444,6 +536,8 @@ class DownloadManager(
         if (current.status == DownloadStatus.COMPLETE) return
         controls[id]?.cancel()
         jobs[id]?.cancel()
+        captureStates[id]?.cancel()
+        captureStates.remove(id)
         cleanupPartial(current)
         activeParts.remove(id)
         val fresh = current.copy(
@@ -461,6 +555,7 @@ class DownloadManager(
         controls[id]?.cancel()
         jobs[id]?.cancel()
         cleanupPartial(current, deletePart = true)
+        deleteCapturedPathAsync(current.sourceTempPath, current.isPrivate)
         current.contentUri?.let { uriStr ->
             runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri -> storage.delete(uri) }
         }
@@ -510,10 +605,21 @@ class DownloadManager(
         // DL-14: private items are purged on session close regardless of status —
         // completed private downloads must not linger in the list after the tab closes.
         var purgedAny = false
+        _pendingConfirm.value?.takeIf { it.isPrivate && it.tabId == tabId }?.let {
+            _pendingConfirm.value = null
+            deleteDrained(it)
+        }
+        _duplicatePrompt.value?.takeIf { it.request.isPrivate && it.request.tabId == tabId }?.let {
+            _duplicatePrompt.value = null
+            deleteDrained(it.request)
+        }
         for (item in affected.filter { it.isPrivate }) {
             controls[item.id]?.cancel()
             jobs[item.id]?.cancel()
+            captureStates[item.id]?.cancel()
             cleanupPartial(item, deletePart = true)
+            deleteCapturedPathAsync(item.sourceTempPath, item.isPrivate)
+            captureStates.remove(item.id)
             synchronized(itemsMutex) { mutableItems.remove(item.id) }
             notificationSink.remove(item.id)
             notificationQueue.clear(item.id)
@@ -522,6 +628,15 @@ class DownloadManager(
         if (purgedAny) publish()
         for (item in affected.filter { !it.isPrivate }) {
             if (item.status in DownloadStatus.TERMINAL) continue
+            captureStates[item.id]?.cancel()
+            if (item.capturePending) {
+                failCapture(
+                    item.id,
+                    item,
+                    "Interrupted while saving the browser response; start the download again.",
+                )
+                continue
+            }
             controls[item.id]?.cancel()
             jobs[item.id]?.cancel()
             val failed = item.copy(
@@ -546,7 +661,7 @@ class DownloadManager(
         synchronized(itemsMutex) { mutableItems.values.toList() }
             .filter { it.status in DownloadStatus.RUNNING_OR_QUEUED }
             .forEach { item ->
-                controls[item.id]?.cancel()
+                captureStates[item.id]?.pause() ?: controls[item.id]?.cancel()
                 val paused = item.copy(status = DownloadStatus.PAUSED, waitReason = DownloadWaitReason.SYSTEM, speedBytesPerSec = 0L)
                 update(paused)
                 checkpoint(paused)
@@ -583,7 +698,7 @@ class DownloadManager(
             filename = filename,
             mimeType = request.mimeType ?: request.header("Content-Type")?.substringBefore(';')?.trim(),
             totalBytes = request.totalBytes,
-            status = DownloadStatus.QUEUED,
+            status = if (request.captureState?.isFinished == false) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED,
             etag = request.etag,
             lastModified = request.lastModified,
             host = host,
@@ -593,18 +708,40 @@ class DownloadManager(
             isPrivate = request.isPrivate,
             unmeteredOnly = settingsProvider().unmeteredOnly,
             tabId = request.tabId,
+            sourceTempPath = request.drainedTempPath,
+            capturePending = request.captureState?.isFinished == false,
             generation = 0L,
         )
+        val captureError = request.captureError ?: request.captureState?.error
+        if (captureError != null) {
+            request.captureState?.cancel()
+            request.drainedTempPath?.let { capturedResponseFile(it, request.isPrivate)?.delete() }
+            val failed = item.copy(
+                status = DownloadStatus.FAILED,
+                sourceTempPath = null,
+                capturePending = false,
+                failure = DownloadFailure(
+                    FailureKind.TRANSIENT,
+                    request.statusCode.takeIf { it > 0 },
+                    captureError,
+                ),
+                retryEnabled = false,
+            )
+            synchronized(itemsMutex) { mutableItems[failed.id] = failed }
+            publish()
+            checkpoint(failed)
+            notificationSink.onItem(failed)
+            onDownloadFailed(failed)
+            return
+        }
         synchronized(itemsMutex) { mutableItems[item.id] = item }
+        request.captureState?.takeUnless { it.isFinished }?.let { captureStates[item.id] = it }
         publish()
-        checkpoint(item)
-        // Stash the drained temp against the new id for runTransfer.
-        request.drainedTempPath?.let { drainedPaths[item.id] = it }
+        val capture = request.captureState?.takeUnless { it.isFinished }
+        if (capture != null) checkpointCapture(item, capture) else checkpoint(item)
         launchTransfer(item.id)
         onDownloadStarted(item)
     }
-
-    private val drainedPaths = ConcurrentHashMap<String, String>()
 
     private val hostWaitAttempts = ConcurrentHashMap<String, Int>()
 
@@ -709,13 +846,93 @@ class DownloadManager(
         ensureInitialized()
         globalLimiter.updateLimit(settingsProvider().globalSpeedLimitBytesPerSec)
 
-        // Drained inline source: commit straight to MediaStore.
-        drainedPaths.remove(id)?.let { path ->
-            val file = File(path)
-            if (file.exists()) {
+        if (initial.capturePending) {
+            val capture = captureStates[id]
+            if (capture == null) {
+                failCapture(
+                    id,
+                    initial,
+                    "Interrupted while saving the browser response; start the download again.",
+                )
+                return
+            }
+            var lastSampleAt = System.currentTimeMillis()
+            var lastSampleBytes = initial.bytesDownloaded
+            var lastCheckpointAt = lastSampleAt
+            while (!capture.isFinished) {
+                if (control.isCancelled) throw DownloadCancelledException()
+                val current = item(id) ?: return
+                if (current.status == DownloadStatus.PAUSED) {
+                    delay(250L)
+                    continue
+                }
+                val now = System.currentTimeMillis()
+                val copied = capture.bytesCopied
+                val elapsed = (now - lastSampleAt).coerceAtLeast(1L)
+                val speed = if (copied >= lastSampleBytes) ((copied - lastSampleBytes) * 1000L) / elapsed else 0L
+                val progressed = current.copy(
+                    status = DownloadStatus.DOWNLOADING,
+                    bytesDownloaded = copied,
+                    totalBytes = capture.expectedBytes.takeIf { it > 0L } ?: current.totalBytes,
+                    speedBytesPerSec = speed,
+                )
+                update(progressed)
+                if (now - lastCheckpointAt >= CHECKPOINT_INTERVAL_MS) {
+                    checkpoint(progressed)
+                    lastCheckpointAt = now
+                }
+                if (now - lastSampleAt >= 1000L) {
+                    lastSampleAt = now
+                    lastSampleBytes = copied
+                }
+                delay(500L)
+            }
+            if (capture.error != null) {
+                failCapture(id, item(id) ?: initial, capture.error!!)
+                return
+            }
+            val captured = (item(id) ?: initial).copy(
+                capturePending = false,
+                bytesDownloaded = capture.bytesCopied,
+                totalBytes = capture.expectedBytes.takeIf { it > 0L } ?: capture.bytesCopied,
+                speedBytesPerSec = 0L,
+            )
+            update(captured)
+            checkpoint(captured)
+            captureStates.remove(id)
+        }
+
+        // Captured browser response: use the exact body received by GeckoView.
+        initial.sourceTempPath?.let { path ->
+            val file = capturedResponseFile(path, initial.isPrivate)
+            if (file?.isFile == true) {
+                val latest = item(id) ?: initial
+                val headerBytes = FileInputStream(file).use { input ->
+                    val buffer = ByteArray(64)
+                    val count = input.read(buffer)
+                    if (count > 0) buffer.copyOf(count) else ByteArray(0)
+                }
+                val sniffedExtension = DownloadFilenameResolver.sniffExtension(headerBytes)
+                val correctedMime = DownloadFilenameResolver.mimeTypeForExtension(sniffedExtension) ?: latest.mimeType
+                val correctedName = DownloadFilenameResolver.refineForMime(
+                    latest.filename,
+                    correctedMime,
+                    headerBytes,
+                )
+                if (correctedName != latest.filename || correctedMime != latest.mimeType) {
+                    val refined = latest.copy(filename = correctedName, mimeType = correctedMime)
+                    update(refined)
+                    checkpoint(refined)
+                }
                 commitDrained(id, generation, file)
                 return
             }
+            failTerminal(
+                id,
+                generation,
+                DownloadFailure(FailureKind.TRANSIENT, null, "Captured response is unavailable; start the download again."),
+            )
+            return
         }
 
         val settings = settingsProvider()
@@ -985,6 +1202,10 @@ class DownloadManager(
         var fin = (item(id) ?: current).copy(status = DownloadStatus.FINALIZING, generation = generation)
         update(fin)
         val displayName = DownloadFilenameResolver.deduplicate(fin.filename, storage.existingDisplayNames())
+        if (!storage.hasFreeSpace(partFile.length())) {
+            failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
+            return
+        }
         val uri = withContext(Dispatchers.IO) {
             storage.commitPartFile(partFile, displayName, fin.mimeType) { pct ->
                 val cur = item(id)
@@ -1014,6 +1235,11 @@ class DownloadManager(
         val current = item(id) ?: return
         update(current.copy(status = DownloadStatus.FINALIZING, totalBytes = file.length(), generation = generation))
         val displayName = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
+        if (!storage.hasFreeSpace(file.length())) {
+            deleteCapturedPathAsync(current.sourceTempPath ?: file.absolutePath, current.isPrivate)
+            failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
+            return
+        }
         val uri = withContext(Dispatchers.IO) {
             storage.commitPartFile(file, displayName, current.mimeType) { pct ->
                 val cur = item(id)
@@ -1023,8 +1249,6 @@ class DownloadManager(
             }
         }
         val drainedLength = file.length()
-        file.delete()
-        drainedPaths.remove(id)
         if (uri == null) {
             failTerminal(id, generation, DownloadFailure(FailureKind.TRANSIENT, null, "commit failed"))
             return
@@ -1034,13 +1258,44 @@ class DownloadManager(
             bytesDownloaded = drainedLength,
             totalBytes = drainedLength,
             contentUri = uri.toString(),
+            sourceTempPath = null,
             filename = displayName,
             completedAt = System.currentTimeMillis(),
             finalizingProgress = 100,
         )
         update(done)
-        checkpoint(done)
+        if (DownloadPrivacyPolicy.shouldPersist(done)) {
+            storeWriter.execute {
+                try {
+                    store.upsert(done)
+                } catch (e: Throwable) {
+                    android.util.Log.e(TAG, "Could not persist completed download row id=$id", e)
+                } finally {
+                    runCatching { file.delete() }
+                }
+            }
+        } else {
+            storeWriter.execute { runCatching { file.delete() } }
+        }
         onDownloadCompleted(done)
+    }
+
+    private fun failCapture(id: String, current: DownloadItem, message: String) {
+        if (current.status == DownloadStatus.FAILED && !current.capturePending) return
+        current.sourceTempPath?.let { capturedResponseFile(it, current.isPrivate)?.delete() }
+        captureStates.remove(id)
+        val failed = current.copy(
+            status = DownloadStatus.FAILED,
+            capturePending = false,
+            sourceTempPath = null,
+            failure = DownloadFailure(FailureKind.TRANSIENT, null, message),
+            retryEnabled = false,
+            speedBytesPerSec = 0L,
+        )
+        update(failed)
+        checkpoint(failed)
+        onDownloadFailed(failed)
+        updateService()
     }
 
     private fun onTransferProgress(
@@ -1208,6 +1463,21 @@ class DownloadManager(
         }
     }
 
+    private fun checkpointCapture(item: DownloadItem, capture: DownloadResponseCapture) {
+        if (!DownloadPrivacyPolicy.shouldPersist(item)) {
+            capture.markPersisted()
+            return
+        }
+        storeWriter.execute {
+            runCatching { store.upsert(item) }
+                .onSuccess { capture.markPersisted() }
+                .onFailure {
+                    android.util.Log.e(TAG, "Could not persist response download id=${item.id}", it)
+                    capture.fail("Could not save the download state.")
+                }
+        }
+    }
+
     private fun checkpointDelete(id: String) {
         storeWriter.execute { runCatching { store.delete(id) } }
     }
@@ -1224,6 +1494,7 @@ class DownloadManager(
         pendingUris.remove(id)
         validatorRestarted.remove(id)
         hostWaitAttempts.remove(id)
+        captureStates.remove(id)
         stallMonitor.forget(id)
         generations.forget(id)
     }
@@ -1231,6 +1502,7 @@ class DownloadManager(
     fun shutdown() {
         scope.cancel()
         controls.values.forEach { runCatching { it.cancel() } }
+        captureStates.values.forEach { it.cancel() }
         controls.clear()
         jobs.clear()
         samplers.clear()
@@ -1257,14 +1529,6 @@ class DownloadManager(
         const val TAG = "etched.download"
     }
 }
-
-/** Returned from DownloadFilenameResolver refinements used by the manager (mime-aware extension fix-up). */
-internal fun DownloadFilenameResolver.refineForMime(name: String, mime: String?): String {
-    val ext = extensionForMime(mime) ?: return sanitize(name)
-    val hasExt = name.contains('.') && !name.endsWith('.')
-    return if (hasExt) sanitize(name) else sanitize("$name.$ext")
-}
-
 
 fun BrowserSettings.toDownloadManagerSettings(): DownloadManagerSettings = DownloadManagerSettings(
     autoStart = downloadAutoStart,

@@ -169,6 +169,7 @@ fun CommandSheet(
     onDeleteHistory: (String) -> Unit = {},
     onOpenSystemDownloads: () -> Unit = {},
     onOpenDownload: (DownloadItem) -> Unit = {},
+    onShareDownload: (DownloadItem) -> Unit = {},
     onPauseDownload: (String) -> Unit = {},
     onResumeDownload: (String) -> Unit = {},
     onCancelDownload: (String) -> Unit = {},
@@ -677,6 +678,7 @@ fun CommandSheet(
                                     onOpen = { item ->
                                         onOpenDownload(item)
                                     },
+                                    onShare = onShareDownload,
                                     onPause = onPauseDownload,
                                     onResume = { id ->
                                         // FAILED rows resume via retry semantics in the manager.

@@ -1,6 +1,7 @@
 // Copyright 2026 Etched Browser
 // SPDX-License-Identifier: GPL-3.0-only
 
+// Adapted from Petal (GPL-3.0-or-later)
 package com.etched.browser.enginegecko
 
 import android.content.Context
@@ -30,6 +31,7 @@ import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.EngineSettingsController
 import com.etched.browser.engineapi.EngineTabSession
 import com.etched.browser.engineapi.DownloadRoute
+import com.etched.browser.engineapi.DownloadResponseCapture
 import com.etched.browser.engineapi.DownloadRouting
 import com.etched.browser.engineapi.DownloadTransport
 import com.etched.browser.engineapi.ExternalDownloadRequest
@@ -1722,7 +1724,11 @@ class GeckoEngine(
             requestThemeProbeCallback = {
                 requestThemeProbe()
             },
-            downloadCacheDir = File(appContext.cacheDir, "etched-downloads"),
+            downloadCacheDir = if (isPrivate) {
+                File(appContext.cacheDir, "etched-private-download-response-staging")
+            } else {
+                File(appContext.filesDir, "download-response-staging")
+            },
             downloadDrainExecutor = downloadDrainExecutor,
             onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
             onInlineDrainFinished = { drainsTabId -> activeInlineDrains.remove(drainsTabId) },
@@ -3976,15 +3982,18 @@ private class GeckoSessionWrapper(
     }
 
     /**
-     * Unified routing: .xpi -> extension install; blob:/data: (and status-0 bodies) ->
-     * drain response.body to a private cache temp immediately; plain HTTP(S) -> close
-     * body and hand the URL to the segmented engine (cookies stay inside Gecko).
+     * The browser response body is the source of truth: replaying only its URL loses
+     * POST bodies and one-shot authenticated or signed responses.
      */
     private fun handleExternalResponse(session: GeckoSession, response: WebResponse) {
         fun header(name: String): String? =
             response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
-        val safeHeaders = response.headers.filterKeys {
-            !it.equals("Cookie", ignoreCase = true) && !it.equals("Authorization", ignoreCase = true)
+        val safeHeaders = response.headers.filterKeys { name ->
+            name.equals("Content-Disposition", ignoreCase = true) ||
+                name.equals("Content-Type", ignoreCase = true) ||
+                name.equals("Content-Length", ignoreCase = true) ||
+                name.equals("ETag", ignoreCase = true) ||
+                name.equals("Last-Modified", ignoreCase = true)
         }
         val mime = header("Content-Type")?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
         val crudeName = header("Content-Disposition")
@@ -4026,47 +4035,83 @@ private class GeckoSessionWrapper(
                 runCatching { response.body?.close() }
                 return
             }
-            DownloadRoute.DRAIN_INLINE -> {
+            DownloadRoute.DRAIN_INLINE,
+            DownloadRoute.CAPTURE_HTTP_RESPONSE -> {
+                val isInline = DownloadRouting.route(baseRequest(-1L, null)) == DownloadRoute.DRAIN_INLINE
                 val body = response.body
                 val dir = downloadCacheDir
                 val executor = downloadDrainExecutor
                 if (body == null || dir == null || executor == null) {
                     runCatching { body?.close() }
+                    listener.onExternalDownload(
+                        baseRequest(-1L, null).copy(captureError = "The browser response body is unavailable.")
+                    )
                     return
                 }
-                onInlineDrainStarted(tabId)
-                executor.execute {
-                    var tmp: File? = null
-                    try {
-                        dir.mkdirs()
-                        val file = File(dir, "drain-$requestId.tmp")
-                        tmp = file
-                        body.use { input ->
-                            file.outputStream().use { out -> input.copyTo(out) }
-                        }
-                        // Status 0 accepted only for blob: with a (non-empty) body.
-                        val acceptZero = !response.uri.startsWith("blob:", ignoreCase = true) ||
-                            response.statusCode != 0
-                        if (acceptZero || file.length() > 0L) {
-                            listener.onExternalDownload(
-                                baseRequest(file.length(), file.absolutePath)
-                                    .copy(source = ExternalDownloadSource.INLINE_DRAIN)
-                            )
-                            tmp = null // ownership transferred to the download manager
-                        }
-                    } catch (_: Throwable) {
-                        // Drain failed (session closed mid-transfer): drop the partial temp.
-                    } finally {
-                        runCatching { tmp?.delete() }
-                        onInlineDrainFinished(tabId)
-                    }
+                val isPrivate = session.settings.usePrivateMode
+                val maxStagingBytes = if (isPrivate) {
+                    DownloadResponseStager.PRIVATE_MAX_BYTES
+                } else {
+                    DownloadResponseStager.DEFAULT_MAX_BYTES
                 }
-                return
-            }
-            DownloadRoute.REFETCH_HTTP -> {
-                runCatching { response.body?.close() }
-                val total = header("Content-Length")?.toLongOrNull() ?: -1L
-                listener.onExternalDownload(baseRequest(total, null))
+                onInlineDrainStarted(tabId)
+                try {
+                    executor.execute {
+                        var tmp: File? = null
+                        var capture: DownloadResponseCapture? = null
+                        try {
+                            val stager = DownloadResponseStager(dir, maxBytes = maxStagingBytes)
+                            val target = stager.stagingFile(requestId)
+                            val expectedBytes = header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L } ?: -1L
+                            val activeCapture = DownloadResponseCapture(expectedBytes)
+                                .also { it.setCancelAction { runCatching { body.close() } } }
+                            capture = activeCapture
+                            val req = baseRequest(activeCapture.expectedBytes, target.absolutePath).copy(
+                                source = if (isInline) ExternalDownloadSource.INLINE_DRAIN else ExternalDownloadSource.HTTP_RESPONSE,
+                                captureState = activeCapture,
+                            )
+                            listener.onExternalDownload(req)
+                            val file = stager.stage(
+                                requestId,
+                                body,
+                                beforeRead = activeCapture::beforeRead,
+                                onBytesCopied = activeCapture::reportBytes,
+                                expectedBytes = activeCapture.expectedBytes,
+                            )
+                            tmp = file
+                            // Status 0 accepted only for blob: with a (non-empty) body.
+                            val acceptZero = !isInline ||
+                                !response.uri.startsWith("blob:", ignoreCase = true) ||
+                                response.statusCode != 0
+                            if (acceptZero || file.length() > 0L) {
+                                activeCapture.complete()
+                                tmp = null // ownership transferred to the download manager
+                            } else {
+                                activeCapture.fail("The browser response was empty.")
+                            }
+                        } catch (error: Throwable) {
+                            runCatching { body.close() }
+                            val msg = error.message?.takeIf {
+                                it.contains("storage", ignoreCase = true) ||
+                                    it.contains("limit", ignoreCase = true) ||
+                                    it.contains("expected bytes", ignoreCase = true)
+                            } ?: "Could not save the browser response."
+                            capture?.fail(msg) ?: listener.onExternalDownload(
+                                baseRequest(-1L, null).copy(captureError = msg)
+                            )
+                        } finally {
+                            runCatching { body.close() }
+                            runCatching { tmp?.delete() }
+                            onInlineDrainFinished(tabId)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    runCatching { body.close() }
+                    onInlineDrainFinished(tabId)
+                    listener.onExternalDownload(
+                        baseRequest(-1L, null).copy(captureError = "Could not start saving the browser response.")
+                    )
+                }
                 return
             }
             else -> {

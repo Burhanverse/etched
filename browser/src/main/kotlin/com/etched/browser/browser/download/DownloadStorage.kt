@@ -44,12 +44,41 @@ class MediaStoreDownloadStorage(context: Context) {
 
     fun partFileFor(id: String): File = File(partDir(), "$id.part")
 
-    /** Deletes `.part` files (and drained temps) older than [maxAgeMs]; returns swept count. */
-    fun sweepStaleParts(maxAgeMs: Long = DEFAULT_STALE_PART_AGE_MS): Int {
+    fun responseStagingDir(isPrivate: Boolean = false): File =
+        if (isPrivate) {
+            File(appContext.cacheDir, "etched-private-download-response-staging").apply { mkdirs() }
+        } else {
+            File(appContext.filesDir, "download-response-staging").apply { mkdirs() }
+        }
+
+    /** Deletes stale transfer parts and unfinished response captures; returns swept count. */
+    fun sweepStaleParts(
+        maxAgeMs: Long = DEFAULT_STALE_PART_AGE_MS,
+        activePaths: Set<String> = emptySet(),
+    ): Int {
         val cutoff = System.currentTimeMillis() - maxAgeMs
         var swept = 0
         partDir().listFiles()?.forEach { file ->
             if (file.isFile && file.lastModified() < cutoff && file.delete()) swept++
+        }
+        responseStagingDir().listFiles()?.forEach { file ->
+            if (file.isFile &&
+                file.name.endsWith(".partial") &&
+                file.lastModified() < cutoff &&
+                file.absolutePath !in activePaths &&
+                file.delete()
+            ) {
+                swept++
+            }
+        }
+        responseStagingDir(isPrivate = true).listFiles()?.forEach { file ->
+            if (file.isFile &&
+                file.lastModified() < cutoff &&
+                file.absolutePath !in activePaths &&
+                file.delete()
+            ) {
+                swept++
+            }
         }
         val drainDir = File(appContext.cacheDir, "etched-downloads")
         drainDir.listFiles()?.forEach { file ->

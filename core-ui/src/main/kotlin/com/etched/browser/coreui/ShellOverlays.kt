@@ -702,6 +702,7 @@ internal fun ShellMenuOverlay(
         onDeleteHistory = navCallbacks.onDeleteHistory,
         onOpenSystemDownloads = downloadCallbacks.onOpenSystemDownloads,
         onOpenDownload = downloadCallbacks.onOpenCompletedDownload,
+        onShareDownload = downloadCallbacks.onShareCompletedDownload,
         onPauseDownload = downloadCallbacks.onPauseDownload,
         onResumeDownload = downloadCallbacks.onResumeDownload,
         onCancelDownload = downloadCallbacks.onCancelDownload,

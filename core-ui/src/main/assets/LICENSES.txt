@@ -45,6 +45,11 @@
 - **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
 - **Notice:** Folder-based encrypted sync flow and pinned adaptive web-app shortcut helper adapted into Etched under GPL-3.0-or-later; no Petal branding included.
 
+## Petal Download Response Handling (adapted)
+- **Source:** `https://github.com/shreyagarwal72/petal`
+- **License:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
+- **Notice:** GeckoView download response handling/staging and response recovery adapted to retain the browser's actual response body instead of making a URL-only re-request. No Petal branding or Android Components engine code was copied.
+
 ## OkHttp & Okio
 - **Artifacts:** `com.squareup.okhttp3:okhttp:5.5.0`, `com.squareup.okio:okio:3.18.2`
 - **License:** Apache License 2.0 (`Apache-2.0`)
