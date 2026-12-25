@@ -314,7 +314,7 @@ internal fun MainActivity.MainBrowserRoute() {
         val resolvedThemes by themeColorResolver.resolved.collectAsState()
         LaunchedEffect(settings.bottomBarStyle) {
             engine.setBottomBarProbeEnabled(
-                settings.bottomBarStyle != com.etched.browser.browser.BottomBarStyle.FLOATING,
+                settings.bottomBarStyle == com.etched.browser.browser.BottomBarStyle.AUTO,
             )
         }
         LaunchedEffect(settings.statusBarFollowsPage, settings.matchActiveTabColors) {

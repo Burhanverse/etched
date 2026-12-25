@@ -286,7 +286,11 @@ fun FloatingPillBar(
     val segPath = remember { Path() }
     val pathMeasure = remember { PathMeasure() }
 
-    val cometModifier = if (isRingActive) {
+    val indicatorMode = PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar, morphFraction)
+    val cometModifier = if (
+        isRingActive &&
+        indicatorMode == PillProgressRingGeometry.PillProgressIndicatorMode.FLOATING_RING
+    ) {
         Modifier.drawWithCache {
             val corner = CornerRadius(size.height / 2f, size.height / 2f)
             val strokePx = 2.5.dp.toPx()
@@ -309,7 +313,7 @@ fun FloatingPillBar(
             val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
             onDrawWithContent {
                 drawContent()
-                val alpha = PillProgressRingGeometry.floatingRingAlpha(morphFraction, barAlpha.value)
+                val alpha = barAlpha.value.coerceIn(0f, 1f)
                 if (alpha <= 0.001f || totalLen <= 0f) return@onDrawWithContent
                 val auraAlpha = (auraAlphaState?.value ?: 0.14f) * alpha
                 drawRoundRect(
@@ -372,7 +376,9 @@ fun FloatingPillBar(
                     .graphicsLayer { alpha = DockedBarGeometry.barGlassAlpha(morphFraction) },
             ) {}
         }
-        if (isRingActive && morphFraction > 0.001f && !isTopToolbar) {
+        if (isRingActive &&
+            indicatorMode == PillProgressRingGeometry.PillProgressIndicatorMode.DOCKED_EDGE
+        ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -385,7 +391,7 @@ fun FloatingPillBar(
                             colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
                         )
                         onDrawBehind {
-                            val dockAlpha = PillProgressRingGeometry.dockedRingAlpha(morphFraction, barAlpha.value)
+                            val dockAlpha = barAlpha.value.coerceIn(0f, 1f)
                             if (dockAlpha <= 0.001f) return@onDrawBehind
                             val edge = PillProgressRingGeometry.computeDockedEdge(
                                 width = size.width,

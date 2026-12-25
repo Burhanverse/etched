@@ -177,7 +177,7 @@ fun FindInPageBar(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .onSizeChanged { onHeightChanged(it.height) }
+                .onSizeChanged { onHeightChanged(it.height + bottomPadPxState) }
                 .then(
                     if (docked) Modifier else Modifier.padding(start = 12.dp, end = 12.dp),
                 ),

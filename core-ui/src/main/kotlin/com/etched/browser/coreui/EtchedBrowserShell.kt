@@ -622,6 +622,8 @@ fun EtchedBrowserShell(
                 pillHiddenFraction = pillHiddenFraction,
                 mediaState = mediaAndPromptsState.mediaState,
                 mediaChromeHiddenFraction = mediaChromeHiddenFraction,
+                findOpen = findOpen,
+                findBarHeightPx = ui.findBarHeightPx,
             )
 
             EtchedOverlayHost(
@@ -663,6 +665,7 @@ fun EtchedBrowserShell(
                         isTopToolbar = isTopToolbar,
                         isInPipMode = mediaAndPromptsState.isInPipMode,
                         pillHiddenFraction = pillHiddenFraction,
+                        bottomDockFraction = bottomDockFraction,
                         chromeOwnsIme = hasBlockingOverlay,
                         animationsEnabled = animationsEnabled,
                         viewportCallbacks = viewportCallbacks,
@@ -680,6 +683,7 @@ fun EtchedBrowserShell(
                         isTopToolbar = isTopToolbar,
                         hideChrome = hideChrome,
                         animationsEnabled = animationsEnabled,
+                        bottomDockFraction = bottomDockFraction,
                         mediaChromeHiddenFraction = mediaChromeHiddenFraction,
                         extensions = securityState.extensions,
                         resolvedSearchEngine = resolvedSearchEngine,

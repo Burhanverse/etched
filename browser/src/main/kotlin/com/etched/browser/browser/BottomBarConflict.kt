@@ -374,16 +374,21 @@ object DockedBarRules {
         autoDocked: Boolean,
         suppressed: Boolean,
         chromeHidden: Boolean,
+        isTopToolbar: Boolean = false,
     ): Boolean = when (style) {
         BottomBarStyle.FLOATING -> false
-        BottomBarStyle.DOCKED -> !chromeHidden
-        BottomBarStyle.AUTO -> autoDocked && !suppressed && !chromeHidden
+        BottomBarStyle.DOCKED -> !isTopToolbar && !chromeHidden
+        BottomBarStyle.AUTO -> autoDocked && !suppressed && !isTopToolbar && !chromeHidden
     }
 
     /**
-     * Morph deferral: a target change is only applied while the UI is
-     * idle (no editor/menu/sheet/popup and no pill drag in progress).
+     * Morph deferral: only Auto mode defers target changes while the UI is
+     * busy (editor/menu/sheet/popup or pill drag in progress); explicit
+     * Floating or Docked choices always apply immediately.
      */
+    fun shouldApplyTarget(style: BottomBarStyle, busy: Boolean): Boolean =
+        style != BottomBarStyle.AUTO || !busy
+
     fun shouldApplyTarget(busy: Boolean): Boolean = !busy
 }
 

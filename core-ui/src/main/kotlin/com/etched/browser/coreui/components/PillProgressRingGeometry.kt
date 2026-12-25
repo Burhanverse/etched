@@ -112,8 +112,23 @@ object PillProgressRingGeometry {
         )
     }
 
+    enum class PillProgressIndicatorMode {
+        FLOATING_RING,
+        DOCKED_EDGE,
+    }
+
+    fun resolveIndicatorMode(
+        isTopToolbar: Boolean,
+        morphFraction: Float,
+    ): PillProgressIndicatorMode =
+        if (!isTopToolbar && morphFraction >= 0.5f) {
+            PillProgressIndicatorMode.DOCKED_EDGE
+        } else {
+            PillProgressIndicatorMode.FLOATING_RING
+        }
+
     fun floatingRingAlpha(morphFraction: Float, ringAlpha: Float): Float =
-        DockedBarGeometry.circleGlassAlpha(morphFraction) * ringAlpha.coerceIn(0f, 1f)
+        (1f - morphFraction.coerceIn(0f, 1f)) * ringAlpha.coerceIn(0f, 1f)
 
     fun dockedRingAlpha(morphFraction: Float, ringAlpha: Float): Float =
         DockedBarGeometry.barGlassAlpha(morphFraction) * ringAlpha.coerceIn(0f, 1f)

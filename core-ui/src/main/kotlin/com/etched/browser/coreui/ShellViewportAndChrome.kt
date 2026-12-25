@@ -200,6 +200,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     isTopToolbar: Boolean,
     hideChrome: Boolean,
     animationsEnabled: Boolean,
+    bottomDockFraction: Float,
     mediaChromeHiddenFraction: Float,
     extensions: List<com.etched.browser.engineapi.ExtensionInfo>,
     resolvedSearchEngine: SearchEngine,
@@ -579,7 +580,11 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
         ui.overlay == EtchedOverlay.NONE &&
         mediaChromeHiddenFraction < 0.99f
     ) {
-        val miniBottomPad = if (isTopToolbar) 16.dp else 78.dp
+        val miniBottomPad = if (isTopToolbar) {
+            16.dp
+        } else {
+            (com.etched.browser.browser.DockedBarGeometry.totalRegionDp(bottomDockFraction, 0f) + 12f).dp
+        }
         val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
         val miniSlideBasePx = (ui.miniPlayerHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 64.dp.toPx() }) +
             with(density) { miniBottomPad.toPx() } +
@@ -771,9 +776,14 @@ internal fun BoxScope.ShellChromeAndFindLayer(
 
     if (!hideChrome && ui.overlay == EtchedOverlay.NONE && !findOpen) {
         val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
-        val slideBasePx = (ui.pillHeightPx.takeIf { it > 0 }?.toFloat() ?: with(density) { 68.dp.toPx() }) +
-            bottomInsetPx +
-            with(density) { 16.dp.toPx() }
+        val slideBasePx = (
+            ui.pillHeightPx.takeIf { it > 0 }?.toFloat()
+                ?: (
+                    with(density) {
+                        com.etched.browser.browser.DockedBarGeometry.totalRegionDp(bottomDockFraction, 0f).dp.toPx()
+                    } + bottomInsetPx
+                    )
+            ) + with(density) { 16.dp.toPx() }
         val pillSlideY = if (isTopToolbar) -slideBasePx * pillHiddenFraction else slideBasePx * pillHiddenFraction
         val pillAlpha = (1f - pillHiddenFraction).coerceIn(0f, 1f)
         val pillAnimating = pillHiddenFraction in 0.01f..0.99f
@@ -970,7 +980,13 @@ internal fun BoxScope.ShellChromeAndFindLayer(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(bottom = if (isTopToolbar) 16.dp else 88.dp),
+            .padding(
+                bottom = if (isTopToolbar) {
+                    16.dp
+                } else {
+                    (com.etched.browser.browser.DockedBarGeometry.totalRegionDp(bottomDockFraction, 0f) + 12f).dp
+                },
+            ),
     )
 
     val showUpdateBanner = updaterState.enabled &&
@@ -997,7 +1013,13 @@ internal fun BoxScope.ShellChromeAndFindLayer(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(bottom = if (isTopToolbar) 16.dp else 88.dp),
+            .padding(
+                bottom = if (isTopToolbar) {
+                    16.dp
+                } else {
+                    (com.etched.browser.browser.DockedBarGeometry.totalRegionDp(bottomDockFraction, 0f) + 12f).dp
+                },
+            ),
     )
 
     visualState.safeModeNotice?.let { safeNotice ->
