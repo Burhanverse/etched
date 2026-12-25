@@ -278,4 +278,196 @@ class UrlParserTest {
         val displayed = UrlParser.displayHost(spoofed)
         assertTrue("Expected punycode xn-- for mixed script host, got: $displayed", displayed.startsWith("xn--"))
     }
+
+    @Test
+    fun `content-initiated blob allows same origin without gesture and denies cross origin or file`() {
+        val blobUrl = "blob:https://gitdiagram.com/550e8400-e29b-41d4-a716-446655440000"
+        val extUuid = "12345678-1234-1234-1234-123456789abc"
+
+        // Same-origin blob allowed without user gesture via triggerUri, currentPageUrl, or normalized :443.
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = "https://gitdiagram.com/burhancodes/etched",
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = null,
+                currentPageUrl = "https://gitdiagram.com:443/burhancodes/etched",
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "blob:moz-extension://$extUuid/550e8400-e29b-41d4-a716-446655440000",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = "moz-extension://$extUuid/options.html",
+            ),
+        )
+
+        // Cross-origin, scheme/port mismatch, userinfo, null origin, and missing source denied.
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://evil.com/page",
+                currentPageUrl = "https://gitdiagram.com/burhancodes/etched",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://sub.gitdiagram.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "http://gitdiagram.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://gitdiagram.com:8443/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "blob:null/550e8400-e29b-41d4-a716-446655440000",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://gitdiagram.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "blob:file:///etc/passwd",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://gitdiagram.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "blob:https://user@gitdiagram.com/id",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://gitdiagram.com/page",
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = blobUrl,
+                fromUserGesture = true,
+                isDirectNavigation = false,
+            ),
+        )
+
+        // file: stays blocked for content navigation even with user gesture.
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "file:///etc/passwd",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                triggerUri = "https://example.com/",
+            ),
+        )
+    }
+
+    @Test
+    fun `content-initiated data allows safe download mimes and blocks top-level html or svg pages`() {
+        val page = "https://example.com/export"
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:image/png;base64,iVBORw0KGgo=",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = page,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:application/octet-stream;base64,AA==",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                currentPageUrl = page,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:text/plain;charset=utf-8,hello",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = page,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:text/csv,a,b",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = page,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:application/json,%7B%7D",
+                fromUserGesture = false,
+                isDirectNavigation = false,
+                triggerUri = page,
+            ),
+        )
+
+        // Phishing/document data: URLs must remain blocked from web content even with user gesture.
+        for (blocked in listOf(
+            "data:text/html,<h1>phish</h1>",
+            "data:text/html;base64,PGgxPnBoaXNoPC9oMT4=",
+            "data:application/xhtml+xml,<html/>",
+            "data:image/svg+xml,<svg/>",
+            "data:text/xml,<a/>",
+            "data:application/xml,<a/>",
+            "data:,bare",
+            "data:text/javascript,alert(1)",
+        )) {
+            assertFalse(
+                "Expected $blocked to be blocked",
+                UrlParser.isSafeNavigationUrl(
+                    url = blocked,
+                    fromUserGesture = true,
+                    isDirectNavigation = false,
+                    triggerUri = page,
+                ),
+            )
+        }
+
+        // No http(s) source -> blocked; direct navigation (e.g. error page) -> allowed.
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:image/png;base64,AA==",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                currentPageUrl = "about:blank",
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "data:text/html;base64,PGgxPmVycm9yPC9oMT4=",
+                isDirectNavigation = true,
+            ),
+        )
+    }
 }
