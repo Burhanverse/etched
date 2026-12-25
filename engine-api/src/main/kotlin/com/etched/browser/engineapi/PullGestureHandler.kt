@@ -11,19 +11,19 @@ package com.etched.browser.engineapi
  */
 object PullRefreshConfig {
     /** Extra vertical travel beyond system touchSlop before PTR can arm. */
-    const val DEAD_ZONE_EXTRA_DP = 16f
+    const val DEAD_ZONE_EXTRA_DP = 24f
 
     /** Minimum vertical-to-horizontal ratio (dy > |dx| * ratio) to confirm pull. */
     const val VERTICAL_INTENT_RATIO = 2.0f
 
     /** Total finger travel past dead zone required to reach the refresh trigger. */
-    const val TRIGGER_FINGER_TRAVEL_DP = 130f
+    const val TRIGGER_FINGER_TRAVEL_DP = 200f
 
-    /** Visual drag rate before reaching the trigger threshold (~0.5x finger travel). */
-    const val DRAG_RATE_PRE_TRIGGER = 0.5f
+    /** Visual drag rate before reaching the trigger threshold (~0.4x finger travel). */
+    const val DRAG_RATE_PRE_TRIGGER = 0.4f
 
     /** Heavier rubber-band drag rate beyond the trigger threshold. */
-    const val DRAG_RATE_POST_TRIGGER = 0.22f
+    const val DRAG_RATE_POST_TRIGGER = 0.15f
 
     /** Maximum extra visual travel beyond the trigger position. */
     const val MAX_OVERSHOOT_DP = 28f

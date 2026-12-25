@@ -6,6 +6,7 @@ package com.etched.browser.coreui
 import com.etched.browser.coreui.components.PullRefreshLayout
 import com.etched.browser.coreui.components.PullRefreshPhase
 import com.etched.browser.coreui.components.PullToRefreshStateMachine
+import com.etched.browser.engineapi.PullRefreshConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,20 +32,50 @@ class PullToRefreshStateTest {
         // Dead zone produces 0 visual travel.
         assertEquals(0f, sm.resistedDistance(0f), 0.001f)
         assertEquals(0f, sm.resistedDistance(20f), 0.001f)
-        // Pre-trigger uses 0.5x drag rate.
-        assertEquals(25f, sm.resistedDistance(70f), 0.001f)
-        assertEquals(50f, sm.resistedDistance(120f), 0.001f)
+        // Pre-trigger uses 0.4x drag rate.
+        assertEquals(20f, sm.resistedDistance(70f), 0.001f)
+        assertEquals(40f, sm.resistedDistance(120f), 0.001f)
 
         val distances = listOf(45f, 70f, 120f, 220f, 420f, 1020f).map { sm.resistedDistance(it) }
         for (i in 1 until distances.size) {
             assertTrue("monotonic at $i", distances[i] > distances[i - 1])
         }
-        // Bounded by triggerVisualPx (50f) + maxOvershootPx (30f).
-        assertTrue(distances.last() <= 80f)
+        // Bounded by triggerVisualPx (40f) + maxOvershootPx (30f).
+        assertTrue(distances.last() <= 70f)
         // Post-trigger resistance is heavier than pre-trigger.
         val preStep = sm.resistedDistance(120f) - sm.resistedDistance(70f)
         val postStep = sm.resistedDistance(220f) - sm.resistedDistance(170f)
         assertTrue(preStep > postStep)
+    }
+
+    @Test
+    fun tunedConfigAndExactTriggerThreshold() {
+        assertEquals(200f, PullRefreshConfig.TRIGGER_FINGER_TRAVEL_DP, 0.001f)
+        assertEquals(0.4f, PullRefreshConfig.DRAG_RATE_PRE_TRIGGER, 0.001f)
+        assertEquals(0.15f, PullRefreshConfig.DRAG_RATE_POST_TRIGGER, 0.001f)
+        assertEquals(24f, PullRefreshConfig.DEAD_ZONE_EXTRA_DP, 0.001f)
+        assertEquals(80f, PullRefreshLayout.TRIGGER_VISUAL_DP, 0.001f)
+
+        val sm = machine(
+            triggerPx = PullRefreshConfig.TRIGGER_FINGER_TRAVEL_DP,
+            deadZonePx = PullRefreshConfig.DEAD_ZONE_EXTRA_DP,
+            maxOvershootPx = PullRefreshConfig.MAX_OVERSHOOT_DP,
+        )
+        sm.onDown(true)
+        sm.onConfirmed(40f)
+        val justBelow = sm.onProgress(223f)
+        assertEquals(PullRefreshPhase.PULLING, justBelow.phase)
+        assertTrue(justBelow.progress < 1f)
+        assertFalse(sm.onRelease(223f, "https://example.org"))
+        assertEquals(PullRefreshPhase.IDLE, sm.uiState.phase)
+
+        sm.onDown(true)
+        sm.onConfirmed(40f)
+        val atTrigger = sm.onProgress(224f)
+        assertEquals(PullRefreshPhase.ARMED, atTrigger.phase)
+        assertEquals(1f, atTrigger.progress, 0.001f)
+        assertTrue(sm.onRelease(224f, "https://example.org"))
+        assertEquals(PullRefreshPhase.REFRESHING, sm.uiState.phase)
     }
 
     @Test

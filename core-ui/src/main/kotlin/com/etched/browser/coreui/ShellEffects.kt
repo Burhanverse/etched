@@ -524,6 +524,7 @@ internal fun rememberShellPullRefreshState(
     val haptic = LocalHapticFeedback.current
     val shellView = LocalView.current
     val pullThresholdPx = with(density) { PullRefreshLayout.TRIGGER_DP.dp.toPx() }
+    val pullTriggerVisualPx = with(density) { PullRefreshLayout.TRIGGER_VISUAL_DP.dp.toPx() }
     val pullMaxOvershootPx = with(density) { PullRefreshLayout.MAX_OVERSHOOT_DP.dp.toPx() }
     val pullHoldPx = with(density) { PullRefreshLayout.HOLD_DP.dp.toPx() }
     val pullDeadZonePx = remember(shellView, density) {
@@ -556,13 +557,14 @@ internal fun rememberShellPullRefreshState(
         !currentState.url.substringBefore('?').lowercase().endsWith(".pdf")
     val pullGateLatest by rememberUpdatedState(pullGate)
     val currentUrlLatest by rememberUpdatedState(currentState.url)
-    val publishPullState: (PullRefreshUiState) -> Unit = remember(pullHoldPx, pullMaxOvershootPx) {
+    val publishPullState: (PullRefreshUiState) -> Unit = remember(pullHoldPx, pullTriggerVisualPx, pullMaxOvershootPx) {
+        val visualScale = if (pullTriggerVisualPx > 0f) pullHoldPx / pullTriggerVisualPx else 1f
         { next ->
             phaseState.value = next.phase
             progressState.floatValue = next.progress
             if (next.phase == PullRefreshPhase.PULLING || next.phase == PullRefreshPhase.ARMED) {
-                offsetPxState.floatValue = (next.pullDistancePx * 0.85f)
-                    .coerceAtMost(pullHoldPx + pullMaxOvershootPx * 0.5f)
+                offsetPxState.floatValue = (next.pullDistancePx * visualScale)
+                    .coerceAtMost(pullHoldPx + pullMaxOvershootPx * visualScale)
                 alphaState.floatValue = next.progress
             }
         }

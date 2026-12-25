@@ -78,8 +78,8 @@ class PullToRefreshStateMachine(
 
     /**
      * Rubber-band resistance on finger travel past [deadZonePx]:
-     * - Before [triggerFingerTravelPx]: ~0.5x linear drag rate.
-     * - Past [triggerFingerTravelPx]: heavier ~0.22x initial slope
+     * - Before [triggerFingerTravelPx]: ~0.4x linear drag rate.
+     * - Past [triggerFingerTravelPx]: heavier ~0.15x initial slope
      *   asymptotically approaching [triggerVisualPx] + [maxOvershootPx].
      */
     fun resistedDistance(rawDyPx: Float): Float {
