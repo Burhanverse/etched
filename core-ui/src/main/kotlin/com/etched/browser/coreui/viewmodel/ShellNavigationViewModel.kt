@@ -15,6 +15,8 @@ data class PendingExternalAppRequest(
     val uri: String,
     val host: String,
     val appLabel: String?,
+    val appPackage: String? = null,
+    val appIcon: android.graphics.Bitmap? = null,
     val tabId: String?,
     val isPrivate: Boolean,
     val fallbackUrl: String? = null,

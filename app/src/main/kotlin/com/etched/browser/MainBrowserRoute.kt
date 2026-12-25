@@ -716,29 +716,15 @@ internal fun MainActivity.MainBrowserRoute() {
                 )
             }
         if (extReq != null) {
-            val scheme = extReq.uri.substringBefore(':').lowercase()
-            val safePreview = extReq.uri
-                .filter { it >= ' ' && Character.getType(it) != Character.FORMAT.toInt() }
-                .take(120)
-            val title = if (!extReq.appLabel.isNullOrBlank()) {
-                "Open in ${extReq.appLabel}?"
-            } else {
-                "Open in another app?"
-            }
-            val message = buildString {
-                if (extReq.isHttpAppLink && extReq.host.isNotBlank()) {
-                    append("Open ${extReq.host} outside Etched?")
-                } else {
-                    append("Open $scheme link outside Etched?\n\n$safePreview")
-                }
-                if (extReq.isPrivate) {
-                    append("\n\nPrivate tab — choice won't be saved.")
-                }
-            }
-            com.etched.browser.coreui.overlays.ExternalAppPromptDialog(
-                title = title,
-                message = message,
+            val hostSubtitle = extReq.host.takeIf { it.isNotBlank() }
+                ?: extReq.fallbackUrl?.let { com.etched.browser.engineapi.UrlParser.displayHost(it) }
+                    ?.takeIf { it.isNotBlank() }
+            com.etched.browser.coreui.overlays.AppLinkPromptSheet(
+                appName = extReq.appLabel,
+                appIcon = extReq.appIcon,
+                hostSubtitle = hostSubtitle,
                 rememberHost = extReq.host.takeIf { !extReq.isPrivate && it.isNotBlank() },
+                isPrivate = extReq.isPrivate,
                 onConfirm = { rememberChoice ->
                     shellNavigationViewModel.dismissPendingExternalUri()
                     if (rememberChoice && !extReq.isPrivate && extReq.host.isNotBlank()) {
@@ -773,10 +759,7 @@ internal fun MainActivity.MainBrowserRoute() {
                             choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
                         )
                     }
-                    if (extReq.isHttpAppLink && !extReq.tabId.isNullOrBlank()) {
-                        appLinkHandler.allowOnceInBrowser(extReq.tabId!!, extReq.uri)
-                        tabManager.loadInTab(extReq.tabId!!, extReq.uri)
-                    } else if (extReq.fallbackUrl != null && !extReq.tabId.isNullOrBlank()) {
+                    if (!extReq.isHttpAppLink && extReq.fallbackUrl != null && !extReq.tabId.isNullOrBlank()) {
                         tabManager.loadInTab(extReq.tabId!!, extReq.fallbackUrl!!)
                     }
                 },

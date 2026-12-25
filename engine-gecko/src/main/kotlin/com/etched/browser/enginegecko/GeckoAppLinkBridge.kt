@@ -10,8 +10,11 @@ data class AppLinkNavRequest(
     val isPrivate: Boolean,
     val hasUserGesture: Boolean,
     val isDirectNavigation: Boolean,
+    val isTypedNavigation: Boolean = false,
     val isRedirect: Boolean,
+    val userInitiatedChain: Boolean = false,
     val isExternalScheme: Boolean,
+    val isPageArrival: Boolean = false,
 )
 
 sealed interface AppLinkNavOutcome {

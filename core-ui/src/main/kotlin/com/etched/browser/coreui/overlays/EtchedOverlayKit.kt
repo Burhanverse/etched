@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -62,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1013,42 +1015,131 @@ fun WebPromptOverlay(
 }
 
 @Composable
-fun ExternalAppPromptDialog(
-    title: String,
-    message: String,
+fun AppLinkPromptSheet(
+    appName: String?,
+    appIcon: Bitmap?,
+    hostSubtitle: String?,
     rememberHost: String?,
+    isPrivate: Boolean,
     onConfirm: (remember: Boolean) -> Unit,
     onDismiss: (remember: Boolean) -> Unit,
 ) {
-    var rememberChoice by remember(title, message, rememberHost) { mutableStateOf(false) }
-    EtchedDialog(
-        title = title,
-        message = message,
-        confirmLabel = "Open",
-        dismissLabel = "Stay in browser",
-        onConfirm = { onConfirm(rememberChoice) },
+    val scheme = MaterialTheme.colorScheme
+    var rememberChoice by remember(appName, hostSubtitle, rememberHost, isPrivate) {
+        mutableStateOf(false)
+    }
+    val resolvedName = appName?.takeIf { it.isNotBlank() } ?: "External app"
+    EtchedSheet(
+        title = "Open in $resolvedName?",
+        icon = SolarIcons.SHARE,
         onDismiss = { onDismiss(rememberChoice) },
-        content = if (!rememberHost.isNullOrBlank()) {
-            {
-                Row(
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.surfaceContainerHigh)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (appIcon != null) {
+                Image(
+                    bitmap = appIcon.asImageBitmap(),
+                    contentDescription = resolvedName,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .etchedClickable(shape = RoundedCornerShape(12.dp)) { rememberChoice = !rememberChoice }
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Checkbox(
-                        checked = rememberChoice,
-                        onCheckedChange = { rememberChoice = it },
-                    )
-                    Text(
-                        text = "Remember for $rememberHost",
-                        style = MaterialTheme.typography.bodyMedium,
+                    SolarIcon(
+                        icon = SolarIcons.SHARE,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
-        } else {
-            null
-        },
-    )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = resolvedName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!hostSubtitle.isNullOrBlank()) {
+                    Text(
+                        text = hostSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (!isPrivate && !rememberHost.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .etchedClickable(shape = RoundedCornerShape(14.dp)) {
+                        rememberChoice = !rememberChoice
+                    }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = rememberChoice,
+                    onCheckedChange = { rememberChoice = it },
+                )
+                Text(
+                    text = "Remember for this site ($rememberHost)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                )
+            }
+        } else if (isPrivate) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Private tab — choice won't be saved.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FilledTonalButton(
+                onClick = { onDismiss(rememberChoice) },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Stay")
+            }
+            Button(
+                onClick = { onConfirm(rememberChoice) },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Open")
+            }
+        }
+    }
 }

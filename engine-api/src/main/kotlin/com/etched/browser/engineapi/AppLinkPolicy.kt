@@ -13,8 +13,12 @@ data class AppLinkNavigationInput(
     val isPrivate: Boolean = false,
     val hasUserGesture: Boolean = false,
     val isDirectNavigation: Boolean = false,
+    val isTypedNavigation: Boolean = false,
     val isRedirect: Boolean = false,
+    val userInitiatedChain: Boolean = false,
     val isExternalScheme: Boolean = false,
+    val isPageArrivalCheck: Boolean = false,
+    val alreadyPromptedSiteInTab: Boolean = false,
     val mode: AppLinksMode = AppLinksMode.ASK,
     val siteChoice: AppLinkSiteChoice? = null,
     val recentlyLaunchedSameUrl: Boolean = false,
@@ -30,9 +34,27 @@ enum class AppLinkDecision {
 
 /**
  * Pure policy for "Open links in apps", OAuth/sign-in protection, loop prevention,
- * private-tab gating, and safe `intent:` fallback URL parsing.
+ * private-tab gating, custom app scheme allowlisting, and safe `intent:` fallback URL parsing.
  */
 object AppLinkPolicy {
+
+    private val NON_APP_SCHEMES = setOf(
+        "http",
+        "https",
+        "about",
+        "file",
+        "javascript",
+        "vbscript",
+        "data",
+        "blob",
+        "chrome",
+        "resource",
+        "moz-extension",
+        "view-source",
+        "content",
+    )
+
+    private val SCHEME_SYNTAX_REGEX = Regex("^[a-z][a-z0-9+.-]*$")
 
     private val AUTH_HOST_EXACT = setOf(
         "accounts.google.com",
@@ -73,18 +95,31 @@ object AppLinkPolicy {
         "/callback",
     )
 
+    fun isAllowedCustomAppScheme(scheme: String): Boolean {
+        val clean = scheme.trim().lowercase()
+        return clean.isNotEmpty() &&
+            clean !in NON_APP_SCHEMES &&
+            SCHEME_SYNTAX_REGEX.matches(clean)
+    }
+
+    fun canonicalSiteKey(url: String): String {
+        val host = UrlParser.displayHost(url).trim().lowercase()
+        if (host.isEmpty()) return ""
+        return host
+            .removePrefix("www.")
+            .removePrefix("m.")
+            .removePrefix("mobile.")
+            .let { if (it == "youtu.be") "youtube.com" else if (it == "twitter.com") "x.com" else it }
+    }
+
     fun evaluate(input: AppLinkNavigationInput): AppLinkDecision {
-        if (!input.hasUserGesture) {
-            return if (input.isExternalScheme) {
-                AppLinkDecision.USE_FALLBACK_OR_DENY
-            } else {
-                AppLinkDecision.STAY_IN_BROWSER
-            }
-        }
         if (input.bypassedOnce) {
             return AppLinkDecision.STAY_IN_BROWSER
         }
         if (input.isExternalScheme) {
+            if (!input.hasUserGesture && !input.userInitiatedChain) {
+                return AppLinkDecision.USE_FALLBACK_OR_DENY
+            }
             if (input.mode == AppLinksMode.NEVER) {
                 return AppLinkDecision.USE_FALLBACK_OR_DENY
             }
@@ -105,7 +140,13 @@ object AppLinkPolicy {
             }
         }
 
-        if (input.isDirectNavigation || input.isRedirect || input.recentlyLaunchedSameUrl) {
+        if (input.isDirectNavigation || input.isTypedNavigation) {
+            return AppLinkDecision.STAY_IN_BROWSER
+        }
+        if (!input.hasUserGesture && !input.userInitiatedChain) {
+            return AppLinkDecision.STAY_IN_BROWSER
+        }
+        if (input.recentlyLaunchedSameUrl) {
             return AppLinkDecision.STAY_IN_BROWSER
         }
         if (isAuthOrOAuthUrl(input.url) || isAuthOrOAuthUrl(input.currentPageUrl)) {
@@ -115,15 +156,23 @@ object AppLinkPolicy {
             return AppLinkDecision.STAY_IN_BROWSER
         }
         if (input.isPrivate) {
-            return AppLinkDecision.ASK
+            return if (input.isPageArrivalCheck && input.alreadyPromptedSiteInTab) {
+                AppLinkDecision.STAY_IN_BROWSER
+            } else {
+                AppLinkDecision.ASK
+            }
         }
         return when (input.siteChoice) {
             AppLinkSiteChoice.STAY_IN_BROWSER -> AppLinkDecision.STAY_IN_BROWSER
             AppLinkSiteChoice.ALWAYS_OPEN -> AppLinkDecision.OPEN_APP
-            null -> if (input.mode == AppLinksMode.ALWAYS) {
-                AppLinkDecision.OPEN_APP
-            } else {
-                AppLinkDecision.ASK
+            null -> when (input.mode) {
+                AppLinksMode.ALWAYS -> AppLinkDecision.OPEN_APP
+                AppLinksMode.ASK -> if (input.alreadyPromptedSiteInTab) {
+                    AppLinkDecision.STAY_IN_BROWSER
+                } else {
+                    AppLinkDecision.ASK
+                }
+                AppLinksMode.NEVER -> AppLinkDecision.STAY_IN_BROWSER
             }
         }
     }

@@ -12,13 +12,14 @@ import org.junit.Test
 class AppLinkPolicyTest {
 
     @Test
-    fun `non user gesture navigation never opens external apps`() {
+    fun `non user gesture navigation without user chain never opens external apps`() {
         assertEquals(
             AppLinkDecision.STAY_IN_BROWSER,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://github.com/org/repo",
+                    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                     hasUserGesture = false,
+                    userInitiatedChain = false,
                     mode = AppLinksMode.ALWAYS,
                 ),
             ),
@@ -29,6 +30,104 @@ class AppLinkPolicyTest {
                 AppLinkNavigationInput(
                     url = "intent://open#Intent;scheme=https;end",
                     hasUserGesture = false,
+                    userInitiatedChain = false,
+                    isExternalScheme = true,
+                    mode = AppLinksMode.ALWAYS,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `typed urls stay in browser even in always mode`() {
+        assertEquals(
+            AppLinkDecision.STAY_IN_BROWSER,
+            AppLinkPolicy.evaluate(
+                AppLinkNavigationInput(
+                    url = "https://www.reddit.com/r/android/",
+                    hasUserGesture = true,
+                    isDirectNavigation = true,
+                    isTypedNavigation = true,
+                    mode = AppLinksMode.ALWAYS,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `youtube reddit instagram and x prompt once per site per tab session in ask mode`() {
+        assertEquals("youtube.com", AppLinkPolicy.canonicalSiteKey("https://m.youtube.com/watch?v=1"))
+        assertEquals("youtube.com", AppLinkPolicy.canonicalSiteKey("https://youtu.be/1"))
+        assertEquals("reddit.com", AppLinkPolicy.canonicalSiteKey("https://www.reddit.com/r/android/"))
+        assertEquals("instagram.com", AppLinkPolicy.canonicalSiteKey("https://www.instagram.com/instagram/"))
+        assertEquals("x.com", AppLinkPolicy.canonicalSiteKey("https://twitter.com/jack"))
+
+        val searchRedirectReddit = AppLinkNavigationInput(
+            url = "https://www.reddit.com/r/android/",
+            hasUserGesture = false,
+            isRedirect = true,
+            userInitiatedChain = true,
+            isPageArrivalCheck = true,
+            alreadyPromptedSiteInTab = false,
+            mode = AppLinksMode.ASK,
+        )
+        assertEquals(AppLinkDecision.ASK, AppLinkPolicy.evaluate(searchRedirectReddit))
+        assertEquals(
+            AppLinkDecision.STAY_IN_BROWSER,
+            AppLinkPolicy.evaluate(searchRedirectReddit.copy(alreadyPromptedSiteInTab = true)),
+        )
+
+        val youtubeTap = AppLinkNavigationInput(
+            url = "https://m.youtube.com/watch?v=dQw4w9WgXcQ",
+            hasUserGesture = true,
+            userInitiatedChain = true,
+            isPageArrivalCheck = true,
+            mode = AppLinksMode.ASK,
+        )
+        assertEquals(AppLinkDecision.ASK, AppLinkPolicy.evaluate(youtubeTap))
+        assertEquals(AppLinkDecision.OPEN_APP, AppLinkPolicy.evaluate(youtubeTap.copy(mode = AppLinksMode.ALWAYS)))
+
+        val xTap = AppLinkNavigationInput(
+            url = "https://x.com/github",
+            hasUserGesture = true,
+            userInitiatedChain = true,
+            isPageArrivalCheck = true,
+            mode = AppLinksMode.ASK,
+        )
+        assertEquals(AppLinkDecision.ASK, AppLinkPolicy.evaluate(xTap))
+        assertEquals(AppLinkDecision.OPEN_APP, AppLinkPolicy.evaluate(xTap.copy(mode = AppLinksMode.ALWAYS)))
+    }
+
+    @Test
+    fun `custom app schemes are allowed while dangerous schemes are rejected`() {
+        assertTrue(AppLinkPolicy.isAllowedCustomAppScheme("vnd.youtube"))
+        assertTrue(AppLinkPolicy.isAllowedCustomAppScheme("reddit"))
+        assertTrue(AppLinkPolicy.isAllowedCustomAppScheme("instagram"))
+        assertTrue(AppLinkPolicy.isAllowedCustomAppScheme("twitter"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("javascript"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("file"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("data"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("moz-extension"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("http"))
+        assertFalse(AppLinkPolicy.isAllowedCustomAppScheme("https"))
+
+        assertEquals(
+            AppLinkDecision.ASK,
+            AppLinkPolicy.evaluate(
+                AppLinkNavigationInput(
+                    url = "vnd.youtube://dQw4w9WgXcQ",
+                    hasUserGesture = true,
+                    isExternalScheme = true,
+                    mode = AppLinksMode.ASK,
+                ),
+            ),
+        )
+        assertEquals(
+            AppLinkDecision.OPEN_APP,
+            AppLinkPolicy.evaluate(
+                AppLinkNavigationInput(
+                    url = "reddit://r/android",
+                    hasUserGesture = true,
                     isExternalScheme = true,
                     mode = AppLinksMode.ALWAYS,
                 ),
@@ -42,9 +141,10 @@ class AppLinkPolicyTest {
             AppLinkDecision.ASK,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://open.spotify.com/track/123",
+                    url = "https://www.instagram.com/instagram/",
                     isPrivate = true,
                     hasUserGesture = true,
+                    userInitiatedChain = true,
                     mode = AppLinksMode.ALWAYS,
                     siteChoice = AppLinkSiteChoice.ALWAYS_OPEN,
                 ),
@@ -66,13 +166,14 @@ class AppLinkPolicyTest {
     }
 
     @Test
-    fun `mode never and site choice stay in browser prevent app opening`() {
+    fun `mode never site choice stay and recent launch prevent app opening`() {
         assertEquals(
             AppLinkDecision.STAY_IN_BROWSER,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://open.spotify.com/track/123",
+                    url = "https://www.youtube.com/watch?v=1",
                     hasUserGesture = true,
+                    userInitiatedChain = true,
                     mode = AppLinksMode.NEVER,
                     siteChoice = AppLinkSiteChoice.ALWAYS_OPEN,
                 ),
@@ -82,45 +183,21 @@ class AppLinkPolicyTest {
             AppLinkDecision.STAY_IN_BROWSER,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://open.spotify.com/track/123",
+                    url = "https://www.youtube.com/watch?v=1",
                     hasUserGesture = true,
+                    userInitiatedChain = true,
                     mode = AppLinksMode.ALWAYS,
                     siteChoice = AppLinkSiteChoice.STAY_IN_BROWSER,
                 ),
             ),
         )
-    }
-
-    @Test
-    fun `redirects direct navigations and recent launches stay in browser to avoid loops`() {
         assertEquals(
             AppLinkDecision.STAY_IN_BROWSER,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://youtu.be/abc",
+                    url = "https://www.youtube.com/watch?v=1",
                     hasUserGesture = true,
-                    isRedirect = true,
-                    mode = AppLinksMode.ALWAYS,
-                ),
-            ),
-        )
-        assertEquals(
-            AppLinkDecision.STAY_IN_BROWSER,
-            AppLinkPolicy.evaluate(
-                AppLinkNavigationInput(
-                    url = "https://youtu.be/abc",
-                    hasUserGesture = true,
-                    isDirectNavigation = true,
-                    mode = AppLinksMode.ALWAYS,
-                ),
-            ),
-        )
-        assertEquals(
-            AppLinkDecision.STAY_IN_BROWSER,
-            AppLinkPolicy.evaluate(
-                AppLinkNavigationInput(
-                    url = "https://youtu.be/abc",
-                    hasUserGesture = true,
+                    userInitiatedChain = true,
                     recentlyLaunchedSameUrl = true,
                     mode = AppLinksMode.ALWAYS,
                 ),
@@ -141,6 +218,7 @@ class AppLinkPolicyTest {
                 AppLinkNavigationInput(
                     url = "https://example.com/app?client_id=123&redirect_uri=https://app/cb",
                     hasUserGesture = true,
+                    userInitiatedChain = true,
                     mode = AppLinksMode.ALWAYS,
                 ),
             ),
@@ -149,9 +227,10 @@ class AppLinkPolicyTest {
             AppLinkDecision.STAY_IN_BROWSER,
             AppLinkPolicy.evaluate(
                 AppLinkNavigationInput(
-                    url = "https://example.com/home",
+                    url = "https://x.com/home",
                     currentPageUrl = "https://accounts.google.com/signin/v2",
                     hasUserGesture = true,
+                    userInitiatedChain = true,
                     mode = AppLinksMode.ALWAYS,
                 ),
             ),
@@ -160,8 +239,8 @@ class AppLinkPolicyTest {
 
     @Test
     fun `intent fallback url allows http and https and rejects dangerous schemes`() {
-        val safe = "intent://item/1#Intent;scheme=app;package=com.example;S.browser_fallback_url=https%3A%2F%2Fexample.com%2Fitem%2F1;end"
-        assertEquals("https://example.com/item/1", AppLinkPolicy.parseSafeIntentFallbackUrl(safe))
+        val igFallback = "intent://instagram.com/_u/instagram/#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=https%3A%2F%2Fwww.instagram.com%2Finstagram%2F;end"
+        assertEquals("https://www.instagram.com/instagram/", AppLinkPolicy.parseSafeIntentFallbackUrl(igFallback))
 
         val js = "intent://item/1#Intent;scheme=app;S.browser_fallback_url=javascript%3Aalert(1);end"
         assertNull(AppLinkPolicy.parseSafeIntentFallbackUrl(js))
