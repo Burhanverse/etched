@@ -284,8 +284,8 @@ internal fun rememberShellUiState(
 
 @Stable
 internal class ShellPullVisualState(
-    val pullUiState: PullRefreshUiState,
-    val pullVisible: Boolean,
+    val phase: androidx.compose.runtime.State<PullRefreshPhase>,
+    val progress: androidx.compose.runtime.State<Float>,
     val offsetPx: androidx.compose.runtime.State<Float>,
     val alpha: androidx.compose.runtime.State<Float>,
 )

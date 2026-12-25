@@ -3,27 +3,31 @@
 
 package com.etched.browser.coreui.components
 
+import com.etched.browser.engineapi.PullRefreshConfig
 import kotlin.math.exp
 
 /** Named pull-to-refresh dimensions (dp), converted to px by the shell. */
 object PullRefreshLayout {
-    /** Finger travel (after resistance) that arms a refresh. */
-    const val TRIGGER_DP = 88f
+    /** Raw finger travel (past dead zone) that arms a refresh. */
+    const val TRIGGER_DP = PullRefreshConfig.TRIGGER_FINGER_TRAVEL_DP
 
-    /** Visual travel never exceeds TRIGGER_DP * MAX_TRAVEL_FACTOR. */
-    const val MAX_TRAVEL_FACTOR = 1.5f
+    /** Visual travel at the trigger threshold (TRIGGER_DP * pre-trigger drag rate). */
+    const val TRIGGER_VISUAL_DP = PullRefreshConfig.TRIGGER_FINGER_TRAVEL_DP * PullRefreshConfig.DRAG_RATE_PRE_TRIGGER
+
+    /** Maximum extra visual travel beyond the trigger threshold. */
+    const val MAX_OVERSHOOT_DP = PullRefreshConfig.MAX_OVERSHOOT_DP
 
     /** Indicator offset from its top anchor while refreshing. */
-    const val HOLD_DP = 56f
+    const val HOLD_DP = PullRefreshConfig.HOLD_DP
 
     /** Indicator container size. */
-    const val CONTAINER_DP = 48f
+    const val CONTAINER_DP = PullRefreshConfig.CONTAINER_DP
 
-    const val MIN_REFRESH_MS = 500L
-    const val MAX_REFRESH_MS = 15_000L
+    const val MIN_REFRESH_MS = PullRefreshConfig.MIN_REFRESH_MS
+    const val MAX_REFRESH_MS = PullRefreshConfig.MAX_REFRESH_MS
 
     /** Fade/scale-out duration after a finished refresh. */
-    const val FINISH_FADE_MS = 220L
+    const val FINISH_FADE_MS = PullRefreshConfig.FINISH_FADE_MS
 }
 
 enum class PullRefreshPhase {
@@ -58,26 +62,40 @@ data class PullRefreshUiState(
  * and at most [PullRefreshLayout.MAX_REFRESH_MS].
  */
 class PullToRefreshStateMachine(
-    private val thresholdPx: Float,
+    private val triggerFingerTravelPx: Float,
+    private val deadZonePx: Float = 0f,
+    private val maxOvershootPx: Float = triggerFingerTravelPx * PullRefreshConfig.DRAG_RATE_POST_TRIGGER,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     var uiState: PullRefreshUiState = PullRefreshUiState()
         private set
 
+    private val triggerVisualPx: Float = triggerFingerTravelPx * PullRefreshConfig.DRAG_RATE_PRE_TRIGGER
     private var refreshStartedAtMs: Long = -1L
     private var refreshUrl: String? = null
     private var finishRequested: Boolean = false
+    private var armHapticFiredThisGesture: Boolean = false
 
     /**
-     * Rubber-band resistance: exponential approach to the maximum visual
-     * travel (1.5x threshold). Slope decreases monotonically with travel,
-     * and resisted travel crosses the threshold at roughly one threshold
-     * of raw finger travel.
+     * Rubber-band resistance on finger travel past [deadZonePx]:
+     * - Before [triggerFingerTravelPx]: ~0.4x linear drag rate.
+     * - Past [triggerFingerTravelPx]: heavier ~0.15x initial slope
+     *   asymptotically approaching [triggerVisualPx] + [maxOvershootPx].
      */
     fun resistedDistance(rawDyPx: Float): Float {
-        if (rawDyPx <= 0f || thresholdPx <= 0f) return 0f
-        val maxTravel = thresholdPx * PullRefreshLayout.MAX_TRAVEL_FACTOR
-        return (maxTravel * (1.0 - exp(-rawDyPx / (thresholdPx * 0.9)))).toFloat()
+        if (triggerFingerTravelPx <= 0f) return 0f
+        val effectiveDy = (rawDyPx - deadZonePx).coerceAtLeast(0f)
+        if (effectiveDy <= 0f) return 0f
+        if (effectiveDy <= triggerFingerTravelPx) {
+            return effectiveDy * PullRefreshConfig.DRAG_RATE_PRE_TRIGGER
+        }
+        val excess = effectiveDy - triggerFingerTravelPx
+        val extra = if (maxOvershootPx > 0f) {
+            (maxOvershootPx * (1.0 - exp(-excess * PullRefreshConfig.DRAG_RATE_POST_TRIGGER / maxOvershootPx))).toFloat()
+        } else {
+            0f
+        }
+        return triggerVisualPx + extra
     }
 
     fun onDown(gateAllowed: Boolean): PullRefreshUiState {
@@ -92,6 +110,7 @@ class PullToRefreshStateMachine(
             }
             reset()
         }
+        armHapticFiredThisGesture = false
         uiState = if (!gateAllowed) {
             PullRefreshUiState(phase = PullRefreshPhase.CANCELLED)
         } else {
@@ -123,10 +142,19 @@ class PullToRefreshStateMachine(
     }
 
     private fun applyPull(rawDyPx: Float): PullRefreshUiState {
+        val effectiveDy = (rawDyPx - deadZonePx).coerceAtLeast(0f)
         val resisted = resistedDistance(rawDyPx)
-        val progress = (resisted / thresholdPx).coerceIn(0f, 1f)
-        val nextPhase = if (resisted >= thresholdPx) PullRefreshPhase.ARMED else PullRefreshPhase.PULLING
-        val justArmed = nextPhase == PullRefreshPhase.ARMED && uiState.phase != PullRefreshPhase.ARMED
+        val progress = if (triggerFingerTravelPx > 0f) {
+            (effectiveDy / triggerFingerTravelPx).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val armed = triggerFingerTravelPx > 0f && effectiveDy >= triggerFingerTravelPx
+        val nextPhase = if (armed) PullRefreshPhase.ARMED else PullRefreshPhase.PULLING
+        val justArmed = armed && !armHapticFiredThisGesture
+        if (justArmed) {
+            armHapticFiredThisGesture = true
+        }
         uiState = PullRefreshUiState(
             phase = nextPhase,
             pullDistancePx = resisted,
@@ -154,7 +182,7 @@ class PullToRefreshStateMachine(
             finishRequested = false
             uiState = uiState.copy(
                 phase = PullRefreshPhase.REFRESHING,
-                pullDistancePx = thresholdPx,
+                pullDistancePx = triggerVisualPx,
                 progress = 1f,
                 justArmed = false,
             )
@@ -176,6 +204,7 @@ class PullToRefreshStateMachine(
         refreshUrl = null
         finishRequested = false
         refreshStartedAtMs = -1L
+        armHapticFiredThisGesture = false
         return uiState
     }
 

@@ -693,14 +693,24 @@ internal fun BoxScope.ShellChromeAndFindLayer(
     val findOpen = ui.findUi.isOpen
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    val showPullIndicator by androidx.compose.runtime.remember(hideChrome, ui.overlay, pullVisual.pullVisible, pullVisual.offsetPx) {
+    val showPullIndicator by androidx.compose.runtime.remember(hideChrome, ui.overlay, pullVisual) {
         androidx.compose.runtime.derivedStateOf {
+            val phase = pullVisual.phase.value
+            val activePhase = phase == PullRefreshPhase.PULLING ||
+                phase == PullRefreshPhase.ARMED ||
+                phase == PullRefreshPhase.REFRESHING ||
+                phase == PullRefreshPhase.FINISHING
             !hideChrome && ui.overlay == EtchedOverlay.NONE &&
-                (pullVisual.pullVisible || pullVisual.offsetPx.value > 1f)
+                (activePhase || pullVisual.offsetPx.value > 1f)
         }
     }
     if (showPullIndicator) {
-        val indicatorScale = (0.6f + 0.4f * pullVisual.pullUiState.progress.coerceIn(0f, 1f))
+        val isIndeterminate by androidx.compose.runtime.remember(pullVisual) {
+            androidx.compose.runtime.derivedStateOf {
+                val phase = pullVisual.phase.value
+                phase == PullRefreshPhase.REFRESHING || phase == PullRefreshPhase.FINISHING
+            }
+        }
         val pullTopPadDp = with(density) {
             maxOf(
                 safeArea.appliedTopPx.coerceAtLeast(0),
@@ -713,6 +723,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 .align(Alignment.TopCenter)
                 .padding(top = pullTopPadDp)
                 .graphicsLayer {
+                    val indicatorScale = 0.6f + 0.4f * pullVisual.progress.value.coerceIn(0f, 1f)
                     translationY = pullVisual.offsetPx.value
                     scaleX = indicatorScale
                     scaleY = indicatorScale
@@ -733,16 +744,14 @@ internal fun BoxScope.ShellChromeAndFindLayer(
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (animationsEnabled) {
-                        if (pullVisual.pullUiState.phase == PullRefreshPhase.REFRESHING ||
-                            pullVisual.pullUiState.phase == PullRefreshPhase.FINISHING
-                        ) {
+                        if (isIndeterminate) {
                             LoadingIndicator(
                                 modifier = Modifier.size(28.dp),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else {
                             LoadingIndicator(
-                                progress = { pullVisual.pullUiState.progress },
+                                progress = { pullVisual.progress.value },
                                 modifier = Modifier.size(28.dp),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -768,6 +777,12 @@ internal fun BoxScope.ShellChromeAndFindLayer(
         val pillSlideY = if (isTopToolbar) -slideBasePx * pillHiddenFraction else slideBasePx * pillHiddenFraction
         val pillAlpha = (1f - pillHiddenFraction).coerceIn(0f, 1f)
         val pillAnimating = pillHiddenFraction in 0.01f..0.99f
+        val suppressProgressBar by androidx.compose.runtime.remember(pullVisual) {
+            androidx.compose.runtime.derivedStateOf {
+                val phase = pullVisual.phase.value
+                phase == PullRefreshPhase.PULLING || phase == PullRefreshPhase.ARMED
+            }
+        }
 
         if (pillHiddenFraction < 0.99f) {
             FloatingPillBar(
@@ -778,8 +793,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 progress = currentState.progress,
                 tabId = currentState.tabId,
                 loadProgress = currentState.loadProgress,
-                suppressProgressBar = pullVisual.pullUiState.phase == PullRefreshPhase.PULLING ||
-                    pullVisual.pullUiState.phase == PullRefreshPhase.ARMED,
+                suppressProgressBar = suppressProgressBar,
                 downloadProgress = tabState.downloads.firstOrNull {
                     it.status in DownloadStatus.ACTIVELY_WORKING || it.status == DownloadStatus.QUEUED
                 }?.let { item ->

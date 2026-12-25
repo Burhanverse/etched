@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -523,15 +524,30 @@ internal fun rememberShellPullRefreshState(
     val haptic = LocalHapticFeedback.current
     val shellView = LocalView.current
     val pullThresholdPx = with(density) { PullRefreshLayout.TRIGGER_DP.dp.toPx() }
-    val pullStateMachine = remember(pullThresholdPx) {
-        PullToRefreshStateMachine(thresholdPx = pullThresholdPx)
+    val pullTriggerVisualPx = with(density) { PullRefreshLayout.TRIGGER_VISUAL_DP.dp.toPx() }
+    val pullMaxOvershootPx = with(density) { PullRefreshLayout.MAX_OVERSHOOT_DP.dp.toPx() }
+    val pullHoldPx = with(density) { PullRefreshLayout.HOLD_DP.dp.toPx() }
+    val pullDeadZonePx = remember(shellView, density) {
+        android.view.ViewConfiguration.get(shellView.context).scaledTouchSlop.toFloat() +
+            with(density) { com.etched.browser.engineapi.PullRefreshConfig.DEAD_ZONE_EXTRA_DP.dp.toPx() }
     }
-    var pullUiState by remember { mutableStateOf(PullRefreshUiState()) }
+    val pullStateMachine = remember(pullThresholdPx, pullDeadZonePx, pullMaxOvershootPx) {
+        PullToRefreshStateMachine(
+            triggerFingerTravelPx = pullThresholdPx,
+            deadZonePx = pullDeadZonePx,
+            maxOvershootPx = pullMaxOvershootPx,
+        )
+    }
+    val phaseState = remember { mutableStateOf(PullRefreshPhase.IDLE) }
+    val progressState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val offsetPxState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val alphaState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var refreshObservedLoading by remember { mutableStateOf(false) }
     val currentState = tabState.currentState
 
     val pullGate = settings.pullToRefreshEnabled &&
         !ui.findUi.isOpen &&
+        !ui.pillDragging &&
         !isStartPage &&
         ui.overlay == EtchedOverlay.NONE &&
         !hideChrome &&
@@ -541,11 +557,23 @@ internal fun rememberShellPullRefreshState(
         !currentState.url.substringBefore('?').lowercase().endsWith(".pdf")
     val pullGateLatest by rememberUpdatedState(pullGate)
     val currentUrlLatest by rememberUpdatedState(currentState.url)
-    val pullHandler = remember(pullStateMachine) {
+    val publishPullState: (PullRefreshUiState) -> Unit = remember(pullHoldPx, pullTriggerVisualPx, pullMaxOvershootPx) {
+        val visualScale = if (pullTriggerVisualPx > 0f) pullHoldPx / pullTriggerVisualPx else 1f
+        { next ->
+            phaseState.value = next.phase
+            progressState.floatValue = next.progress
+            if (next.phase == PullRefreshPhase.PULLING || next.phase == PullRefreshPhase.ARMED) {
+                offsetPxState.floatValue = (next.pullDistancePx * visualScale)
+                    .coerceAtMost(pullHoldPx + pullMaxOvershootPx * visualScale)
+                alphaState.floatValue = next.progress
+            }
+        }
+    }
+    val pullHandler = remember(pullStateMachine, publishPullState) {
         object : PullGestureHandler {
             override fun onPullDown(): Boolean {
                 val next = pullStateMachine.onDown(pullGateLatest)
-                pullUiState = next
+                publishPullState(next)
                 val allowed = next.phase == PullRefreshPhase.TRACKING
                 if (com.etched.browser.coreui.BuildConfig.DEBUG) {
                     android.util.Log.d(
@@ -557,12 +585,12 @@ internal fun rememberShellPullRefreshState(
             }
 
             override fun onPullConfirmed() {
-                pullUiState = pullStateMachine.onConfirmed(0f)
+                publishPullState(pullStateMachine.onConfirmed(0f))
             }
 
             override fun onPullProgress(dyFromDownPx: Float) {
                 val next = pullStateMachine.onProgress(dyFromDownPx)
-                pullUiState = next
+                publishPullState(next)
                 if (next.justArmed) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
@@ -570,7 +598,7 @@ internal fun rememberShellPullRefreshState(
 
             override fun onPullReleased(dyFromDownPx: Float) {
                 val triggered = pullStateMachine.onRelease(dyFromDownPx, currentUrlLatest)
-                pullUiState = pullStateMachine.uiState
+                publishPullState(pullStateMachine.uiState)
                 if (triggered) {
                     refreshObservedLoading = false
                     navCallbacks.onReloadOrStop()
@@ -579,10 +607,11 @@ internal fun rememberShellPullRefreshState(
             }
 
             override fun onPullCancelled() {
-                if (pullUiState.phase != PullRefreshPhase.REFRESHING &&
-                    pullUiState.phase != PullRefreshPhase.FINISHING
+                val phase = pullStateMachine.uiState.phase
+                if (phase != PullRefreshPhase.REFRESHING &&
+                    phase != PullRefreshPhase.FINISHING
                 ) {
-                    pullUiState = pullStateMachine.onCancel()
+                    publishPullState(pullStateMachine.onCancel())
                 }
             }
         }
@@ -593,99 +622,120 @@ internal fun rememberShellPullRefreshState(
         onDispose { onRegisterPullTouchHandler(null) }
     }
 
-    LaunchedEffect(bottomAppliedTarget) {
-        if (pullUiState.phase != PullRefreshPhase.REFRESHING &&
-            pullUiState.phase != PullRefreshPhase.FINISHING
+    LaunchedEffect(bottomAppliedTarget, ui.pillDragging) {
+        val phase = pullStateMachine.uiState.phase
+        if ((ui.pillDragging || phase != PullRefreshPhase.REFRESHING) &&
+            phase != PullRefreshPhase.REFRESHING &&
+            phase != PullRefreshPhase.FINISHING
         ) {
-            pullUiState = pullStateMachine.onCancel()
+            publishPullState(pullStateMachine.onCancel())
         }
     }
     LaunchedEffect(currentState.url) {
-        pullUiState = pullStateMachine.onNavigation(currentState.url)
+        publishPullState(pullStateMachine.onNavigation(currentState.url))
     }
     LaunchedEffect(tabState.selectedTabId) {
-        pullUiState = pullStateMachine.onCancel()
+        publishPullState(pullStateMachine.onCancel())
         refreshObservedLoading = false
     }
 
     val currentIsLoadingLatest by rememberUpdatedState(currentState.isLoading)
-    LaunchedEffect(pullUiState.phase, currentState.isLoading) {
-        if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+    val activePhase = phaseState.value
+    LaunchedEffect(activePhase, currentState.isLoading) {
+        if (activePhase == PullRefreshPhase.REFRESHING) {
             if (currentState.isLoading) {
                 refreshObservedLoading = true
             } else if (refreshObservedLoading) {
-                pullStateMachine.onLoadFinished()
-                pullUiState = pullStateMachine.uiState
+                publishPullState(pullStateMachine.onLoadFinished())
                 refreshObservedLoading = false
             }
-        } else if (pullUiState.phase != PullRefreshPhase.FINISHING) {
+        } else if (activePhase != PullRefreshPhase.FINISHING) {
             refreshObservedLoading = false
         }
     }
 
-    LaunchedEffect(pullUiState.phase) {
-        when (pullUiState.phase) {
+    LaunchedEffect(activePhase) {
+        when (activePhase) {
             PullRefreshPhase.REFRESHING -> {
                 delay(PullRefreshLayout.MIN_REFRESH_MS)
-                pullStateMachine.onMinTimeReached(currentIsLoadingLatest)
-                pullUiState = pullStateMachine.uiState
-                if (pullUiState.phase == PullRefreshPhase.REFRESHING) {
+                publishPullState(pullStateMachine.onMinTimeReached(currentIsLoadingLatest))
+                if (pullStateMachine.uiState.phase == PullRefreshPhase.REFRESHING) {
                     delay(PullRefreshLayout.MAX_REFRESH_MS - PullRefreshLayout.MIN_REFRESH_MS)
-                    pullStateMachine.onTick()
-                    pullUiState = pullStateMachine.uiState
+                    publishPullState(pullStateMachine.onTick())
                 }
             }
             PullRefreshPhase.FINISHING -> {
                 shellView.announceForAccessibility("Refreshed")
                 delay(PullRefreshLayout.FINISH_FADE_MS)
-                pullUiState = pullStateMachine.onFinished()
+                publishPullState(pullStateMachine.onFinished())
             }
             else -> Unit
         }
     }
 
-    val pullHoldPx = with(density) { PullRefreshLayout.HOLD_DP.dp.toPx() }
-    val pullVisible = pullUiState.phase == PullRefreshPhase.PULLING ||
-        pullUiState.phase == PullRefreshPhase.ARMED ||
-        pullUiState.phase == PullRefreshPhase.REFRESHING ||
-        pullUiState.phase == PullRefreshPhase.FINISHING
-    val pullIndicatorTargetPx = when (pullUiState.phase) {
-        PullRefreshPhase.PULLING, PullRefreshPhase.ARMED ->
-            (pullUiState.pullDistancePx * 0.45f).coerceAtMost(pullHoldPx)
-        PullRefreshPhase.REFRESHING, PullRefreshPhase.FINISHING -> pullHoldPx
-        else -> 0f
+    LaunchedEffect(activePhase, animationsEnabled, pullHoldPx) {
+        when (activePhase) {
+            PullRefreshPhase.REFRESHING -> {
+                alphaState.floatValue = 1f
+                progressState.floatValue = 1f
+                if (animationsEnabled) {
+                    animate(
+                        initialValue = offsetPxState.floatValue,
+                        targetValue = pullHoldPx,
+                        animationSpec = spring(
+                            dampingRatio = com.etched.browser.engineapi.PullRefreshConfig.SETTLE_SPRING_DAMPING,
+                            stiffness = com.etched.browser.engineapi.PullRefreshConfig.SETTLE_SPRING_STIFFNESS,
+                        ),
+                    ) { value, _ ->
+                        offsetPxState.floatValue = value
+                    }
+                } else {
+                    offsetPxState.floatValue = pullHoldPx
+                }
+            }
+            PullRefreshPhase.FINISHING -> {
+                offsetPxState.floatValue = pullHoldPx
+                if (animationsEnabled) {
+                    animate(
+                        initialValue = alphaState.floatValue,
+                        targetValue = 0f,
+                        animationSpec = tween(PullRefreshLayout.FINISH_FADE_MS.toInt()),
+                    ) { value, _ ->
+                        alphaState.floatValue = value
+                    }
+                } else {
+                    alphaState.floatValue = 0f
+                }
+            }
+            PullRefreshPhase.IDLE, PullRefreshPhase.CANCELLED -> {
+                alphaState.floatValue = 0f
+                if (animationsEnabled && offsetPxState.floatValue > 1f) {
+                    animate(
+                        initialValue = offsetPxState.floatValue,
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = com.etched.browser.engineapi.PullRefreshConfig.SETTLE_SPRING_DAMPING,
+                            stiffness = com.etched.browser.engineapi.PullRefreshConfig.SETTLE_SPRING_STIFFNESS,
+                        ),
+                    ) { value, _ ->
+                        offsetPxState.floatValue = value
+                    }
+                } else {
+                    offsetPxState.floatValue = 0f
+                }
+            }
+            else -> Unit
+        }
     }
-    val pullIndicatorOffsetState = animateFloatAsState(
-        targetValue = pullIndicatorTargetPx,
-        animationSpec = if (pullUiState.phase == PullRefreshPhase.PULLING || pullUiState.phase == PullRefreshPhase.ARMED) {
-            snap()
-        } else if (animationsEnabled) {
-            spring(dampingRatio = 0.85f, stiffness = 380f)
-        } else {
-            snap()
-        },
-        label = "pullIndicatorY",
-    )
-    val pullIndicatorAlphaState = animateFloatAsState(
-        targetValue = when (pullUiState.phase) {
-            PullRefreshPhase.PULLING, PullRefreshPhase.ARMED -> pullUiState.progress
-            PullRefreshPhase.REFRESHING -> 1f
-            PullRefreshPhase.FINISHING -> 0f
-            else -> 0f
-        },
-        animationSpec = if (pullUiState.phase == PullRefreshPhase.FINISHING && animationsEnabled) {
-            tween(PullRefreshLayout.FINISH_FADE_MS.toInt())
-        } else {
-            snap()
-        },
-        label = "pullIndicatorAlpha",
-    )
-    return ShellPullVisualState(
-        pullUiState = pullUiState,
-        pullVisible = pullVisible,
-        offsetPx = pullIndicatorOffsetState,
-        alpha = pullIndicatorAlphaState,
-    )
+
+    return remember(phaseState, progressState, offsetPxState, alphaState) {
+        ShellPullVisualState(
+            phase = phaseState,
+            progress = progressState,
+            offsetPx = offsetPxState,
+            alpha = alphaState,
+        )
+    }
 }
 
 @Composable
