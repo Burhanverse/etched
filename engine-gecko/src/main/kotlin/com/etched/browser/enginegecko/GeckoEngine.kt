@@ -1815,7 +1815,7 @@ class GeckoEngine(
                     val builder = GeckoSessionSettings.Builder()
                         .usePrivateMode(childIsPrivate)
                         .suspendMediaWhenInactive(!backgroundAudioEnabled)
-                        .useTrackingProtection(currentTrackingProtectionLevel != TrackingProtectionLevel.OFF)
+                        .useTrackingProtection(shouldEnableTrackingProtection(UrlParser.displayHost(childUri)))
                     val geckoCtx = com.etched.browser.engineapi.SessionContextPolicy
                         .geckoSessionContextId(childContextId, childIsPrivate)
                     if (geckoCtx != null) {
@@ -3053,6 +3053,10 @@ private class GeckoSessionWrapper(
         }
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCloseRequest(session: GeckoSession) {
+                listener.onTabCloseRequested(tabId)
+            }
+
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 val clean = title?.takeIf { it.isNotBlank() } ?: UrlParser.displayHost(lastUrl)
                 listener.onStateChanged(tabId) { it.copy(title = clean) }

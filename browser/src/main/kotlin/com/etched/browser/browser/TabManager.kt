@@ -135,6 +135,7 @@ class TabManager(
 
     private val _webAppManifests = MutableStateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>>(emptyMap())
     private val uncommittedPopupParents = ConcurrentHashMap<String, String>()
+    private val popupOpenerParents = ConcurrentHashMap<String, String>()
     val webAppManifests: StateFlow<Map<String, com.etched.browser.engineapi.ValidatedWebAppManifest>> = _webAppManifests.asStateFlow()
     private val pageFaviconCandidates = HashMap<String, List<com.etched.browser.engineapi.FaviconCandidate>>()
 
@@ -371,6 +372,7 @@ class TabManager(
     fun closeTab(tabId: String) {
         onTabClosedForDownloads(tabId)
         uncommittedPopupParents.remove(tabId)
+        popupOpenerParents.remove(tabId)
         val list = _tabs.value
         val rec = list.firstOrNull { it.id == tabId } ?: return
         val remaining = list.filterNot { it.id == tabId }
@@ -656,6 +658,7 @@ class TabManager(
         progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressMachine.onTabClosed(tabId)
         uncommittedPopupParents.remove(tabId)
+        popupOpenerParents.remove(tabId)
         if (deleteDiskState) {
             BgExecutors.io.execute { store.deleteState(tabId) }
         }
@@ -669,6 +672,7 @@ class TabManager(
         liveSessions.values.forEach { runCatching { it.close() } }
         liveSessions.clear()
         uncommittedPopupParents.clear()
+        popupOpenerParents.clear()
     }
 
     /**
@@ -819,6 +823,7 @@ class TabManager(
         )
         liveSessions[id] = session
         uncommittedPopupParents[id] = parentTabId
+        popupOpenerParents[id] = parentTabId
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
             id to TabRuntimeState(
@@ -851,12 +856,36 @@ class TabManager(
         if (list.size <= 1) return
         val rec = list.firstOrNull { it.id == tabId } ?: return
         val parentId = uncommittedPopupParents.remove(tabId)
+        popupOpenerParents.remove(tabId)
         val remaining = list.filterNot { it.id == tabId }
         _tabs.value = remaining
         val live = liveSessions.remove(tabId)
         if (_selectedTabId.value == tabId) {
             engine.detachSession()
             val next = parentId?.let { pid -> remaining.firstOrNull { it.id == pid } }
+                ?: ProfileTabRules.nextTabAfterClose(remaining, rec)
+            if (next != null) {
+                selectTab(next.id)
+            }
+        }
+        live?.close()
+        evictTabState(tabId, deleteDiskState = true)
+        schedulePersistTabs()
+    }
+
+    override fun onTabCloseRequested(tabId: String) {
+        val parentId = popupOpenerParents.remove(tabId) ?: return
+        uncommittedPopupParents.remove(tabId)
+        val list = _tabs.value
+        if (list.size <= 1) return
+        val rec = list.firstOrNull { it.id == tabId } ?: return
+        val remaining = list.filterNot { it.id == tabId }
+        _tabs.value = remaining
+        val live = liveSessions.remove(tabId)
+        engine.cancelPromptsForTab(tabId)
+        if (_selectedTabId.value == tabId) {
+            engine.detachSession()
+            val next = remaining.firstOrNull { it.id == parentId }
                 ?: ProfileTabRules.nextTabAfterClose(remaining, rec)
             if (next != null) {
                 selectTab(next.id)

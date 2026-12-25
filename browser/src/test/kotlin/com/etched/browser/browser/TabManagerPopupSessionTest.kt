@@ -199,4 +199,24 @@ class TabManagerPopupSessionTest {
         assertNull(mgr.undoBannerTab.value)
         assertTrue(mgr.closedTabs.value.isEmpty())
     }
+
+    @Test
+    fun onTabCloseRequestedClosesCommittedOAuthPopupAndRestoresParent() {
+        val mgr = newManager()
+        val parentId = mgr.openNewTab("https://app.example.com/login", isPrivate = false)
+        val popupSession = FakeSession("popup-oauth")
+        mgr.onNewTabSession("about:blank", isPrivate = false, parentTabId = parentId, session = popupSession)
+        mgr.onPageNavigationCommitted("popup-oauth", "https://accounts.example.com/oauth")
+        assertEquals("popup-oauth", mgr.selectedTabId.value)
+
+        // Window.close() on the committed OAuth popup returns to the opener tab.
+        mgr.onTabCloseRequested("popup-oauth")
+        assertTrue(popupSession.closed)
+        assertFalse(mgr.tabs.value.any { it.id == "popup-oauth" })
+        assertEquals(parentId, mgr.selectedTabId.value)
+
+        // Normal non-popup tabs must ignore onTabCloseRequested.
+        mgr.onTabCloseRequested(parentId)
+        assertTrue(mgr.tabs.value.any { it.id == parentId })
+    }
 }

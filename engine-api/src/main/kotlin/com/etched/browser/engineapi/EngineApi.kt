@@ -67,6 +67,8 @@ interface EngineSessionListener {
         session: EngineTabSession,
     ): Boolean = false
 
+    fun onTabCloseRequested(tabId: String) {}
+
     fun onDownloadRequested(url: String, fileName: String, totalBytes: Long)
 
     /** Unified download pipeline entry; default preserves the legacy forwarding contract. */
