@@ -8,11 +8,20 @@ let autoconsentEnabled = true;
 let cosmeticEnabled = true;
 let nativePort = null;
 let cosmeticReqSeq = 1;
-const queriedTabUrls = new Map();
+const pendingCosmeticRequests = new Map();
+const autoconsentInjectedUrls = new Map();
 
 function hostOf(url) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch (_) {
+    return "";
+  }
+}
+
+function hostPortOf(url) {
+  try {
+    return new URL(url).host.toLowerCase().replace(/^www\./, "");
   } catch (_) {
     return "";
   }
@@ -27,6 +36,46 @@ function domainMatches(host, domainSet) {
     cur = cur.slice(idx + 1);
   }
   return null;
+}
+
+function isAllowlistedUrl(url) {
+  const hp = hostPortOf(url);
+  if (hp && allowlistedHosts.has(hp)) return true;
+  const h = hostOf(url);
+  return !!(h && domainMatches(h, allowlistedHosts));
+}
+
+function resolvePendingCosmetic(requestId, payload) {
+  const pending = pendingCosmeticRequests.get(requestId);
+  if (!pending) return;
+  pendingCosmeticRequests.delete(requestId);
+  clearTimeout(pending.timer);
+  try {
+    pending.sendResponse(payload);
+  } catch (_) {}
+}
+
+function failAllPendingCosmetics() {
+  for (const [reqId, pending] of pendingCosmeticRequests.entries()) {
+    clearTimeout(pending.timer);
+    try {
+      pending.sendResponse({ enabled: false });
+    } catch (_) {}
+    pendingCosmeticRequests.delete(reqId);
+  }
+}
+
+function notifyTabsCosmeticClear() {
+  if (!browser.tabs || !browser.tabs.query) return;
+  browser.tabs.query({}).then((tabs) => {
+    for (let i = 0; i < tabs.length; i++) {
+      const t = tabs[i];
+      if (!t || typeof t.id !== "number") continue;
+      if (!cosmeticEnabled || (t.url && isAllowlistedUrl(t.url))) {
+        browser.tabs.sendMessage(t.id, { type: "etched_cosmetic_clear" }).catch(() => {});
+      }
+    }
+  }).catch(() => {});
 }
 
 function connectNative() {
@@ -47,38 +96,22 @@ function connectNative() {
       }
       if (msg.type === "cosmetic_config") {
         cosmeticEnabled = msg.enabled !== false;
+        if (!cosmeticEnabled) notifyTabsCosmeticClear();
         return;
       }
       if (msg.type === "cosmetic_rules") {
-        if (!cosmeticEnabled || !msg.tabId || msg.tabId < 0) return;
-        const frameId = typeof msg.frameId === "number" ? msg.frameId : 0;
-        if (typeof msg.css === "string" && msg.css.length > 0) {
-          browser.tabs.insertCSS(msg.tabId, {
-            code: msg.css,
-            frameId: frameId,
-            cssOrigin: "user",
-            runAt: "document_start",
-          }).catch(() => {});
-        }
-        if (typeof msg.procedural === "string" && msg.procedural.length > 2) {
-          browser.tabs.executeScript(msg.tabId, {
-            code: "window.__etchedCosmeticRules = " + msg.procedural + ";",
-            frameId: frameId,
-            runAt: "document_idle",
-          }).then(() =>
-            browser.tabs.executeScript(msg.tabId, {
-              file: "cosmetic.js",
-              frameId: frameId,
-              runAt: "document_idle",
-            })
-          ).catch(() => {});
-        }
+        resolvePendingCosmetic(msg.requestId, {
+          enabled: cosmeticEnabled,
+          css: typeof msg.css === "string" ? msg.css : "",
+          procedural: typeof msg.procedural === "string" ? msg.procedural : "",
+        });
         return;
       }
       if (msg.type === "rules_begin") {
         blockedDomains = new Set();
         blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
         allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+        notifyTabsCosmeticClear();
         return;
       }
       if (msg.type === "rules_chunk") {
@@ -95,9 +128,11 @@ function connectNative() {
       blockedDomains = new Set(Array.isArray(msg.domains) ? msg.domains : []);
       blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
       allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+      notifyTabsCosmeticClear();
     });
     nativePort.onDisconnect.addListener(() => {
       nativePort = null;
+      failAllPendingCosmetics();
     });
   } catch (_) {
     nativePort = null;
@@ -106,33 +141,73 @@ function connectNative() {
 
 connectNative();
 
+browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg !== "object") return false;
+  if (msg.type === "etched_cosmetic_request") {
+    const tabUrl = (sender && sender.tab && typeof sender.tab.url === "string" && sender.tab.url)
+      ? sender.tab.url
+      : (typeof msg.url === "string" ? msg.url : "");
+    if (!cosmeticEnabled || !nativePort || !tabUrl || isAllowlistedUrl(tabUrl)) {
+      sendResponse({ enabled: false });
+      return false;
+    }
+    const host = hostOf(tabUrl);
+    const hostPort = hostPortOf(tabUrl);
+    if (!host) {
+      sendResponse({ enabled: false });
+      return false;
+    }
+    const requestId = cosmeticReqSeq++;
+    const timer = setTimeout(() => {
+      resolvePendingCosmetic(requestId, { enabled: false });
+    }, 1500);
+    pendingCosmeticRequests.set(requestId, { sendResponse, timer });
+    try {
+      nativePort.postMessage({
+        type: "cosmetic_query",
+        requestId: requestId,
+        tabId: sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1,
+        frameId: sender && typeof sender.frameId === "number" ? sender.frameId : 0,
+        host: host,
+        hostPort: hostPort,
+      });
+    } catch (_) {
+      resolvePendingCosmetic(requestId, { enabled: false });
+      return false;
+    }
+    return true;
+  }
+  if (msg.type === "autoconsent_acted") {
+    if (nativePort) {
+      try {
+        nativePort.postMessage({
+          type: "autoconsent_acted",
+          cmp: typeof msg.cmp === "string" ? msg.cmp : "",
+          method: typeof msg.method === "string" ? msg.method : "",
+        });
+      } catch (_) {}
+    }
+    return false;
+  }
+  return false;
+});
+
 browser.tabs.onRemoved.addListener((tabId) => {
-  queriedTabUrls.delete(tabId);
+  autoconsentInjectedUrls.delete(tabId);
 });
 
 browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   const url = tab && typeof tab.url === "string" ? tab.url : "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) return;
-  const pageHost = hostOf(url);
-  if (!pageHost || domainMatches(pageHost, allowlistedHosts)) return;
-
-  if (cosmeticEnabled && nativePort && (changeInfo.status === "loading" || changeInfo.status === "complete")) {
-    const key = changeInfo.status + "|" + url;
-    if (queriedTabUrls.get(tabId) !== key) {
-      queriedTabUrls.set(tabId, key);
-      try {
-        nativePort.postMessage({
-          type: "cosmetic_query",
-          requestId: cosmeticReqSeq++,
-          tabId: tabId,
-          frameId: 0,
-          host: pageHost,
-        });
-      } catch (_) {}
-    }
+  if (changeInfo.status === "loading") {
+    autoconsentInjectedUrls.delete(tabId);
+    return;
   }
-
   if (!autoconsentEnabled || changeInfo.status !== "complete") return;
+  if (isAllowlistedUrl(url)) return;
+  if (autoconsentInjectedUrls.get(tabId) === url) return;
+  autoconsentInjectedUrls.set(tabId, url);
+
   browser.tabs.executeScript(tabId, {
     file: "autoconsent.js",
     allFrames: true,
@@ -150,11 +225,12 @@ browser.webRequest.onBeforeRequest.addListener(
       return {};
     }
     if (details.type === "main_frame") return {};
-    const pageHost = hostOf(details.originUrl || details.documentUrl || "");
-    if (pageHost && domainMatches(pageHost, allowlistedHosts)) return {};
+    const pageUrl = details.originUrl || details.documentUrl || "";
+    if (pageUrl && isAllowlistedUrl(pageUrl)) return {};
+    if (details.url && isAllowlistedUrl(details.url)) return {};
 
+    const pageHost = hostOf(pageUrl);
     const reqHost = hostOf(details.url);
-    if (reqHost && domainMatches(reqHost, allowlistedHosts)) return {};
 
     // Never block first-party subresources by domain list alone
     let matchedRule = null;

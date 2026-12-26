@@ -79,4 +79,18 @@ class FilterEngineTest {
         assertNull(FilterEngine.match("https://localhost/test", "news.com", compiled))
         assertEquals(6, FilterEngine.countRules(remoteHosts.joinToString("\n")))
     }
+
+    @Test
+    fun allowlistMatchesHostWithPortAndSubdomainsWithPort() {
+        val easyList = listOf("||doubleclick.net^")
+        val cfg = FilterRuleConfig(
+            easyListEnabled = true,
+            easyPrivacyEnabled = false,
+            allowlistedSites = listOf("127.0.0.1:18080", "example.com"),
+        )
+        val compiled = FilterEngine.compile(easyList, emptyList(), cfg)
+        assertNull(FilterEngine.match("https://ad.doubleclick.net/a.js", "127.0.0.1:18080", compiled))
+        assertNotNull(FilterEngine.match("https://ad.doubleclick.net/a.js", "127.0.0.1:9999", compiled))
+        assertNull(FilterEngine.match("https://ad.doubleclick.net/a.js", "sub.example.com:8443", compiled))
+    }
 }

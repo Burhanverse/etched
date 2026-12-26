@@ -815,7 +815,10 @@ class GeckoEngine(
     private var lastScreenTouchAtMs: Long = 0L
 
     private fun isHostAllowlisted(host: String): Boolean {
-        var cur = host.trim().lowercase().removePrefix("www.")
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return false
+        if (clean in currentAllowlistedHosts) return true
+        var cur = stripPort(clean)
         while (cur.isNotEmpty()) {
             if (cur in currentAllowlistedHosts) return true
             val dot = cur.indexOf('.')
@@ -823,6 +826,21 @@ class GeckoEngine(
             cur = cur.substring(dot + 1)
         }
         return false
+    }
+
+    private fun stripPort(host: String): String {
+        if (host.startsWith("[")) {
+            val close = host.indexOf(']')
+            return if (close > 0) host.substring(0, close + 1) else host
+        }
+        val colon = host.lastIndexOf(':')
+        if (colon <= 0) return host
+        val port = host.substring(colon + 1)
+        return if (port.isNotEmpty() && port.all { it in '0'..'9' }) {
+            host.substring(0, colon)
+        } else {
+            host
+        }
     }
 
     private fun shouldEnableTrackingProtection(host: String): Boolean =
@@ -2858,7 +2876,8 @@ class GeckoEngine(
                                 val tabId = obj.optInt("tabId", -1)
                                 val frameId = obj.optInt("frameId", 0)
                                 val host = obj.optString("host").trim()
-                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() || isHostAllowlisted(host)) {
+                                val hostPort = obj.optString("hostPort").trim().ifEmpty { host }
+                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() || isHostAllowlisted(hostPort) || isHostAllowlisted(host)) {
                                     com.etched.browser.engineapi.CosmeticHostPayload()
                                 } else {
                                     cosmeticHostResolver(host)
@@ -2875,6 +2894,12 @@ class GeckoEngine(
                                         },
                                     )
                                 }
+                                return
+                            }
+                            if (msgType == "autoconsent_acted") {
+                                val method = obj.optString("method")
+                                val cmp = obj.optString("cmp")
+                                android.util.Log.d("EtchedAutoconsent", "acted method=$method cmp=$cmp")
                                 return
                             }
                             if (msgType == "blocked") {

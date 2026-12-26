@@ -205,14 +205,16 @@ class FilterRuleStore(
         val cleanHost = host.trim().lowercase().removePrefix("www.")
         if (cleanHost.isEmpty()) return com.etched.browser.engineapi.CosmeticHostPayload()
         val allowlisted = compiledFilters.allowlistedHosts
-        var cur = cleanHost
+        if (cleanHost in allowlisted) return com.etched.browser.engineapi.CosmeticHostPayload()
+        val bare = FilterEngine.stripPort(cleanHost)
+        var cur = bare
         while (cur.isNotEmpty()) {
             if (cur in allowlisted) return com.etched.browser.engineapi.CosmeticHostPayload()
             val dot = cur.indexOf('.')
             if (dot < 0) break
             cur = cur.substring(dot + 1)
         }
-        return compiledCosmetics.rulesForHost(cleanHost).toPayload()
+        return compiledCosmetics.rulesForHost(bare).toPayload()
     }
 
     private fun refreshSingleOnIo(existing: RemoteFilterList): Result<RemoteFilterList> {

@@ -198,8 +198,27 @@ object FilterEngine {
         return !allDigitsAndDots
     }
 
-    private fun isHostOrSubdomainIn(host: String, set: Set<String>): Boolean =
-        findMatchingDomain(host, set) != null
+    private fun isHostOrSubdomainIn(host: String, set: Set<String>): Boolean {
+        if (host in set) return true
+        val bare = stripPort(host)
+        return bare.isNotEmpty() && findMatchingDomain(bare, set) != null
+    }
+
+    internal fun stripPort(host: String): String {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.startsWith("[")) {
+            val close = clean.indexOf(']')
+            return if (close > 0) clean.substring(0, close + 1) else clean
+        }
+        val colon = clean.lastIndexOf(':')
+        if (colon <= 0) return clean
+        val portPart = clean.substring(colon + 1)
+        return if (portPart.isNotEmpty() && portPart.all { it in '0'..'9' }) {
+            clean.substring(0, colon)
+        } else {
+            clean
+        }
+    }
 
     private fun findMatchingDomain(host: String, set: Set<String>): String? {
         var cur = host
