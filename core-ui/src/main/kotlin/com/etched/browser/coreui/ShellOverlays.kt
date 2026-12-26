@@ -814,6 +814,8 @@ internal fun ShellSettingsOverlay(
         onClearData = navCallbacks.onClearData,
         onClearClosedTabs = navCallbacks.onClearClosedTabs,
         onClearSearchHistory = navCallbacks.onClearSearchHistory,
+        rememberedAppLinkCount = navCallbacks.rememberedAppLinkCount,
+        onClearRememberedAppLinks = navCallbacks.onClearRememberedAppLinks,
         onOpenClearData = { ui.overlay = EtchedOverlay.CLEAR_DATA },
         onImportBookmarks = navCallbacks.onImportBookmarks,
         onExportBookmarks = navCallbacks.onExportBookmarks,

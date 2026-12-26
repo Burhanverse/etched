@@ -55,15 +55,29 @@ class AndroidApkInspector(private val context: Context) : ApkInspector {
 
     private fun extractSigningCertSha256(signingInfo: android.content.pm.SigningInfo?): Set<String> {
         if (signingInfo == null) return emptySet()
-        val signers = if (signingInfo.hasMultipleSigners()) {
-            signingInfo.apkContentsSigners
-        } else {
-            signingInfo.signingCertificateHistory
-        } ?: return emptySet()
-        val md = MessageDigest.getInstance("SHA-256")
-        return signers.map { sig ->
-            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
-        }.toSet()
+        return extractSigningCertSha256(
+            hasMultipleSigners = signingInfo.hasMultipleSigners(),
+            apkContentsSigners = signingInfo.apkContentsSigners?.map { it.toByteArray() },
+            signingCertificateHistory = signingInfo.signingCertificateHistory?.map { it.toByteArray() },
+        )
+    }
+
+    internal companion object {
+        fun extractSigningCertSha256(
+            hasMultipleSigners: Boolean,
+            apkContentsSigners: List<ByteArray>?,
+            signingCertificateHistory: List<ByteArray>?,
+        ): Set<String> {
+            val signers = if (hasMultipleSigners) {
+                apkContentsSigners
+            } else {
+                signingCertificateHistory?.takeIf { it.isNotEmpty() } ?: apkContentsSigners
+            } ?: return emptySet()
+            val md = MessageDigest.getInstance("SHA-256")
+            return signers.map { sig ->
+                md.digest(sig).joinToString("") { "%02x".format(it) }
+            }.toSet()
+        }
     }
 }
 

@@ -705,22 +705,64 @@ internal fun MainActivity.MainBrowserRoute() {
                 onDismiss = { downloadsViewModel.dismissApkOpen() },
             )
         }
-        val extUri = shellNavUi.pendingExternalUri
-        if (extUri != null) {
-            val scheme = extUri.substringBefore(':').lowercase()
-            val safePreview = extUri
-                .filter { it >= ' ' && Character.getType(it) != Character.FORMAT.toInt() }
-                .take(120)
-            com.etched.browser.coreui.overlays.EtchedDialog(
-                title = "Open in another app?",
-                message = "Open $scheme link outside Etched?\n\n$safePreview",
-                confirmLabel = "Open",
-                dismissLabel = "Cancel",
-                onConfirm = {
+        val extReq = shellNavUi.pendingExternalRequest
+            ?: shellNavUi.pendingExternalUri?.let { raw ->
+                com.etched.browser.coreui.viewmodel.PendingExternalAppRequest(
+                    uri = raw,
+                    host = "",
+                    appLabel = null,
+                    tabId = null,
+                    isPrivate = false,
+                )
+            }
+        if (extReq != null) {
+            val hostSubtitle = extReq.host.takeIf { it.isNotBlank() }
+                ?: extReq.fallbackUrl?.let { com.etched.browser.engineapi.UrlParser.displayHost(it) }
+                    ?.takeIf { it.isNotBlank() }
+            com.etched.browser.coreui.overlays.AppLinkPromptSheet(
+                appName = extReq.appLabel,
+                appIcon = extReq.appIcon,
+                hostSubtitle = hostSubtitle,
+                rememberHost = extReq.host.takeIf { !extReq.isPrivate && it.isNotBlank() },
+                isPrivate = extReq.isPrivate,
+                onConfirm = { rememberChoice ->
                     shellNavigationViewModel.dismissPendingExternalUri()
-                    launchExternalUri(extUri)
+                    if (rememberChoice && !extReq.isPrivate && extReq.host.isNotBlank()) {
+                        appLinkHandler.rememberChoice(
+                            tabId = extReq.tabId,
+                            isPrivate = extReq.isPrivate,
+                            host = extReq.host,
+                            choice = com.etched.browser.engineapi.AppLinkSiteChoice.ALWAYS_OPEN,
+                        )
+                    }
+                    val launched = appLinkHandler.launchRequest(extReq)
+                    if (!launched) {
+                        val fb = extReq.fallbackUrl
+                        if (fb != null && !extReq.tabId.isNullOrBlank()) {
+                            tabManager.loadInTab(extReq.tabId!!, fb)
+                        } else if (!extReq.isHttpAppLink) {
+                            toastController.show(
+                                message = "No app available to open this link",
+                                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                                isError = true,
+                            )
+                        }
+                    }
                 },
-                onDismiss = { shellNavigationViewModel.dismissPendingExternalUri() },
+                onDismiss = { rememberChoice ->
+                    shellNavigationViewModel.dismissPendingExternalUri()
+                    if (rememberChoice && !extReq.isPrivate && extReq.host.isNotBlank()) {
+                        appLinkHandler.rememberChoice(
+                            tabId = extReq.tabId,
+                            isPrivate = extReq.isPrivate,
+                            host = extReq.host,
+                            choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
+                        )
+                    }
+                    if (!extReq.isHttpAppLink && extReq.fallbackUrl != null && !extReq.tabId.isNullOrBlank()) {
+                        tabManager.loadInTab(extReq.tabId!!, extReq.fallbackUrl!!)
+                    }
+                },
             )
         }
 }

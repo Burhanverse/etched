@@ -190,8 +190,65 @@ class GeckoEngine(
 
     var onOpenExtensionOptionsPage: ((extensionId: String, url: String) -> Unit)? = null
     var onExternalUriRequested: ((String) -> Unit)? = null
+    var onAppLinkNavigation: ((AppLinkNavRequest) -> AppLinkNavOutcome)? = null
     var onClearExtensionHistory: ((Long) -> Unit)? = null
     var onClearExtensionDownloads: ((Long) -> Unit)? = null
+
+    @Volatile
+    private var activityLauncher: GeckoIntentSenderLauncher? = null
+
+    fun registerActivityLauncher(launcher: GeckoIntentSenderLauncher) {
+        activityLauncher = launcher
+        runtime?.let { syncRuntimeActivityDelegate(it) }
+    }
+
+    fun unregisterActivityLauncher(launcher: GeckoIntentSenderLauncher) {
+        if (activityLauncher === launcher) {
+            activityLauncher = null
+            runtime?.let { syncRuntimeActivityDelegate(it) }
+        }
+    }
+
+    private fun syncRuntimeActivityDelegate(rt: GeckoRuntime) {
+        val applyDelegate = Runnable {
+            val currentLauncher = activityLauncher
+            if (currentLauncher == null) {
+                rt.activityDelegate = null
+                return@Runnable
+            }
+            rt.activityDelegate = GeckoRuntime.ActivityDelegate { pendingIntent ->
+                if (pendingIntent == null) {
+                    return@ActivityDelegate GeckoResult.fromException(
+                        IllegalArgumentException("Missing PendingIntent"),
+                    )
+                }
+                val launcher = activityLauncher ?: return@ActivityDelegate GeckoResult.fromException(
+                    IllegalStateException("No active Activity"),
+                )
+                val result = GeckoResult<android.content.Intent>()
+                val completed = AtomicBoolean(false)
+                launcher.startIntentSenderForResult(pendingIntent.intentSender) { data ->
+                    if (completed.compareAndSet(false, true)) {
+                        // WebAuthnTokenManager dereferences the Intent without a null check,
+                        // so cancellations must complete exceptionally rather than with null.
+                        if (data != null) {
+                            result.complete(data)
+                        } else {
+                            result.completeExceptionally(
+                                java.util.concurrent.CancellationException("Activity result cancelled"),
+                            )
+                        }
+                    }
+                }
+                result
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyDelegate.run()
+        } else {
+            mainHandler.post(applyDelegate)
+        }
+    }
 
     val extensionIcons: StateFlow<Map<String, Bitmap>>
         get() = extensionsManager.extensionIcons
@@ -242,6 +299,7 @@ class GeckoEngine(
         activeListener = null
         onOpenExtensionOptionsPage = null
         onExternalUriRequested = null
+        onAppLinkNavigation = null
         onViewportTouchUp = null
         onViewportTap = null
         onActiveScrollChanged = null
@@ -262,9 +320,9 @@ class GeckoEngine(
         runCatching { themePort?.disconnect() }
         themePort = null
 
-        runCatching { geckoView?.releaseSession() }
+        releaseGeckoSessionFromView(geckoView)
         geckoView = null
-        runCatching { mainGeckoView?.releaseSession() }
+        releaseGeckoSessionFromView(mainGeckoView)
         mainGeckoView = null
         runCatching { popupGeckoView?.releaseSession() }
         popupGeckoView = null
@@ -1152,6 +1210,81 @@ class GeckoEngine(
     }
 
     private inner class EtchedGeckoView(context: Context) : GeckoSafeAreaBridge(context) {
+        private var autofillAllowed: Boolean = false
+        private var lastBoundSession: GeckoSession? = null
+
+        init {
+            applyAutofillBoundary(false)
+        }
+
+        private fun applyAutofillBoundary(allow: Boolean) {
+            autofillAllowed = allow
+            importantForAutofill = if (allow) {
+                android.view.View.IMPORTANT_FOR_AUTOFILL_AUTO
+            } else {
+                android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
+            if (autofillEnabled != allow) {
+                autofillEnabled = allow
+            }
+        }
+
+        override fun dispatchProvideAutofillStructure(structure: android.view.ViewStructure, flags: Int) {
+            if (autofillAllowed) {
+                super.dispatchProvideAutofillStructure(structure, flags)
+            }
+        }
+
+        fun releaseSessionWithAutofillCleanup() {
+            val bound = session
+            if (bound?.autofillDelegate is ForwardingAutofillDelegate) {
+                bound.autofillDelegate = null
+            }
+            releaseSession()
+        }
+
+        fun bindSessionWithAutofill(next: GeckoSession?) {
+            val prev = lastBoundSession
+            if (GeckoAutofillPolicy.shouldCancelAutofillOnSwitch(prev, next)) {
+                applyAutofillBoundary(false)
+                if (prev?.autofillDelegate is ForwardingAutofillDelegate) {
+                    prev.autofillDelegate = null
+                }
+                runCatching {
+                    context.getSystemService(AutofillManager::class.java)?.cancel()
+                }
+            }
+            if (next == null) {
+                if (session != null) {
+                    releaseSessionWithAutofillCleanup()
+                }
+                lastBoundSession = null
+                applyAutofillBoundary(false)
+                return
+            }
+            val allow = GeckoAutofillPolicy.isAutofillAllowed(
+                hasSession = true,
+                isPrivate = next.settings.usePrivateMode,
+            )
+            if (session !== next) {
+                if (autofillEnabled != allow) {
+                    autofillEnabled = allow
+                }
+                releaseSessionWithAutofillCleanup()
+                setSession(next)
+                if (allow) {
+                    val geckoDelegate = next.autofillDelegate
+                    if (geckoDelegate != null && geckoDelegate !is ForwardingAutofillDelegate) {
+                        next.autofillDelegate = ForwardingAutofillDelegate(geckoDelegate) { autofillAllowed }
+                    }
+                } else {
+                    next.autofillDelegate = null
+                }
+            }
+            lastBoundSession = next
+            applyAutofillBoundary(allow)
+        }
+
         fun replaySafeAreaInsets() {
             if (!hasInitialSafeAreaInsets) return
             dispatchSafeAreaInsets(safeAreaTopPx, safeAreaRightPx, safeAreaBottomPx, safeAreaLeftPx)
@@ -1515,7 +1648,10 @@ class GeckoEngine(
     }
 
     fun createPeekView(context: Context): android.view.View {
-        val view = GeckoView(context)
+        val view = GeckoView(context).apply {
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            autofillEnabled = false
+        }
         peekGeckoView = view
         val current = peekSession
         if (current != null && view.session !== current) {
@@ -1643,17 +1779,39 @@ class GeckoEngine(
         _peekState.value = TabRuntimeState(tabId = "peek")
     }
 
+    private fun bindGeckoSessionToView(view: GeckoView, next: GeckoSession?) {
+        if (view is EtchedGeckoView) {
+            view.bindSessionWithAutofill(next)
+            return
+        }
+        if (next == null) {
+            if (view.session != null) view.releaseSession()
+            return
+        }
+        if (view.session !== next) {
+            view.releaseSession()
+            view.setSession(next)
+        }
+    }
+
+    private fun releaseGeckoSessionFromView(view: GeckoView?) {
+        if (view == null) return
+        runCatching {
+            if (view is EtchedGeckoView) {
+                view.bindSessionWithAutofill(null)
+            } else {
+                view.releaseSession()
+            }
+        }
+    }
+
     private fun bindView(view: GeckoView) {
         // GeckoView(context) already defaults to SurfaceView with its SurfaceHolder.Callback
         // registered. Never call setViewBackend(BACKEND_SURFACE_VIEW) here: in GeckoView 162,
         // SurfaceViewWrapper.useSurfaceView() creates a new MagnifiableSurfaceView without
         // re-adding mListenerWrapper to its SurfaceHolder, leaving the SurfaceView black.
         geckoView = view
-        val current = activeSession?.session
-        if (current != null && view.session !== current) {
-            view.releaseSession()
-            view.setSession(current)
-        }
+        bindGeckoSessionToView(view, activeSession?.session)
         lastAppliedReservationPx = -1
         lastAppliedClippingPx = -1
         replaySafeAreaOnView(view)
@@ -1723,6 +1881,7 @@ class GeckoEngine(
                 }.also { sharedRuntime = it }
             }
             runtime = created
+            syncRuntimeActivityDelegate(created)
             applyDownloadPrefs()
             applyIdentityPrefs(created)
             extensionsManager.attachRuntime(created)
@@ -1853,7 +2012,6 @@ class GeckoEngine(
             runtime = rt,
             listener = listener,
             promptQueue = promptQueue,
-            autofillViewProvider = { geckoView },
             onContentBlockedCallback = { blockedTabId, event ->
                 recordBlockedEvent(blockedTabId, event)
             },
@@ -1878,6 +2036,9 @@ class GeckoEngine(
             },
             onExternalUriRequested = { uri ->
                 onExternalUriRequested?.invoke(uri)
+            },
+            onAppLinkNavigation = { req ->
+                onAppLinkNavigation?.invoke(req) ?: AppLinkNavOutcome.LoadInBrowser
             },
             requestThemeProbeCallback = {
                 requestThemeProbe()
@@ -2630,22 +2791,16 @@ class GeckoEngine(
                 liveSessions.firstOrNull { !it.isPrivateTab && it.tabId == id }
             }
             if (miniOwner != null && !inPictureInPicture && wrapper?.tabId != miniOwner.tabId) {
-                if (view.session !== miniOwner.session) {
-                    view.releaseSession()
-                    view.setSession(miniOwner.session)
-                }
+                bindGeckoSessionToView(view, miniOwner.session)
                 return
             }
         }
         val gecko = wrapper?.session
         if (gecko == null) {
-            view.releaseSession()
+            releaseGeckoSessionFromView(view)
             return
         }
-        if (view.session !== gecko) {
-            view.releaseSession()
-            view.setSession(gecko)
-        }
+        bindGeckoSessionToView(view, gecko)
         replaySafeAreaOnView(view)
         view.post { replaySafeAreaOnView(view) }
         onActiveScrollChanged?.invoke(0, wrapper.currentScrollY)
@@ -2677,10 +2832,7 @@ class GeckoEngine(
             wrapper.setKeepMediaActive(true)
             wrapper.session.setActive(true)
             geckoView?.let { view ->
-                if (view.session !== wrapper.session) {
-                    view.releaseSession()
-                    view.setSession(wrapper.session)
-                }
+                bindGeckoSessionToView(view, wrapper.session)
             }
             sendPipVideoIsolation(true)
             reconcileKeepMediaActive()
@@ -2699,13 +2851,7 @@ class GeckoEngine(
                 pipOwnerNavGen = 0L
                 reconcileKeepMediaActive()
                 geckoView?.let { view ->
-                    val activeGecko = activeSession?.session
-                    if (activeGecko != null && view.session !== activeGecko) {
-                        view.releaseSession()
-                        view.setSession(activeGecko)
-                    } else if (activeGecko == null && view.session != null) {
-                        view.releaseSession()
-                    }
+                    bindGeckoSessionToView(view, activeSession?.session)
                 }
             }
         }
@@ -2713,7 +2859,7 @@ class GeckoEngine(
 
     override fun detachSession(): EngineTabSession? {
         activeSession = null
-        geckoView?.releaseSession()
+        releaseGeckoSessionFromView(geckoView)
         return null
     }
 
@@ -2752,10 +2898,7 @@ class GeckoEngine(
         view.post {
             wrapper.ensureOpen()
             if (resumeMedia) wrapper.setKeepMediaActive(true)
-            if (view.session !== wrapper.session) {
-                view.releaseSession()
-                view.setSession(wrapper.session)
-            }
+            bindGeckoSessionToView(view, wrapper.session)
             wrapper.setActive(true)
             wrapper.session.setFocused(true)
             replaySafeAreaOnView(view)
@@ -2798,12 +2941,12 @@ private class GeckoSessionWrapper(
     private val runtime: GeckoRuntime,
     private val listener: EngineSessionListener,
     private val promptQueue: WebPromptQueue,
-    private val autofillViewProvider: () -> GeckoView? = { null },
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
     private val onAmoXpiRequested: (String) -> Unit = {},
     private val onExternalUriRequested: (String) -> Unit = {},
+    private val onAppLinkNavigation: (AppLinkNavRequest) -> AppLinkNavOutcome = { AppLinkNavOutcome.LoadInBrowser },
     private val requestThemeProbeCallback: () -> Unit = {},
     private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
@@ -2854,6 +2997,10 @@ private class GeckoSessionWrapper(
     private var isRestoringSession = false
     private var lastDispatchedLoadUrl: String? = null
     private var lastDispatchedLoadAtMs = 0L
+    private var typedNavActive = false
+    private var typedNavSiteKey: String = ""
+    private var linkChainActive = false
+    private var linkChainStartedAtMs = 0L
 
     @Volatile
     var navigationGeneration: Long = 1L
@@ -3516,6 +3663,40 @@ private class GeckoSessionWrapper(
                 if (changed) {
                     requestThemeProbeCallback()
                 }
+                if (changed && !sameDoc &&
+                    (cleanUrl.startsWith("http://", ignoreCase = true) ||
+                        cleanUrl.startsWith("https://", ignoreCase = true))
+                ) {
+                    val inLinkChain = linkChainActive &&
+                        (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
+                    val siteKey = com.etched.browser.engineapi.AppLinkPolicy.canonicalSiteKey(cleanUrl)
+                    val isTyped = typedNavActive && siteKey.isNotEmpty() && siteKey == typedNavSiteKey
+                    if (!isTyped && (hasUserGesture || inLinkChain)) {
+                        val outcome = onAppLinkNavigation(
+                            AppLinkNavRequest(
+                                tabId = tabId,
+                                url = cleanUrl,
+                                currentPageUrl = previousUrl,
+                                isPrivate = isPrivate,
+                                hasUserGesture = hasUserGesture,
+                                isDirectNavigation = false,
+                                isTypedNavigation = false,
+                                isRedirect = false,
+                                userInitiatedChain = inLinkChain || hasUserGesture,
+                                isExternalScheme = false,
+                                isPageArrival = true,
+                            ),
+                        )
+                        if (outcome is AppLinkNavOutcome.LoadFallback) {
+                            wrapperMainHandler.post {
+                                if (!isClosed && session.isOpen) {
+                                    lastDispatchedLoadUrl = outcome.url
+                                    session.loadUri(outcome.url)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -3537,9 +3718,41 @@ private class GeckoSessionWrapper(
                     onAmoXpiRequested(request.uri)
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
-                if (UrlParser.classify(request.uri) is com.etched.browser.engineapi.UrlClassification.ExternalIntent) {
-                    if (request.hasUserGesture) {
-                        onExternalUriRequested(request.uri)
+                val classifiedUri = UrlParser.classify(request.uri)
+                val isCustomAppScheme = classifiedUri is com.etched.browser.engineapi.UrlClassification.UnknownScheme &&
+                    com.etched.browser.engineapi.AppLinkPolicy.isAllowedCustomAppScheme(classifiedUri.scheme)
+                val inLinkChainNow = linkChainActive &&
+                    (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
+                if (classifiedUri is com.etched.browser.engineapi.UrlClassification.ExternalIntent || isCustomAppScheme) {
+                    if (request.hasUserGesture || inLinkChainNow) {
+                        val callback = onAppLinkNavigation
+                        val outcome = callback(
+                            AppLinkNavRequest(
+                                tabId = tabId,
+                                url = request.uri,
+                                currentPageUrl = effectivePageUrl(),
+                                isPrivate = isPrivate,
+                                hasUserGesture = request.hasUserGesture,
+                                isDirectNavigation = request.isDirectNavigation,
+                                isTypedNavigation = false,
+                                isRedirect = request.isRedirect,
+                                userInitiatedChain = inLinkChainNow,
+                                isExternalScheme = true,
+                                isPageArrival = false,
+                            ),
+                        )
+                        when (outcome) {
+                            AppLinkNavOutcome.LoadInBrowser -> onExternalUriRequested(request.uri)
+                            AppLinkNavOutcome.HandledExternally -> Unit
+                            is AppLinkNavOutcome.LoadFallback -> {
+                                wrapperMainHandler.post {
+                                    if (!isClosed && session.isOpen) {
+                                        lastDispatchedLoadUrl = outcome.url
+                                        session.loadUri(outcome.url)
+                                    }
+                                }
+                            }
+                        }
                     }
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
@@ -3562,6 +3775,57 @@ private class GeckoSessionWrapper(
                 if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
                 if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                val isHttp = request.uri.startsWith("http://", ignoreCase = true) ||
+                    request.uri.startsWith("https://", ignoreCase = true)
+                val isTopLevel = request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT ||
+                    request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW
+                if (isHttp && isTopLevel) {
+                    val reqSiteKey = com.etched.browser.engineapi.AppLinkPolicy.canonicalSiteKey(request.uri)
+                    if (request.isDirectNavigation) {
+                        typedNavActive = true
+                        typedNavSiteKey = reqSiteKey
+                        linkChainActive = false
+                    } else if (request.hasUserGesture && !request.isRedirect) {
+                        typedNavActive = false
+                        typedNavSiteKey = ""
+                        linkChainActive = true
+                        linkChainStartedAtMs = SystemClock.elapsedRealtime()
+                    }
+                    val inLinkChain = linkChainActive &&
+                        (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
+                    val isTyped = request.isDirectNavigation ||
+                        (typedNavActive && reqSiteKey.isNotEmpty() && reqSiteKey == typedNavSiteKey)
+                    if (!isTyped && (request.hasUserGesture || inLinkChain)) {
+                        val outcome = onAppLinkNavigation(
+                            AppLinkNavRequest(
+                                tabId = tabId,
+                                url = request.uri,
+                                currentPageUrl = effectivePageUrl(),
+                                isPrivate = isPrivate,
+                                hasUserGesture = request.hasUserGesture,
+                                isDirectNavigation = request.isDirectNavigation,
+                                isTypedNavigation = isTyped,
+                                isRedirect = request.isRedirect,
+                                userInitiatedChain = inLinkChain,
+                                isExternalScheme = false,
+                                isPageArrival = false,
+                            ),
+                        )
+                        when (outcome) {
+                            AppLinkNavOutcome.LoadInBrowser -> Unit
+                            AppLinkNavOutcome.HandledExternally -> return GeckoResult.fromValue(AllowOrDeny.DENY)
+                            is AppLinkNavOutcome.LoadFallback -> {
+                                wrapperMainHandler.post {
+                                    if (!isClosed && session.isOpen) {
+                                        lastDispatchedLoadUrl = outcome.url
+                                        session.loadUri(outcome.url)
+                                    }
+                                }
+                                return GeckoResult.fromValue(AllowOrDeny.DENY)
+                            }
+                        }
+                    }
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
@@ -3895,34 +4159,6 @@ private class GeckoSessionWrapper(
                             (mediaFeaturesMask == 0L || (mediaFeaturesMask and MediaSession.Feature.SEEK_TO) != 0L),
                     )
                 }
-            }
-        }
-
-        session.autofillDelegate = object : Autofill.Delegate {
-            override fun onSessionStart(session: GeckoSession) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.requestAutofill(view)
-            }
-
-            override fun onSessionCommit(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.commit()
-            }
-
-            override fun onSessionCancel(session: GeckoSession) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.cancel()
-            }
-
-            override fun onNodeFocus(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                val bounds = android.graphics.Rect(0, 0, view.width, view.height)
-                view.context.getSystemService(AutofillManager::class.java)?.notifyViewEntered(view, data.id, bounds)
-            }
-
-            override fun onNodeBlur(session: GeckoSession, node: Autofill.Node, data: Autofill.NodeData) {
-                val view = autofillViewProvider() ?: return
-                view.context.getSystemService(AutofillManager::class.java)?.notifyViewExited(view, data.id)
             }
         }
 

@@ -28,6 +28,8 @@ class ManifestHardeningTest {
         assertTrue(manifest.contains("""android:fullBackupContent="@xml/backup_rules""""))
         assertTrue(manifest.contains("""android:usesCleartextTraffic="false""""))
         assertTrue(manifest.contains("""android:taskAffinity="""""))
+        assertTrue(manifest.contains("""android.permission.CREDENTIAL_MANAGER_SET_ORIGIN"""))
+        assertTrue(manifest.contains("""android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS"""))
         assertFalse(manifest.contains("REQUEST_INSTALL_PACKAGES"))
 
         assertTrue(File(root, "app/src/main/res/xml/data_extraction_rules.xml").exists())

@@ -179,6 +179,8 @@ data class ShellNavigationCallbacks(
     val onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit,
     val suggestionProviderFactory: (() -> SearchSuggestionProvider?)? = null,
     val onClearSearchHistory: () -> Unit = {},
+    val rememberedAppLinkCount: Int = 0,
+    val onClearRememberedAppLinks: () -> Unit = {},
     val onSetDefaultSearchEngine: (SearchEngine) -> Unit = {},
     val onToggleShortcutForCurrent: (String, String) -> Unit = { _, _ -> },
     val onAddShortcut: (String, String) -> Unit = { _, _ -> },

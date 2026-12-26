@@ -106,6 +106,8 @@ class EtchedAppContainer(private val app: Application) {
     interface ActivityUiBridge {
         fun onOpenExtensionOptions(extId: String, url: String?)
         fun onExternalUriRequested(uri: String)
+        fun onExternalAppPrompt(request: com.etched.browser.coreui.viewmodel.PendingExternalAppRequest)
+        fun onNoAppAvailableToast()
         fun onHistoryUpdated(profileId: String, items: List<HistoryRecord>)
         fun onPlacesUpdated(
             profileId: String,
@@ -191,7 +193,32 @@ class EtchedAppContainer(private val app: Application) {
             eng.onExternalUriRequested = { uri ->
                 runOnMain { uiBridge?.onExternalUriRequested(uri) }
             }
+            eng.onAppLinkNavigation = { req ->
+                appLinkHandler.handleNavigation(req)
+            }
         }
+    }
+
+    val appLinkPreferenceStore: com.etched.browser.browser.AppLinkPreferenceStore by lazy {
+        com.etched.browser.browser.AppLinkPreferenceStore(appContext)
+    }
+
+    internal val appLinkHandler: AppLinkHandler by lazy {
+        AppLinkHandler(
+            appContext = appContext,
+            settingsStore = settingsStore,
+            appLinkPreferenceStore = appLinkPreferenceStore,
+            profileIdForTab = { tabId ->
+                tabManager.tabs.value.firstOrNull { it.id == tabId }?.profileId
+                    ?: settingsStore.state.value.activeProfileId
+            },
+            onPromptUser = { req ->
+                runOnMain { uiBridge?.onExternalAppPrompt(req) }
+            },
+            onShowNoAppToast = {
+                runOnMain { uiBridge?.onNoAppAvailableToast() }
+            },
+        )
     }
 
     val placesDb: HistoryBookmarkDb by lazy { HistoryBookmarkDb(appContext) }

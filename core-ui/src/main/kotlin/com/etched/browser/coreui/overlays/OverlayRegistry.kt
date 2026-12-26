@@ -30,6 +30,7 @@ object OverlayRegistry {
         RegisteredOverlay("command_sheet", "CommandSheet", "MenuSheet", "Shell", "screens/CommandSheet.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("cast_route_sheet", "CastRouteSheet", "Sheet", "Media", "components/MediaMiniPlayer.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("link_peek_sheet", "LinkPeekSheet", "Sheet", "Browsing", "screens/LinkPeekSheet.kt", BackdropLayerKind.SHEET),
+        RegisteredOverlay("app_link_prompt_sheet", "AppLinkPromptSheet", "Sheet", "Browsing", "overlays/EtchedOverlayKit.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("download_confirm_sheet", "DownloadConfirmSheet", "Sheet", "Downloads", "ShellOverlays.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("duplicate_download_sheet", "DuplicateDownloadSheet", "Sheet", "Downloads", "ShellOverlays.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("download_options_sheet", "DownloadOptionsSheet", "Sheet", "Downloads", "ShellOverlays.kt", BackdropLayerKind.SHEET),

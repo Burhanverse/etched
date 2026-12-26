@@ -262,6 +262,9 @@ internal fun MainActivity.buildNavCallbacks(
         if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
             themeColorResolver.clearPersistedHostCache()
         }
+        if (com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts) {
+            appLinkPreferenceStore.clearForProfile(pid)
+        }
         if (com.etched.browser.engineapi.ClearDataOption.CACHE in opts ||
             com.etched.browser.engineapi.ClearDataOption.SITE_DATA in opts
         ) {
@@ -278,6 +281,14 @@ internal fun MainActivity.buildNavCallbacks(
     suggestionProviderFactory = { ensureSuggestionProvider() },
     onClearSearchHistory = {
         placesViewModel.onClearSearchHistory(activeProfileIdNow())
+    },
+    rememberedAppLinkCount = appLinkPreferenceStore.count(activeProfileIdNow()),
+    onClearRememberedAppLinks = {
+        appLinkPreferenceStore.clearForProfile(activeProfileIdNow())
+        toastController.show(
+            message = "Cleared remembered app choices",
+            kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+        )
     },
     onSetDefaultSearchEngine = { selectedEngine ->
         settingsStore.update { it.copy(searchEngineId = selectedEngine.id) }

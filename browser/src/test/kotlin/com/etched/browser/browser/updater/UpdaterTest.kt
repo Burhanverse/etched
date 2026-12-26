@@ -463,6 +463,62 @@ class UpdaterTest {
     }
 
     @Test
+    fun apkVerifierAcceptsV2V3SigningInfoAndReleaseConfigUsesV2V3Only() {
+        val certBytes = "etched-release-cert".toByteArray()
+        val otherCertBytes = "other-cert".toByteArray()
+        val expectedHex = sha256Hex(certBytes)
+
+        val singleSignerHistory = AndroidApkInspector.extractSigningCertSha256(
+            hasMultipleSigners = false,
+            apkContentsSigners = listOf(certBytes),
+            signingCertificateHistory = listOf(certBytes),
+        )
+        assertEquals(setOf(expectedHex), singleSignerHistory)
+
+        val singleSignerFallback = AndroidApkInspector.extractSigningCertSha256(
+            hasMultipleSigners = false,
+            apkContentsSigners = listOf(certBytes),
+            signingCertificateHistory = emptyList(),
+        )
+        assertEquals(setOf(expectedHex), singleSignerFallback)
+
+        val multiSigner = AndroidApkInspector.extractSigningCertSha256(
+            hasMultipleSigners = true,
+            apkContentsSigners = listOf(certBytes, otherCertBytes),
+            signingCertificateHistory = listOf(certBytes),
+        )
+        assertEquals(setOf(expectedHex, sha256Hex(otherCertBytes)), multiSigner)
+
+        val dir = kotlin.io.path.createTempDirectory("etched_v2v3_test").toFile()
+        try {
+            val apkBytes = "v2-v3-apk-bytes".toByteArray()
+            val apkFile = File(dir, "release.apk").apply { writeBytes(apkBytes) }
+            val inspector = object : ApkInspector {
+                override fun inspectArchive(apkFile: File) =
+                    ApkPackageMetadata("com.etched.browser", 10L, 31, singleSignerHistory)
+
+                override fun installedAppMetadata() =
+                    ApkPackageMetadata("com.etched.browser", 9L, 31, singleSignerFallback)
+            }
+            val result = ApkVerifier(inspector, deviceSdkInt = 34)
+                .verify(apkFile, sha256Hex(apkBytes), apkBytes.size.toLong())
+            assertTrue(result is ApkVerifyResult.Valid)
+        } finally {
+            dir.deleteRecursively()
+        }
+
+        val appGradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(appGradle.contains("enableV1Signing = false"))
+        assertTrue(appGradle.contains("enableV2Signing = true"))
+        assertTrue(appGradle.contains("enableV3Signing = true"))
+
+        val verifierSource = repoFile("browser/src/main/kotlin/com/etched/browser/browser/updater/ApkVerifier.kt").readText()
+        assertTrue(verifierSource.contains("PackageManager.GET_SIGNING_CERTIFICATES"))
+        assertTrue(verifierSource.contains("info.signingInfo"))
+        assertFalse(verifierSource.contains("GET_SIGNATURES"))
+    }
+
+    @Test
     fun releaseBuildHasNoDebugOverrideOrCleartextTraffic() {
         val manifest = repoFile("app/src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("usesCleartextTraffic=\"true\""))

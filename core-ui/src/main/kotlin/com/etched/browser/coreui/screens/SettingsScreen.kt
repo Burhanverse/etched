@@ -138,6 +138,8 @@ fun SettingsScreen(
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
     onClearClosedTabs: () -> Unit = {},
     onClearSearchHistory: () -> Unit = {},
+    rememberedAppLinkCount: Int = 0,
+    onClearRememberedAppLinks: () -> Unit = {},
     onOpenClearData: () -> Unit = {},
     onImportBookmarks: () -> Unit = {},
     onExportBookmarks: () -> Unit = {},
@@ -224,9 +226,11 @@ fun SettingsScreen(
         SettingsDestination.TABS -> TabsStartupPage(
             settings = settings,
             archivedCount = archivedCount,
+            rememberedAppLinkCount = rememberedAppLinkCount,
             highlightedItemId = null,
             onUpdateSettings = onUpdateSettings,
             onOpenArchive = onOpenArchive,
+            onClearRememberedAppLinks = onClearRememberedAppLinks,
             onBack = navigateBack,
         )
         SettingsDestination.HOMEPAGE -> HomepageSettingsPage(
@@ -783,6 +787,11 @@ private fun AppearancePage(
     }
 }
 
+internal fun shouldWarnCookiePolicy(
+    current: CookieBlockingPolicy,
+    target: CookieBlockingPolicy,
+): Boolean = target == CookieBlockingPolicy.BLOCK_ALL && current != CookieBlockingPolicy.BLOCK_ALL
+
 @Composable
 private fun PrivacyPage(
     settings: BrowserSettings,
@@ -796,6 +805,7 @@ private fun PrivacyPage(
 ) {
     val glass = settings.glassEnabled
     var showCookiePicker by remember { mutableStateOf(false) }
+    var pendingBlockAllCookiesConfirm by remember { mutableStateOf(false) }
     var showDohProviderPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
     val shieldSummary = remember(filterConfig) {
@@ -945,8 +955,29 @@ private fun PrivacyPage(
             options = CookieBlockingPolicy.entries.map { it to it.label },
             selected = settings.cookieBlockingPolicy,
             glassEnabled = glass,
-            onSelect = { policy -> onUpdateSettings { it.copy(cookieBlockingPolicy = policy) } },
+            onSelect = { policy ->
+                if (shouldWarnCookiePolicy(settings.cookieBlockingPolicy, policy)) {
+                    pendingBlockAllCookiesConfirm = true
+                } else {
+                    onUpdateSettings { it.copy(cookieBlockingPolicy = policy) }
+                }
+            },
             onDismiss = { showCookiePicker = false },
+        )
+    }
+
+    if (pendingBlockAllCookiesConfirm) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Block all cookies?",
+            message = "Blocking all cookies will sign you out and stop website sign-ins from working.",
+            confirmLabel = "Block all",
+            dismissLabel = "Cancel",
+            isDestructive = true,
+            onConfirm = {
+                pendingBlockAllCookiesConfirm = false
+                onUpdateSettings { it.copy(cookieBlockingPolicy = CookieBlockingPolicy.BLOCK_ALL) }
+            },
+            onDismiss = { pendingBlockAllCookiesConfirm = false },
         )
     }
 
@@ -966,15 +997,18 @@ private fun PrivacyPage(
 private fun TabsStartupPage(
     settings: BrowserSettings,
     archivedCount: Int,
+    rememberedAppLinkCount: Int,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onOpenArchive: () -> Unit,
+    onClearRememberedAppLinks: () -> Unit,
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
     var showArchivePicker by remember { mutableStateOf(false) }
     var showClosedLimitPicker by remember { mutableStateOf(false) }
     var showUndoWindowPicker by remember { mutableStateOf(false) }
+    var showAppLinksPicker by remember { mutableStateOf(false) }
     val newTabHelper = if (settings.newTabBehavior == NewTabBehavior.START_PAGE) {
         "Opens your shortcuts and recently closed tabs."
     } else {
@@ -1057,7 +1091,34 @@ private fun TabsStartupPage(
                 checked = settings.externalLinkPreviewEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(externalLinkPreviewEnabled = it) } },
             )
+            SettingsGroupRow(
+                icon = SolarIcons.SHARE,
+                title = "Open links in apps",
+                summary = settings.appLinksMode.label,
+                showChevron = true,
+                onClick = { showAppLinksPicker = true },
+            )
+            if (rememberedAppLinkCount > 0) {
+                SettingsGroupRow(
+                    icon = SolarIcons.TRASH,
+                    title = "Clear remembered app choices",
+                    summary = "$rememberedAppLinkCount site(s) remembered",
+                    destructive = true,
+                    onClick = onClearRememberedAppLinks,
+                )
+            }
         }
+    }
+
+    if (showAppLinksPicker) {
+        SettingsGlassPickerSheet(
+            title = "Open links in apps",
+            options = com.etched.browser.engineapi.AppLinksMode.entries.map { it to it.label },
+            selected = settings.appLinksMode,
+            glassEnabled = glass,
+            onSelect = { mode -> onUpdateSettings { it.copy(appLinksMode = mode) } },
+            onDismiss = { showAppLinksPicker = false },
+        )
     }
 
     if (showArchivePicker) {
@@ -1199,6 +1260,8 @@ private fun SearchPage(
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearSearchHistory: () -> Unit = {},
+    rememberedAppLinkCount: Int = 0,
+    onClearRememberedAppLinks: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
