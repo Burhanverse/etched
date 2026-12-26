@@ -225,10 +225,17 @@ fun TabSwitcherScreen(
     val countsByProfile = remember(tabs) {
         com.etched.browser.browser.ProfileTabRules.nonPrivateCountsByProfile(tabs)
     }
-    val filtered = remember(tabs, profilesState.activeProfileId, privateFilter, debouncedQuery) {
+    val filtered = remember(tabs, profilesState.activeProfileId, privateFilter, debouncedQuery, settings.privateTabLockEnabled) {
         val q = debouncedQuery.trim()
         com.etched.browser.browser.ProfileTabRules
             .visibleTabs(tabs, profilesState.activeProfileId, privateFilter)
+            .map { t ->
+                if (settings.privateTabLockEnabled && t.isPrivate) {
+                    t.copy(title = "Private tab", url = "about:blank")
+                } else {
+                    t
+                }
+            }
             .filter { t ->
                 q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true)
             }

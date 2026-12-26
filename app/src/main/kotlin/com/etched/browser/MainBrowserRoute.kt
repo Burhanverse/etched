@@ -221,6 +221,7 @@ internal fun MainActivity.MainBrowserRoute() {
         val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
         val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
         val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
+        val privateTabLockState by privateTabLockController.state.collectAsStateWithLifecycle()
         LaunchedEffect(extensionProcessDisabled) {
             if (extensionProcessDisabled) {
                 toastController.show(
@@ -553,6 +554,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 extensionIcons = extensionIcons,
                 tabActions = tabActions,
                 extensionProcessDisabled = extensionProcessDisabled,
+                privateTabLockState = privateTabLockState,
             ),
             visualState = ShellVisualState(
                 paletteOverride = displayedPalette,

@@ -265,6 +265,13 @@ class EtchedAppContainer(private val app: Application) {
         AndroidKeyStoreWebDavCredentialStore(appContext)
     }
 
+    val privateTabLockController: com.etched.browser.browser.PrivateTabLockController by lazy {
+        com.etched.browser.browser.PrivateTabLockController().apply {
+            val s = settingsStore.state.value
+            syncSettings(s.privateTabLockEnabled, s.privateTabLockManual)
+        }
+    }
+
     val tabManager: TabManager by lazy {
         TabManager(
             engine = engine,
@@ -321,6 +328,12 @@ class EtchedAppContainer(private val app: Application) {
                         onAction = { tabManager.allowBlockedNavigation(tabId, event) },
                     )
                 }
+            },
+            onPrivateTabOpenedCallback = { tabId, openerTabId ->
+                privateTabLockController.didOpenPrivateTab(tabId, openerTabId)
+            },
+            onFrontTabChangedCallback = { tabId, isPrivate ->
+                privateTabLockController.frontTabChanged(tabId, isPrivate)
             },
         ).also { tm ->
             if (BuildConfig.DEBUG) {

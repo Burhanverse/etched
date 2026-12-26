@@ -506,6 +506,32 @@ fun EtchedBrowserShell(
                 securityState = securityState,
                 mediaAndPromptsState = mediaAndPromptsState,
             )
+            val isPrivateTabLocked = securityState.privateTabLockState.isLocked(
+                tabState.selectedTabId,
+                currentState.isPrivate,
+            )
+            LaunchedEffect(ui.overlay) {
+                if (ui.overlay == EtchedOverlay.TAB_SWITCHER) {
+                    securityCallbacks.onLockPrivateTabs()
+                }
+            }
+            LaunchedEffect(
+                isPrivateTabLocked,
+                tabState.selectedTabId,
+                securityState.privateTabLockState.lockGeneration,
+                securityState.privateTabLockState.inFront,
+                securityState.privateTabLockState.manualUnlock,
+                ui.overlay,
+            ) {
+                val tabId = tabState.selectedTabId
+                if (isPrivateTabLocked && tabId != null &&
+                    !securityState.privateTabLockState.manualUnlock &&
+                    securityState.privateTabLockState.inFront &&
+                    ui.overlay == EtchedOverlay.NONE
+                ) {
+                    securityCallbacks.onUnlockPrivateTab(tabId)
+                }
+            }
             LaunchedEffect(hasBlockingOverlay) {
                 viewportCallbacks.onBrowserChromeOwnsImeChanged(hasBlockingOverlay)
             }
@@ -736,6 +762,19 @@ fun EtchedBrowserShell(
                         ui = ui,
                         navCallbacks = navCallbacks,
                     )
+                    if (isPrivateTabLocked && ui.overlay == EtchedOverlay.NONE) {
+                        com.etched.browser.coreui.screens.PrivateTabLockCover(
+                            glassEnabled = settings.glassEnabled,
+                            authenticating = securityState.privateTabLockState.authenticating,
+                            onUnlock = {
+                                tabState.selectedTabId?.let(securityCallbacks.onUnlockPrivateTab)
+                            },
+                            onOpenTabs = {
+                                ui.switcherInitialArchive = false
+                                ui.overlay = EtchedOverlay.TAB_SWITCHER
+                            },
+                        )
+                    }
                     ShellOmniboxAndTabSwitcherLayer(
                         settings = settings,
                         tabState = tabState,

@@ -84,4 +84,4 @@ Tab layout icons (cover/grid/list/stack) - original geometric vectors drawn for 
 ## Tara Browser Privacy & Tab Management Logic (adapted)
 - **Source:** [github.com/Kjell6/Tara-Browser](https://github.com/Kjell6/Tara-Browser) (c) 2026 Kjell Behrends
 - **License:** GNU General Public License v3.0 (`GPL-3.0`)
-- **Notice:** Link cleaning, unsolicited popup/redirect blocking policy, and per-tab archive exemption logic adapted into Etched under GPL-3.0; no Tara Browser branding or icons included.
+- **Notice:** Link cleaning, unsolicited popup/redirect blocking policy, per-tab archive exemption logic, and biometric private tab lock adapted into Etched under GPL-3.0; no Tara Browser branding or icons included.

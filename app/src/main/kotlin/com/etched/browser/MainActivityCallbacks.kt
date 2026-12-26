@@ -403,6 +403,9 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
         extensionsViewModel.dismissPopup()
     },
     onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
+    onUnlockPrivateTab = { tabId -> unlockPrivateTab(tabId) },
+    onLockPrivateTabs = { privateTabLockController.lock(left = false) },
+    onRequestTogglePrivateTabLock = { enabled -> requestTogglePrivateTabLock(enabled) },
 )
 
 internal fun MainActivity.buildMediaPromptsCallbacks(
