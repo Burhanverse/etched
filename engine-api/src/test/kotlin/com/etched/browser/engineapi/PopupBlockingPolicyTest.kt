@@ -83,4 +83,35 @@ class PopupBlockingPolicyTest {
         assertEquals("Redirect blocked · tracker.org", PopupBlockingPolicy.redirectBlockedMessage("https://www.tracker.org/go"))
         assertTrue(PopupBlockingPolicy.tapOpens("https://example.com/a#sec1", "https://example.com/a#sec2"))
     }
+
+    @Test
+    fun earlyAuthRedirectAllowedWhileIdleCrossSiteRedirectBlocked() {
+        val from = "https://app.example.com/login"
+        val oauth = "https://accounts.other.com/oauth/authorize"
+        val finishedAt = 10_000L
+        // 400ms after load finish -> allowed (OAuth / payment / verification JS redirect)
+        assertFalse(
+            PopupBlockingPolicy.blocksRedirect(
+                fromUrl = from,
+                toUrl = oauth,
+                navigationInFlight = false,
+                pageFinishedAt = finishedAt,
+                lastTouchAt = 0L,
+                appLoadAt = 0L,
+                now = finishedAt + 400L,
+            ),
+        )
+        // 6000ms after load finish with no recent touch -> blocked
+        assertTrue(
+            PopupBlockingPolicy.blocksRedirect(
+                fromUrl = from,
+                toUrl = oauth,
+                navigationInFlight = false,
+                pageFinishedAt = finishedAt,
+                lastTouchAt = 0L,
+                appLoadAt = 0L,
+                now = finishedAt + 6_000L,
+            ),
+        )
+    }
 }

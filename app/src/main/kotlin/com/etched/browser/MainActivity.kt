@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             kind: com.etched.browser.coreui.overlays.GlassToastKind,
             isError: Boolean,
             leadingDownloadIcon: Boolean,
+            durationMs: Long?,
             onAction: (() -> Unit)?,
         ) {
             toastController.show(
@@ -293,6 +294,7 @@ class MainActivity : ComponentActivity() {
                 kind = kind,
                 isError = isError,
                 leadingDownloadIcon = leadingDownloadIcon,
+                durationMs = durationMs,
                 onAction = onAction,
             )
         }

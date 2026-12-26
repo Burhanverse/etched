@@ -3685,7 +3685,11 @@ private class GeckoSessionWrapper(
                 val pageHost = UrlParser.displayHost(pageUrl.orEmpty()).ifBlank { null }
                 if (isPopupBlockingAllowed(pageHost)) {
                     val target = prompt.targetUri?.trim().orEmpty()
-                    if (target.isEmpty()) {
+                    if (target.isEmpty() ||
+                        target.equals("about:blank", ignoreCase = true) ||
+                        target.equals("about:empty", ignoreCase = true)
+                    ) {
+                        android.util.Log.d("EtchedPopup", "onPopupPrompt denied blank target=$target")
                         return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
                     }
                     if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksPopup(
@@ -3695,6 +3699,10 @@ private class GeckoSessionWrapper(
                             sized = false,
                         )
                     ) {
+                        android.util.Log.d(
+                            "EtchedPopup",
+                            "onPopupPrompt blocked targetHost=${UrlParser.displayHost(target)}",
+                        )
                         listener.onNavigationBlocked(
                             tabId,
                             com.etched.browser.engineapi.BlockedNavigationEvent(
@@ -3705,6 +3713,10 @@ private class GeckoSessionWrapper(
                         )
                         return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
                     }
+                    android.util.Log.d(
+                        "EtchedPopup",
+                        "onPopupPrompt allowed targetHost=${UrlParser.displayHost(target)}",
+                    )
                     return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
                 }
                 return enqueuePrompt(prompt, WebPromptKind.Popup(prompt.targetUri.orEmpty())) { outcome ->

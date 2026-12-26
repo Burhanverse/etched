@@ -129,6 +129,7 @@ class EtchedAppContainer(private val app: Application) {
             kind: GlassToastKind = GlassToastKind.INFO,
             isError: Boolean = false,
             leadingDownloadIcon: Boolean = false,
+            durationMs: Long? = null,
             onAction: (() -> Unit)? = null,
         )
         fun onDownloadStarted(item: DownloadItem)
@@ -335,6 +336,7 @@ class EtchedAppContainer(private val app: Application) {
                         message = event.message,
                         actionLabel = com.etched.browser.engineapi.PopupBlockingPolicy.OPEN_ANYWAY,
                         kind = GlassToastKind.ACTION,
+                        durationMs = 5_000L,
                         onAction = { tabManager.allowBlockedNavigation(tabId, event) },
                     )
                 }
