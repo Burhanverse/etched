@@ -751,7 +751,16 @@ class GeckoEngine(
     @Volatile private var bottomBarProbeEnabled: Boolean = true
 
     override fun setBottomBarProbeEnabled(enabled: Boolean) {
+        if (bottomBarProbeEnabled == enabled) return
         bottomBarProbeEnabled = enabled
+        runCatching {
+            themePort?.postMessage(
+                JSONObject().apply {
+                    put("type", "bottom_probe_config")
+                    put("enabled", enabled)
+                },
+            )
+        }
     }
 
     @Volatile
@@ -3042,6 +3051,14 @@ class GeckoEngine(
                             if (themePort === p) themePort = null
                         }
                     })
+                    runCatching {
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "bottom_probe_config")
+                                put("enabled", bottomBarProbeEnabled)
+                            },
+                        )
+                    }
                 }
             },
             "etched_theme",

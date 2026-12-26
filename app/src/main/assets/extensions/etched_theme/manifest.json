@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Etched Theme Observer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Extracts theme-color meta tags and top header backgrounds for adaptive bars",
   "browser_specific_settings": {
     "gecko": {

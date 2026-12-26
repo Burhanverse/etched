@@ -382,6 +382,7 @@
   }
 
   function emitBottomProbe(reason, force) {
+    if (!bottomProbeEnabled) return;
     const payload = probeBottomBarGeometry();
     payload.reason = reason || "probe";
     const key = [
@@ -403,6 +404,7 @@
   }
 
   function queueBottomProbe(reason, force) {
+    if (!bottomProbeEnabled) return;
     if (force) {
       emitBottomProbe(reason, true);
       return;
@@ -517,22 +519,80 @@
     });
   }
 
-  if (typeof ResizeObserver === "function" && document.body) {
-    try {
-      const resizeObserver = new ResizeObserver(() => queueBottomProbe("resize", false));
-      resizeObserver.observe(document.body);
-    } catch (_) {}
+  let bottomProbeEnabled = false;
+  let bottomResizeObserver = null;
+  let bottomMutationObserver = null;
+  let bottomMutationPasses = 0;
+  const MAX_BOTTOM_MUTATION_PASSES = 20;
+
+  function disconnectBottomObservers() {
+    if (bottomResizeObserver) {
+      try { bottomResizeObserver.disconnect(); } catch (_) {}
+      bottomResizeObserver = null;
+    }
+    if (bottomMutationObserver) {
+      try { bottomMutationObserver.disconnect(); } catch (_) {}
+      bottomMutationObserver = null;
+    }
   }
-  if (typeof MutationObserver === "function") {
-    try {
-      const bottomObserver = new MutationObserver(() => queueBottomProbe("mutation", false));
-      bottomObserver.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["style", "class"],
-      });
-    } catch (_) {}
+
+  function attachBottomObservers() {
+    if (!bottomProbeEnabled) return;
+    bottomMutationPasses = 0;
+    if (!bottomResizeObserver && typeof ResizeObserver === "function" && document.body) {
+      try {
+        bottomResizeObserver = new ResizeObserver(() => {
+          if (bottomProbeEnabled) queueBottomProbe("resize", false);
+        });
+        bottomResizeObserver.observe(document.body);
+      } catch (_) {
+        bottomResizeObserver = null;
+      }
+    }
+    if (!bottomMutationObserver && typeof MutationObserver === "function") {
+      try {
+        bottomMutationObserver = new MutationObserver(() => {
+          if (!bottomProbeEnabled) {
+            disconnectBottomObservers();
+            return;
+          }
+          bottomMutationPasses += 1;
+          if (bottomMutationPasses > MAX_BOTTOM_MUTATION_PASSES) {
+            disconnectBottomObservers();
+            return;
+          }
+          queueBottomProbe("mutation", false);
+        });
+        bottomMutationObserver.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["style", "class"],
+        });
+      } catch (_) {
+        bottomMutationObserver = null;
+      }
+    }
+  }
+
+  function setBottomProbeEnabled(next) {
+    bottomProbeEnabled = !!next;
+    if (bottomProbeEnabled) {
+      attachBottomObservers();
+    } else {
+      disconnectBottomObservers();
+    }
+  }
+
+  if (typeof browser !== "undefined" && browser.runtime && browser.runtime.sendMessage) {
+    browser.runtime.sendMessage({ type: "query_bottom_probe_config" }).then((resp) => {
+      if (resp && resp.enabled) {
+        setBottomProbeEnabled(true);
+        emitBottomProbe("initial", true);
+      } else {
+        setBottomProbeEnabled(false);
+      }
+    }).catch(() => {});
   }
 
   try {
@@ -617,7 +677,10 @@
     lastPayloadKey = "";
     lastBottomKey = "";
     emitProbe("popstate", true);
-    emitBottomProbe("popstate", true);
+    if (bottomProbeEnabled) {
+      attachBottomObservers();
+      emitBottomProbe("popstate", true);
+    }
     emitFaviconCandidates(false);
     scheduleSettleSeries("popstate");
   }, { passive: true });
@@ -626,7 +689,11 @@
     lastPayloadKey = "";
     lastBottomKey = "";
     emitProbe("hashchange", true);
-    emitBottomProbe("hashchange", true);
+    if (bottomProbeEnabled) {
+      attachBottomObservers();
+      emitBottomProbe("hashchange", true);
+    }
+    emitFaviconCandidates(false);
     scheduleSettleSeries("hashchange");
   }, { passive: true });
 
@@ -655,11 +722,19 @@
 
   if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
     browser.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === "bottom_probe_config") {
+        setBottomProbeEnabled(msg.enabled !== false);
+        if (bottomProbeEnabled) emitBottomProbe("config_enabled", true);
+        return;
+      }
       if (msg && msg.type === "probe_now") {
         lastPayloadKey = "";
         lastBottomKey = "";
         emitProbe(msg.reason || "native_request", true);
-        emitBottomProbe(msg.reason || "native_request", true);
+        if (bottomProbeEnabled) {
+          attachBottomObservers();
+          emitBottomProbe(msg.reason || "native_request", true);
+        }
         emitFaviconCandidates(true);
         scheduleSettleSeries("native_probe");
       }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 let themePort = null;
+let bottomProbeEnabled = true;
 let retryAttempt = 0;
 let retryTimer = null;
 let pendingProbe = null;
@@ -41,7 +42,23 @@ function connectNative() {
     themePort = port;
     port.onMessage.addListener((msg) => {
       retryAttempt = 0;
-      if (!msg || msg.type !== "probe_now") return;
+      if (!msg) return;
+      if (msg.type === "bottom_probe_config") {
+        bottomProbeEnabled = msg.enabled !== false;
+        browser.tabs.query({}).then((tabs) => {
+          (tabs || []).forEach((t) => {
+            if (t && typeof t.id === "number" && t.url && /^https?:/.test(t.url)) {
+              browser.tabs.sendMessage(
+                t.id,
+                { type: "bottom_probe_config", enabled: bottomProbeEnabled },
+                { frameId: 0 },
+              ).catch(() => {});
+            }
+          });
+        }).catch(() => {});
+        return;
+      }
+      if (msg.type !== "probe_now") return;
       browser.tabs.query({ active: true }).then((tabs) => {
         const list = (tabs || []).filter((t) => t.url && /^https?:/.test(t.url));
         const target = list[list.length - 1];
@@ -90,8 +107,12 @@ function allowProbeMessage(sender, msg) {
 }
 
 browser.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === "query_bottom_probe_config") {
+    return Promise.resolve({ enabled: bottomProbeEnabled });
+  }
   if (!allowProbeMessage(sender, msg)) return;
   if (msg && msg.type === "bottom_bar_probe") {
+    if (!bottomProbeEnabled) return;
     const tab = sender && sender.tab ? sender.tab : null;
     sendProbePayload({
       type: "bottom_bar_probe",
