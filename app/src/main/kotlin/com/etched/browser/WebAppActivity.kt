@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -83,10 +84,24 @@ class WebAppActivity : ComponentActivity() {
     private var lastLoadedUrl: String? = null
     private var dismissSplashRunnable: Runnable? = null
     private var profileContextId: String = "default"
+    private var securityPromptActive = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
+                securityPromptActive = securityPromptActive,
+                flags = ev.flags,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
 
         val appId = savedInstanceState?.getString(WebAppShortcuts.EXTRA_WEB_APP_ID)
             ?: intent?.getStringExtra(WebAppShortcuts.EXTRA_WEB_APP_ID)
@@ -176,6 +191,7 @@ class WebAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        securityPromptActive = false
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null
         engine.cancelPromptsForTab(sessionTabId)
@@ -366,6 +382,12 @@ class WebAppActivity : ComponentActivity() {
             val settings by settingsStore.state.collectAsStateWithLifecycle()
             val activePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsStateWithLifecycle()
+            androidx.compose.runtime.SideEffect {
+                securityPromptActive = pendingPermPrompt != null ||
+                    activePrompt != null ||
+                    pendingExternalUri != null ||
+                    pendingOutsideUrl != null
+            }
             val record = appRecord
             val currentUrl = runtimeState.url
             val inScope = record == null ||

@@ -33,6 +33,14 @@ class RemoteFilterFetcherTest {
         assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://localhost/hosts.txt"))
         assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://127.0.0.1/hosts.txt"))
         assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://192.168.1.10/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://169.254.169.254/latest/meta-data"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://172.16.0.1/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://100.64.0.1/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://[fe80::1]/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://[fc00::1]/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://router.local/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://intranet/hosts.txt"))
+        assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://user:pass@example.com/hosts.txt"))
         assertFalse(RemoteFilterFetcher.isValidHttpsUrl("https://example.com/has space.txt"))
     }
 

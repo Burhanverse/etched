@@ -5,6 +5,7 @@
 package com.etched.browser
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,9 +26,22 @@ import com.etched.browser.engineapi.UrlParser
  */
 class ShareActivity : ComponentActivity() {
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
+                securityPromptActive = true,
+                flags = ev.flags,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
 
         if (intent?.action != Intent.ACTION_SEND) {
             finish()
