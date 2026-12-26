@@ -233,13 +233,9 @@ internal class GeckoSessionPageTranslationController(
             }
 
             override fun onExpectedTranslate(session: GeckoSession) {
-                // Auto-translate when user configured "Always translate <language>".
-                val current = _state.value
-                val from = current.docLangTag
-                val to = current.userLangTag
-                if (!from.isNullOrBlank() && !to.isNullOrBlank() && !current.hasVisibleChange && !current.isNeverTranslateSite) {
-                    translate(from, to, downloadModel = true)
-                }
+                // GeckoView invokes onExpectedTranslate on every StateChange with a supported
+                // detected language, not only for "Always translate" preferences; Gecko's
+                // TranslationsParent handles always-translate automatically.
             }
 
             override fun onTranslationStateChange(
