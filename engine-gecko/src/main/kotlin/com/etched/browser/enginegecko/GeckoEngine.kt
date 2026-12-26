@@ -3150,6 +3150,9 @@ private class GeckoSessionWrapper(
     private var userStopped = false
     private val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
     private var pageFinishedAtMs: Long = 0L
+    private var committedUrl: String = ""
+    private var committedPageFinishedAtMs: Long = 0L
+    private var isCommittedPageLoading: Boolean = false
     private var appLoadAtMs: Long = 0L
     private var lastGestureAtMs: Long = 0L
     private var oneShotAllowedRedirectUrl: String? = null
@@ -3331,9 +3334,14 @@ private class GeckoSessionWrapper(
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 isPageLoading = false
+                isCommittedPageLoading = false
                 isRestoringSession = false
                 lastDispatchedLoadUrl = null
-                pageFinishedAtMs = SystemClock.elapsedRealtime()
+                val stoppedAtMs = SystemClock.elapsedRealtime()
+                pageFinishedAtMs = stoppedAtMs
+                if (committedUrl.isNotBlank() && committedUrl != "about:blank" && committedUrl != "about:empty") {
+                    committedPageFinishedAtMs = stoppedAtMs
+                }
                 if (!success && !userStopped && UrlParser.isExtensionPage(lastUrl)) {
                     listener.onStateChanged(tabId) {
                         if (it.errorMessage == null) it.copy(errorMessage = "Unable to load extension page.") else it
@@ -3864,6 +3872,14 @@ private class GeckoSessionWrapper(
                     invalidateMediaForNavigationOrReset()
                     translationController.reset()
                 }
+                if (cleanUrl != committedUrl) {
+                    val committedChangedDoc = !isSameDocumentNavigation(committedUrl, cleanUrl)
+                    committedUrl = cleanUrl
+                    if (committedChangedDoc) {
+                        isCommittedPageLoading = isPageLoading
+                        if (isPageLoading) committedPageFinishedAtMs = 0L
+                    }
+                }
                 lastUrl = cleanUrl
                 linkCleaner.pageCommitted(cleanUrl)
                 if (cleanUrl != "about:blank" && cleanUrl != "about:empty") {
@@ -4020,20 +4036,34 @@ private class GeckoSessionWrapper(
                     if (allowedOnce != null && com.etched.browser.engineapi.LinkCleaner.sameAddress(allowedOnce, request.uri)) {
                         oneShotAllowedRedirectUrl = null
                     } else if (!request.isDirectNavigation && !request.hasUserGesture) {
-                        val pageUrl = effectivePageUrl().orEmpty()
+                        // Use committed state because GeckoView may fire onPageStart (overwriting
+                        // lastUrl, isPageLoading, and pageFinishedAtMs) before onLoadRequest.
+                        val pageUrl = committedUrl.takeUnless {
+                            it.isBlank() || it == "about:blank" || it == "about:empty"
+                        } ?: effectivePageUrl().orEmpty()
                         val pageHost = UrlParser.displayHost(pageUrl).ifBlank { null }
                         if (!UrlParser.isExtensionPage(pageUrl) && isPopupBlockingAllowed(pageHost)) {
                             val effectiveTouchAt = maxOf(lastTouchAtProvider(), lastGestureAtMs)
                             if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksRedirect(
                                     fromUrl = pageUrl,
                                     toUrl = request.uri,
-                                    navigationInFlight = isPageLoading,
-                                    pageFinishedAt = pageFinishedAtMs,
+                                    navigationInFlight = isCommittedPageLoading,
+                                    pageFinishedAt = committedPageFinishedAtMs,
                                     lastTouchAt = effectiveTouchAt,
                                     appLoadAt = appLoadAtMs,
                                     now = SystemClock.elapsedRealtime(),
                                 )
                             ) {
+                                if (isDebug) {
+                                    android.util.Log.d(
+                                        "EtchedPopup",
+                                        "onLoadRequest blocked redirect targetHost=${UrlParser.displayHost(request.uri)}",
+                                    )
+                                }
+                                if (committedUrl.isNotBlank()) {
+                                    lastUrl = committedUrl
+                                    listener.onStateChanged(tabId) { it.copy(url = committedUrl) }
+                                }
                                 listener.onNavigationBlocked(
                                     tabId,
                                     com.etched.browser.engineapi.BlockedNavigationEvent(
