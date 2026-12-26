@@ -12,6 +12,30 @@ let nativePort = null;
 let cosmeticReqSeq = 1;
 const pendingCosmeticRequests = new Map();
 const autoconsentInjectedUrls = new Map();
+const autoconsentInjectedFrames = new Map();
+const CMP_FRAME_PROBE_CODE = `(function(){if(window.top===window||window.__etchedCmpProbed)return;window.__etchedCmpProbed=1;var h=(location.hostname||"").toLowerCase();var rx=/(^|[.-])(cmp\\d*|cmp-cdn|cp|consent|sp|sourcepoint|privacy|cookies?|gdpr|onetrust|cookiebot|didomi|quantcast|trustarc|usercentrics|klaro|axeptio|tcf|iubenda|termly|civic)[.-]/i;var hit=rx.test(h);if(!hit&&document.body){hit=!!document.querySelector('[id*="sp_message"],[id*="consent"],[class*="consent"],[id*="cookie"],[class*="cookie"],[id*="onetrust"],[id*="CybotCookiebot"]');}if(hit){try{browser.runtime.sendMessage({type:"autoconsent_cmp_frame",url:location.href}).catch(function(){});}catch(_){}}})();`;
+
+function maybeInjectAutoconsent(tabId, tab) {
+  if (!autoconsentEnabled || !tab || tab.status !== "complete") return;
+  if (!tab.active) return;
+  const url = typeof tab.url === "string" ? tab.url : "";
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+  if (isAllowlistedUrl(url, !!tab.incognito)) return;
+  if (autoconsentInjectedUrls.get(tabId) === url) return;
+  autoconsentInjectedUrls.set(tabId, url);
+  autoconsentInjectedFrames.set(tabId, new Set([0]));
+
+  browser.tabs.executeScript(tabId, {
+    file: "autoconsent.js",
+    allFrames: false,
+    runAt: "document_idle",
+  }).catch(() => {});
+  browser.tabs.executeScript(tabId, {
+    code: CMP_FRAME_PROBE_CODE,
+    allFrames: true,
+    runAt: "document_idle",
+  }).catch(() => {});
+}
 
 function hostOf(url) {
   try {
@@ -199,6 +223,27 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     return true;
   }
+  if (msg.type === "autoconsent_cmp_frame") {
+    const tab = sender && sender.tab ? sender.tab : null;
+    const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
+    if (!autoconsentEnabled || !tab || frameId <= 0) return false;
+    const tabUrl = typeof tab.url === "string" ? tab.url : "";
+    if (!tabUrl.startsWith("http://") && !tabUrl.startsWith("https://")) return false;
+    if (isAllowlistedUrl(tabUrl, !!tab.incognito)) return false;
+    let frameSet = autoconsentInjectedFrames.get(tab.id);
+    if (!frameSet) {
+      frameSet = new Set();
+      autoconsentInjectedFrames.set(tab.id, frameSet);
+    }
+    if (frameSet.has(frameId)) return false;
+    frameSet.add(frameId);
+    browser.tabs.executeScript(tab.id, {
+      file: "autoconsent.js",
+      frameId: frameId,
+      runAt: "document_idle",
+    }).catch(() => {});
+    return false;
+  }
   if (msg.type === "autoconsent_acted") {
     if (nativePort) {
       try {
@@ -216,25 +261,28 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 browser.tabs.onRemoved.addListener((tabId) => {
   autoconsentInjectedUrls.delete(tabId);
+  autoconsentInjectedFrames.delete(tabId);
 });
+
+if (browser.tabs && browser.tabs.onActivated) {
+  browser.tabs.onActivated.addListener((activeInfo) => {
+    if (!activeInfo || typeof activeInfo.tabId !== "number") return;
+    browser.tabs.get(activeInfo.tabId).then((tab) => {
+      maybeInjectAutoconsent(activeInfo.tabId, tab);
+    }).catch(() => {});
+  });
+}
 
 browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   const url = tab && typeof tab.url === "string" ? tab.url : "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) return;
   if (changeInfo.status === "loading") {
     autoconsentInjectedUrls.delete(tabId);
+    autoconsentInjectedFrames.delete(tabId);
     return;
   }
-  if (!autoconsentEnabled || changeInfo.status !== "complete") return;
-  if (isAllowlistedUrl(url, !!(tab && tab.incognito))) return;
-  if (autoconsentInjectedUrls.get(tabId) === url) return;
-  autoconsentInjectedUrls.set(tabId, url);
-
-  browser.tabs.executeScript(tabId, {
-    file: "autoconsent.js",
-    allFrames: true,
-    runAt: "document_idle",
-  }).catch(() => {});
+  if (changeInfo.status !== "complete") return;
+  maybeInjectAutoconsent(tabId, tab);
 });
 
 browser.webRequest.onBeforeRequest.addListener(
