@@ -1,5 +1,27 @@
 # Etched Changelog
 
+## 0.6.1 (2026-12-26)
+
+### New
+- Split view lets you browse two tabs side by side.
+- Organize tabs into spaces, pinned essentials, and folders.
+- Biometric lock protects your open private tabs.
+- Automatically dismiss cookie banners and strip tracking links.
+- Open links in apps with per-site controls.
+- Passkey sign-ins, search widget, share sheet, and image search.
+
+### Improved
+- Faster app startup, smoother scrolling, and cleaner glass blur.
+- Keep selected tabs exempt from idle archiving.
+- Block unsolicited popups, hidden redirects, and page ads.
+- Stronger privacy isolation for profiles, autofill, and shield pauses.
+
+### Fixed
+- Sign-in popups and autofill work reliably across sites.
+- Translation no longer triggers automatically on your own language.
+- More reliable download scheduling and crash-free app updates.
+- Safer state saving and cleaner lifecycle cleanup.
+
 ## 0.6.0 (2026-12-25)
 
 ### New
@@ -55,26 +77,5 @@
 - Safer bookmark imports, error pages, and extension downloads.
 - Updates now recheck saved installers before opening them.
 - Prevented duplicate sections on the About page.
-
-## 0.5.0 (2026-12-20)
-
-### New
-- Translate pages on your device or with Yandex Translate.
-- Search inside pages with a bar above the keyboard.
-- Show site icons right inside the address bar.
-- Check for and install updates directly inside Etched.
-
-### Improved
-- Smoother Cover tab swipes with swipe up to close.
-- Simpler tab overview with a single layout button.
-- Redesigned About page with update and default browser controls.
-
-### Fixed
-- Fewer false blocks and rate limits on mobile sites.
-- Desktop site mode now loads full desktop page layouts.
-- Extension pages and settings now open reliably in tabs.
-- Pages no longer shift upward when the keyboard opens.
-- Tab previews no longer appear cropped on the sides.
-- Prevented startup crashes when opening the app.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

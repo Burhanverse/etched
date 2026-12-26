@@ -1,0 +1,7 @@
+- Split view lets you browse two tabs side by side.
+- Organize tabs into spaces, pinned essentials, and folders.
+- Biometric lock for private tabs and automatic cookie banner dismissal.
+- Tracking link cleaning, popup blocking, and per-site app links.
+- Passkey sign-ins, search widget, share sheet, and reverse image search.
+- Faster startup, smoother scrolling, and cleaner frosted glass blur.
+- Fixed sign-in popups, autofill isolation, translation triggers, and downloads.

@@ -358,7 +358,7 @@ data class ShellUpdaterState(
     val bannerRelease: UpdateRelease? = null,
     val lastCheckedAtMs: Long = 0L,
     val hasPendingUpdate: Boolean = false,
-    val installedVersionName: String = "0.6.0",
+    val installedVersionName: String = "0.6.1",
     val showUnknownSourcesDialog: Boolean = false,
     val openSheetSignal: Int = 0,
     val openChangelogSignal: Int = 0,
