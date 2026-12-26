@@ -50,7 +50,6 @@ import com.etched.browser.engineapi.UrlParser
 import com.etched.browser.engineapi.WebAppDisplayMode
 import com.etched.browser.engineapi.WebAppOrientation
 import com.etched.browser.engineapi.WebAppRecord
-import com.etched.browser.enginegecko.GeckoEngine
 import java.util.UUID
 
 /**
@@ -62,9 +61,10 @@ import java.util.UUID
  * - Shares the single process-wide `GeckoRuntime` via `GeckoEngine` using the installing profile's `contextId`.
  */
 class WebAppActivity : ComponentActivity() {
-    private val placesDb by lazy { HistoryBookmarkDb(applicationContext) }
-    private val settingsStore by lazy { BrowserSettingsStore(applicationContext) }
-    private val engine by lazy { GeckoEngine(applicationContext, isDebug = BuildConfig.DEBUG) }
+    private val appContainer by lazy { (application as EtchedApp).container }
+    private val placesDb by lazy { appContainer.placesDb }
+    private val settingsStore by lazy { appContainer.settingsStore }
+    private val engine by lazy { appContainer.engine }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var appRecord by mutableStateOf<WebAppRecord?>(null)
@@ -78,6 +78,7 @@ class WebAppActivity : ComponentActivity() {
     private var pendingOutsideIsSignIn by mutableStateOf(false)
     private var pendingOutsideHost by mutableStateOf<String?>(null)
     private var session: EngineTabSession? = null
+    private var standaloneGeckoView: android.view.View? = null
     private var sessionTabId: String = "webapp"
     private var lastLoadedUrl: String? = null
     private var dismissSplashRunnable: Runnable? = null
@@ -140,6 +141,7 @@ class WebAppActivity : ComponentActivity() {
         mainHandler.postDelayed(splashTimer, 3_500L)
 
         engine.start {
+            if (isDestroyed || isFinishing) return@start
             engine.sitePermissions.setActiveContext(profileContextId)
             val created = engine.createSession(
                 tabId = sessionTabId,
@@ -148,7 +150,7 @@ class WebAppActivity : ComponentActivity() {
                 contextId = profileContextId,
             )
             session = created
-            engine.attachSession(created)
+            standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, created) }
             created.setActive(true)
             created.load(lastLoadedUrl ?: record.startUrl)
         }
@@ -177,7 +179,8 @@ class WebAppActivity : ComponentActivity() {
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null
         engine.cancelPromptsForTab(sessionTabId)
-        engine.detachSession()
+        standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
+        standaloneGeckoView = null
         session?.close()
         session = null
         super.onDestroy()
@@ -453,7 +456,8 @@ class WebAppActivity : ComponentActivity() {
                     AndroidView(
                         factory = { ctx ->
                             val host = FrameLayout(ctx)
-                            val gv = engine.createMainView(ctx)
+                            val gv = engine.createStandaloneView(ctx, session)
+                            standaloneGeckoView = gv
                             host.addView(
                                 gv,
                                 FrameLayout.LayoutParams(
@@ -462,6 +466,13 @@ class WebAppActivity : ComponentActivity() {
                                 ),
                             )
                             host
+                        },
+                        update = {
+                            standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, session) }
+                        },
+                        onRelease = {
+                            standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
+                            standaloneGeckoView = null
                         },
                     )
                 }

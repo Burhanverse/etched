@@ -196,6 +196,7 @@ internal fun MainActivity.buildNavCallbacks(
     secondaryEngineContentSlot = {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx -> engine.createSecondaryView(ctx) },
+            onRelease = { view -> engine.releaseSecondaryView(view) },
             modifier = androidx.compose.ui.Modifier.fillMaxSize(),
         )
     },

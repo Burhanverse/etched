@@ -506,6 +506,7 @@ class MainActivity : ComponentActivity() {
         ).also { suggestionProvider = it }
 
     /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN &&
             event.isCtrlPressed &&
@@ -537,6 +538,8 @@ class MainActivity : ComponentActivity() {
     private var overlayCaptureSeq = 0L
     private var pillCaptureSeq = 0L
     internal val mainHandler = Handler(Looper.getMainLooper())
+    private var activityCallbackToken: Long = 0L
+    private var preDrawStartListener: ViewTreeObserver.OnPreDrawListener? = null
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableStateOf(0)
@@ -629,22 +632,24 @@ class MainActivity : ComponentActivity() {
         }
 
         Trace.beginSection("etched.shell")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            runCatching {
-                val wm = WallpaperManager.getInstance(applicationContext)
-                val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
-                    themeRefreshTick++
-                    pillGlassController.invalidate()
-                    overlayGlassController.invalidate()
-                    pillBackdropState = pillGlassController.state
-                    overlayBackdropState = overlayGlassController.state
-                    schedulePillBackdropCapture(60L)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching {
+                    val wm = WallpaperManager.getInstance(applicationContext)
+                    val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
+                        themeRefreshTick++
+                        pillGlassController.invalidate()
+                        overlayGlassController.invalidate()
+                        pillBackdropState = pillGlassController.state
+                        overlayBackdropState = overlayGlassController.state
+                        schedulePillBackdropCapture(60L)
+                    }
+                    wm.addOnColorsChangedListener(listener, mainHandler)
+                    wallpaperColorsListener = listener
                 }
-                wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-                wallpaperColorsListener = listener
             }
-        }
         appContainer.attachActivityBridge(activityUiBridge)
+        activityCallbackToken = engine.claimActivityCallbacks()
         WebAuthnController(this, engine) {
             tabManager.currentSession()?.exitFullScreen()
         }
@@ -907,18 +912,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        setContent {
-            MainBrowserRoute()
+            setContent {
+                MainBrowserRoute()
+            }
+        } finally {
+            Trace.endSection()
         }
-        Trace.endSection()
 
         // Start GeckoRuntime right after first frame is scheduled
         val decor = window.decorView
-        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
+                preDrawStartListener = null
                 decor.post {
+                    if (isDestroyed || isFinishing) return@post
                     engine.start {
+                        if (isDestroyed || isFinishing) return@start
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
                         translationViewModel.onRefreshRuntimeSupport()
@@ -949,6 +959,7 @@ class MainActivity : ComponentActivity() {
                             val h = placesDb.listHistory(savedActive, 50)
                             val s = placesDb.listShortcuts(savedActive)
                             runOnUiThread {
+                                if (isDestroyed || isFinishing) return@runOnUiThread
                                 profilesViewModel.onProfilesUpdated(loadedProfiles)
                                 tabManager.profileContextIdResolver = { pid ->
                                     profilesViewModel.getActiveProfileContextId(pid)
@@ -970,7 +981,9 @@ class MainActivity : ComponentActivity() {
                 }
                 return true
             }
-        })
+        }
+        preDrawStartListener = listener
+        decor.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1053,6 +1066,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearInAppPipState()
+        preDrawStartListener?.let { listener ->
+            runCatching { window.decorView.viewTreeObserver.removeOnPreDrawListener(listener) }
+            preDrawStartListener = null
+        }
+        engine.clearActivityCallbacks(activityCallbackToken)
+        engine.releaseViewsOwnedBy(this)
         appContainer.detachActivityBridge(activityUiBridge)
         privateTabLockController.onCancelUnlockPrompt = null
         privateTabBiometricBridge.cancelPagePrompt()

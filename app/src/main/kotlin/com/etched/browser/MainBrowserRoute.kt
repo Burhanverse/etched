@@ -665,6 +665,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
+                        onRelease = { view -> engine.releasePeekView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -673,6 +674,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createPopupView(ctx) },
+                        onRelease = { view -> engine.releasePopupView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -681,6 +683,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createMainView(ctx) },
+                        onRelease = { view -> engine.releaseMainView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

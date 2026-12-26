@@ -41,5 +41,18 @@ class GeckoEngineTeardownTest {
         )) {
             assertTrue("GeckoSessionWrapper.close() must null $delegate", engineText.contains(delegate))
         }
+        for (method in listOf(
+            "fun claimActivityCallbacks(): Long",
+            "fun clearActivityCallbacks(token: Long)",
+            "fun releaseMainView(view: android.view.View)",
+            "fun releasePopupView(view: android.view.View)",
+            "fun releasePeekView(view: android.view.View)",
+            "fun releaseSecondaryView(view: android.view.View)",
+            "fun releaseViewsOwnedBy(context: Context)",
+            "fun createStandaloneView(",
+            "fun releaseStandaloneView(",
+        )) {
+            assertTrue("GeckoEngine missing lifecycle helper '$method'", engineText.contains(method))
+        }
     }
 }

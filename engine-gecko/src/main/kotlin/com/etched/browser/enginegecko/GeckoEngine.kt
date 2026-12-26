@@ -566,6 +566,7 @@ class GeckoEngine(
     private val pipPlayRetryDelaysMs = longArrayOf(80L, 220L, 500L, 1_000L, 1_800L)
     private var nextSessionToken = 1L
     private var mainViewToken = 0L
+    private var activityCallbackToken = 0L
     private var mainGeckoView: EtchedGeckoView? = null
     private var inPictureInPicture = false
     private var miniPlayerActive = false
@@ -1701,6 +1702,89 @@ class GeckoEngine(
             }
             return true
         }
+    }
+
+    fun claimActivityCallbacks(): Long {
+        activityCallbackToken += 1L
+        return activityCallbackToken
+    }
+
+    fun clearActivityCallbacks(token: Long) {
+        if (token != activityCallbackToken) return
+        onMainViewReadyListener = null
+        onBackdropSurfaceChanged = null
+        onViewportTouchUp = null
+        onViewportTap = null
+        onActiveScrollChanged = null
+    }
+
+    fun releaseMainView(view: android.view.View) {
+        if (mainGeckoView === view) {
+            watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
+            watchedSurfaceView = null
+            releaseGeckoSessionFromView(mainGeckoView)
+            mainGeckoView = null
+        }
+        if (geckoView === view) {
+            releaseGeckoSessionFromView(geckoView)
+            geckoView = null
+        }
+    }
+
+    fun releasePopupView(view: android.view.View) {
+        if (popupGeckoView === view) {
+            runCatching { popupGeckoView?.releaseSession() }
+            popupGeckoView = null
+        }
+    }
+
+    fun releasePeekView(view: android.view.View) {
+        if (peekGeckoView === view) {
+            runCatching { peekGeckoView?.releaseSession() }
+            peekGeckoView = null
+        }
+    }
+
+    fun releaseSecondaryView(view: android.view.View) {
+        if (secondaryGeckoView === view) {
+            runCatching { secondaryGeckoView?.releaseSession() }
+            secondaryGeckoView = null
+        }
+    }
+
+    fun releaseViewsOwnedBy(context: Context) {
+        mainGeckoView?.takeIf { it.context === context }?.let { releaseMainView(it) }
+        geckoView?.takeIf { it.context === context }?.let { releaseMainView(it) }
+        popupGeckoView?.takeIf { it.context === context }?.let { releasePopupView(it) }
+        peekGeckoView?.takeIf { it.context === context }?.let { releasePeekView(it) }
+        secondaryGeckoView?.takeIf { it.context === context }?.let { releaseSecondaryView(it) }
+    }
+
+    fun createStandaloneView(context: Context, session: EngineTabSession?): android.view.View {
+        val view = GeckoView(context).apply {
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            autofillEnabled = false
+        }
+        val target = (session as? GeckoSessionWrapper)?.session
+        if (target != null) {
+            view.setSession(target)
+        }
+        return view
+    }
+
+    fun bindStandaloneSession(view: android.view.View, session: EngineTabSession?) {
+        val gv = view as? GeckoView ?: return
+        val target = (session as? GeckoSessionWrapper)?.session
+        if (target == null) {
+            if (gv.session != null) gv.releaseSession()
+        } else if (gv.session !== target) {
+            if (gv.session != null) gv.releaseSession()
+            gv.setSession(target)
+        }
+    }
+
+    fun releaseStandaloneView(view: android.view.View) {
+        runCatching { (view as? GeckoView)?.releaseSession() }
     }
 
     fun createMainView(context: Context): android.view.View {

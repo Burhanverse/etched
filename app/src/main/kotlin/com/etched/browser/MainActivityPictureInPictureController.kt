@@ -43,6 +43,7 @@ internal class MainActivityPictureInPictureController(
 ) {
     private var videoBounds: Rect? = null
     private var returnLayoutListener: View.OnLayoutChangeListener? = null
+    private var returnLayoutTimeoutRunnable: Runnable? = null
     private var returnInProgress = false
     private var modeEntered = false
     private var entryRequestGeneration = 0
@@ -390,15 +391,14 @@ internal class MainActivityPictureInPictureController(
         }
         returnLayoutListener = listener
         decorView.addOnLayoutChangeListener(listener)
-        decorView.postDelayed(
-            {
-                if (returnLayoutListener === listener && !activity.isInPictureInPictureMode) {
-                    cancelReturnLayoutWait()
-                    onReady()
-                }
-            },
-            RETURN_LAYOUT_TIMEOUT_MS,
-        )
+        val timeout = Runnable {
+            if (returnLayoutListener === listener && !activity.isInPictureInPictureMode) {
+                cancelReturnLayoutWait()
+                onReady()
+            }
+        }
+        returnLayoutTimeoutRunnable = timeout
+        decorView.postDelayed(timeout, RETURN_LAYOUT_TIMEOUT_MS)
     }
 
     private fun finalizeReturnCleanup(gen: Long, selectedTabId: String?) {
@@ -427,6 +427,8 @@ internal class MainActivityPictureInPictureController(
     }
 
     private fun cancelReturnLayoutWait() {
+        returnLayoutTimeoutRunnable?.let { activity.window.decorView.removeCallbacks(it) }
+        returnLayoutTimeoutRunnable = null
         val listener = returnLayoutListener ?: return
         activity.window.decorView.removeOnLayoutChangeListener(listener)
         returnLayoutListener = null
