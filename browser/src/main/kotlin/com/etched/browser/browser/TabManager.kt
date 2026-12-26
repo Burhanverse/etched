@@ -55,6 +55,8 @@ class TabManager(
     private val faviconStore: FaviconStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
     private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
+    private val onPrivateTabOpenedCallback: (tabId: String, openerTabId: String?) -> Unit = { _, _ -> },
+    private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -204,6 +206,7 @@ class TabManager(
         engine.setSelectedTabForPrompts(tabId)
         val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
         rec.lastActiveEpochMs = System.currentTimeMillis()
+        onFrontTabChangedCallback(rec.id, rec.isPrivate)
         schedulePersistTabs()
 
         if (!engine.isStarted || !engine.isMainViewReady) return
@@ -254,6 +257,7 @@ class TabManager(
                 -> defaultNewTabUrl()
             }
         }
+        val openerId = _selectedTabId.value
         val title = if (parsed == "about:blank" || parsed == "about:empty") "New Tab" else UrlParser.displayHost(parsed)
         val rec = newRecord(parsed, title, isPrivate)
         freshTabIds.add(rec.id)
@@ -266,6 +270,9 @@ class TabManager(
                 isPrivate = isPrivate,
             )
         )
+        if (isPrivate) {
+            onPrivateTabOpenedCallback(rec.id, openerId)
+        }
         selectTab(rec.id)
         schedulePersistTabs()
         return rec.id
@@ -291,6 +298,7 @@ class TabManager(
                 return current.id
             }
         }
+        val openerId = _selectedTabId.value
         val title = if (url == "about:blank" || url == "about:empty") "New Tab" else UrlParser.displayHost(url)
         val rec = newRecord(url, title, isPrivate)
         freshTabIds.add(rec.id)
@@ -303,6 +311,9 @@ class TabManager(
                 isPrivate = isPrivate,
             )
         )
+        if (isPrivate) {
+            onPrivateTabOpenedCallback(rec.id, openerId)
+        }
         selectTab(rec.id)
         schedulePersistTabs()
         return rec.id

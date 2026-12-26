@@ -153,6 +153,8 @@ class BrowserSettingsStoreTest {
             updaterNotifyOnLaunch = false,
             singleProfileMode = false,
             activeProfileId = "prof_work",
+            privateTabLockEnabled = true,
+            privateTabLockManual = true,
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.

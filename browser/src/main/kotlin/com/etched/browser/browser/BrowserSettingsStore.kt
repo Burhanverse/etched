@@ -156,6 +156,9 @@ data class BrowserSettings(
         com.etched.browser.engineapi.AppLinksMode.ASK,
     /** Persisted paged CommandSheet layout JSON (synced & backed up; empty = default 2-page layout). */
     val commandSheetLayoutJson: String = "",
+    /** Local-only biometric lock for private tabs (never synced across devices). */
+    val privateTabLockEnabled: Boolean = false,
+    val privateTabLockManual: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -429,6 +432,8 @@ class BrowserSettingsStore internal constructor(
                     ?: com.etched.browser.engineapi.AppLinksMode.ASK.name,
             )
         }.getOrDefault(com.etched.browser.engineapi.AppLinksMode.ASK),
+        privateTabLockEnabled = prefs.getBoolean("private_tab_lock_enabled", false),
+        privateTabLockManual = prefs.getBoolean("private_tab_lock_manual", false),
         commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
     )
 
@@ -778,6 +783,8 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
             .putString("app_links_mode", next.appLinksMode.name)
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
+            .putBoolean("private_tab_lock_enabled", next.privateTabLockEnabled)
+            .putBoolean("private_tab_lock_manual", next.privateTabLockManual)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->
