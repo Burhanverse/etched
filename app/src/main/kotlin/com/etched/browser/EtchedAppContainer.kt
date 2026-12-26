@@ -513,6 +513,7 @@ class EtchedAppContainer(private val app: Application) {
                     compiled.blockedPatterns,
                     compiled.allowlistedHosts,
                 )
+                engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
             }
 
             override fun update(transform: (com.etched.browser.engineapi.FilterRuleConfig) -> com.etched.browser.engineapi.FilterRuleConfig) {

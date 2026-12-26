@@ -284,6 +284,7 @@ data class RemoteFilterList(
 data class FilterRuleConfig(
     val easyListEnabled: Boolean = true,
     val easyPrivacyEnabled: Boolean = true,
+    val autoconsentEnabled: Boolean = true,
     val customRules: List<String> = emptyList(),
     val allowlistedSites: List<String> = emptyList(),
     val remoteLists: List<RemoteFilterList> = emptyList(),

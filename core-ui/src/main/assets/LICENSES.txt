@@ -85,3 +85,8 @@ Tab layout icons (cover/grid/list/stack) - original geometric vectors drawn for 
 - **Source:** [github.com/Kjell6/Tara-Browser](https://github.com/Kjell6/Tara-Browser) (c) 2026 Kjell Behrends
 - **License:** GNU General Public License v3.0 (`GPL-3.0`)
 - **Notice:** Link cleaning, unsolicited popup/redirect blocking policy, per-tab archive exemption logic, and biometric private tab lock adapted into Etched under GPL-3.0; no Tara Browser branding or icons included.
+
+## DuckDuckGo Autoconsent (19.4.0)
+- **Source:** [github.com/duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent)
+- **License:** Mozilla Public License 2.0 (`MPL-2.0`)
+- **Notice:** Bundled in `etched_shield/autoconsent.js` (build adapted from Tara Browser, `GPL-3.0`) for automatic cookie banner dismissal.

@@ -799,6 +799,9 @@ class GeckoEngine(
     private var popupBlockingEnabled: Boolean = true
 
     @Volatile
+    private var autoconsentEnabled: Boolean = true
+
+    @Volatile
     private var lastScreenTouchAtMs: Long = 0L
 
     private fun isHostAllowlisted(host: String): Boolean {
@@ -1047,6 +1050,19 @@ class GeckoEngine(
             val port = shieldPort ?: return
             payloads.forEach { payload ->
                 runCatching { port.postMessage(payload) }
+            }
+        }
+
+        override fun setAutoconsentEnabled(enabled: Boolean) {
+            autoconsentEnabled = enabled
+            val port = shieldPort ?: return
+            runCatching {
+                port.postMessage(
+                    JSONObject().apply {
+                        put("type", "autoconsent_config")
+                        put("enabled", enabled)
+                    },
+                )
             }
         }
 
@@ -2797,6 +2813,14 @@ class GeckoEngine(
                     })
                     pendingFilterPayloads.forEach { payload ->
                         runCatching { port.postMessage(payload) }
+                    }
+                    runCatching {
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "autoconsent_config")
+                                put("enabled", autoconsentEnabled)
+                            },
+                        )
                     }
                 }
             },

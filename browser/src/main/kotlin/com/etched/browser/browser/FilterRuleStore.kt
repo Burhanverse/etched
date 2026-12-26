@@ -285,6 +285,7 @@ class FilterRuleStore(
             FilterRuleConfig(
                 easyListEnabled = obj.optBoolean("easyListEnabled", true),
                 easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
+                autoconsentEnabled = obj.optBoolean("autoconsentEnabled", true),
                 customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
                 allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
                 remoteLists = remotes,
@@ -312,6 +313,7 @@ class FilterRuleStore(
             val obj = JSONObject().apply {
                 put("easyListEnabled", cfg.easyListEnabled)
                 put("easyPrivacyEnabled", cfg.easyPrivacyEnabled)
+                put("autoconsentEnabled", cfg.autoconsentEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))
                 put("remoteLists", remoteArr)

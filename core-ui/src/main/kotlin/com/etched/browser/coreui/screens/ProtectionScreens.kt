@@ -122,6 +122,7 @@ fun EtchedShieldPage(
     config: FilterRuleConfig,
     totalBlockedCount: Int,
     glassEnabled: Boolean,
+    ublockInstalled: Boolean = false,
     syncingRemoteIds: Set<String> = emptySet(),
     onTestUrl: (String) -> String? = { null },
     onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
@@ -222,6 +223,21 @@ fun EtchedShieldPage(
                 checked = config.easyPrivacyEnabled,
                 onCheckedChange = { en -> onUpdateConfig { it.copy(easyPrivacyEnabled = en) } },
             )
+            SettingsSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Auto-dismiss cookie banners",
+                summary = "Automatically reject cookie prompts on supported sites",
+                checked = config.autoconsentEnabled,
+                onCheckedChange = { en -> onUpdateConfig { it.copy(autoconsentEnabled = en) } },
+            )
+            if (ublockInstalled && config.autoconsentEnabled) {
+                Text(
+                    text = "uBlock Origin is active. You can keep both on or turn this off if uBlock already handles cookie notices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                )
+            }
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {

@@ -4,6 +4,7 @@
 let blockedDomains = new Set();
 let blockedPatterns = [];
 let allowlistedHosts = new Set();
+let autoconsentEnabled = true;
 let nativePort = null;
 
 function hostOf(url) {
@@ -37,6 +38,10 @@ function connectNative() {
         return;
       }
       if (!msg) return;
+      if (msg.type === "autoconsent_config") {
+        autoconsentEnabled = msg.enabled !== false;
+        return;
+      }
       if (msg.type === "rules_begin") {
         blockedDomains = new Set();
         blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
@@ -67,6 +72,19 @@ function connectNative() {
 }
 
 connectNative();
+
+browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (!autoconsentEnabled || changeInfo.status !== "complete") return;
+  const url = tab && typeof tab.url === "string" ? tab.url : "";
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+  const pageHost = hostOf(url);
+  if (!pageHost || domainMatches(pageHost, allowlistedHosts)) return;
+  browser.tabs.executeScript(tabId, {
+    file: "autoconsent.js",
+    allFrames: true,
+    runAt: "document_idle",
+  }).catch(() => {});
+});
 
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {

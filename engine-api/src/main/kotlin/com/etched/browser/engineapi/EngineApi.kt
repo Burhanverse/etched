@@ -217,6 +217,8 @@ interface EngineSettingsController {
         allowlistedHosts: Set<String>,
     ) {}
 
+    fun setAutoconsentEnabled(enabled: Boolean) {}
+
     fun setBackgroundAudioEnabled(enabled: Boolean) {}
 
     fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}

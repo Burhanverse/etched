@@ -85,3 +85,8 @@
 - **Source:** `https://github.com/Kjell6/Tara-Browser` (c) 2026 Kjell Behrends
 - **License:** GNU General Public License v3.0 (`GPL-3.0`)
 - **Usage:** Link cleaning (`engine-api/.../LinkCleaning.kt`), unsolicited popup/redirect blocking policy (`engine-api/.../PopupBlockingPolicy.kt`), per-tab archive exemption logic, and biometric private tab lock (`browser/.../PrivateTabLockController.kt`, `app/.../PrivateTabBiometricBridge.kt`, `core-ui/.../PrivateTabLockCover.kt`) adapted into Etched under GPL-3.0; no Tara Browser name, logo, or app icon is included.
+
+## DuckDuckGo Autoconsent (19.4.0)
+- **Source:** [github.com/duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent)
+- **License:** Mozilla Public License 2.0 (`MPL-2.0`)
+- **Usage:** Bundled in `app/src/main/assets/extensions/etched_shield/autoconsent.js` (build adapted from Tara Browser, `GPL-3.0`) for automatic cookie banner rejection.

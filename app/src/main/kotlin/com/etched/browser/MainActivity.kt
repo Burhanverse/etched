@@ -780,6 +780,7 @@ class MainActivity : ComponentActivity() {
                 compiled.blockedPatterns,
                 compiled.allowlistedHosts,
             )
+            engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
         }
         // Initialize translation controller so tabManager receives its reference.
         appContainer.translationEnginePort
