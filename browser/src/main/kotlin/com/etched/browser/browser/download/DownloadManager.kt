@@ -105,6 +105,7 @@ class DownloadManager(
     private val onDownloadCompleted: (DownloadItem) -> Unit = {},
     private val onDownloadFailed: (DownloadItem) -> Unit = {},
     private val onAlreadyDownloading: (String) -> Unit = {},
+    private val isDebug: Boolean = false,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -338,7 +339,7 @@ class DownloadManager(
                 }
         }
         if (!tokenAllowed) {
-            android.util.Log.d(TAG, "duplicate intercept delivery ignored tab=${request.tabId}")
+            if (isDebug) android.util.Log.d(TAG, "duplicate intercept delivery ignored tab=${request.tabId}")
             deleteDrained(request)
             return
         }
@@ -492,7 +493,7 @@ class DownloadManager(
     fun resume(id: String) {
         val current = item(id) ?: return
         if (current.status in DownloadStatus.RUNNING_OR_QUEUED) {
-            android.util.Log.d(TAG, "resume ignored (already active) id=$id status=${current.status}")
+            if (isDebug) android.util.Log.d(TAG, "resume ignored (already active) id=$id status=${current.status}")
             return
         }
         if (current.status in DownloadStatus.TERMINAL && current.status != DownloadStatus.FAILED) return
@@ -690,7 +691,7 @@ class DownloadManager(
             request.url, request.isPrivate,
         )
         if (active != null) {
-            android.util.Log.d(TAG, "already downloading (same source) id=${active.id}")
+            if (isDebug) android.util.Log.d(TAG, "already downloading (same source) id=${active.id}")
             deleteDrained(request)
             onAlreadyDownloading(filename)
             return
@@ -787,17 +788,17 @@ class DownloadManager(
         val current = item(id) ?: return
         val existing = jobs[id]
         if (!force && existing != null && existing.isActive) {
-            android.util.Log.d(TAG, "launchTransfer skipped (already running) id=$id caller=$caller")
+            if (isDebug) android.util.Log.d(TAG, "launchTransfer skipped (already running) id=$id caller=$caller")
             return
         }
         // Global concurrency limit: excess items stay QUEUED until a slot
         // frees (promoteQueued runs from worker finally / reconcile).
         val limit = settingsProvider().maxConcurrent.coerceAtLeast(1)
         if (!transferSlots.containsKey(id) && transferSlots.size >= limit) {
-            android.util.Log.d(TAG, "queued (concurrency limit $limit) id=$id caller=$caller")
+            if (isDebug) android.util.Log.d(TAG, "queued (concurrency limit $limit) id=$id caller=$caller")
             return
         }
-        android.util.Log.d(TAG, "launchTransfer id=$id caller=$caller force=$force status=${current.status}")
+        if (isDebug) android.util.Log.d(TAG, "launchTransfer id=$id caller=$caller force=$force status=${current.status}")
         controls[id]?.cancel()
         val generation = generations.next(id)
         val control = TransferControl()
@@ -845,7 +846,7 @@ class DownloadManager(
     private suspend fun runTransfer(id: String, generation: Long, control: TransferControl) {
         val initial = item(id) ?: return
         if (!generations.isCurrent(id, generation)) {
-            android.util.Log.d(TAG, "runTransfer dropped (stale generation) id=$id")
+            if (isDebug) android.util.Log.d(TAG, "runTransfer dropped (stale generation) id=$id")
             return
         }
         ensureInitialized()
@@ -942,11 +943,13 @@ class DownloadManager(
 
         val settings = settingsProvider()
         val network = networkProvider()
-        android.util.Log.d(
-            "etched.download",
-            "dispatch available=${network.available} metered=${network.metered} " +
-                "unmeteredOnly=${settings.unmeteredOnly}/${initial.unmeteredOnly}",
-        )
+        if (isDebug) {
+            android.util.Log.d(
+                "etched.download",
+                "dispatch available=${network.available} metered=${network.metered} " +
+                    "unmeteredOnly=${settings.unmeteredOnly}/${initial.unmeteredOnly}",
+            )
+        }
         if (!network.available) {
             parkPaused(id, generation, DownloadWaitReason.OFFLINE)
             return
@@ -1002,10 +1005,12 @@ class DownloadManager(
                 throw e
             } catch (t: Throwable) {
                 if (DownloadLifecycle.shouldFallBackToSingle(true, initial.bytesDownloaded, resumable)) {
-                    android.util.Log.d(
-                        "etched.download",
-                        "probe failed (${t.javaClass.simpleName}), falling back to single-stream",
-                    )
+                    if (isDebug) {
+                        android.util.Log.d(
+                            "etched.download",
+                            "probe failed (${t.javaClass.simpleName}), falling back to single-stream",
+                        )
+                    }
                     ProbeResult(
                         statusCode = -1,
                         totalBytes = initial.totalBytes,
@@ -1044,7 +1049,7 @@ class DownloadManager(
                 }
             }
             if (!generations.isCurrent(id, generation)) {
-                android.util.Log.d(TAG, "runTransfer dropped after probe (stale generation) id=$id")
+                if (isDebug) android.util.Log.d(TAG, "runTransfer dropped after probe (stale generation) id=$id")
                 return
             }
             val manualParts = initial.multithreadingParts
@@ -1435,12 +1440,14 @@ class DownloadManager(
             (previous.status != item.status || previous.waitReason != item.waitReason ||
                 previous.failure?.kind != item.failure?.kind)
         ) {
-            android.util.Log.d(
-                "etched.download",
-                "state ${previous.status}->${item.status} wait=${item.waitReason} " +
-                    "fail=${item.failure?.kind} bytes=${item.bytesDownloaded} " +
-                    "host=${if (item.isPrivate) "private" else item.host}",
-            )
+            if (isDebug) {
+                android.util.Log.d(
+                    "etched.download",
+                    "state ${previous.status}->${item.status} wait=${item.waitReason} " +
+                        "fail=${item.failure?.kind} bytes=${item.bytesDownloaded} " +
+                        "host=${if (item.isPrivate) "private" else item.host}",
+                )
+            }
         }
         publish()
         if (item.status in DownloadStatus.RUNNING_OR_QUEUED || item.status == DownloadStatus.PAUSED) {
