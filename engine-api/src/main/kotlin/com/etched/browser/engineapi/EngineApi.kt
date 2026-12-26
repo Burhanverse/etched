@@ -216,6 +216,8 @@ interface EngineSettingsController {
     fun setBackgroundAudioEnabled(enabled: Boolean) {}
 
     fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}
+
+    fun setLinkCleaningEnabled(enabled: Boolean) {}
 }
 
 interface MediaPlaybackController {

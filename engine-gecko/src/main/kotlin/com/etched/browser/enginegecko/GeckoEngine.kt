@@ -792,6 +792,9 @@ class GeckoEngine(
     @Volatile
     private var currentAllowlistedHosts: Set<String> = emptySet()
 
+    @Volatile
+    private var linkCleaningEnabled: Boolean = true
+
     private fun isHostAllowlisted(host: String): Boolean {
         var cur = host.trim().lowercase().removePrefix("www.")
         while (cur.isNotEmpty()) {
@@ -984,6 +987,10 @@ class GeckoEngine(
         override fun setGlobalPrivacyControl(enabled: Boolean) {
             val rt = runtime ?: return
             rt.settings.setGlobalPrivacyControl(enabled)
+        }
+
+        override fun setLinkCleaningEnabled(enabled: Boolean) {
+            linkCleaningEnabled = enabled
         }
 
         override fun setDarkThemePreference(dark: Boolean?) {
@@ -2051,6 +2058,9 @@ class GeckoEngine(
             downloadDrainExecutor = downloadDrainExecutor,
             onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
             onInlineDrainFinished = { drainsTabId -> activeInlineDrains.remove(drainsTabId) },
+            isLinkCleaningAllowed = { host ->
+                linkCleaningEnabled && (host == null || !isHostAllowlisted(host))
+            },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
                 activeMediaSession = session
@@ -2956,6 +2966,7 @@ private class GeckoSessionWrapper(
     private val downloadDrainExecutor: java.util.concurrent.Executor? = null,
     private val onInlineDrainStarted: (String) -> Unit = {},
     private val onInlineDrainFinished: (String) -> Unit = {},
+    private val isLinkCleaningAllowed: (String?) -> Boolean = { true },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -2973,6 +2984,7 @@ private class GeckoSessionWrapper(
     private var pendingOpenerUrl: String? = openerPageUrl?.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" }
     private var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
     private var userStopped = false
+    private val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
     val currentUrl: String get() = lastUrl
 
     private fun effectivePageUrl(): String? =
@@ -3644,6 +3656,7 @@ private class GeckoSessionWrapper(
                     translationController.reset()
                 }
                 lastUrl = cleanUrl
+                linkCleaner.pageCommitted(cleanUrl)
                 if (cleanUrl != "about:blank" && cleanUrl != "about:empty") {
                     pendingOpenerUrl = null
                 }
@@ -3778,6 +3791,18 @@ private class GeckoSessionWrapper(
                 }
                 val isHttp = request.uri.startsWith("http://", ignoreCase = true) ||
                     request.uri.startsWith("https://", ignoreCase = true)
+                if (isHttp && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
+                    val cleanedUrl = linkCleaner.cleaned(request.uri, isLinkCleaningAllowed)
+                    if (cleanedUrl != null && cleanedUrl != request.uri) {
+                        wrapperMainHandler.post {
+                            if (!isClosed && session.isOpen) {
+                                lastDispatchedLoadUrl = cleanedUrl
+                                session.loadUri(cleanedUrl)
+                            }
+                        }
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                }
                 val isTopLevel = request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT ||
                     request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW
                 if (isHttp && isTopLevel) {

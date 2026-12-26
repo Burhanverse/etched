@@ -74,6 +74,7 @@ data class BrowserSettings(
     val dohCustomUrl: String = "",
     val httpsOnly: Boolean = false,
     val gpcEnabled: Boolean = false,
+    val linkCleaningEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
     val downloadAskEachTime: Boolean = false,
     /** Native engine: start downloads immediately without a confirm sheet. */
@@ -336,6 +337,7 @@ class BrowserSettingsStore internal constructor(
         dohCustomUrl = prefs.getString("doh_custom_url", "") ?: "",
         httpsOnly = prefs.getBoolean("https_only", false),
         gpcEnabled = prefs.getBoolean("gpc_enabled", false),
+        linkCleaningEnabled = prefs.getBoolean("link_cleaning_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
         downloadAskEachTime = prefs.getBoolean("download_ask", false),
         downloadAutoStart = prefs.getBoolean("download_auto_start", true),
@@ -478,6 +480,7 @@ class BrowserSettingsStore internal constructor(
         out["dohCustomUrl"] = s.dohCustomUrl
         out["httpsOnly"] = s.httpsOnly.toString()
         out["gpcEnabled"] = s.gpcEnabled.toString()
+        out["linkCleaningEnabled"] = s.linkCleaningEnabled.toString()
         out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
         out["downloadAutoStart"] = s.downloadAutoStart.toString()
         out["downloadUnmeteredOnly"] = s.downloadUnmeteredOnly.toString()
@@ -582,6 +585,7 @@ class BrowserSettingsStore internal constructor(
         }?.let { s = s.copy(dohCustomUrl = it); applied++ }
         boolVal("httpsOnly")?.let { s = s.copy(httpsOnly = it); applied++ }
         boolVal("gpcEnabled")?.let { s = s.copy(gpcEnabled = it); applied++ }
+        boolVal("linkCleaningEnabled")?.let { s = s.copy(linkCleaningEnabled = it); applied++ }
         boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
         boolVal("downloadAutoStart")?.let { s = s.copy(downloadAutoStart = it); applied++ }
         boolVal("downloadUnmeteredOnly")?.let { s = s.copy(downloadUnmeteredOnly = it); applied++ }
@@ -705,6 +709,7 @@ class BrowserSettingsStore internal constructor(
             .putString("doh_custom_url", next.dohCustomUrl)
             .putBoolean("https_only", next.httpsOnly)
             .putBoolean("gpc_enabled", next.gpcEnabled)
+            .putBoolean("link_cleaning_enabled", next.linkCleaningEnabled)
             .putString("download_location", next.downloadLocation)
             .putBoolean("download_ask", next.downloadAskEachTime)
             .putBoolean("download_auto_start", next.downloadAutoStart)

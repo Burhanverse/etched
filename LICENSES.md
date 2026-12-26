@@ -80,3 +80,8 @@
 - **Source:** `https://github.com/Nerzouille/Koan` (c) 2026 Nerzouille
 - **License:** MIT License (`MIT`)
 - **Usage:** Activity result routing for GeckoView's passkey `ActivityDelegate` (`app/.../WebAuthnController.kt`, PR #16) and system autofill `GeckoView` / `Autofill.Delegate` boundary wrapping (`engine-gecko/.../GeckoAutofillGuard.kt`, PR #17) adapted from Koan's Android Components implementation into Etched's GeckoView layer; adapted files retain the MIT copyright notice.
+
+## Tara Browser Privacy & Tab Management Logic (adapted)
+- **Source:** `https://github.com/Kjell6/Tara-Browser` (c) 2026 Kjell Behrends
+- **License:** GNU General Public License v3.0 (`GPL-3.0`)
+- **Usage:** Link cleaning (`engine-api/.../LinkCleaning.kt`), unsolicited popup/redirect blocking policy (`engine-api/.../PopupBlockingPolicy.kt`), and per-tab archive exemption logic adapted into Etched under GPL-3.0; no Tara Browser name, logo, or app icon is included.

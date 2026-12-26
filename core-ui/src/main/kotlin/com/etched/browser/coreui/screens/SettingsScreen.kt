@@ -867,6 +867,13 @@ private fun PrivacyPage(
                 checked = settings.gpcEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(gpcEnabled = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Clean tracking links",
+                summary = "Strip tracking parameters and unwrap redirects",
+                checked = settings.linkCleaningEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(linkCleaningEnabled = it) } },
+            )
         }
 
         SettingsCategoryLabel("Connection")

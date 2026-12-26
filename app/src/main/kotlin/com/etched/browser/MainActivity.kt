@@ -975,6 +975,7 @@ class MainActivity : ComponentActivity() {
         engine.settings.setDnsOverHttps(s.dohMode, s.dohProvider.resolveUri(s.dohCustomUrl))
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
+        engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
             else when (s.themeMode) {

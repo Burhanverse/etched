@@ -92,6 +92,7 @@ class BrowserSettingsStoreTest {
             dohCustomUrl = "https://dns.example.org/dns-query",
             httpsOnly = true,
             gpcEnabled = true,
+            linkCleaningEnabled = false,
             downloadLocation = "Downloads/Etched",
             downloadAskEachTime = true,
             downloadAutoStart = false,

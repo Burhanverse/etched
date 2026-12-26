@@ -341,6 +341,7 @@ object SyncSettingsPolicy {
         "cookieBlockingPolicy",
         "httpsOnly",
         "gpcEnabled",
+        "linkCleaningEnabled",
         "homepageShortcutsEnabled",
         "homepageRecentClosedEnabled",
         "homepageShortcutsRows",
@@ -428,6 +429,7 @@ object SyncSettingsPolicy {
         "dohCustomUrl" -> settings.dohCustomUrl
         "httpsOnly" -> settings.httpsOnly.toString()
         "gpcEnabled" -> settings.gpcEnabled.toString()
+        "linkCleaningEnabled" -> settings.linkCleaningEnabled.toString()
         "homepageShortcutsEnabled" -> settings.homepageShortcutsEnabled.toString()
         "homepageRecentClosedEnabled" -> settings.homepageRecentClosedEnabled.toString()
         "homepageShortcutsRows" -> settings.homepageShortcutsRows.toString()
@@ -523,6 +525,7 @@ object SyncSettingsPolicy {
         "dohCustomUrl" -> s.copy(dohCustomUrl = v)
         "httpsOnly" -> s.copy(httpsOnly = v.toBoolean())
         "gpcEnabled" -> s.copy(gpcEnabled = v.toBoolean())
+        "linkCleaningEnabled" -> s.copy(linkCleaningEnabled = v.toBoolean())
         "homepageShortcutsEnabled" -> s.copy(homepageShortcutsEnabled = v.toBoolean())
         "homepageRecentClosedEnabled" -> s.copy(homepageRecentClosedEnabled = v.toBoolean())
         "homepageShortcutsRows" -> s.copy(homepageShortcutsRows = v.toInt())
