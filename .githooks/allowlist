@@ -7,6 +7,8 @@ engine-api/
 engine-gecko/
 sync-online/
 LICENSES.md
+PRIVACY.md
+TERMS.md
 SECURITY.md
 assets/icon.svg
 .github/workflows/

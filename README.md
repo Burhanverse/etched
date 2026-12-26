@@ -77,9 +77,11 @@ Enter `https://sync.example.com/` in Etched's WebDAV setup.
 2. In Nextcloud **Personal settings → Security → App passwords**, create a dedicated app password for Etched (recommended over your main password, especially with 2FA).
 3. Use your WebDAV URL: `https://cloud.example.com/remote.php/dav/files/USERNAME/` (or a dedicated subfolder such as `.../EtchedSync/`).
 
-## License & Credits
+## Privacy & Legal
 
-- **Etched:** `GPL-3.0-only` ([LICENSE](LICENSE))
+- **Privacy Policy:** [PRIVACY.md](PRIVACY.md)
+- **Terms of Use:** [TERMS.md](TERMS.md)
+- **Etched License:** `GPL-3.0-only` ([LICENSE](LICENSE))
 - **Mozilla GeckoView:** `MPL-2.0` ([LICENSES.md](LICENSES.md)) — Etched is built on GeckoView and is not affiliated with Mozilla.
 - **Solar Icons (`BoldDuotone`, `Outline`, `Broken`, `Linear`):** `CC BY 4.0` by 480 Design ([LICENSES.md](LICENSES.md))
 - **Additional attributions:** Haze, AndroidX, EasyList/EasyPrivacy, and GPL-3.0 adapted components are listed in [LICENSES.md](LICENSES.md).

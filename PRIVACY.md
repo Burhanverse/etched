@@ -1,0 +1,126 @@
+# Privacy Policy — Etched Browser
+
+Etched is an open-source Android web browser built on Mozilla GeckoView. We do not run servers to collect your browsing history, analytics, or crash reports. This policy explains, based strictly on Etched's source code, what data stays on your device, what leaves it, when, and how you can control or delete it.
+
+---
+
+## 1. Summary
+
+- **No Etched telemetry, analytics, or ads:** Etched includes zero analytics SDKs, ad SDKs, or remote crash-reporting SDKs.
+- **Browsing data stays on your device:** Bookmarks, history, tabs, downloads, site permissions, and settings are stored in Android's private app storage (excluded from Android cloud backup and device-to-device transfer).
+- **Network connections you should know about:** Websites you visit, **live search suggestions (on by default in regular tabs)**, **GitHub release update checks (on by default in updater-enabled builds)**, **GeckoView's built-in Safe Browsing / Remote Settings / certificate checks**, and optional features you turn on (Yandex Translate, add-ons, remote filter lists, DNS over HTTPS, WebDAV sync).
+
+---
+
+## 2. What Stays on Your Device
+
+Unless you turn on **Etched Sync**, all browser data stays in Android's private, app-sandboxed storage on your phone:
+
+- **Browsing data (`etched_places.db`, `TabStore`):** Bookmarks, folders, homepage shortcuts, browsing history, open regular tabs, recently closed tabs, profiles, and installed web app / site shortcut records.
+- **Site data & cache (GeckoView profile):** Cookies (isolated cross-site by default), site storage, HTTP cache, site permissions, and installed add-ons (`.xpi`).
+- **Cached icons & thumbnails:** Site favicons (stored under hashed SHA-256 filenames so raw hostnames are not used in file paths) and regular-tab preview thumbnails.
+- **Downloads (`etched_downloads.db`, `DownloadStore`):** Download queue metadata and saved files in your chosen folder. Private-tab downloads and `blob:`/`data:` URLs are not persisted to history.
+- **Settings & diagnostics:** App preferences (`etched_settings`), per-site app-link choices, per-site theme colors, and a small local lifecycle log (`etched_diag`, containing only event names and timestamps—never URLs or titles).
+- **KeyStore-protected secrets:** Your Etched Sync master key and WebDAV password (if used) are wrapped with non-exportable AES-256-GCM keys in **Android KeyStore**. Other local databases and preferences rely on Android's app sandbox and device encryption rather than a separate app-level database password.
+- **Android Backup Disabled:** Etched sets `allowBackup="false"` and excludes all app directories from Android cloud backup and cable/device-to-device transfer.
+
+---
+
+## 3. What Leaves Your Device (and Why)
+
+| Feature | Recipient | When It Connects | Default State |
+|---|---|---|---|
+| **Websites you visit** | The site & its third-party resources | When you load a page | On (user-initiated) |
+| **Live search suggestions** | Your chosen search engine (DuckDuckGo by default) | As you type in the address bar (regular tabs) | **On** (regular tabs); **Off** (private tabs) |
+| **In-app update check** | GitHub (`api.github.com`, `github.com`) | On app launch/foreground & manual check (sends `User-Agent: Etched/<version>`) | **On** (omitted in no-updater builds) |
+| **On-device translation** | Mozilla Remote Settings | Only when you download/update a language model | Off until you translate / download |
+| **Yandex web translation** | Yandex (`translate.yandex.com`) | Only after you explicitly grant consent and choose Yandex | **Off** |
+| **Firefox add-ons** | Mozilla Add-ons (`addons.mozilla.org`) | When you tap "Install uBlock Origin", install an `.xpi`, or GeckoView checks add-on updates | Off until you install an add-on |
+| **Remote filter lists** | GitHub Raw, OISD, Peter Lowe, or your custom HTTPS URL | Only when you enable/refresh a remote filter list in Etched Shield (bundled EasyList/EasyPrivacy are local) | **Off** (bundled lists are local) |
+| **DNS over HTTPS (DoH)** | Cloudflare, Quad9, NextDNS, Mullvad, AdGuard, or custom HTTPS URL | Every DNS lookup when enabled | **Off** (uses system/network DNS) |
+| **Favicons & web app icons** | The website's own HTTPS origin | When loading a site (no cookies, Auth, or Referer) or adding a site to Home screen | On (direct to site origin) |
+| **Etched Sync — Folder** | None by Etched | Etched writes encrypted files to a local folder; any network transfer is handled by your chosen sync app (e.g., Syncthing, Nextcloud) | **Off** |
+| **Etched Sync — WebDAV** | Your configured HTTPS WebDAV server | On sync triggers when WebDAV sync is enabled | **Off** |
+| **GeckoView background services** | Mozilla / Safe Browsing / Certificate Authorities | Safe Browsing list/phishing checks, Remote Settings (ETP lists, blocklists), TLS OCSP/CRLite | Active in GeckoView Lite |
+
+### Built-in Privacy Defaults
+- **Tracking Protection:** `Standard` (blocks common trackers) with `network.prefetch-next` and `network.predictor.enabled` disabled.
+- **Third-party cookies:** Cross-site cookies are isolated (`ISOLATE_CROSS_SITE`).
+- **HTTPS-Only mode & Global Privacy Control (GPC):** **Off** by default; you can turn both on in **Settings → Privacy & security**.
+
+---
+
+## 4. Private Tabs & Profiles (and Their Limits)
+
+- **Private tabs:** Keep browsing history, cookies, site storage, favicons, thumbnails, and downloads out of persistent storage and clear them when closed. Autofill is completely blocked in private tabs, remote search suggestions are off by default, and **Open links in apps** always asks before leaving the browser.
+- **What Private tabs do NOT hide:** Your ISP, network operator, DNS resolver, and the websites you visit still see your IP address and traffic. Files you download remain on your device.
+- **Profiles:** Each profile has isolated cookies, site storage, history, bookmarks, shortcuts, open/recently closed tabs, site permissions, and per-site app-link choices. **Limit:** Installed WebExtensions (add-ons) are **shared globally** across all profiles in the underlying GeckoView runtime (private tabs still require per-extension permission).
+
+---
+
+## 5. Sync Encryption & Device Recognition
+
+- **End-to-end encryption:** Synced data (Default profile bookmarks, folders, shortcuts, history, allowlisted settings, open tabs, Send to device, and restore snapshot) is compressed and encrypted on your device using **AES-256-GCM** with per-collection subkeys derived from your passphrase via **PBKDF2-HMAC-SHA256 (600,000 iterations)** and **HKDF-SHA256**. Passwords, cookies, private tabs, and non-default profiles are **never** synced.
+- **Device recognition (`ANDROID_ID`):** To recognize your phone after an uninstall/reinstall without asking you to re-pick from scratch, Etched computes a keyed **HMAC-SHA256** of Android's `ANDROID_ID` using your vault key and stores that hash inside the **encrypted** device manifest. Your raw `ANDROID_ID` is never stored in plain text or logged.
+
+---
+
+## 6. Autofill, Passkeys, & External Apps
+
+- **System Autofill:** In regular tabs, Etched forwards form field structure to your chosen Android autofill service (such as Proton Pass or Google Password Manager). Autofill is disabled in private tabs and external link previews.
+- **Passkeys (Credential Manager):** On Android 14+, website passkey requests and the website's origin are passed through Android Credential Manager (and Google Play Services FIDO2 where applicable) to your chosen credential provider.
+- **App Links:** Depending on **Settings → Tabs & startup → Open links in apps** (`Ask` by default, `Always`, or `Never`), tapping a supported link can hand that URL to an installed app. Sign-in/OAuth flows and typed URLs stay in Etched.
+
+---
+
+## 7. Android Permissions Used
+
+- `INTERNET` & `ACCESS_NETWORK_STATE`: Load web pages and opt-in network features.
+- `CREDENTIAL_MANAGER_SET_ORIGIN` & `CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS`: Allow websites to use passkeys via Android Credential Manager.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`: Keep media playback and file downloads running reliably.
+- `POST_NOTIFICATIONS`: Show download progress and media controls.
+- `MODIFY_AUDIO_SETTINGS`: Audio focus and routing inside GeckoView.
+- `REQUEST_INSTALL_PACKAGES`: Only in builds with the GitHub in-app updater enabled (`-Petched.updaterEnabled=true`), to install verified APK updates you approve.
+- **Runtime site permissions** (Location, Camera, Microphone, Site Notifications): Denied unless you explicitly grant them for a site.
+
+---
+
+## 8. How to Control or Delete Your Data
+
+- **Turn off live search suggestions:** **Settings → Search** → toggle off **Search suggestions** / **Remote suggestions**.
+- **Turn off automatic update checks:** **Settings → About → Update settings** → toggle off **Auto-check for updates** and **Notify on launch**.
+- **Enable stronger defaults:** **Settings → Privacy & security** → turn on **HTTPS-Only mode**, **Global Privacy Control**, **Strict** Tracking Protection, or **DNS over HTTPS**.
+- **Delete browsing data:** **Settings → Privacy & security → Clear browsing data** (clear history, cookies/site data, cache, or all).
+- **Delete a profile or all app data:** Delete a profile in **Settings → Profiles** (wipes its tabs, storage, permissions, and places data), or uninstall Etched / clear app storage in Android Settings to remove everything.
+- **Delete remote sync data:** Turn off sync and choose **Delete remote data** in **Settings → Sync** (for WebDAV or folder sync).
+
+---
+
+## 9. Third-Party Privacy Policies
+
+When you use third-party services through Etched, their privacy policies apply:
+
+- **Mozilla (GeckoView, Add-ons, Translation models):** <https://www.mozilla.org/privacy/firefox/>
+- **DuckDuckGo:** <https://duckduckgo.com/privacy>
+- **Google:** <https://policies.google.com/privacy>
+- **Brave Search:** <https://brave.com/privacy/browser/>
+- **Startpage:** <https://www.startpage.com/en/privacy-policy/>
+- **Kagi:** <https://kagi.com/privacy>
+- **Ecosia:** <https://www.ecosia.org/privacy>
+- **Yandex Translate:** <https://yandex.com/legal/confidential/>
+- **GitHub (Updater):** <https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement>
+- **Cloudflare 1.1.1.1:** <https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/>
+- **Quad9:** <https://www.quad9.net/service/privacy/>
+- **NextDNS:** <https://nextdns.io/privacy>
+- **Mullvad:** <https://mullvad.net/en/help/privacy-policy/>
+- **AdGuard DNS:** <https://adguard-dns.io/en/privacy.html>
+
+---
+
+## 10. Children's Privacy
+
+Etched is a general-audience web browser and does not knowingly collect personal information from children.
+
+## 11. Changes to This Policy
+
+We may update this Privacy Policy as Etched's features change. Material changes will be published in `PRIVACY.md` in the repository with an updated effective date.

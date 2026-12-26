@@ -127,6 +127,10 @@
     <string name="about_privacy_licenses_title">Privacy &amp; licenses</string>
     <string name="about_row_license_gpl">License: GPL-3.0</string>
     <string name="about_row_license_gpl_sub">GNU General Public License v3.0</string>
+    <string name="about_row_privacy_policy">Privacy policy</string>
+    <string name="about_row_privacy_policy_sub">Full privacy policy (PRIVACY.md)</string>
+    <string name="about_row_terms">Terms of use</string>
+    <string name="about_row_terms_sub">Terms &amp; conditions (TERMS.md)</string>
     <string name="about_row_default_browser">Default browser</string>
     <string name="about_row_default_browser_sub">System default apps</string>
     <string name="about_row_advanced">Advanced</string>

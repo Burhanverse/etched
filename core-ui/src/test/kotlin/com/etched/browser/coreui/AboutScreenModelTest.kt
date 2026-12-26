@@ -267,5 +267,8 @@ class AboutScreenModelTest {
         assertEquals(4, disabledRows.size)
         assertEquals(disabledRows.size, disabledRows.distinct().size)
         assertFalse(AboutMainRowId.UPDATE_SETTINGS in disabledRows)
+
+        assertTrue(AboutUiModel.PRIVACY_URL.endsWith("/PRIVACY.md"))
+        assertTrue(AboutUiModel.TERMS_URL.endsWith("/TERMS.md"))
     }
 }
