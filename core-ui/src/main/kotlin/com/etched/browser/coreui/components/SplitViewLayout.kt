@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,16 +25,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.SplitPane
 import com.etched.browser.browser.SplitViewState
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import kotlin.math.roundToInt
 
 /**
  * Dual-pane Split View container with draggable/snappable divider.
@@ -59,10 +65,13 @@ fun SplitViewLayout(
             .background(scheme.background),
     ) {
         val isLandscape = maxWidth > maxHeight
-        val dividerDp = 14.dp
+        val dividerGapDp = 14.dp
+        val touchTargetDp = 48.dp
         val totalSpanPx = with(density) {
-            ((if (isLandscape) maxWidth else maxHeight) - dividerDp).toPx().coerceAtLeast(1f)
+            ((if (isLandscape) maxWidth else maxHeight) - dividerGapDp).toPx().coerceAtLeast(1f)
         }
+        val gapPx = with(density) { dividerGapDp.toPx() }
+        val touchTargetPx = with(density) { touchTargetDp.toPx() }
         val ratio = splitState.ratio.coerceIn(0.2f, 0.8f)
 
         if (isLandscape) {
@@ -75,15 +84,7 @@ fun SplitViewLayout(
                         .weight(ratio),
                     content = primaryContent,
                 )
-                SplitDividerBar(
-                    isLandscape = true,
-                    totalSpanPx = totalSpanPx,
-                    currentRatio = ratio,
-                    onRatioChange = onRatioChange,
-                    onRatioSettle = onRatioSettle,
-                    onSwapPanes = onSwapPanes,
-                    onExitSplit = onExitSplit,
-                )
+                Spacer(modifier = Modifier.width(dividerGapDp))
                 SplitPaneBox(
                     focused = splitState.focusedPane == SplitPane.SECONDARY,
                     onFocus = { onFocusPane(SplitPane.SECONDARY) },
@@ -103,15 +104,7 @@ fun SplitViewLayout(
                         .weight(ratio),
                     content = primaryContent,
                 )
-                SplitDividerBar(
-                    isLandscape = false,
-                    totalSpanPx = totalSpanPx,
-                    currentRatio = ratio,
-                    onRatioChange = onRatioChange,
-                    onRatioSettle = onRatioSettle,
-                    onSwapPanes = onSwapPanes,
-                    onExitSplit = onExitSplit,
-                )
+                Spacer(modifier = Modifier.height(dividerGapDp))
                 SplitPaneBox(
                     focused = splitState.focusedPane == SplitPane.SECONDARY,
                     onFocus = { onFocusPane(SplitPane.SECONDARY) },
@@ -122,6 +115,30 @@ fun SplitViewLayout(
                 )
             }
         }
+
+        // Overlay the divider hit target above both panes so adjacent GeckoViews do not steal drags.
+        val seamCenterPx = ratio * totalSpanPx + gapPx / 2f
+        val overlayOffsetPx = (seamCenterPx - touchTargetPx / 2f).roundToInt()
+        SplitDividerBar(
+            isLandscape = isLandscape,
+            totalSpanPx = totalSpanPx,
+            currentRatio = ratio,
+            onRatioChange = onRatioChange,
+            onRatioSettle = onRatioSettle,
+            onSwapPanes = onSwapPanes,
+            onExitSplit = onExitSplit,
+            modifier = if (isLandscape) {
+                Modifier
+                    .offset { IntOffset(x = overlayOffsetPx, y = 0) }
+                    .width(touchTargetDp)
+                    .fillMaxHeight()
+            } else {
+                Modifier
+                    .offset { IntOffset(x = 0, y = overlayOffsetPx) }
+                    .height(touchTargetDp)
+                    .fillMaxWidth()
+            },
+        )
     }
 }
 
@@ -167,47 +184,46 @@ private fun SplitDividerBar(
     onRatioSettle: () -> Unit,
     onSwapPanes: () -> Unit,
     onExitSplit: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val barModifier = if (isLandscape) {
-        Modifier
-            .width(14.dp)
-            .fillMaxHeight()
-    } else {
-        Modifier
-            .height(14.dp)
-            .fillMaxWidth()
-    }
+    val latestRatio by rememberUpdatedState(currentRatio)
+    val latestOnRatioChange by rememberUpdatedState(onRatioChange)
+    val latestOnRatioSettle by rememberUpdatedState(onRatioSettle)
+
     Box(
-        modifier = barModifier
-            .pointerInput(isLandscape, totalSpanPx, currentRatio) {
+        modifier = modifier
+            .pointerInput(isLandscape, totalSpanPx) {
+                var activeRatio = latestRatio
                 detectDragGestures(
-                    onDragEnd = { onRatioSettle() },
-                    onDragCancel = { onRatioSettle() },
+                    onDragStart = { activeRatio = latestRatio },
+                    onDragEnd = { latestOnRatioSettle() },
+                    onDragCancel = { latestOnRatioSettle() },
                 ) { change, dragAmount ->
                     change.consume()
                     val delta = if (isLandscape) dragAmount.x else dragAmount.y
-                    onRatioChange(currentRatio + delta / totalSpanPx)
+                    activeRatio = (activeRatio + delta / totalSpanPx).coerceIn(0.2f, 0.8f)
+                    latestOnRatioChange(activeRatio)
                 }
             }
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { onRatioChange(0.5f) })
+                detectTapGestures(onDoubleTap = { latestOnRatioChange(0.5f) })
             },
         contentAlignment = Alignment.Center,
     ) {
         if (isLandscape) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .etchedClickable(CircleShape, onClickLabel = "Swap panes", onClick = onSwapPanes),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(10.dp))
+                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
                 Box(
                     modifier = Modifier
@@ -218,27 +234,27 @@ private fun SplitDividerBar(
                 )
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .etchedClickable(CircleShape, onClickLabel = "Exit split view", onClick = onExitSplit),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(10.dp))
+                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
             }
         } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .etchedClickable(CircleShape, onClickLabel = "Swap panes", onClick = onSwapPanes),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(10.dp))
+                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
                 Box(
                     modifier = Modifier
@@ -249,12 +265,12 @@ private fun SplitDividerBar(
                 )
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .etchedClickable(CircleShape, onClickLabel = "Exit split view", onClick = onExitSplit),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(10.dp))
+                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
             }
         }
