@@ -134,6 +134,16 @@ class TabStoreTest {
             """{"selectedId":"legacy","tabs":[{"id":"legacy","url":"https://legacy.example","pinned":false}]}""",
             Charsets.UTF_8,
         )
-        assertFalse(store.readSnapshot().tabs.single().keepOpenFromArchive)
+        val legacyTab = store.readSnapshot().tabs.single()
+        assertFalse(legacyTab.keepOpenFromArchive)
+        assertNull(legacyTab.spaceId)
+        assertNull(legacyTab.folderId)
+
+        // spaceId and folderId round-trip cleanly
+        val spaced = TabRecord("t-sp", "https://example.org", "Spaced", 120L, spaceId = "sp_1", folderId = "fld_1")
+        store.writeTabs(listOf(spaced), selectedTabId = "t-sp")
+        val reloaded = store.readSnapshot().tabs.single()
+        assertEquals("sp_1", reloaded.spaceId)
+        assertEquals("fld_1", reloaded.folderId)
     }
 }

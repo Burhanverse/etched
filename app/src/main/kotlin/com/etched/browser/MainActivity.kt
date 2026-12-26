@@ -421,7 +421,9 @@ class MainActivity : ComponentActivity() {
 
     internal fun switchActiveProfile(profileId: String) {
         val target = profilesViewModel.state.value.profiles.firstOrNull { it.id == profileId } ?: return
+        exitSplitView()
         tabManager.activeProfileId = target.id
+        spacesStore.loadForProfile(target.id)
         engine.sitePermissions.setActiveContext(target.contextId)
         profilesViewModel.onActiveProfileChanged(target.id)
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
@@ -544,6 +546,7 @@ class MainActivity : ComponentActivity() {
     internal var pipRestorationCoverActive by mutableStateOf(false)
     internal val privateTabLockController get() = appContainer.privateTabLockController
     internal val splitViewController get() = appContainer.splitViewController
+    internal val spacesStore get() = appContainer.spacesStore
     private val privateTabBiometricBridge = PrivateTabBiometricBridge()
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()

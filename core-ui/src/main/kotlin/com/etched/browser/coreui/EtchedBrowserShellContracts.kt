@@ -67,6 +67,8 @@ data class ShellTabState(
     val quickSearchTrigger: Int = 0,
     val splitViewState: com.etched.browser.browser.SplitViewState =
         com.etched.browser.browser.SplitViewState(),
+    val spacesState: com.etched.browser.browser.SpacesUiState =
+        com.etched.browser.browser.SpacesUiState(),
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */
@@ -208,6 +210,16 @@ data class ShellNavigationCallbacks(
     val onSettleSplitRatio: () -> Unit = {},
     val onExitSplitView: () -> Unit = {},
     val secondaryEngineContentSlot: (@Composable () -> Unit)? = null,
+    val onSelectSpace: (String) -> Unit = {},
+    val onCreateSpace: (String) -> Unit = {},
+    val onDeleteSpace: (String) -> Unit = {},
+    val onCreateFolder: (String) -> Unit = {},
+    val onToggleFolderExpanded: (String) -> Unit = {},
+    val onDeleteFolder: (String) -> Unit = {},
+    val onMoveTabToSpace: (String, String?) -> Unit = { _, _ -> },
+    val onMoveTabToFolder: (String, String?) -> Unit = { _, _ -> },
+    val onAddEssential: (String, String) -> Unit = { _, _ -> },
+    val onRemoveEssential: (String) -> Unit = {},
 )
 
 /** Engine viewport, safe-area inset, IME ownership, and pull-gesture hooks. */

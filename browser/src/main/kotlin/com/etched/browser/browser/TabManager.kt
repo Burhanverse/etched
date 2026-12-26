@@ -478,6 +478,52 @@ class TabManager(
         schedulePersistTabs()
     }
 
+    fun setTabSpace(tabId: String, spaceId: String?) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(spaceId = spaceId, folderId = null) else it
+        }
+        schedulePersistTabs()
+    }
+
+    fun setTabFolder(tabId: String, folderId: String?) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(folderId = folderId) else it
+        }
+        schedulePersistTabs()
+    }
+
+    fun clearSpaceFromTabs(profileId: String, deletedSpaceId: String) {
+        var changed = false
+        _tabs.value = _tabs.value.map {
+            if (!it.isPrivate && it.profileId == profileId && it.spaceId == deletedSpaceId) {
+                changed = true
+                it.copy(spaceId = null, folderId = null)
+            } else {
+                it
+            }
+        }
+        if (changed) schedulePersistTabs()
+    }
+
+    fun clearFolderFromTabs(profileId: String, deletedFolderId: String) {
+        var changed = false
+        _tabs.value = _tabs.value.map {
+            if (!it.isPrivate && it.profileId == profileId && it.folderId == deletedFolderId) {
+                changed = true
+                it.copy(folderId = null)
+            } else {
+                it
+            }
+        }
+        if (changed) schedulePersistTabs()
+    }
+
     /**
      * Tier 1 Undo (instant re-attach) or Tier 2 fallback if timer already fired.
      */

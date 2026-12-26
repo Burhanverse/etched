@@ -61,6 +61,8 @@ class TabStore(private val filesDir: File) {
                     put("keepOpen", t.keepOpenFromArchive)
                     put("desktop", t.desktopMode)
                     put("profileId", t.profileId)
+                    if (t.spaceId != null) put("spaceId", t.spaceId)
+                    if (t.folderId != null) put("folderId", t.folderId)
                 },
             )
         }
@@ -100,6 +102,8 @@ class TabStore(private val filesDir: File) {
                     put("keepOpen", c.record.keepOpenFromArchive)
                     put("desktop", c.record.desktopMode)
                     put("profileId", c.record.profileId)
+                    if (c.record.spaceId != null) put("spaceId", c.record.spaceId)
+                    if (c.record.folderId != null) put("folderId", c.record.folderId)
                     put("closedAt", c.closedAtEpochMs)
                     put("state", c.sessionState ?: JSONObject.NULL)
                 },
@@ -146,6 +150,8 @@ class TabStore(private val filesDir: File) {
                             isPrivate = false,
                             profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
                                 ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                            spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
+                            folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                         ),
                     )
                 } catch (e: JSONException) {
@@ -177,6 +183,8 @@ class TabStore(private val filesDir: File) {
                         isPrivate = false,
                         profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
                             ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                        spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
+                        folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                     )
                     val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }
                     list.add(ClosedTabRecord(rec, st, o.optLong("closedAt", 0L)))

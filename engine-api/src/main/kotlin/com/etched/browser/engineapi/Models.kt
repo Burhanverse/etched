@@ -43,6 +43,10 @@ data class TabRecord(
     var desktopMode: Boolean = false,
     /** Owning profile ID (default = "default"; private tabs are never persisted). */
     val profileId: String = DEFAULT_PROFILE_ID,
+    /** Owning Space ID inside [profileId] (null = default space). */
+    var spaceId: String? = null,
+    /** Optional folder ID inside [spaceId]. */
+    var folderId: String? = null,
 )
 
 data class ClosedTabRecord(

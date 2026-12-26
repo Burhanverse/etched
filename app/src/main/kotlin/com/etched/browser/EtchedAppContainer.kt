@@ -276,6 +276,12 @@ class EtchedAppContainer(private val app: Application) {
         com.etched.browser.browser.SplitViewController()
     }
 
+    val spacesStore: com.etched.browser.browser.SpacesStore by lazy {
+        com.etched.browser.browser.SpacesStore(appContext.filesDir).apply {
+            loadForProfile(settingsStore.state.value.activeProfileId)
+        }
+    }
+
     val tabManager: TabManager by lazy {
         TabManager(
             engine = engine,

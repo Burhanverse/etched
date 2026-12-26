@@ -223,6 +223,7 @@ internal fun MainActivity.MainBrowserRoute() {
         val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
         val privateTabLockState by privateTabLockController.state.collectAsStateWithLifecycle()
         val splitViewState by splitViewController.state.collectAsStateWithLifecycle()
+        val spacesState by spacesStore.state.collectAsStateWithLifecycle()
         LaunchedEffect(extensionProcessDisabled) {
             if (extensionProcessDisabled) {
                 toastController.show(
@@ -542,6 +543,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 activeScrollYProvider = activeScrollYProvider,
                 quickSearchTrigger = quickSearchTrigger,
                 splitViewState = splitViewState,
+                spacesState = spacesState,
             ),
             securityState = ShellSecurityState(
                 extensions = extensions,

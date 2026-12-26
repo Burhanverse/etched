@@ -337,6 +337,7 @@ internal fun MainActivity.buildProfilesCallbacks(): ShellProfilesCallbacks = She
         engine.storage.clearForContext(targetCtx)
         engine.sitePermissions.clearContext(targetCtx)
         appLinkPreferenceStore.clearForProfile(profileId)
+        spacesStore.deleteForProfile(profileId)
         BgExecutors.io.execute {
             val removedApps = placesDb.listWebAppsForProfile(profileId)
             removedApps.forEach { WebAppIconFetcher.deleteIcon(filesDir, it.id) }

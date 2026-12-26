@@ -199,6 +199,28 @@ internal fun MainActivity.buildNavCallbacks(
             modifier = androidx.compose.ui.Modifier.fillMaxSize(),
         )
     },
+    onSelectSpace = { spaceId -> spacesStore.selectSpace(activeProfileIdNow(), spaceId) },
+    onCreateSpace = { name -> spacesStore.createSpace(activeProfileIdNow(), name) },
+    onDeleteSpace = { spaceId ->
+        val pid = activeProfileIdNow()
+        if (spacesStore.deleteSpace(pid, spaceId)) {
+            tabManager.clearSpaceFromTabs(pid, spaceId)
+        }
+    },
+    onCreateFolder = { name ->
+        val pid = activeProfileIdNow()
+        spacesStore.createFolder(pid, spacesStore.state.value.activeSpaceId, name)
+    },
+    onToggleFolderExpanded = { folderId -> spacesStore.toggleFolderExpanded(activeProfileIdNow(), folderId) },
+    onDeleteFolder = { folderId ->
+        val pid = activeProfileIdNow()
+        spacesStore.deleteFolder(pid, folderId)
+        tabManager.clearFolderFromTabs(pid, folderId)
+    },
+    onMoveTabToSpace = { tabId, spaceId -> tabManager.setTabSpace(tabId, spaceId) },
+    onMoveTabToFolder = { tabId, folderId -> tabManager.setTabFolder(tabId, folderId) },
+    onAddEssential = { url, title -> spacesStore.addEssential(activeProfileIdNow(), url, title) },
+    onRemoveEssential = { essentialId -> spacesStore.removeEssential(activeProfileIdNow(), essentialId) },
     onUndoClose = { tabManager.undoLastClose() },
     onReopenClosed = { tabManager.reopenClosedTab(it) },
     onRestoreArchived = { tabManager.restoreArchivedTab(it) },

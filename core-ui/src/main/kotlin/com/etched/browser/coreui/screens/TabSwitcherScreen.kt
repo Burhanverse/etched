@@ -20,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -170,6 +172,16 @@ fun TabSwitcherScreen(
     onCloseTab: (String) -> Unit,
     onTogglePinTab: (String) -> Unit = {},
     onToggleKeepTabOpen: (String) -> Unit = {},
+    spacesState: com.etched.browser.browser.SpacesUiState = com.etched.browser.browser.SpacesUiState(),
+    onSelectSpace: (String) -> Unit = {},
+    onCreateSpace: (String) -> Unit = {},
+    onDeleteSpace: (String) -> Unit = {},
+    onCreateFolder: (String) -> Unit = {},
+    onDeleteFolder: (String) -> Unit = {},
+    onMoveTabToSpace: (String, String?) -> Unit = { _, _ -> },
+    onMoveTabToFolder: (String, String?) -> Unit = { _, _ -> },
+    onAddEssential: (String, String) -> Unit = { _, _ -> },
+    onRemoveEssential: (String) -> Unit = {},
     onChangeLayoutMode: (TabLayoutMode) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
@@ -206,12 +218,20 @@ fun TabSwitcherScreen(
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
     var actionMenuTab by remember { mutableStateOf<TabRecord?>(null) }
+    var selectedFolderFilterId by remember(spacesState.activeSpaceId, privateFilter) { mutableStateOf<String?>(null) }
+    var showCreateSpaceDialog by remember { mutableStateOf(false) }
+    var newSpaceDraft by remember { mutableStateOf("") }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var newFolderDraft by remember { mutableStateOf("") }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-        enabled = actionMenuTab != null || showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
+        enabled = actionMenuTab != null || showCreateSpaceDialog || showCreateFolderDialog ||
+            showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
     ) {
         when {
+            showCreateSpaceDialog -> showCreateSpaceDialog = false
+            showCreateFolderDialog -> showCreateFolderDialog = false
             actionMenuTab != null -> actionMenuTab = null
             showProfileSheet -> showProfileSheet = false
             searchExpanded -> collapseSearch()
@@ -225,10 +245,34 @@ fun TabSwitcherScreen(
     val countsByProfile = remember(tabs) {
         com.etched.browser.browser.ProfileTabRules.nonPrivateCountsByProfile(tabs)
     }
-    val filtered = remember(tabs, profilesState.activeProfileId, privateFilter, debouncedQuery, settings.privateTabLockEnabled) {
+    val defaultSpaceId = remember(spacesState.spaces) {
+        spacesState.spaces.firstOrNull { it.isDefault }?.id ?: spacesState.spaces.firstOrNull()?.id.orEmpty()
+    }
+    val filtered = remember(
+        tabs,
+        profilesState.activeProfileId,
+        privateFilter,
+        debouncedQuery,
+        settings.privateTabLockEnabled,
+        spacesState.spaces,
+        spacesState.activeSpaceId,
+        defaultSpaceId,
+        selectedFolderFilterId,
+    ) {
         val q = debouncedQuery.trim()
         com.etched.browser.browser.ProfileTabRules
             .visibleTabs(tabs, profilesState.activeProfileId, privateFilter)
+            .filter { t ->
+                if (privateFilter || spacesState.spaces.size <= 1) {
+                    true
+                } else {
+                    val tabSpace = t.spaceId ?: defaultSpaceId
+                    tabSpace == spacesState.activeSpaceId
+                }
+            }
+            .filter { t ->
+                privateFilter || selectedFolderFilterId == null || t.folderId == selectedFolderFilterId
+            }
             .map { t ->
                 if (settings.privateTabLockEnabled && t.isPrivate) {
                     t.copy(title = "Private tab", url = "about:blank")
@@ -438,6 +482,133 @@ fun TabSwitcherScreen(
                         onClick = onCloseSwitcher,
                     )
                 }
+
+            if (!privateFilter && !showRecentlyClosed && !showArchive &&
+                (spacesState.essentials.isNotEmpty() || spacesState.spaces.size > 1 || spacesState.folders.isNotEmpty())
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (spacesState.essentials.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            spacesState.essentials.forEach { ess ->
+                                val chipShape = RoundedCornerShape(14.dp)
+                                GlassSurface(
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    shape = chipShape,
+                                    preBlurredBackdrop = true,
+                                    innerModifier = Modifier.combinedClickable(
+                                        onClick = {
+                                            val match = tabs.firstOrNull { !it.isPrivate && it.url == ess.url }
+                                            if (match != null) {
+                                                onSelectTab(match.id)
+                                            } else {
+                                                onNewTab(false)
+                                            }
+                                        },
+                                        onLongClick = { onRemoveEssential(ess.id) },
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        SolarIcon(SolarIcons.OUTLINE_PIN, null, tint = scheme.primary, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            text = ess.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (spacesState.spaces.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            spacesState.spaces.forEach { sp ->
+                                val active = sp.id == spacesState.activeSpaceId
+                                val chipShape = RoundedCornerShape(14.dp)
+                                GlassSurface(
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    shape = chipShape,
+                                    preBlurredBackdrop = true,
+                                    tintOverride = if (active) scheme.primaryContainer else null,
+                                    innerModifier = Modifier.combinedClickable(
+                                        onClick = { onSelectSpace(sp.id) },
+                                        onLongClick = { if (!sp.isDefault) onDeleteSpace(sp.id) },
+                                    ),
+                                ) {
+                                    Text(
+                                        text = sp.name,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (spacesState.folders.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            spacesState.folders.forEach { fld ->
+                                val active = selectedFolderFilterId == fld.id
+                                val chipShape = RoundedCornerShape(12.dp)
+                                GlassSurface(
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    shape = chipShape,
+                                    preBlurredBackdrop = true,
+                                    tintOverride = if (active) scheme.secondaryContainer else null,
+                                    innerModifier = Modifier.combinedClickable(
+                                        onClick = {
+                                            selectedFolderFilterId = if (active) null else fld.id
+                                        },
+                                        onLongClick = {
+                                            if (active) selectedFolderFilterId = null
+                                            onDeleteFolder(fld.id)
+                                        },
+                                    ),
+                                ) {
+                                    Text(
+                                        text = fld.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -1155,6 +1326,18 @@ fun TabSwitcherScreen(
                 )
                 if (!privateFilter) {
                     add(
+                        EtchedMenuOption("new_space", "New space", SolarIcons.OUTLINE_ADD) {
+                            newSpaceDraft = ""
+                            showCreateSpaceDialog = true
+                        },
+                    )
+                    add(
+                        EtchedMenuOption("new_folder", "New folder", SolarIcons.OUTLINE_ADD) {
+                            newFolderDraft = ""
+                            showCreateFolderDialog = true
+                        },
+                    )
+                    add(
                         EtchedMenuOption("profiles", "Manage profiles", SolarIcons.PROFILES) {
                             onManageProfiles()
                         },
@@ -1211,6 +1394,56 @@ fun TabSwitcherScreen(
                             },
                         )
                     }
+                    if (!tab.isPrivate && tab.url.startsWith("http", ignoreCase = true)) {
+                        add(
+                            EtchedMenuOption(
+                                id = "add_essential",
+                                label = "Add to Essentials",
+                                icon = SolarIcons.OUTLINE_PIN,
+                            ) {
+                                onAddEssential(tab.url, tab.title.ifBlank { tab.url })
+                            },
+                        )
+                    }
+                    if (!tab.isPrivate && spacesState.spaces.size > 1) {
+                        val curSpaceId = tab.spaceId ?: defaultSpaceId
+                        val nextSpace = spacesState.spaces.firstOrNull { it.id != curSpaceId }
+                        if (nextSpace != null) {
+                            add(
+                                EtchedMenuOption(
+                                    id = "move_space",
+                                    label = "Move to ${nextSpace.name}",
+                                    icon = SolarIcons.GLOBE,
+                                ) {
+                                    onMoveTabToSpace(tab.id, if (nextSpace.isDefault) null else nextSpace.id)
+                                },
+                            )
+                        }
+                    }
+                    if (!tab.isPrivate && spacesState.folders.isNotEmpty()) {
+                        if (tab.folderId != null) {
+                            add(
+                                EtchedMenuOption(
+                                    id = "remove_folder",
+                                    label = "Remove from folder",
+                                    icon = SolarIcons.CLOSE,
+                                ) {
+                                    onMoveTabToFolder(tab.id, null)
+                                },
+                            )
+                        } else {
+                            val firstFolder = spacesState.folders.first()
+                            add(
+                                EtchedMenuOption(
+                                    id = "move_folder",
+                                    label = "Move to ${firstFolder.name}",
+                                    icon = SolarIcons.OUTLINE_ADD,
+                                ) {
+                                    onMoveTabToFolder(tab.id, firstFolder.id)
+                                },
+                            )
+                        }
+                    }
                     add(
                         EtchedMenuOption(
                             id = "close",
@@ -1226,6 +1459,50 @@ fun TabSwitcherScreen(
             alignment = Alignment.Center,
             onDismiss = { actionMenuTab = null },
         )
+        if (showCreateSpaceDialog) {
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "New space",
+                message = "Organize tabs in the active profile into a workspace.",
+                icon = SolarIcons.OUTLINE_ADD,
+                confirmLabel = "Create",
+                dismissLabel = "Cancel",
+                onConfirm = {
+                    val clean = newSpaceDraft.trim()
+                    if (clean.isNotEmpty()) onCreateSpace(clean)
+                    showCreateSpaceDialog = false
+                },
+                onDismiss = { showCreateSpaceDialog = false },
+                content = {
+                    com.etched.browser.coreui.components.EtchedTonalField(
+                        value = newSpaceDraft,
+                        onValueChange = { newSpaceDraft = it },
+                        placeholder = "Space name",
+                    )
+                },
+            )
+        }
+        if (showCreateFolderDialog) {
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "New folder",
+                message = "Group related tabs inside the current space.",
+                icon = SolarIcons.OUTLINE_ADD,
+                confirmLabel = "Create",
+                dismissLabel = "Cancel",
+                onConfirm = {
+                    val clean = newFolderDraft.trim()
+                    if (clean.isNotEmpty()) onCreateFolder(clean)
+                    showCreateFolderDialog = false
+                },
+                onDismiss = { showCreateFolderDialog = false },
+                content = {
+                    com.etched.browser.coreui.components.EtchedTonalField(
+                        value = newFolderDraft,
+                        onValueChange = { newFolderDraft = it },
+                        placeholder = "Folder name",
+                    )
+                },
+            )
+        }
     }
     }
     if (privateFilter) {
