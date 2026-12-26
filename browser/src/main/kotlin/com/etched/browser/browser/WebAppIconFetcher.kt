@@ -10,7 +10,6 @@ import com.etched.browser.engineapi.PublicNetworkPolicy
 import com.etched.browser.engineapi.WebAppIconCandidate
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 
@@ -252,13 +251,8 @@ object WebAppIconFetcher {
             val dir = File(filesDir, DIR_NAME)
             if (!dir.exists()) dir.mkdirs()
             val target = File(dir, "$appId.png")
-            val tmp = File(dir, "$appId.png.tmp")
-            FileOutputStream(tmp).use { out ->
+            AtomicFiles.writeBytes(target) { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
             }
             target.absolutePath
         }.getOrNull()

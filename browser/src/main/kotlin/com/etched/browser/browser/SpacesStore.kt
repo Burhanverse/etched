@@ -392,9 +392,7 @@ class SpacesStore(filesDir: File) {
                 )
                 put("activeSpaceByProfile", JSONObject(activeSpaceByProfile as Map<*, *>))
             }
-            val tmp = File(file.parentFile, "spaces.json.tmp")
-            tmp.writeText(root.toString(), Charsets.UTF_8)
-            tmp.renameTo(file)
+            AtomicFiles.writeUtf8(file, root.toString())
         }
     }
 }
