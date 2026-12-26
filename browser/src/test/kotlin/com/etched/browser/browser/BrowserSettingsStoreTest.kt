@@ -325,6 +325,10 @@ class BrowserSettingsStoreTest {
             }
             val upgradeStore = BrowserSettingsStore(upgradePrefs, installMarkerFile = upgradeMarker, isUpgradeInstall = true)
             assertEquals(true, upgradeStore.state.value.onboardingCompleted)
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (!upgradeMarker.exists() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10L)
+            }
             assertEquals(true, upgradeMarker.exists())
         } finally {
             tmpDir.deleteRecursively()

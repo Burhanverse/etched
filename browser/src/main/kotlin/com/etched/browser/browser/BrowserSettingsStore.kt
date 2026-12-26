@@ -221,9 +221,11 @@ class BrowserSettingsStore internal constructor(
         val doneInPrefs = prefs.getBoolean("onboarding_done", false)
         if (!doneInPrefs) return
         if (isUpgradeInstall) {
-            runCatching {
-                marker.parentFile?.mkdirs()
-                marker.writeText("1")
+            BgExecutors.io.execute {
+                runCatching {
+                    marker.parentFile?.mkdirs()
+                    marker.writeText("1")
+                }
             }
         } else {
             prefs.edit().putBoolean("onboarding_done", false).apply()
