@@ -293,6 +293,10 @@ class EtchedAppContainer(private val app: Application) {
             blurredThumbnails = blurredThumbnailCache,
             bottomBarStore = bottomBarProbeStore,
             faviconStore = faviconStore,
+            onPrivateTabsClearedCallback = {
+                filterRuleStore.clearPrivateAllowlist()
+                engine.settings.setPrivateAllowlist(emptySet())
+            },
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 uiBridge?.onScheduleThemeSettleSampling(
                     tabId = settledTabId,
@@ -520,26 +524,68 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    internal fun pushCompiledFilters(compiled: com.etched.browser.browser.CompiledFilters) {
+        val ctxToProfileId = LinkedHashMap<String, String>()
+        runCatching {
+            placesDb.listProfiles().forEach { p ->
+                ctxToProfileId[p.contextId] = p.id
+            }
+        }
+        val byContext = LinkedHashMap<String, Set<String>>()
+        compiled.profileAllowlistedHosts.forEach { (pid, hosts) ->
+            val ctx = if (pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+                com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            } else {
+                tabManager.profileContextIdResolver(pid)?.ifBlank { pid } ?: pid
+            }
+            ctxToProfileId.putIfAbsent(ctx, pid)
+            byContext[ctx] = (byContext[ctx].orEmpty() + hosts)
+        }
+        val activePid = settingsStore.state.value.activeProfileId
+        val activeCtx = if (activePid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            tabManager.profileContextIdResolver(activePid)?.ifBlank { activePid } ?: activePid
+        }
+        engine.settings.setCosmeticHostResolver { host ->
+            filterRuleStore.cosmeticPayloadForHost(host, activePid, isPrivate = false)
+        }
+        engine.settings.setScopedCosmeticHostResolver { host, contextId, isPrivate ->
+            val resolvedPid = if (contextId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+                com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            } else {
+                ctxToProfileId[contextId] ?: contextId
+            }
+            filterRuleStore.cosmeticPayloadForHost(host, resolvedPid, isPrivate)
+        }
+        engine.settings.setProfileAllowlists(byContext, activeCtx)
+        engine.settings.setPrivateAllowlist(filterRuleStore.privateAllowlistedHosts.value)
+        engine.settings.updateFilterRules(
+            compiled.blockedDomains,
+            compiled.blockedPatterns,
+            compiled.globalAllowlistedHosts,
+        )
+        engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
+        engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
+    }
+
     val shieldFilterPort: ShieldFilterPort by lazy {
         object : ShieldFilterPort {
             override val config get() = filterRuleStore.config
             override val syncingListIds get() = filterRuleStore.syncingListIds
+            override val privateAllowlistedHosts get() = filterRuleStore.privateAllowlistedHosts
 
             private fun pushCompiled(compiled: com.etched.browser.browser.CompiledFilters) {
-                engine.settings.setCosmeticHostResolver { host ->
-                    filterRuleStore.cosmeticPayloadForHost(host)
-                }
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
-                engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
-                engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
+                pushCompiledFilters(compiled)
             }
 
             override fun update(transform: (com.etched.browser.engineapi.FilterRuleConfig) -> com.etched.browser.engineapi.FilterRuleConfig) {
                 filterRuleStore.update(transform) { pushCompiled(it) }
+            }
+
+            override fun togglePrivateAllowlist(site: String) {
+                filterRuleStore.togglePrivateAllowlist(site)
+                engine.settings.setPrivateAllowlist(filterRuleStore.privateAllowlistedHosts.value)
             }
 
             override fun addRemoteList(url: String, name: String, onError: (String?) -> Unit) {
@@ -735,6 +781,7 @@ class EtchedAppContainer(private val app: Application) {
                 onAlreadyDownloading = { name ->
                     runOnMain { uiBridge?.onAlreadyDownloading(name) }
                 },
+                isDebug = BuildConfig.DEBUG,
             )
             downloadManagerInstance = manager
             DownloadHub.manager = manager

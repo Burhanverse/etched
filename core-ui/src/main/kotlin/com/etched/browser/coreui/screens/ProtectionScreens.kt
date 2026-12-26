@@ -122,6 +122,7 @@ fun EtchedShieldPage(
     config: FilterRuleConfig,
     totalBlockedCount: Int,
     glassEnabled: Boolean,
+    activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     ublockInstalled: Boolean = false,
     syncingRemoteIds: Set<String> = emptySet(),
     onTestUrl: (String) -> String? = { null },
@@ -603,9 +604,10 @@ fun EtchedShieldPage(
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Allowlisted Sites (${config.allowlistedSites.size})")
+            val profileAllowlist = config.allowlistedSitesFor(activeProfileId)
+            SettingsSectionHeader("Allowlisted Sites (${profileAllowlist.size})")
             Spacer(Modifier.height(6.dp))
-            if (config.allowlistedSites.isEmpty()) {
+            if (profileAllowlist.isEmpty()) {
                 Text(
                     text = "No allowlisted sites. Pause Etched Shield on any site to exempt it.",
                     style = MaterialTheme.typography.bodySmall,
@@ -613,7 +615,7 @@ fun EtchedShieldPage(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    config.allowlistedSites.forEach { site ->
+                    profileAllowlist.forEach { site ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -634,7 +636,7 @@ fun EtchedShieldPage(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .etchedClickable(CircleShape, onClickLabel = "Remove allowlist") {
-                                        onUpdateConfig { it.copy(allowlistedSites = it.allowlistedSites - site) }
+                                        onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {

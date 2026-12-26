@@ -328,6 +328,7 @@ fun SettingsScreen(
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
             glassEnabled = settings.glassEnabled,
+            activeProfileId = profilesState.activeProfileId,
             ublockInstalled = com.etched.browser.engineapi.BuiltInExtensions
                 .filterUserExtensions(extensions)
                 .any { it.id.contains("ublock", ignoreCase = true) && it.enabled },

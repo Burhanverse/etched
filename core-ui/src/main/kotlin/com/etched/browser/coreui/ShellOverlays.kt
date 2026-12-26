@@ -886,8 +886,15 @@ internal fun ShellSitePanelOverlay(
 ) {
     val currentState = tabState.currentState
     val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
-    val isAllowlisted = host.isNotEmpty() && securityState.filterConfig.allowlistedSites.any {
-        it.equals(host, ignoreCase = true)
+    val activeProfileId = settings.activeProfileId.ifBlank {
+        com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+    }
+    val isAllowlisted = host.isNotEmpty() && if (currentState.isPrivate) {
+        securityState.privateAllowlistedHosts.any { it.equals(host, ignoreCase = true) }
+    } else {
+        securityState.filterConfig.allowlistedSitesFor(activeProfileId).any {
+            it.equals(host, ignoreCase = true)
+        }
     }
     SitePanelSheet(
         state = currentState,
@@ -902,10 +909,12 @@ internal fun ShellSitePanelOverlay(
         onToggleAllowlist = { siteHost ->
             val clean = siteHost.trim().lowercase().removePrefix("www.")
             if (clean.isNotEmpty() && clean != "current page") {
-                securityCallbacks.onUpdateFilterConfig { cfg ->
-                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
-                    else cfg.allowlistedSites + clean
-                    cfg.copy(allowlistedSites = next)
+                if (currentState.isPrivate) {
+                    securityCallbacks.onTogglePrivateAllowlist(clean)
+                } else {
+                    securityCallbacks.onUpdateFilterConfig { cfg ->
+                        cfg.toggleAllowlistedSite(activeProfileId, clean)
+                    }
                 }
             }
         },

@@ -770,6 +770,8 @@ class GeckoEngine(
         blockedDomains: Set<String>,
         blockedPatterns: List<String>,
         allowlistedHosts: Set<String>,
+        profileAllowlist: Set<String> = emptySet(),
+        privateAllowlist: Set<String> = emptySet(),
     ): List<JSONObject> {
         val list = ArrayList<JSONObject>()
         list.add(
@@ -777,6 +779,8 @@ class GeckoEngine(
                 put("type", "rules_begin")
                 put("patterns", JSONArray(blockedPatterns))
                 put("allowlist", JSONArray(allowlistedHosts.toList()))
+                put("profileAllowlist", JSONArray(profileAllowlist.toList()))
+                put("privateAllowlist", JSONArray(privateAllowlist.toList()))
             },
         )
         blockedDomains.asSequence().chunked(15_000).forEach { chunk ->
@@ -794,7 +798,16 @@ class GeckoEngine(
     private var currentTrackingProtectionLevel: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD
 
     @Volatile
-    private var currentAllowlistedHosts: Set<String> = emptySet()
+    private var globalAllowlistedHosts: Set<String> = emptySet()
+
+    @Volatile
+    private var profileAllowlistedHosts: Map<String, Set<String>> = emptyMap()
+
+    @Volatile
+    private var privateAllowlistedHosts: Set<String> = emptySet()
+
+    @Volatile
+    private var activeAllowlistContextId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 
     @Volatile
     private var linkCleaningEnabled: Boolean = true
@@ -813,20 +826,76 @@ class GeckoEngine(
         { com.etched.browser.engineapi.CosmeticHostPayload() }
 
     @Volatile
+    private var scopedCosmeticHostResolver: ((String, String, Boolean) -> com.etched.browser.engineapi.CosmeticHostPayload)? =
+        null
+
+    @Volatile
     private var lastScreenTouchAtMs: Long = 0L
 
-    private fun isHostAllowlisted(host: String): Boolean {
-        val clean = host.trim().lowercase().removePrefix("www.")
-        if (clean.isEmpty()) return false
-        if (clean in currentAllowlistedHosts) return true
+    private fun hostMatchesSet(clean: String, set: Set<String>): Boolean {
+        if (set.isEmpty()) return false
+        if (clean in set) return true
         var cur = stripPort(clean)
         while (cur.isNotEmpty()) {
-            if (cur in currentAllowlistedHosts) return true
+            if (cur in set) return true
             val dot = cur.indexOf('.')
             if (dot < 0) break
             cur = cur.substring(dot + 1)
         }
         return false
+    }
+
+    private fun isHostAllowlisted(
+        host: String,
+        contextId: String? = activeAllowlistContextId,
+        isPrivate: Boolean = false,
+    ): Boolean {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return false
+        if (hostMatchesSet(clean, globalAllowlistedHosts)) return true
+        if (isPrivate) return hostMatchesSet(clean, privateAllowlistedHosts)
+        val ctx = contextId?.trim()?.ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        val scoped = profileAllowlistedHosts[ctx] ?: return false
+        return hostMatchesSet(clean, scoped)
+    }
+
+    private fun postProfileAllowlistToShield() {
+        val activeList = profileAllowlistedHosts[activeAllowlistContextId].orEmpty()
+        val port = shieldPort ?: return
+        runCatching {
+            port.postMessage(
+                JSONObject().apply {
+                    put("type", "profile_allowlist")
+                    put("allowlist", JSONArray(activeList.toList()))
+                },
+            )
+        }
+    }
+
+    private fun postPrivateAllowlistToShield() {
+        val port = shieldPort ?: return
+        runCatching {
+            port.postMessage(
+                JSONObject().apply {
+                    put("type", "private_allowlist")
+                    put("allowlist", JSONArray(privateAllowlistedHosts.toList()))
+                },
+            )
+        }
+    }
+
+    private fun findSessionForShieldEvent(pageUrl: String, incognito: Boolean): GeckoSessionWrapper? {
+        val active = activeSession
+        if (active != null && active.isPrivateTab == incognito &&
+            (pageUrl.isEmpty() || active.matchesThemeUrl(pageUrl))
+        ) {
+            return active
+        }
+        if (pageUrl.isEmpty()) return null
+        return liveSessions.firstOrNull { wrapper ->
+            wrapper.isPrivateTab == incognito && wrapper.matchesThemeUrl(pageUrl)
+        }
     }
 
     private fun stripPort(host: String): String {
@@ -844,14 +913,18 @@ class GeckoEngine(
         }
     }
 
-    private fun shouldEnableTrackingProtection(host: String): Boolean =
+    private fun shouldEnableTrackingProtection(
+        host: String,
+        contextId: String? = activeAllowlistContextId,
+        isPrivate: Boolean = false,
+    ): Boolean =
         currentTrackingProtectionLevel != TrackingProtectionLevel.OFF &&
-            (host.isBlank() || !isHostAllowlisted(host))
+            (host.isBlank() || !isHostAllowlisted(host, contextId, isPrivate))
 
     private fun reconcileSessionTrackingProtection() {
         liveSessions.forEach { wrapper ->
             wrapper.session.settings.useTrackingProtection =
-                shouldEnableTrackingProtection(wrapper.currentHost)
+                shouldEnableTrackingProtection(wrapper.currentHost, wrapper.contextId, wrapper.isPrivateTab)
         }
     }
 
@@ -1072,14 +1145,40 @@ class GeckoEngine(
             blockedPatterns: List<String>,
             allowlistedHosts: Set<String>,
         ) {
-            currentAllowlistedHosts = allowlistedHosts
+            globalAllowlistedHosts = allowlistedHosts
             reconcileSessionTrackingProtection()
-            val payloads = buildFilterPayloads(blockedDomains, blockedPatterns, allowlistedHosts)
+            val payloads = buildFilterPayloads(
+                blockedDomains = blockedDomains,
+                blockedPatterns = blockedPatterns,
+                allowlistedHosts = allowlistedHosts,
+                profileAllowlist = profileAllowlistedHosts[activeAllowlistContextId].orEmpty(),
+                privateAllowlist = privateAllowlistedHosts,
+            )
             pendingFilterPayloads = payloads
             val port = shieldPort ?: return
             payloads.forEach { payload ->
                 runCatching { port.postMessage(payload) }
             }
+        }
+
+        override fun setProfileAllowlists(byContextId: Map<String, Set<String>>, activeContextId: String) {
+            profileAllowlistedHosts = byContextId
+            activeAllowlistContextId = activeContextId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+            reconcileSessionTrackingProtection()
+            postProfileAllowlistToShield()
+        }
+
+        override fun setPrivateAllowlist(hosts: Set<String>) {
+            privateAllowlistedHosts = hosts
+            reconcileSessionTrackingProtection()
+            postPrivateAllowlistToShield()
+        }
+
+        override fun setActiveAllowlistContext(contextId: String) {
+            val next = contextId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+            if (activeAllowlistContextId == next) return
+            activeAllowlistContextId = next
+            postProfileAllowlistToShield()
         }
 
         override fun setAutoconsentEnabled(enabled: Boolean) {
@@ -1110,6 +1209,12 @@ class GeckoEngine(
 
         override fun setCosmeticHostResolver(resolver: (host: String) -> com.etched.browser.engineapi.CosmeticHostPayload) {
             cosmeticHostResolver = resolver
+        }
+
+        override fun setScopedCosmeticHostResolver(
+            resolver: (host: String, contextId: String, isPrivate: Boolean) -> com.etched.browser.engineapi.CosmeticHostPayload,
+        ) {
+            scopedCosmeticHostResolver = resolver
         }
 
         override fun setBackgroundAudioEnabled(enabled: Boolean) {
@@ -1437,8 +1542,7 @@ class GeckoEngine(
         private var lastMoveMetaState = 0
 
         private fun ptrLog(message: String) {
-            val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            if (debuggable) {
+            if (isDebug) {
                 android.util.Log.d("etched.ptr", message)
             }
         }
@@ -2253,10 +2357,10 @@ class GeckoEngine(
             onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
             onInlineDrainFinished = { drainsTabId -> activeInlineDrains.remove(drainsTabId) },
             isLinkCleaningAllowed = { host ->
-                linkCleaningEnabled && (host == null || !isHostAllowlisted(host))
+                linkCleaningEnabled && (host == null || !isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             isPopupBlockingAllowed = { host ->
-                popupBlockingEnabled && (host == null || !isHostAllowlisted(host))
+                popupBlockingEnabled && (host == null || !isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             lastTouchAtProvider = { lastScreenTouchAtMs },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
@@ -2959,12 +3063,22 @@ class GeckoEngine(
                                 val requestId = obj.optLong("requestId", 0L)
                                 val tabId = obj.optInt("tabId", -1)
                                 val frameId = obj.optInt("frameId", 0)
+                                val incognito = obj.optBoolean("incognito", false)
+                                val pageUrl = obj.optString("pageUrl").trim()
                                 val host = obj.optString("host").trim()
                                 val hostPort = obj.optString("hostPort").trim().ifEmpty { host }
-                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() || isHostAllowlisted(hostPort) || isHostAllowlisted(host)) {
+                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito)
+                                val effectiveContext = matchedWrapper?.contextId
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: if (incognito) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeAllowlistContextId
+                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() ||
+                                    isHostAllowlisted(hostPort, effectiveContext, incognito) ||
+                                    isHostAllowlisted(host, effectiveContext, incognito)
+                                ) {
                                     com.etched.browser.engineapi.CosmeticHostPayload()
                                 } else {
-                                    cosmeticHostResolver(host)
+                                    scopedCosmeticHostResolver?.invoke(host, effectiveContext, incognito)
+                                        ?: cosmeticHostResolver(host)
                                 }
                                 runCatching {
                                     p.postMessage(
@@ -2981,23 +3095,27 @@ class GeckoEngine(
                                 return
                             }
                             if (msgType == "autoconsent_acted") {
-                                val method = obj.optString("method")
-                                val cmp = obj.optString("cmp")
-                                android.util.Log.d("EtchedAutoconsent", "acted method=$method cmp=$cmp")
+                                if (isDebug) {
+                                    val method = obj.optString("method")
+                                    val cmp = obj.optString("cmp")
+                                    android.util.Log.d("EtchedAutoconsent", "acted method=$method cmp=$cmp")
+                                }
                                 return
                             }
                             if (msgType == "blocked") {
                                 val url = obj.optString("url")
                                 val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
+                                val pageUrl = obj.optString("pageUrl").trim()
+                                val incognito = obj.optBoolean("incognito", false)
                                 val rule = obj.optString("rule")
                                 val cat = when (obj.optString("category")) {
                                     "AD" -> BlockedRequestCategory.AD
                                     "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
                                     else -> BlockedRequestCategory.TRACKER
                                 }
-                                val tabId = activeSession?.tabId ?: return
+                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito) ?: return
                                 recordBlockedEvent(
-                                    tabId,
+                                    matchedWrapper.tabId,
                                     BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
                                 )
                             }
@@ -3009,6 +3127,20 @@ class GeckoEngine(
                     })
                     pendingFilterPayloads.forEach { payload ->
                         runCatching { port.postMessage(payload) }
+                    }
+                    runCatching {
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "profile_allowlist")
+                                put("allowlist", JSONArray(profileAllowlistedHosts[activeAllowlistContextId].orEmpty().toList()))
+                            },
+                        )
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "private_allowlist")
+                                put("allowlist", JSONArray(privateAllowlistedHosts.toList()))
+                            },
+                        )
                     }
                     runCatching {
                         port.postMessage(
@@ -3627,7 +3759,7 @@ private class GeckoSessionWrapper(
                 name: String,
                 prompt: GeckoSession.PromptDelegate.BasePrompt,
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-                Log.d("EtchedPrompt", "Safe-default dismiss for $name on tab $tabId")
+                if (isDebug) Log.d("EtchedPrompt", "Safe-default dismiss for $name on tab $tabId")
                 return GeckoResult.fromValue(prompt.dismiss())
             }
 
@@ -3781,7 +3913,7 @@ private class GeckoSessionWrapper(
                         target.equals("about:blank", ignoreCase = true) ||
                         target.equals("about:empty", ignoreCase = true)
                     ) {
-                        android.util.Log.d("EtchedPopup", "onPopupPrompt denied blank target=$target")
+                        if (isDebug) android.util.Log.d("EtchedPopup", "onPopupPrompt denied blank target=$target")
                         return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
                     }
                     if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksPopup(
@@ -3791,10 +3923,12 @@ private class GeckoSessionWrapper(
                             sized = false,
                         )
                     ) {
-                        android.util.Log.d(
-                            "EtchedPopup",
-                            "onPopupPrompt blocked targetHost=${UrlParser.displayHost(target)}",
-                        )
+                        if (isDebug) {
+                            android.util.Log.d(
+                                "EtchedPopup",
+                                "onPopupPrompt blocked targetHost=${UrlParser.displayHost(target)}",
+                            )
+                        }
                         listener.onNavigationBlocked(
                             tabId,
                             com.etched.browser.engineapi.BlockedNavigationEvent(
@@ -3805,10 +3939,12 @@ private class GeckoSessionWrapper(
                         )
                         return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
                     }
-                    android.util.Log.d(
-                        "EtchedPopup",
-                        "onPopupPrompt allowed targetHost=${UrlParser.displayHost(target)}",
-                    )
+                    if (isDebug) {
+                        android.util.Log.d(
+                            "EtchedPopup",
+                            "onPopupPrompt allowed targetHost=${UrlParser.displayHost(target)}",
+                        )
+                    }
                     return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
                 }
                 return enqueuePrompt(prompt, WebPromptKind.Popup(prompt.targetUri.orEmpty())) { outcome ->

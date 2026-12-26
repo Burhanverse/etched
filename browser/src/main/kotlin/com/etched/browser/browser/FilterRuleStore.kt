@@ -31,6 +31,9 @@ class FilterRuleStore(
     private val _syncingListIds = MutableStateFlow<Set<String>>(emptySet())
     val syncingListIds: StateFlow<Set<String>> = _syncingListIds.asStateFlow()
 
+    private val _privateAllowlistedHosts = MutableStateFlow<Set<String>>(emptySet())
+    val privateAllowlistedHosts: StateFlow<Set<String>> = _privateAllowlistedHosts.asStateFlow()
+
     @Volatile
     private var easyListLines: List<String> = emptyList()
 
@@ -193,6 +196,17 @@ class FilterRuleStore(
         }
     }
 
+    fun togglePrivateAllowlist(site: String) {
+        val clean = site.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return
+        val cur = _privateAllowlistedHosts.value
+        _privateAllowlistedHosts.value = if (clean in cur) cur - clean else cur + clean
+    }
+
+    fun clearPrivateAllowlist() {
+        _privateAllowlistedHosts.value = emptySet()
+    }
+
     fun testUrl(url: String, pageHost: String? = null): String? {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return null
@@ -200,20 +214,25 @@ class FilterRuleStore(
         return FilterEngine.match(normalized, pageHost, compiledFilters)
     }
 
-    fun cosmeticPayloadForHost(host: String): com.etched.browser.engineapi.CosmeticHostPayload {
+    fun cosmeticPayloadForHost(
+        host: String,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+        isPrivate: Boolean = false,
+    ): com.etched.browser.engineapi.CosmeticHostPayload {
         if (!_config.value.cosmeticFiltersEnabled) return com.etched.browser.engineapi.CosmeticHostPayload()
         val cleanHost = host.trim().lowercase().removePrefix("www.")
         if (cleanHost.isEmpty()) return com.etched.browser.engineapi.CosmeticHostPayload()
-        val allowlisted = compiledFilters.allowlistedHosts
-        if (cleanHost in allowlisted) return com.etched.browser.engineapi.CosmeticHostPayload()
-        val bare = FilterEngine.stripPort(cleanHost)
-        var cur = bare
-        while (cur.isNotEmpty()) {
-            if (cur in allowlisted) return com.etched.browser.engineapi.CosmeticHostPayload()
-            val dot = cur.indexOf('.')
-            if (dot < 0) break
-            cur = cur.substring(dot + 1)
+        if (FilterEngine.isAllowlistedForProfile(
+                host = cleanHost,
+                compiled = compiledFilters,
+                profileId = profileId,
+                isPrivate = isPrivate,
+                privateAllowlistedHosts = _privateAllowlistedHosts.value,
+            )
+        ) {
+            return com.etched.browser.engineapi.CosmeticHostPayload()
         }
+        val bare = FilterEngine.stripPort(cleanHost)
         return compiledCosmetics.rulesForHost(bare).toPayload()
     }
 
@@ -280,9 +299,7 @@ class FilterRuleStore(
         runCatching {
             if (!remoteDir.exists()) remoteDir.mkdirs()
             val target = File(remoteDir, "$id.txt")
-            val tmp = File(remoteDir, "$id.txt.tmp")
-            tmp.writeText(body, Charsets.UTF_8)
-            tmp.renameTo(target)
+            AtomicFiles.writeUtf8(target, body)
         }
     }
 
@@ -296,6 +313,21 @@ class FilterRuleStore(
             val obj = JSONObject(file.readText(Charsets.UTF_8))
             val customArr = obj.optJSONArray("customRules") ?: JSONArray()
             val allowArr = obj.optJSONArray("allowlistedSites") ?: JSONArray()
+            val allowByProfileObj = obj.optJSONObject("allowlistedSitesByProfile")
+            val allowByProfile = LinkedHashMap<String, List<String>>()
+            if (allowByProfileObj != null) {
+                val keys = allowByProfileObj.keys()
+                while (keys.hasNext()) {
+                    val pid = keys.next().trim()
+                    if (pid.isEmpty() || pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) continue
+                    val arr = allowByProfileObj.optJSONArray(pid) ?: continue
+                    val list = List(arr.length()) { arr.optString(it) }
+                        .map { it.trim().lowercase().removePrefix("www.") }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (list.isNotEmpty()) allowByProfile[pid] = list
+                }
+            }
             val remoteArr = obj.optJSONArray("remoteLists") ?: JSONArray()
             val remotes = buildList {
                 for (i in 0 until remoteArr.length()) {
@@ -323,6 +355,7 @@ class FilterRuleStore(
                 cosmeticFiltersEnabled = obj.optBoolean("cosmeticFiltersEnabled", true),
                 customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
                 allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
+                allowlistedSitesByProfile = allowByProfile,
                 remoteLists = remotes,
             )
         }.getOrDefault(FilterRuleConfig())
@@ -352,11 +385,17 @@ class FilterRuleStore(
                 put("cosmeticFiltersEnabled", cfg.cosmeticFiltersEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))
+                val allowByProfileJson = JSONObject()
+                cfg.allowlistedSitesByProfile.forEach { (pid, sites) ->
+                    val cleanPid = pid.trim()
+                    if (cleanPid.isNotEmpty() && cleanPid != com.etched.browser.engineapi.DEFAULT_PROFILE_ID && sites.isNotEmpty()) {
+                        allowByProfileJson.put(cleanPid, JSONArray(sites))
+                    }
+                }
+                put("allowlistedSitesByProfile", allowByProfileJson)
                 put("remoteLists", remoteArr)
             }
-            val tmp = File(file.parentFile, "filters.json.tmp")
-            tmp.writeText(obj.toString(), Charsets.UTF_8)
-            tmp.renameTo(file)
+            AtomicFiles.writeUtf8(file, obj.toString())
         }
     }
 }

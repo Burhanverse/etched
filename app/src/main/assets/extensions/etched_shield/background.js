@@ -4,6 +4,8 @@
 let blockedDomains = new Set();
 let blockedPatterns = [];
 let allowlistedHosts = new Set();
+let profileAllowlistedHosts = new Set();
+let privateAllowlistedHosts = new Set();
 let autoconsentEnabled = true;
 let cosmeticEnabled = true;
 let nativePort = null;
@@ -38,11 +40,12 @@ function domainMatches(host, domainSet) {
   return null;
 }
 
-function isAllowlistedUrl(url) {
+function isAllowlistedUrl(url, incognito) {
+  const scoped = incognito ? privateAllowlistedHosts : profileAllowlistedHosts;
   const hp = hostPortOf(url);
-  if (hp && allowlistedHosts.has(hp)) return true;
+  if (hp && (allowlistedHosts.has(hp) || scoped.has(hp))) return true;
   const h = hostOf(url);
-  return !!(h && domainMatches(h, allowlistedHosts));
+  return !!(h && (domainMatches(h, allowlistedHosts) || domainMatches(h, scoped)));
 }
 
 function resolvePendingCosmetic(requestId, payload) {
@@ -71,7 +74,7 @@ function notifyTabsCosmeticClear() {
     for (let i = 0; i < tabs.length; i++) {
       const t = tabs[i];
       if (!t || typeof t.id !== "number") continue;
-      if (!cosmeticEnabled || (t.url && isAllowlistedUrl(t.url))) {
+      if (!cosmeticEnabled || (t.url && isAllowlistedUrl(t.url, !!t.incognito))) {
         browser.tabs.sendMessage(t.id, { type: "etched_cosmetic_clear" }).catch(() => {});
       }
     }
@@ -107,10 +110,26 @@ function connectNative() {
         });
         return;
       }
+      if (msg.type === "profile_allowlist") {
+        profileAllowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+        notifyTabsCosmeticClear();
+        return;
+      }
+      if (msg.type === "private_allowlist") {
+        privateAllowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+        notifyTabsCosmeticClear();
+        return;
+      }
       if (msg.type === "rules_begin") {
         blockedDomains = new Set();
         blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
         allowlistedHosts = new Set(Array.isArray(msg.allowlist) ? msg.allowlist : []);
+        if (Array.isArray(msg.profileAllowlist)) {
+          profileAllowlistedHosts = new Set(msg.profileAllowlist);
+        }
+        if (Array.isArray(msg.privateAllowlist)) {
+          privateAllowlistedHosts = new Set(msg.privateAllowlist);
+        }
         notifyTabsCosmeticClear();
         return;
       }
@@ -147,7 +166,8 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabUrl = (sender && sender.tab && typeof sender.tab.url === "string" && sender.tab.url)
       ? sender.tab.url
       : (typeof msg.url === "string" ? msg.url : "");
-    if (!cosmeticEnabled || !nativePort || !tabUrl || isAllowlistedUrl(tabUrl)) {
+    const isIncognito = !!(sender && sender.tab && sender.tab.incognito);
+    if (!cosmeticEnabled || !nativePort || !tabUrl || isAllowlistedUrl(tabUrl, isIncognito)) {
       sendResponse({ enabled: false });
       return false;
     }
@@ -168,6 +188,8 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         requestId: requestId,
         tabId: sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1,
         frameId: sender && typeof sender.frameId === "number" ? sender.frameId : 0,
+        incognito: isIncognito,
+        pageUrl: tabUrl,
         host: host,
         hostPort: hostPort,
       });
@@ -204,7 +226,7 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     return;
   }
   if (!autoconsentEnabled || changeInfo.status !== "complete") return;
-  if (isAllowlistedUrl(url)) return;
+  if (isAllowlistedUrl(url, !!(tab && tab.incognito))) return;
   if (autoconsentInjectedUrls.get(tabId) === url) return;
   autoconsentInjectedUrls.set(tabId, url);
 
@@ -225,9 +247,13 @@ browser.webRequest.onBeforeRequest.addListener(
       return {};
     }
     if (details.type === "main_frame") return {};
-    const pageUrl = details.originUrl || details.documentUrl || "";
-    if (pageUrl && isAllowlistedUrl(pageUrl)) return {};
-    if (details.url && isAllowlistedUrl(details.url)) return {};
+    const topFrameUrl = (details.frameAncestors && details.frameAncestors.length > 0)
+      ? (details.frameAncestors[details.frameAncestors.length - 1].url || "")
+      : "";
+    const pageUrl = topFrameUrl || details.documentUrl || details.originUrl || "";
+    const isIncognito = !!details.incognito;
+    if (pageUrl && isAllowlistedUrl(pageUrl, isIncognito)) return {};
+    if (details.url && isAllowlistedUrl(details.url, isIncognito)) return {};
 
     const pageHost = hostOf(pageUrl);
     const reqHost = hostOf(details.url);
@@ -255,6 +281,9 @@ browser.webRequest.onBeforeRequest.addListener(
             type: "blocked",
             url: details.url,
             host: reqHost || pageHost,
+            pageUrl: pageUrl,
+            tabId: typeof details.tabId === "number" ? details.tabId : -1,
+            incognito: isIncognito,
             rule: matchedRule,
             category: matchedRule.startsWith("||") ? "AD" : "TRACKER"
           });

@@ -93,4 +93,41 @@ class FilterEngineTest {
         assertNotNull(FilterEngine.match("https://ad.doubleclick.net/a.js", "127.0.0.1:9999", compiled))
         assertNull(FilterEngine.match("https://ad.doubleclick.net/a.js", "sub.example.com:8443", compiled))
     }
+
+    @Test
+    fun allowlistIsScopedPerProfilePreservesLegacyDefaultAndIsolatesPrivate() {
+        val base = FilterRuleConfig(
+            easyListEnabled = true,
+            easyPrivacyEnabled = false,
+            allowlistedSites = listOf("legacy.example"),
+            customRules = listOf("@@||global-allow.example^"),
+        )
+        val updated = base
+            .toggleAllowlistedSite("work", "work-only.example")
+            .toggleAllowlistedSite("default", "default-new.example")
+        val compiled = FilterEngine.compile(listOf("||doubleclick.net^"), emptyList(), updated)
+
+        // Legacy default sites preserved alongside new default toggle.
+        assertEquals(true, FilterEngine.isAllowlistedForProfile("legacy.example", compiled, "default", false))
+        assertEquals(true, FilterEngine.isAllowlistedForProfile("default-new.example", compiled, "default", false))
+        assertEquals(false, FilterEngine.isAllowlistedForProfile("work-only.example", compiled, "default", false))
+
+        // Secondary profile isolated from default and vice versa.
+        assertEquals(true, FilterEngine.isAllowlistedForProfile("work-only.example", compiled, "work", false))
+        assertEquals(false, FilterEngine.isAllowlistedForProfile("legacy.example", compiled, "work", false))
+
+        // Private tabs ignore profile/default paused sites, honor global rule exceptions and in-memory private list.
+        assertEquals(false, FilterEngine.isAllowlistedForProfile("legacy.example", compiled, "default", true))
+        assertEquals(false, FilterEngine.isAllowlistedForProfile("work-only.example", compiled, "work", true))
+        assertEquals(true, FilterEngine.isAllowlistedForProfile("global-allow.example", compiled, "work", true))
+        assertEquals(
+            true,
+            FilterEngine.isAllowlistedForProfile("priv.example", compiled, "default", true, setOf("priv.example")),
+        )
+
+        // Removing a profile clears only that profile's allowlist.
+        val cleaned = updated.withoutProfileAllowlist("work")
+        assertEquals(listOf("legacy.example", "default-new.example"), cleaned.allowlistedSitesFor("default"))
+        assertEquals(emptyList<String>(), cleaned.allowlistedSitesFor("work"))
+    }
 }

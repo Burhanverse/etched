@@ -20,11 +20,17 @@ class ShieldViewModelTest {
     private class FakeFilterPort : ShieldFilterPort {
         override val config = MutableStateFlow(FilterRuleConfig())
         override val syncingListIds = MutableStateFlow(emptySet<String>())
+        override val privateAllowlistedHosts = MutableStateFlow(emptySet<String>())
         val calls = mutableListOf<String>()
 
         override fun update(transform: (FilterRuleConfig) -> FilterRuleConfig) {
             config.value = transform(config.value)
             calls += "update"
+        }
+        override fun togglePrivateAllowlist(site: String) {
+            val cur = privateAllowlistedHosts.value
+            privateAllowlistedHosts.value = if (site in cur) cur - site else cur + site
+            calls += "privAllow:$site"
         }
         override fun addRemoteList(url: String, name: String, onError: (String?) -> Unit) {
             calls += "add:$url:$name"

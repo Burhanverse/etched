@@ -217,6 +217,7 @@ internal fun MainActivity.MainBrowserRoute() {
         val blockedRequests by shieldViewModel.blockedRequests.collectAsStateWithLifecycle()
         val permissionRadarLog by shieldViewModel.permissionRadarLog.collectAsStateWithLifecycle()
         val filterConfig by shieldViewModel.filterConfig.collectAsStateWithLifecycle()
+        val privateAllowlistedHosts by shieldViewModel.privateAllowlistedHosts.collectAsStateWithLifecycle()
         val syncingRemoteIds by shieldViewModel.syncingRemoteIds.collectAsStateWithLifecycle()
         val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
         val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
@@ -554,6 +555,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 blockedRequests = blockedRequests,
                 permissionRadarLog = permissionRadarLog,
                 filterConfig = filterConfig,
+                privateAllowlistedHosts = privateAllowlistedHosts,
                 syncingRemoteIds = syncingRemoteIds,
                 activePopupTitle = popupTitle,
                 extensionIcons = extensionIcons,

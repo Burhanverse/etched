@@ -359,7 +359,7 @@ internal fun MainActivity.buildNavCallbacks(
     onFinishActivity = { finish() },
     onBackDecision = { decision ->
         recordDiag("back:$decision finishing=$isFinishing")
-        android.util.Log.i("EtchedBack", "decision=$decision")
+        if (BuildConfig.DEBUG) android.util.Log.i("EtchedBack", "decision=$decision")
     },
 )
 
@@ -415,6 +415,7 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
         shieldViewModel.setSitePermission(origin, type, allowed)
     },
     onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
+    onTogglePrivateAllowlist = { site -> shieldViewModel.togglePrivateAllowlist(site) },
     onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },
     onToggleRemoteList = { id, enabled -> shieldViewModel.toggleRemoteList(id, enabled) },
     onRefreshRemoteList = { id -> shieldViewModel.refreshRemoteList(id) },

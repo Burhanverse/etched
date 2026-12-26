@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface ShieldFilterPort {
     val config: StateFlow<FilterRuleConfig>
     val syncingListIds: StateFlow<Set<String>>
+    val privateAllowlistedHosts: StateFlow<Set<String>>
     fun update(transform: (FilterRuleConfig) -> FilterRuleConfig)
+    fun togglePrivateAllowlist(site: String)
     fun addRemoteList(url: String, name: String, onError: (String?) -> Unit)
     fun toggleRemoteList(id: String, enabled: Boolean)
     fun refreshRemoteList(id: String)
@@ -38,6 +40,7 @@ class ShieldViewModel(
 
     val filterConfig: StateFlow<FilterRuleConfig> = filterPort.config
     val syncingRemoteIds: StateFlow<Set<String>> = filterPort.syncingListIds
+    val privateAllowlistedHosts: StateFlow<Set<String>> = filterPort.privateAllowlistedHosts
     val sitePermissions: StateFlow<List<SitePermissionRecord>> = permissionsController.permissions
     val pendingPermissionPrompt: StateFlow<SitePermissionPrompt?> = permissionsController.pendingPrompt
 
@@ -46,6 +49,9 @@ class ShieldViewModel(
 
     fun updateFilterConfig(transform: (FilterRuleConfig) -> FilterRuleConfig) =
         filterPort.update(transform)
+
+    fun togglePrivateAllowlist(site: String) =
+        filterPort.togglePrivateAllowlist(site)
 
     fun addRemoteList(url: String, name: String, onError: (String?) -> Unit) =
         filterPort.addRemoteList(url, name, onError)

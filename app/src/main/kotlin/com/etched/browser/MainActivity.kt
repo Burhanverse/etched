@@ -427,6 +427,7 @@ class MainActivity : ComponentActivity() {
         tabManager.activeProfileId = target.id
         spacesStore.loadForProfile(target.id)
         engine.sitePermissions.setActiveContext(target.contextId)
+        engine.settings.setActiveAllowlistContext(target.contextId)
         profilesViewModel.onActiveProfileChanged(target.id)
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
         placesViewModel.clearPlaces()
@@ -787,16 +788,7 @@ class MainActivity : ComponentActivity() {
             registerReceiver(pipActionReceiver, pipFilter)
         }
         filterRuleStore.loadAsync { compiled ->
-            engine.settings.setCosmeticHostResolver { host ->
-                filterRuleStore.cosmeticPayloadForHost(host)
-            }
-            engine.settings.updateFilterRules(
-                compiled.blockedDomains,
-                compiled.blockedPatterns,
-                compiled.allowlistedHosts,
-            )
-            engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
-            engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
+            appContainer.pushCompiledFilters(compiled)
         }
         // Initialize translation controller so tabManager receives its reference.
         appContainer.translationEnginePort

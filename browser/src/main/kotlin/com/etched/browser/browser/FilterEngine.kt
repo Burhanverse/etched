@@ -10,6 +10,8 @@ data class CompiledFilters(
     val blockedDomains: Set<String>,
     val blockedPatterns: List<String>,
     val allowlistedHosts: Set<String>,
+    val globalAllowlistedHosts: Set<String> = allowlistedHosts,
+    val profileAllowlistedHosts: Map<String, Set<String>> = emptyMap(),
 )
 
 /**
@@ -151,6 +153,8 @@ object FilterEngine {
         if (config.customRules.isNotEmpty()) {
             parseRules(config.customRules.asSequence(), domains, patterns, allowlist)
         }
+        val globalAllowlist = LinkedHashSet<String>(allowlist)
+        val profileAllowlists = config.allAllowlistedSitesByProfile()
         for (site in config.allowlistedSites) {
             val clean = site.trim().lowercase().removePrefix("www.")
             if (clean.isNotEmpty()) allowlist.add(clean)
@@ -159,7 +163,28 @@ object FilterEngine {
             blockedDomains = domains,
             blockedPatterns = patterns.distinct(),
             allowlistedHosts = allowlist,
+            globalAllowlistedHosts = globalAllowlist,
+            profileAllowlistedHosts = profileAllowlists,
         )
+    }
+
+    fun isAllowlistedForProfile(
+        host: String,
+        compiled: CompiledFilters,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+        isPrivate: Boolean = false,
+        privateAllowlistedHosts: Set<String> = emptySet(),
+    ): Boolean {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return false
+        if (isHostOrSubdomainIn(clean, compiled.globalAllowlistedHosts)) return true
+        return if (isPrivate) {
+            isHostOrSubdomainIn(clean, privateAllowlistedHosts)
+        } else {
+            val pid = profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+            val scoped = compiled.profileAllowlistedHosts[pid].orEmpty()
+            scoped.isNotEmpty() && isHostOrSubdomainIn(clean, scoped)
+        }
     }
 
     fun match(url: String, pageHost: String?, compiled: CompiledFilters): String? {

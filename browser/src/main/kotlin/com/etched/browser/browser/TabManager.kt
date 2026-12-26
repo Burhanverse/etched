@@ -56,6 +56,7 @@ class TabManager(
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
     private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
     private val onPrivateTabOpenedCallback: (tabId: String, openerTabId: String?) -> Unit = { _, _ -> },
+    private val onPrivateTabsClearedCallback: () -> Unit = {},
     private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
     private val onSplitTabInvalidated: (tabId: String) -> Unit = {},
 ) : EngineSessionListener {
@@ -431,6 +432,7 @@ class TabManager(
             if (_tabs.value.none { it.isPrivate }) {
                 blurredThumbnails?.clearPrivate()
                 faviconStore?.clearPrivate()
+                onPrivateTabsClearedCallback()
             }
             live?.close()
             evictTabState(tabId, deleteDiskState = false)
@@ -455,6 +457,7 @@ class TabManager(
         if (isPrivate) {
             blurredThumbnails?.clearPrivate()
             faviconStore?.clearPrivate()
+            onPrivateTabsClearedCallback()
         }
     }
 
