@@ -230,9 +230,16 @@ fun EtchedShieldPage(
                 checked = config.autoconsentEnabled,
                 onCheckedChange = { en -> onUpdateConfig { it.copy(autoconsentEnabled = en) } },
             )
-            if (ublockInstalled && config.autoconsentEnabled) {
+            SettingsSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Cosmetic ad hiding",
+                summary = "Hide ad placeholders and empty banners on pages",
+                checked = config.cosmeticFiltersEnabled,
+                onCheckedChange = { en -> onUpdateConfig { it.copy(cosmeticFiltersEnabled = en) } },
+            )
+            if (ublockInstalled && (config.autoconsentEnabled || config.cosmeticFiltersEnabled)) {
                 Text(
-                    text = "uBlock Origin is active. You can keep both on or turn this off if uBlock already handles cookie notices.",
+                    text = "uBlock Origin is active. You can keep both on or turn these off if uBlock already handles them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),

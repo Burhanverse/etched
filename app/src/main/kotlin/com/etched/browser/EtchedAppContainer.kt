@@ -508,12 +508,16 @@ class EtchedAppContainer(private val app: Application) {
             override val syncingListIds get() = filterRuleStore.syncingListIds
 
             private fun pushCompiled(compiled: com.etched.browser.browser.CompiledFilters) {
+                engine.settings.setCosmeticHostResolver { host ->
+                    filterRuleStore.cosmeticPayloadForHost(host)
+                }
                 engine.settings.updateFilterRules(
                     compiled.blockedDomains,
                     compiled.blockedPatterns,
                     compiled.allowlistedHosts,
                 )
                 engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
+                engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
             }
 
             override fun update(transform: (com.etched.browser.engineapi.FilterRuleConfig) -> com.etched.browser.engineapi.FilterRuleConfig) {

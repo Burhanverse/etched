@@ -219,6 +219,10 @@ interface EngineSettingsController {
 
     fun setAutoconsentEnabled(enabled: Boolean) {}
 
+    fun setCosmeticFiltersEnabled(enabled: Boolean) {}
+
+    fun setCosmeticHostResolver(resolver: (host: String) -> CosmeticHostPayload) {}
+
     fun setBackgroundAudioEnabled(enabled: Boolean) {}
 
     fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}

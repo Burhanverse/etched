@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Etched Shield",
-  "version": "1.3.0",
-  "description": "Local EasyList/EasyPrivacy, cookie banner dismissal, custom rule enforcement, and reader view for Etched",
+  "version": "1.4.0",
+  "description": "Local EasyList/EasyPrivacy, cosmetic hiding, cookie banner dismissal, custom rule enforcement, and reader view for Etched",
   "browser_specific_settings": {
     "gecko": {
       "id": "etched-shield@etched.browser"

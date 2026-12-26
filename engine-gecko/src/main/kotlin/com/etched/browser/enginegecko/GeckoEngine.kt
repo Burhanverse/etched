@@ -802,6 +802,13 @@ class GeckoEngine(
     private var autoconsentEnabled: Boolean = true
 
     @Volatile
+    private var cosmeticFiltersEnabled: Boolean = true
+
+    @Volatile
+    private var cosmeticHostResolver: (String) -> com.etched.browser.engineapi.CosmeticHostPayload =
+        { com.etched.browser.engineapi.CosmeticHostPayload() }
+
+    @Volatile
     private var lastScreenTouchAtMs: Long = 0L
 
     private fun isHostAllowlisted(host: String): Boolean {
@@ -1064,6 +1071,23 @@ class GeckoEngine(
                     },
                 )
             }
+        }
+
+        override fun setCosmeticFiltersEnabled(enabled: Boolean) {
+            cosmeticFiltersEnabled = enabled
+            val port = shieldPort ?: return
+            runCatching {
+                port.postMessage(
+                    JSONObject().apply {
+                        put("type", "cosmetic_config")
+                        put("enabled", enabled)
+                    },
+                )
+            }
+        }
+
+        override fun setCosmeticHostResolver(resolver: (host: String) -> com.etched.browser.engineapi.CosmeticHostPayload) {
+            cosmeticHostResolver = resolver
         }
 
         override fun setBackgroundAudioEnabled(enabled: Boolean) {
@@ -2790,7 +2814,32 @@ class GeckoEngine(
                     port.setDelegate(object : WebExtension.PortDelegate {
                         override fun onPortMessage(message: Any, p: WebExtension.Port) {
                             val obj = message as? JSONObject ?: return
-                            if (obj.optString("type") == "blocked") {
+                            val msgType = obj.optString("type")
+                            if (msgType == "cosmetic_query") {
+                                val requestId = obj.optLong("requestId", 0L)
+                                val tabId = obj.optInt("tabId", -1)
+                                val frameId = obj.optInt("frameId", 0)
+                                val host = obj.optString("host").trim()
+                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() || isHostAllowlisted(host)) {
+                                    com.etched.browser.engineapi.CosmeticHostPayload()
+                                } else {
+                                    cosmeticHostResolver(host)
+                                }
+                                runCatching {
+                                    p.postMessage(
+                                        JSONObject().apply {
+                                            put("type", "cosmetic_rules")
+                                            put("requestId", requestId)
+                                            put("tabId", tabId)
+                                            put("frameId", frameId)
+                                            put("css", payload.css)
+                                            put("procedural", payload.proceduralJson)
+                                        },
+                                    )
+                                }
+                                return
+                            }
+                            if (msgType == "blocked") {
                                 val url = obj.optString("url")
                                 val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
                                 val rule = obj.optString("rule")
@@ -2819,6 +2868,14 @@ class GeckoEngine(
                             JSONObject().apply {
                                 put("type", "autoconsent_config")
                                 put("enabled", autoconsentEnabled)
+                            },
+                        )
+                    }
+                    runCatching {
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "cosmetic_config")
+                                put("enabled", cosmeticFiltersEnabled)
                             },
                         )
                     }

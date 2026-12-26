@@ -5,7 +5,10 @@ let blockedDomains = new Set();
 let blockedPatterns = [];
 let allowlistedHosts = new Set();
 let autoconsentEnabled = true;
+let cosmeticEnabled = true;
 let nativePort = null;
+let cosmeticReqSeq = 1;
+const queriedTabUrls = new Map();
 
 function hostOf(url) {
   try {
@@ -42,6 +45,36 @@ function connectNative() {
         autoconsentEnabled = msg.enabled !== false;
         return;
       }
+      if (msg.type === "cosmetic_config") {
+        cosmeticEnabled = msg.enabled !== false;
+        return;
+      }
+      if (msg.type === "cosmetic_rules") {
+        if (!cosmeticEnabled || !msg.tabId || msg.tabId < 0) return;
+        const frameId = typeof msg.frameId === "number" ? msg.frameId : 0;
+        if (typeof msg.css === "string" && msg.css.length > 0) {
+          browser.tabs.insertCSS(msg.tabId, {
+            code: msg.css,
+            frameId: frameId,
+            cssOrigin: "user",
+            runAt: "document_start",
+          }).catch(() => {});
+        }
+        if (typeof msg.procedural === "string" && msg.procedural.length > 2) {
+          browser.tabs.executeScript(msg.tabId, {
+            code: "window.__etchedCosmeticRules = " + msg.procedural + ";",
+            frameId: frameId,
+            runAt: "document_idle",
+          }).then(() =>
+            browser.tabs.executeScript(msg.tabId, {
+              file: "cosmetic.js",
+              frameId: frameId,
+              runAt: "document_idle",
+            })
+          ).catch(() => {});
+        }
+        return;
+      }
       if (msg.type === "rules_begin") {
         blockedDomains = new Set();
         blockedPatterns = Array.isArray(msg.patterns) ? msg.patterns : [];
@@ -73,12 +106,33 @@ function connectNative() {
 
 connectNative();
 
+browser.tabs.onRemoved.addListener((tabId) => {
+  queriedTabUrls.delete(tabId);
+});
+
 browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (!autoconsentEnabled || changeInfo.status !== "complete") return;
   const url = tab && typeof tab.url === "string" ? tab.url : "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) return;
   const pageHost = hostOf(url);
   if (!pageHost || domainMatches(pageHost, allowlistedHosts)) return;
+
+  if (cosmeticEnabled && nativePort && (changeInfo.status === "loading" || changeInfo.status === "complete")) {
+    const key = changeInfo.status + "|" + url;
+    if (queriedTabUrls.get(tabId) !== key) {
+      queriedTabUrls.set(tabId, key);
+      try {
+        nativePort.postMessage({
+          type: "cosmetic_query",
+          requestId: cosmeticReqSeq++,
+          tabId: tabId,
+          frameId: 0,
+          host: pageHost,
+        });
+      } catch (_) {}
+    }
+  }
+
+  if (!autoconsentEnabled || changeInfo.status !== "complete") return;
   browser.tabs.executeScript(tabId, {
     file: "autoconsent.js",
     allFrames: true,

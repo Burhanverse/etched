@@ -38,12 +38,19 @@ class FilterRuleStore(
     private var easyPrivacyLines: List<String> = emptyList()
 
     @Volatile
+    private var easyListCosmeticLines: List<String> = emptyList()
+
+    @Volatile
     private var compiledFilters: CompiledFilters = CompiledFilters(emptySet(), emptyList(), emptySet())
+
+    @Volatile
+    private var compiledCosmetics: CosmeticFilters = CosmeticFilters.EMPTY
 
     fun loadAsync(onCompiled: (CompiledFilters) -> Unit) {
         BgExecutors.io.execute {
             easyListLines = readAssetLines("filters/easylist_core.txt")
             easyPrivacyLines = readAssetLines("filters/easyprivacy_core.txt")
+            easyListCosmeticLines = readAssetLines("filters/easylist_cosmetic_core.txt")
             val loaded = readConfig()
             _config.value = loaded
             onCompiled(compileWithCachedRemotes(loaded))
@@ -193,6 +200,21 @@ class FilterRuleStore(
         return FilterEngine.match(normalized, pageHost, compiledFilters)
     }
 
+    fun cosmeticPayloadForHost(host: String): com.etched.browser.engineapi.CosmeticHostPayload {
+        if (!_config.value.cosmeticFiltersEnabled) return com.etched.browser.engineapi.CosmeticHostPayload()
+        val cleanHost = host.trim().lowercase().removePrefix("www.")
+        if (cleanHost.isEmpty()) return com.etched.browser.engineapi.CosmeticHostPayload()
+        val allowlisted = compiledFilters.allowlistedHosts
+        var cur = cleanHost
+        while (cur.isNotEmpty()) {
+            if (cur in allowlisted) return com.etched.browser.engineapi.CosmeticHostPayload()
+            val dot = cur.indexOf('.')
+            if (dot < 0) break
+            cur = cur.substring(dot + 1)
+        }
+        return compiledCosmetics.rulesForHost(cleanHost).toPayload()
+    }
+
     private fun refreshSingleOnIo(existing: RemoteFilterList): Result<RemoteFilterList> {
         val fetchResult = RemoteFilterFetcher.fetch(existing.url, userAgentProvider)
         return fetchResult.fold(
@@ -239,6 +261,16 @@ class FilterRuleStore(
             }
         val compiled = FilterEngine.compile(easyListLines, easyPrivacyLines, cfg, remoteLines)
         compiledFilters = compiled
+        val cosmeticSources = buildList {
+            if (cfg.easyListEnabled && easyListCosmeticLines.isNotEmpty()) add(easyListCosmeticLines)
+            addAll(remoteLines)
+            if (cfg.customRules.isNotEmpty()) add(cfg.customRules)
+        }
+        compiledCosmetics = if (cosmeticSources.isEmpty()) {
+            CosmeticFilters.EMPTY
+        } else {
+            CosmeticFilters.parseLines(cosmeticSources)
+        }
         return compiled
     }
 
@@ -286,6 +318,7 @@ class FilterRuleStore(
                 easyListEnabled = obj.optBoolean("easyListEnabled", true),
                 easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
                 autoconsentEnabled = obj.optBoolean("autoconsentEnabled", true),
+                cosmeticFiltersEnabled = obj.optBoolean("cosmeticFiltersEnabled", true),
                 customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
                 allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
                 remoteLists = remotes,
@@ -314,6 +347,7 @@ class FilterRuleStore(
                 put("easyListEnabled", cfg.easyListEnabled)
                 put("easyPrivacyEnabled", cfg.easyPrivacyEnabled)
                 put("autoconsentEnabled", cfg.autoconsentEnabled)
+                put("cosmeticFiltersEnabled", cfg.cosmeticFiltersEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))
                 put("remoteLists", remoteArr)
