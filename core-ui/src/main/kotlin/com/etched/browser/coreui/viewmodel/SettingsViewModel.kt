@@ -11,6 +11,7 @@ import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.ShellUpdaterCallbacks
 import com.etched.browser.coreui.ShellUpdaterState
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +69,7 @@ class SettingsViewModel(
     private val updater: UpdaterPort?,
     private val updaterEnabled: Boolean,
     private val installedVersionName: String,
+    collectorDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModel() {
 
     private var showUnknownSourcesDialog = false
@@ -89,7 +91,7 @@ class SettingsViewModel(
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.Unconfined) {
+        viewModelScope.launch(collectorDispatcher) {
             combine(
                 settingsStore.state,
                 portFlow(updater?.state, UpdateState.Idle),

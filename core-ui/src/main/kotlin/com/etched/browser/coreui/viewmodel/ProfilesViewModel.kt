@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.ProfileInfo
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,7 @@ data class ProfilesUiState(
 class ProfilesViewModel(
     private val repository: ProfilesRepositoryPort,
     private val settingsStore: SettingsStorePort,
+    collectorDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModel() {
 
     private val _profiles = MutableStateFlow(ProfilesUiState().profiles)
@@ -69,7 +71,7 @@ class ProfilesViewModel(
     val state: StateFlow<ProfilesUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.Unconfined) {
+        viewModelScope.launch(collectorDispatcher) {
             settingsStore.state
                 .map { it.activeProfileId to it.singleProfileMode }
                 .distinctUntilChanged()

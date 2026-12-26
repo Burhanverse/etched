@@ -11,6 +11,7 @@ import com.etched.browser.engineapi.TranslationLanguageSetting
 import com.etched.browser.engineapi.TranslationLanguageSupport
 import com.etched.browser.engineapi.TranslationModel
 import com.etched.browser.engineapi.TranslationProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -84,7 +85,7 @@ class TranslationViewModelTest {
         translation: FakeTranslation = FakeTranslation(),
         tabPort: FakeTabPort = FakeTabPort(),
         settingsStore: FakeSettingsStore = FakeSettingsStore(),
-    ) = TranslationViewModel(translation, tabPort, settingsStore)
+    ) = TranslationViewModel(translation, tabPort, settingsStore, Dispatchers.Unconfined)
 
     @Test
     fun initialStateFallsBackToCurrentTabSession() {

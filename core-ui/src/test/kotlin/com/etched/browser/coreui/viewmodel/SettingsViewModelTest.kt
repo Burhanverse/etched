@@ -7,6 +7,7 @@ import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.updater.UpdateChannel
 import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdateState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -78,6 +79,7 @@ class SettingsViewModelTest {
             updater = updater,
             updaterEnabled = updater != null,
             installedVersionName = "0.5.2",
+            collectorDispatcher = Dispatchers.Unconfined,
         )
 
     @Test
