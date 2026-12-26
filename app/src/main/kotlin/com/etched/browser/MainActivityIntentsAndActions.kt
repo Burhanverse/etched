@@ -435,6 +435,14 @@ internal fun MainActivity.handleViewIntent(intent: Intent?) {
         quickSearchTrigger++
         return
     }
+    if (intent?.action == "$packageName.ACTION_OPEN_SHARED") {
+        val url = intent.getStringExtra(ShareActivity.EXTRA_SHARED_URL)?.trim().orEmpty()
+        val priv = intent.getBooleanExtra(ShareActivity.EXTRA_SHARED_PRIVATE, false)
+        if (url.isNotEmpty()) {
+            tabManager.openNewTab(url, isPrivate = priv, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+        }
+        return
+    }
     if (intent?.action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
         val appId = intent.getStringExtra(com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
         if (!appId.isNullOrEmpty()) {

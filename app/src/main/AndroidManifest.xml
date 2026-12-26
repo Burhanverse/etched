@@ -73,6 +73,19 @@
             android:supportsPictureInPicture="true"
             android:exported="false" />
 
+        <!-- Lightweight share sheet for ACTION_SEND (ACTION_VIEW stays on MainActivity). -->
+        <activity
+            android:name=".ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.Etched.ShareSheet">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".MediaPlaybackService"
             android:exported="false"
