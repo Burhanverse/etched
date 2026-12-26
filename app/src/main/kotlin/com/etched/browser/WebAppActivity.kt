@@ -352,21 +352,11 @@ class WebAppActivity : ComponentActivity() {
 
     private fun launchExternal(rawUri: String) {
         runCatching {
-            val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
-                Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
-                    if (action != null && action != Intent.ACTION_VIEW) throw SecurityException("Blocked")
-                    if (`package` == packageName) throw SecurityException("Blocked")
-                    action = Intent.ACTION_VIEW
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                    clipData = null
-                }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                }
-            }
+            val viewIntent = ExternalIntentSanitizer.parse(
+                rawUri = rawUri,
+                ownPackageName = packageName,
+                addNewTask = false,
+            ) ?: return@runCatching
             startActivity(viewIntent)
         }
     }

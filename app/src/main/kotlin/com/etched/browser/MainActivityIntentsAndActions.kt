@@ -390,31 +390,11 @@ internal fun MainActivity.openExtensionOptions(extensionId: String, explicitUrl:
 
 internal fun MainActivity.launchExternalUri(rawUri: String) {
     try {
-        val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
-            Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
-                if (action != null && action != Intent.ACTION_VIEW) {
-                    throw SecurityException("Unsupported external action")
-                }
-                if (`package` == packageName) {
-                    throw SecurityException("Self-targeting intent rejected")
-                }
-                action = Intent.ACTION_VIEW
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                component = null
-                selector = null
-                clipData = null
-                flags = flags and (
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                    ).inv()
-            }
-        } else {
-            Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-            }
-        }
+        val viewIntent = ExternalIntentSanitizer.parse(
+            rawUri = rawUri,
+            ownPackageName = packageName,
+            addNewTask = false,
+        ) ?: throw SecurityException("Blocked external intent")
         startActivity(viewIntent)
     } catch (_: Throwable) {
         toastController.show(
