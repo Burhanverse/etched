@@ -272,6 +272,10 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    val splitViewController: com.etched.browser.browser.SplitViewController by lazy {
+        com.etched.browser.browser.SplitViewController()
+    }
+
     val tabManager: TabManager by lazy {
         TabManager(
             engine = engine,
@@ -334,6 +338,12 @@ class EtchedAppContainer(private val app: Application) {
             },
             onFrontTabChangedCallback = { tabId, isPrivate ->
                 privateTabLockController.frontTabChanged(tabId, isPrivate)
+            },
+            onSplitTabInvalidated = { tabId ->
+                splitViewController.onTabClosed(tabId)
+                if (!splitViewController.state.value.isActive) {
+                    engine.destroySecondaryView()
+                }
             },
         ).also { tm ->
             if (BuildConfig.DEBUG) {

@@ -389,7 +389,21 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
             }
         },
     ) {
-        engineContentSlot()
+        val secondarySlot = navCallbacks.secondaryEngineContentSlot
+        if (tabState.splitViewState.isActive && secondarySlot != null) {
+            com.etched.browser.coreui.components.SplitViewLayout(
+                splitState = tabState.splitViewState,
+                onFocusPane = navCallbacks.onFocusSplitPane,
+                onRatioChange = navCallbacks.onSetSplitRatio,
+                onRatioSettle = navCallbacks.onSettleSplitRatio,
+                onSwapPanes = navCallbacks.onSwapSplitPanes,
+                onExitSplit = navCallbacks.onExitSplitView,
+                primaryContent = engineContentSlot,
+                secondaryContent = secondarySlot,
+            )
+        } else {
+            engineContentSlot()
+        }
     }
 
     if (safeArea.safeAreaPlan.showStatusBackdrop && safeArea.appliedTopPx > 0 && !isStartPage) {

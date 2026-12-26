@@ -543,6 +543,7 @@ class MainActivity : ComponentActivity() {
     internal var videoOnlyPresentation by mutableStateOf(false)
     internal var pipRestorationCoverActive by mutableStateOf(false)
     internal val privateTabLockController get() = appContainer.privateTabLockController
+    internal val splitViewController get() = appContainer.splitViewController
     private val privateTabBiometricBridge = PrivateTabBiometricBridge()
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
@@ -1252,6 +1253,46 @@ class MainActivity : ComponentActivity() {
                 settingsStore.update { it.copy(privateTabLockEnabled = targetEnabled) }
             }
         }
+    }
+
+    internal fun toggleSplitView() {
+        if (splitViewController.state.value.isActive) {
+            exitSplitView()
+            return
+        }
+        val primaryId = tabManager.selectedTabId.value ?: return
+        val primary = tabManager.tabs.value.firstOrNull { it.id == primaryId } ?: return
+        val candidate = tabManager.tabs.value.firstOrNull {
+            it.id != primaryId && it.isPrivate == primary.isPrivate && it.profileId == primary.profileId
+        }
+        val secondaryId = candidate?.id ?: tabManager.openNewTab(
+            url = tabManager.defaultNewTabUrl(),
+            isPrivate = primary.isPrivate,
+        ).also {
+            tabManager.selectTab(primaryId)
+        }
+        if (splitViewController.enter(primaryId, secondaryId)) {
+            tabManager.attachSplitSecondary(secondaryId)
+        }
+    }
+
+    internal fun focusSplitPane(pane: com.etched.browser.browser.SplitPane) {
+        splitViewController.focus(pane)
+    }
+
+    internal fun swapSplitPanes() {
+        splitViewController.swap()
+        val st = splitViewController.state.value
+        if (st.isActive && st.primaryTabId != null && st.secondaryTabId != null) {
+            tabManager.selectTab(st.primaryTabId!!)
+            tabManager.attachSplitSecondary(st.secondaryTabId)
+        }
+    }
+
+    internal fun exitSplitView() {
+        splitViewController.exit()
+        tabManager.attachSplitSecondary(null)
+        engine.destroySecondaryView()
     }
 
     override fun onTrimMemory(level: Int) {

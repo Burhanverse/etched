@@ -102,6 +102,8 @@ class GeckoEngine(
     private var geckoView: GeckoView? = null
     private var popupGeckoView: GeckoView? = null
     private var peekGeckoView: GeckoView? = null
+    private var secondaryGeckoView: GeckoView? = null
+    private var secondarySession: GeckoSessionWrapper? = null
     private var peekSession: GeckoSession? = null
     private val _peekState = MutableStateFlow(TabRuntimeState(tabId = "peek"))
     val peekState: StateFlow<TabRuntimeState> = _peekState.asStateFlow()
@@ -328,6 +330,7 @@ class GeckoEngine(
         popupGeckoView = null
         runCatching { peekGeckoView?.releaseSession() }
         peekGeckoView = null
+        destroySecondaryView()
 
         runCatching {
             peekSession?.let { ps ->
@@ -1720,6 +1723,41 @@ class GeckoEngine(
             view.setSession(current)
         }
         return view
+    }
+
+    fun createSecondaryView(context: Context): android.view.View {
+        val view = GeckoView(context).apply {
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            autofillEnabled = false
+        }
+        secondaryGeckoView = view
+        val current = secondarySession?.session
+        if (current != null && view.session !== current) {
+            view.releaseSession()
+            view.setSession(current)
+        }
+        return view
+    }
+
+    override fun attachSecondarySession(session: EngineTabSession?) {
+        val wrapper = session as? GeckoSessionWrapper
+        secondarySession = wrapper
+        val view = secondaryGeckoView ?: return
+        val target = wrapper?.session
+        if (target == null) {
+            view.releaseSession()
+            return
+        }
+        if (view.session !== target) {
+            view.releaseSession()
+            view.setSession(target)
+        }
+    }
+
+    override fun destroySecondaryView() {
+        runCatching { secondaryGeckoView?.releaseSession() }
+        secondaryGeckoView = null
+        secondarySession = null
     }
 
     fun openLinkPeek(url: String, isPrivate: Boolean = false) {

@@ -741,6 +741,8 @@ internal fun ShellMenuOverlay(
             ui.overlay = EtchedOverlay.SETTINGS
         },
         onAddToHomeScreen = webAppsCallbacks.onRequestAddToHome,
+        splitViewActive = tabState.splitViewState.isActive,
+        onToggleSplitView = navCallbacks.onToggleSplitView,
         commandSheetLayoutJson = settings.commandSheetLayoutJson,
         onUpdateCommandSheetLayout = { json ->
             navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }

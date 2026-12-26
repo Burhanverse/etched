@@ -57,6 +57,7 @@ class TabManager(
     private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
     private val onPrivateTabOpenedCallback: (tabId: String, openerTabId: String?) -> Unit = { _, _ -> },
     private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
+    private val onSplitTabInvalidated: (tabId: String) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -385,7 +386,24 @@ class TabManager(
     /**
      * Tier 1 close: detaches session and holds it in pendingClose for ~6 s with Undo.
      */
+    fun attachSplitSecondary(tabId: String?) {
+        if (tabId == null) {
+            engine.attachSecondarySession(null)
+            return
+        }
+        val primary = _selectedTabId.value?.let { id -> _tabs.value.firstOrNull { it.id == id } }
+        val secondary = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (primary != null && (primary.isPrivate != secondary.isPrivate || primary.profileId != secondary.profileId)) {
+            return
+        }
+        if (!engine.isStarted) return
+        val session = liveSessions.getOrPut(tabId) { openLiveSession(secondary) }
+        engine.attachSecondarySession(session)
+        session.setActive(true)
+    }
+
     fun closeTab(tabId: String) {
+        onSplitTabInvalidated(tabId)
         onTabClosedForDownloads(tabId)
         uncommittedPopupParents.remove(tabId)
         popupOpenerParents.remove(tabId)

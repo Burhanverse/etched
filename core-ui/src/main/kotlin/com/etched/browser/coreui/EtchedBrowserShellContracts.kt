@@ -6,6 +6,7 @@ package com.etched.browser.coreui
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ data class ShellTabState(
     val activeScrollY: Int = 0,
     val activeScrollYProvider: () -> Int = { activeScrollY },
     val quickSearchTrigger: Int = 0,
+    val splitViewState: com.etched.browser.browser.SplitViewState =
+        com.etched.browser.browser.SplitViewState(),
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */
@@ -198,6 +201,13 @@ data class ShellNavigationCallbacks(
     val onFinishActivity: () -> Unit = {},
     val onBackDecision: (String) -> Unit = {},
     val onDismissSafeMode: () -> Unit = {},
+    val onToggleSplitView: () -> Unit = {},
+    val onFocusSplitPane: (com.etched.browser.browser.SplitPane) -> Unit = {},
+    val onSwapSplitPanes: () -> Unit = {},
+    val onSetSplitRatio: (Float) -> Unit = {},
+    val onSettleSplitRatio: () -> Unit = {},
+    val onExitSplitView: () -> Unit = {},
+    val secondaryEngineContentSlot: (@Composable () -> Unit)? = null,
 )
 
 /** Engine viewport, safe-area inset, IME ownership, and pull-gesture hooks. */

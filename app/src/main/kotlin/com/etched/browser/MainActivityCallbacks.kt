@@ -187,6 +187,18 @@ internal fun MainActivity.buildNavCallbacks(
     },
     onTogglePinTab = { tabManager.togglePinTab(it) },
     onToggleKeepTabOpen = { tabManager.toggleKeepTabOpen(it) },
+    onToggleSplitView = { toggleSplitView() },
+    onFocusSplitPane = { pane -> focusSplitPane(pane) },
+    onSwapSplitPanes = { swapSplitPanes() },
+    onSetSplitRatio = { ratio -> splitViewController.setRatio(ratio) },
+    onSettleSplitRatio = { splitViewController.settleRatio() },
+    onExitSplitView = { exitSplitView() },
+    secondaryEngineContentSlot = {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> engine.createSecondaryView(ctx) },
+            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        )
+    },
     onUndoClose = { tabManager.undoLastClose() },
     onReopenClosed = { tabManager.reopenClosedTab(it) },
     onRestoreArchived = { tabManager.restoreArchivedTab(it) },

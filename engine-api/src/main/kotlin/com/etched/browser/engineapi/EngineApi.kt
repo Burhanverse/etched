@@ -357,6 +357,10 @@ interface BrowserEngine {
 
     fun detachSession(): EngineTabSession?
 
+    fun attachSecondarySession(session: EngineTabSession?) {}
+
+    fun destroySecondaryView() {}
+
     fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean)
 
     /** Toggle reader view on the active tab (built-in extension). Reload restores the page. */
