@@ -18,8 +18,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
@@ -373,9 +373,9 @@ class WebAppActivity : ComponentActivity() {
 
     private fun renderContent() {
         setContent {
-            val settings by settingsStore.state.collectAsState()
-            val activePrompt by engine.activeWebPrompt.collectAsState()
-            val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsState()
+            val settings by settingsStore.state.collectAsStateWithLifecycle()
+            val activePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
+            val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsStateWithLifecycle()
             val record = appRecord
             val currentUrl = runtimeState.url
             val inScope = record == null ||

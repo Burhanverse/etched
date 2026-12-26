@@ -9,8 +9,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.ParsedSharePayload
 import com.etched.browser.browser.ShareIntentParser
@@ -68,8 +68,8 @@ class ShareActivity : ComponentActivity() {
         }
 
         setContent {
-            val currentSettings by appContainer.settingsStore.state.collectAsState()
-            val syncState by appContainer.syncManager.uiState.collectAsState()
+            val currentSettings by appContainer.settingsStore.state.collectAsStateWithLifecycle()
+            val syncState by appContainer.syncManager.uiState.collectAsStateWithLifecycle()
             val peer = if (syncState.enabled) syncState.devices.firstOrNull() else null
             ShareSheetScreen(
                 settings = currentSettings,

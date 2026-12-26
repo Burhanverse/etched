@@ -129,8 +129,8 @@ internal fun MainActivity.BackdropSnapshotBridge(
     target: com.etched.browser.coreui.ShellBackdropSnapshots,
     toolbarPosition: com.etched.browser.browser.ToolbarPosition,
 ) {
-    val livePillBmp by backdropSource.pillBitmap.collectAsState()
-    val liveFullBmp by backdropSource.fullBitmap.collectAsState()
+        val livePillBmp by backdropSource.pillBitmap.collectAsStateWithLifecycle()
+        val liveFullBmp by backdropSource.fullBitmap.collectAsStateWithLifecycle()
     val backdropKeyNow = backdropContentKey
     val epoch = backdropLifecycleEpoch
     val pillSnapshot = remember(livePillBmp, backdropKeyNow, toolbarPosition, epoch) {
@@ -234,9 +234,9 @@ internal fun MainActivity.MainBrowserRoute() {
                 )
             }
         }
-        val peekState by engine.peekState.collectAsState()
-        val mediaState by engine.media.state.collectAsState()
-        val activeWebPrompt by engine.activeWebPrompt.collectAsState()
+        val peekState by engine.peekState.collectAsStateWithLifecycle()
+        val mediaState by engine.media.state.collectAsStateWithLifecycle()
+        val activeWebPrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
         val isPromptActiveNow = pendingPermPrompt != null ||
             pendingPrompt != null ||
             extensionInstallEvent != null ||
@@ -253,11 +253,11 @@ internal fun MainActivity.MainBrowserRoute() {
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
-        val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
-        val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
-        val faviconsMap by faviconStore.icons.collectAsState()
-        val faviconStates by faviconStore.states.collectAsState()
-        val privateFaviconStates by faviconStore.privateStates.collectAsState()
+        val thumbnailsMap by thumbnailStore.bitmaps.collectAsStateWithLifecycle()
+        val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsStateWithLifecycle()
+        val faviconsMap by faviconStore.icons.collectAsStateWithLifecycle()
+        val faviconStates by faviconStore.states.collectAsStateWithLifecycle()
+        val privateFaviconStates by faviconStore.privateStates.collectAsStateWithLifecycle()
 
         LaunchedEffect(settings.searchEngineId, settings.customSearchUrlTemplate, engine.isStarted) {
             if (engine.isStarted) {
@@ -274,7 +274,7 @@ internal fun MainActivity.MainBrowserRoute() {
         // Live backdrop frames are collected by a leaf bridge into stable
         // holder state, so a new frame does not recompose this route or the
         // shell — only the glass surfaces that draw the backdrop.
-        val bottomBarReports by bottomBarProbeStore.reports.collectAsState()
+        val bottomBarReports by bottomBarProbeStore.reports.collectAsStateWithLifecycle()
         val backdropSnapshots = androidx.compose.runtime.remember { com.etched.browser.coreui.ShellBackdropSnapshots() }
         BackdropSnapshotBridge(
             target = backdropSnapshots,
@@ -314,7 +314,7 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         // Keep unified per-tab ThemeColorResolver synced with feature toggles immediately.
-        val resolvedThemes by themeColorResolver.resolved.collectAsState()
+        val resolvedThemes by themeColorResolver.resolved.collectAsStateWithLifecycle()
         LaunchedEffect(settings.bottomBarStyle) {
             engine.setBottomBarProbeEnabled(
                 settings.bottomBarStyle == com.etched.browser.browser.BottomBarStyle.AUTO,
