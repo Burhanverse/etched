@@ -199,6 +199,8 @@ fun CommandSheet(
     onOpenSitePanel: () -> Unit,
     onOpenSettings: () -> Unit,
     onAddToHomeScreen: () -> Unit = {},
+    splitViewActive: Boolean = false,
+    onToggleSplitView: () -> Unit = {},
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
     isStartPage: Boolean = false,
@@ -1329,6 +1331,14 @@ fun CommandSheet(
                         icon = SolarIcons.COPY,
                         enabled = state.url.isNotBlank() && state.url != "about:blank",
                         onActivate = { onCopyLink(); onDismiss() },
+                    ),
+                    "split_view" to CommandTileBinding(
+                        id = "split_view",
+                        label = if (splitViewActive) "Exit split" else "Split view",
+                        icon = SolarIcons.OUTLINE_TABS,
+                        isToggle = true,
+                        checked = splitViewActive,
+                        onActivate = { onToggleSplitView(); onDismiss() },
                     ),
                 )
                 CommandSheetPagedGrid(

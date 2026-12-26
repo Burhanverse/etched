@@ -283,38 +283,12 @@ internal class AppLinkHandler(
         }
     }
 
-    private fun buildSanitizedExternalIntent(rawUri: String): Intent? {
-        return try {
-            if (rawUri.startsWith("intent:", ignoreCase = true)) {
-                Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
-                    if (action != null && action != Intent.ACTION_VIEW) {
-                        return null
-                    }
-                    if (`package` == appContext.packageName) {
-                        return null
-                    }
-                    action = Intent.ACTION_VIEW
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                    clipData = null
-                    flags = (flags and (
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                        ).inv()) or Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    private fun buildSanitizedExternalIntent(rawUri: String): Intent? =
+        ExternalIntentSanitizer.parse(
+            rawUri = rawUri,
+            ownPackageName = appContext.packageName,
+            addNewTask = true,
+        )
 
     private fun resolveExternalIntentTarget(intent: Intent): ResolvedAppTarget? {
         val pm = appContext.packageManager

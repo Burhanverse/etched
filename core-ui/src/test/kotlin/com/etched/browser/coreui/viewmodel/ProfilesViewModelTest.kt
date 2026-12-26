@@ -6,6 +6,7 @@ package com.etched.browser.coreui.viewmodel
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.ProfileInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -56,7 +57,7 @@ class ProfilesViewModelTest {
 
     @Test
     fun initialStateDefaultsToSingleDefaultProfile() {
-        val vm = ProfilesViewModel(FakeRepository(), FakeSettingsStore())
+        val vm = ProfilesViewModel(FakeRepository(), FakeSettingsStore(), Dispatchers.Unconfined)
         assertEquals(1, vm.state.value.profiles.size)
         assertEquals(DEFAULT_PROFILE_ID, vm.state.value.activeProfileId)
         assertEquals(BrowserSettings().singleProfileMode, vm.state.value.singleProfileMode)
@@ -66,7 +67,7 @@ class ProfilesViewModelTest {
     @Test
     fun bridgeUpdatesAndActiveProfileFlowStayInSync() {
         val settings = FakeSettingsStore()
-        val vm = ProfilesViewModel(FakeRepository(), settings)
+        val vm = ProfilesViewModel(FakeRepository(), settings, Dispatchers.Unconfined)
         val list = listOf(
             ProfileInfo(DEFAULT_PROFILE_ID, "Default", DEFAULT_PROFILE_ID, isDefault = true),
             ProfileInfo("prof_2", "Work", "ctx_2"),
@@ -88,7 +89,7 @@ class ProfilesViewModelTest {
         val settings = FakeSettingsStore().apply {
             state.value = state.value.copy(singleProfileMode = true)
         }
-        val vm = ProfilesViewModel(FakeRepository(), settings)
+        val vm = ProfilesViewModel(FakeRepository(), settings, Dispatchers.Unconfined)
         vm.onCreateProfile("Work", 2, "briefcase", "")
         awaitUntil { vm.state.value.createdProfileNonce == 1 }
         assertEquals("prof_1", vm.state.value.createdProfileId)
@@ -100,7 +101,7 @@ class ProfilesViewModelTest {
     @Test
     fun renameProfileUpdatesRepositoryAndState() {
         val repo = FakeRepository()
-        val vm = ProfilesViewModel(repo, FakeSettingsStore())
+        val vm = ProfilesViewModel(repo, FakeSettingsStore(), Dispatchers.Unconfined)
         vm.onRenameProfile(DEFAULT_PROFILE_ID, "Personal", 3, "user", "")
         awaitUntil { vm.state.value.profiles.first().name == "Personal" }
         assertEquals(3, vm.state.value.profiles.first().colorIndex)

@@ -21,6 +21,7 @@ interface TabsRepositoryPort {
     fun selectTab(tabId: String)
     fun closeTab(tabId: String)
     fun togglePinTab(tabId: String)
+    fun toggleKeepTabOpen(tabId: String)
     fun reopenClosedTab(closedId: String? = null)
     fun restoreArchivedTab(archiveId: String)
     fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean
@@ -46,6 +47,7 @@ class TabsViewModel(
     fun selectTab(tabId: String) = repository.selectTab(tabId)
     fun closeTab(tabId: String) = repository.closeTab(tabId)
     fun togglePinTab(tabId: String) = repository.togglePinTab(tabId)
+    fun toggleKeepTabOpen(tabId: String) = repository.toggleKeepTabOpen(tabId)
     fun reopenClosedTab(closedId: String? = null) = repository.reopenClosedTab(closedId)
     fun restoreArchivedTab(archiveId: String) = repository.restoreArchivedTab(archiveId)
     fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean =

@@ -74,6 +74,8 @@ data class BrowserSettings(
     val dohCustomUrl: String = "",
     val httpsOnly: Boolean = false,
     val gpcEnabled: Boolean = false,
+    val linkCleaningEnabled: Boolean = true,
+    val popupBlockingEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
     val downloadAskEachTime: Boolean = false,
     /** Native engine: start downloads immediately without a confirm sheet. */
@@ -154,6 +156,13 @@ data class BrowserSettings(
         com.etched.browser.engineapi.AppLinksMode.ASK,
     /** Persisted paged CommandSheet layout JSON (synced & backed up; empty = default 2-page layout). */
     val commandSheetLayoutJson: String = "",
+    /** Local-only biometric lock for private tabs (never synced across devices). */
+    val privateTabLockEnabled: Boolean = false,
+    val privateTabLockManual: Boolean = false,
+    /** Local-only opt-in reverse image search (off by default). */
+    val reverseImageSearchEnabled: Boolean = false,
+    val reverseImageSearchConsentGiven: Boolean = false,
+    val reverseImageSearchEngine: String = "google_lens",
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -212,9 +221,11 @@ class BrowserSettingsStore internal constructor(
         val doneInPrefs = prefs.getBoolean("onboarding_done", false)
         if (!doneInPrefs) return
         if (isUpgradeInstall) {
-            runCatching {
-                marker.parentFile?.mkdirs()
-                marker.writeText("1")
+            BgExecutors.io.execute {
+                runCatching {
+                    marker.parentFile?.mkdirs()
+                    marker.writeText("1")
+                }
             }
         } else {
             prefs.edit().putBoolean("onboarding_done", false).apply()
@@ -336,6 +347,8 @@ class BrowserSettingsStore internal constructor(
         dohCustomUrl = prefs.getString("doh_custom_url", "") ?: "",
         httpsOnly = prefs.getBoolean("https_only", false),
         gpcEnabled = prefs.getBoolean("gpc_enabled", false),
+        linkCleaningEnabled = prefs.getBoolean("link_cleaning_enabled", true),
+        popupBlockingEnabled = prefs.getBoolean("popup_blocking_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
         downloadAskEachTime = prefs.getBoolean("download_ask", false),
         downloadAutoStart = prefs.getBoolean("download_auto_start", true),
@@ -425,6 +438,11 @@ class BrowserSettingsStore internal constructor(
                     ?: com.etched.browser.engineapi.AppLinksMode.ASK.name,
             )
         }.getOrDefault(com.etched.browser.engineapi.AppLinksMode.ASK),
+        privateTabLockEnabled = prefs.getBoolean("private_tab_lock_enabled", false),
+        privateTabLockManual = prefs.getBoolean("private_tab_lock_manual", false),
+        reverseImageSearchEnabled = prefs.getBoolean("reverse_image_search_enabled", false),
+        reverseImageSearchConsentGiven = prefs.getBoolean("reverse_image_search_consent", false),
+        reverseImageSearchEngine = prefs.getString("reverse_image_search_engine", "google_lens") ?: "google_lens",
         commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
     )
 
@@ -478,6 +496,8 @@ class BrowserSettingsStore internal constructor(
         out["dohCustomUrl"] = s.dohCustomUrl
         out["httpsOnly"] = s.httpsOnly.toString()
         out["gpcEnabled"] = s.gpcEnabled.toString()
+        out["linkCleaningEnabled"] = s.linkCleaningEnabled.toString()
+        out["popupBlockingEnabled"] = s.popupBlockingEnabled.toString()
         out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
         out["downloadAutoStart"] = s.downloadAutoStart.toString()
         out["downloadUnmeteredOnly"] = s.downloadUnmeteredOnly.toString()
@@ -582,6 +602,8 @@ class BrowserSettingsStore internal constructor(
         }?.let { s = s.copy(dohCustomUrl = it); applied++ }
         boolVal("httpsOnly")?.let { s = s.copy(httpsOnly = it); applied++ }
         boolVal("gpcEnabled")?.let { s = s.copy(gpcEnabled = it); applied++ }
+        boolVal("linkCleaningEnabled")?.let { s = s.copy(linkCleaningEnabled = it); applied++ }
+        boolVal("popupBlockingEnabled")?.let { s = s.copy(popupBlockingEnabled = it); applied++ }
         boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
         boolVal("downloadAutoStart")?.let { s = s.copy(downloadAutoStart = it); applied++ }
         boolVal("downloadUnmeteredOnly")?.let { s = s.copy(downloadUnmeteredOnly = it); applied++ }
@@ -705,6 +727,8 @@ class BrowserSettingsStore internal constructor(
             .putString("doh_custom_url", next.dohCustomUrl)
             .putBoolean("https_only", next.httpsOnly)
             .putBoolean("gpc_enabled", next.gpcEnabled)
+            .putBoolean("link_cleaning_enabled", next.linkCleaningEnabled)
+            .putBoolean("popup_blocking_enabled", next.popupBlockingEnabled)
             .putString("download_location", next.downloadLocation)
             .putBoolean("download_ask", next.downloadAskEachTime)
             .putBoolean("download_auto_start", next.downloadAutoStart)
@@ -768,6 +792,11 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
             .putString("app_links_mode", next.appLinksMode.name)
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
+            .putBoolean("private_tab_lock_enabled", next.privateTabLockEnabled)
+            .putBoolean("private_tab_lock_manual", next.privateTabLockManual)
+            .putBoolean("reverse_image_search_enabled", next.reverseImageSearchEnabled)
+            .putBoolean("reverse_image_search_consent", next.reverseImageSearchConsentGiven)
+            .putString("reverse_image_search_engine", next.reverseImageSearchEngine)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

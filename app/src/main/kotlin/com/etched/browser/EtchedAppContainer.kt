@@ -129,6 +129,7 @@ class EtchedAppContainer(private val app: Application) {
             kind: GlassToastKind = GlassToastKind.INFO,
             isError: Boolean = false,
             leadingDownloadIcon: Boolean = false,
+            durationMs: Long? = null,
             onAction: (() -> Unit)? = null,
         )
         fun onDownloadStarted(item: DownloadItem)
@@ -265,6 +266,23 @@ class EtchedAppContainer(private val app: Application) {
         AndroidKeyStoreWebDavCredentialStore(appContext)
     }
 
+    val privateTabLockController: com.etched.browser.browser.PrivateTabLockController by lazy {
+        com.etched.browser.browser.PrivateTabLockController().apply {
+            val s = settingsStore.state.value
+            syncSettings(s.privateTabLockEnabled, s.privateTabLockManual)
+        }
+    }
+
+    val splitViewController: com.etched.browser.browser.SplitViewController by lazy {
+        com.etched.browser.browser.SplitViewController()
+    }
+
+    val spacesStore: com.etched.browser.browser.SpacesStore by lazy {
+        com.etched.browser.browser.SpacesStore(appContext.filesDir).apply {
+            loadForProfile(settingsStore.state.value.activeProfileId)
+        }
+    }
+
     val tabManager: TabManager by lazy {
         TabManager(
             engine = engine,
@@ -275,6 +293,10 @@ class EtchedAppContainer(private val app: Application) {
             blurredThumbnails = blurredThumbnailCache,
             bottomBarStore = bottomBarProbeStore,
             faviconStore = faviconStore,
+            onPrivateTabsClearedCallback = {
+                filterRuleStore.clearPrivateAllowlist()
+                engine.settings.setPrivateAllowlist(emptySet())
+            },
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 uiBridge?.onScheduleThemeSettleSampling(
                     tabId = settledTabId,
@@ -311,6 +333,29 @@ class EtchedAppContainer(private val app: Application) {
             },
             onLinkLongPressCallback = { req ->
                 uiBridge?.onLinkLongPress(req)
+            },
+            onNavigationBlockedCallback = { tabId, event ->
+                runOnMain {
+                    uiBridge?.onToast(
+                        message = event.message,
+                        actionLabel = com.etched.browser.engineapi.PopupBlockingPolicy.OPEN_ANYWAY,
+                        kind = GlassToastKind.ACTION,
+                        durationMs = 5_000L,
+                        onAction = { tabManager.allowBlockedNavigation(tabId, event) },
+                    )
+                }
+            },
+            onPrivateTabOpenedCallback = { tabId, openerTabId ->
+                privateTabLockController.didOpenPrivateTab(tabId, openerTabId)
+            },
+            onFrontTabChangedCallback = { tabId, isPrivate ->
+                privateTabLockController.frontTabChanged(tabId, isPrivate)
+            },
+            onSplitTabInvalidated = { tabId ->
+                splitViewController.onTabClosed(tabId)
+                if (!splitViewController.state.value.isActive) {
+                    engine.destroySecondaryView()
+                }
             },
         ).also { tm ->
             if (BuildConfig.DEBUG) {
@@ -469,6 +514,7 @@ class EtchedAppContainer(private val app: Application) {
             override fun selectTab(tabId: String) = tabManager.selectTab(tabId)
             override fun closeTab(tabId: String) = tabManager.closeTab(tabId)
             override fun togglePinTab(tabId: String) = tabManager.togglePinTab(tabId)
+            override fun toggleKeepTabOpen(tabId: String) = tabManager.toggleKeepTabOpen(tabId)
             override fun reopenClosedTab(closedId: String?) = tabManager.reopenClosedTab(closedId)
             override fun restoreArchivedTab(archiveId: String) = tabManager.restoreArchivedTab(archiveId)
             override fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean =
@@ -478,21 +524,68 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    internal fun pushCompiledFilters(compiled: com.etched.browser.browser.CompiledFilters) {
+        val ctxToProfileId = LinkedHashMap<String, String>()
+        runCatching {
+            placesDb.listProfiles().forEach { p ->
+                ctxToProfileId[p.contextId] = p.id
+            }
+        }
+        val byContext = LinkedHashMap<String, Set<String>>()
+        compiled.profileAllowlistedHosts.forEach { (pid, hosts) ->
+            val ctx = if (pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+                com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            } else {
+                tabManager.profileContextIdResolver(pid)?.ifBlank { pid } ?: pid
+            }
+            ctxToProfileId.putIfAbsent(ctx, pid)
+            byContext[ctx] = (byContext[ctx].orEmpty() + hosts)
+        }
+        val activePid = settingsStore.state.value.activeProfileId
+        val activeCtx = if (activePid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            tabManager.profileContextIdResolver(activePid)?.ifBlank { activePid } ?: activePid
+        }
+        engine.settings.setCosmeticHostResolver { host ->
+            filterRuleStore.cosmeticPayloadForHost(host, activePid, isPrivate = false)
+        }
+        engine.settings.setScopedCosmeticHostResolver { host, contextId, isPrivate ->
+            val resolvedPid = if (contextId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+                com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            } else {
+                ctxToProfileId[contextId] ?: contextId
+            }
+            filterRuleStore.cosmeticPayloadForHost(host, resolvedPid, isPrivate)
+        }
+        engine.settings.setProfileAllowlists(byContext, activeCtx)
+        engine.settings.setPrivateAllowlist(filterRuleStore.privateAllowlistedHosts.value)
+        engine.settings.updateFilterRules(
+            compiled.blockedDomains,
+            compiled.blockedPatterns,
+            compiled.globalAllowlistedHosts,
+        )
+        engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
+        engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
+    }
+
     val shieldFilterPort: ShieldFilterPort by lazy {
         object : ShieldFilterPort {
             override val config get() = filterRuleStore.config
             override val syncingListIds get() = filterRuleStore.syncingListIds
+            override val privateAllowlistedHosts get() = filterRuleStore.privateAllowlistedHosts
 
             private fun pushCompiled(compiled: com.etched.browser.browser.CompiledFilters) {
-                engine.settings.updateFilterRules(
-                    compiled.blockedDomains,
-                    compiled.blockedPatterns,
-                    compiled.allowlistedHosts,
-                )
+                pushCompiledFilters(compiled)
             }
 
             override fun update(transform: (com.etched.browser.engineapi.FilterRuleConfig) -> com.etched.browser.engineapi.FilterRuleConfig) {
                 filterRuleStore.update(transform) { pushCompiled(it) }
+            }
+
+            override fun togglePrivateAllowlist(site: String) {
+                filterRuleStore.togglePrivateAllowlist(site)
+                engine.settings.setPrivateAllowlist(filterRuleStore.privateAllowlistedHosts.value)
             }
 
             override fun addRemoteList(url: String, name: String, onError: (String?) -> Unit) {
@@ -688,6 +781,7 @@ class EtchedAppContainer(private val app: Application) {
                 onAlreadyDownloading = { name ->
                     runOnMain { uiBridge?.onAlreadyDownloading(name) }
                 },
+                isDebug = BuildConfig.DEBUG,
             )
             downloadManagerInstance = manager
             DownloadHub.manager = manager

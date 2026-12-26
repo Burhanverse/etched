@@ -189,4 +189,32 @@ class TabManagerIdentityTest {
         assertEquals(listOf(true to true, false to true), session.desktopCalls)
         assertEquals(false, mgr.tabs.value.first { it.id == tabId }.desktopMode)
     }
+
+    @Test
+    fun archiveIdleTabsNowSkipsKeepOpenTabs() {
+        val dir = tempFolder.newFolder("tabs-archive-keep")
+        val store = TabStore(dir)
+        val engine = RecordingEngine()
+        val settings = BrowserSettingsStore(memoryPrefs())
+        settings.update { it.copy(archiveAfterHours = 720) }
+        val mgr = TabManager(engine, store, ThumbnailStore(dir), settings)
+
+        val staleId = mgr.openNewTab("https://stale.example")
+        val keepId = mgr.openNewTab("https://keep.example")
+        val selectedId = mgr.openNewTab("https://selected.example")
+        mgr.toggleKeepTabOpen(keepId)
+        assertEquals(true, mgr.tabs.value.first { it.id == keepId }.keepOpenFromArchive)
+
+        // Backdate all tabs past the 30-day (720h) threshold.
+        val staleTs = System.currentTimeMillis() - 721L * 3_600_000L
+        mgr.tabs.value.forEach { it.lastActiveEpochMs = staleTs }
+
+        mgr.archiveIdleTabsNow()
+
+        assertEquals(setOf(selectedId, keepId), mgr.tabs.value.map { it.id }.toSet())
+        assertEquals(listOf(staleId), mgr.archivedTabs.value.map { it.id })
+
+        mgr.toggleKeepTabOpen(keepId)
+        assertEquals(false, mgr.tabs.value.first { it.id == keepId }.keepOpenFromArchive)
+    }
 }

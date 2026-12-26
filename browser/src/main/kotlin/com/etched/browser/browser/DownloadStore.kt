@@ -51,13 +51,7 @@ class DownloadStore(filesDir: File) {
                 },
             )
         }
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeText(arr.toString(), Charsets.UTF_8)
-        if (!tmp.renameTo(file)) {
-            file.writeText(arr.toString(), Charsets.UTF_8)
-            tmp.delete()
-        }
+        AtomicFiles.writeUtf8(file, arr.toString())
     }
 
     companion object {

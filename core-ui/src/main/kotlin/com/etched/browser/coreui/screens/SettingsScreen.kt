@@ -170,6 +170,7 @@ fun SettingsScreen(
     profilesCallbacks: ShellProfilesCallbacks = ShellProfilesCallbacks(),
     webAppsState: ShellWebAppsState = ShellWebAppsState(),
     webAppsCallbacks: ShellWebAppsCallbacks = ShellWebAppsCallbacks(),
+    onRequestTogglePrivateTabLock: (Boolean) -> Unit = {},
     onOpenUpdateSheet: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -218,6 +219,7 @@ fun SettingsScreen(
             filterConfig = filterConfig,
             highlightedItemId = null,
             onUpdateSettings = onUpdateSettings,
+            onRequestTogglePrivateTabLock = onRequestTogglePrivateTabLock,
             onOpenEtchedShield = { navigateTo(SettingsDestination.ETCHED_SHIELD) },
             onOpenDataStorage = { navigateTo(SettingsDestination.DATA_STORAGE) },
             onOpenSiteSettings = { navigateTo(SettingsDestination.SITE_SETTINGS) },
@@ -326,6 +328,10 @@ fun SettingsScreen(
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
             glassEnabled = settings.glassEnabled,
+            activeProfileId = profilesState.activeProfileId,
+            ublockInstalled = com.etched.browser.engineapi.BuiltInExtensions
+                .filterUserExtensions(extensions)
+                .any { it.id.contains("ublock", ignoreCase = true) && it.enabled },
             syncingRemoteIds = syncingRemoteIds,
             onTestUrl = onTestShieldUrl,
             onUpdateConfig = onUpdateFilterConfig,
@@ -798,6 +804,7 @@ private fun PrivacyPage(
     filterConfig: FilterRuleConfig,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onRequestTogglePrivateTabLock: (Boolean) -> Unit,
     onOpenEtchedShield: () -> Unit,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
@@ -867,6 +874,36 @@ private fun PrivacyPage(
                 checked = settings.gpcEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(gpcEnabled = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Clean tracking links",
+                summary = "Strip tracking parameters and unwrap redirects",
+                checked = settings.linkCleaningEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(linkCleaningEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Block popups & redirects",
+                summary = "Stop unsolicited popups and cross-site redirects",
+                checked = settings.popupBlockingEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(popupBlockingEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LOCK,
+                title = "Lock private tabs",
+                summary = "Require biometrics or screen lock",
+                checked = settings.privateTabLockEnabled,
+                onCheckedChange = onRequestTogglePrivateTabLock,
+            )
+            if (settings.privateTabLockEnabled) {
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.PRIVATE,
+                    title = "Unlock manually",
+                    summary = "Only prompt when you tap Unlock",
+                    checked = settings.privateTabLockManual,
+                    onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabLockManual = it) } },
+                )
+            }
         }
 
         SettingsCategoryLabel("Connection")
@@ -1129,6 +1166,7 @@ private fun TabsStartupPage(
                 12 to "After 12 hours",
                 24 to "After 1 day",
                 168 to "After 7 days",
+                720 to "After 30 days",
                 0 to "Never",
             ),
             selected = settings.archiveAfterHours,
@@ -1266,6 +1304,8 @@ private fun SearchPage(
 ) {
     val glass = settings.glassEnabled
     var showEnginePicker by remember { mutableStateOf(false) }
+    var showImageSearchConsent by remember { mutableStateOf(false) }
+    var showImageEnginePicker by remember { mutableStateOf(false) }
     var showCustomEngineEditor by remember { mutableStateOf(false) }
     var customName by remember(settings.customSearchName) { mutableStateOf(settings.customSearchName) }
     var customTemplate by remember(settings.customSearchUrlTemplate) { mutableStateOf(settings.customSearchUrlTemplate) }
@@ -1392,6 +1432,29 @@ private fun SearchPage(
                 checked = settings.privateTabRemoteSuggestionsEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabRemoteSuggestionsEnabled = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SEARCH,
+                title = "Reverse image search",
+                summary = "Search images from the long-press menu",
+                checked = settings.reverseImageSearchEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && !settings.reverseImageSearchConsentGiven) {
+                        showImageSearchConsent = true
+                    } else {
+                        onUpdateSettings { s -> s.copy(reverseImageSearchEnabled = enabled) }
+                    }
+                },
+            )
+            if (settings.reverseImageSearchEnabled) {
+                SettingsGroupRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Image search engine",
+                    summary = com.etched.browser.browser.ReverseImageSearchEngine
+                        .fromId(settings.reverseImageSearchEngine).label,
+                    showChevron = true,
+                    onClick = { showImageEnginePicker = true },
+                )
+            }
         }
 
         SettingsGroupedCard(glassEnabled = glass) {
@@ -1419,6 +1482,37 @@ private fun SearchPage(
             glassEnabled = glass,
             onSelect = { id -> onUpdateSettings { it.copy(searchEngineId = id) } },
             onDismiss = { showEnginePicker = false },
+        )
+    }
+
+    if (showImageSearchConsent) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Enable reverse image search?",
+            message = "When you use Search image from the long-press menu, the image's web address is sent to a third-party service (Google Lens or Bing).",
+            icon = SolarIcons.SEARCH,
+            confirmLabel = "Enable",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showImageSearchConsent = false
+                onUpdateSettings {
+                    it.copy(
+                        reverseImageSearchEnabled = true,
+                        reverseImageSearchConsentGiven = true,
+                    )
+                }
+            },
+            onDismiss = { showImageSearchConsent = false },
+        )
+    }
+
+    if (showImageEnginePicker) {
+        EtchedPickerSheet(
+            title = "Image Search Engine",
+            options = com.etched.browser.browser.ReverseImageSearchEngine.entries.map { it.id to it.label },
+            selected = settings.reverseImageSearchEngine,
+            glassEnabled = glass,
+            onSelect = { id -> onUpdateSettings { it.copy(reverseImageSearchEngine = id) } },
+            onDismiss = { showImageEnginePicker = false },
         )
     }
 }

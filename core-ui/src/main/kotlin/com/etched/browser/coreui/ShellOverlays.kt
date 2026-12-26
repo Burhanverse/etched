@@ -347,6 +347,17 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
             },
             onCloseTab = navCallbacks.onCloseTab,
             onTogglePinTab = navCallbacks.onTogglePinTab,
+            onToggleKeepTabOpen = navCallbacks.onToggleKeepTabOpen,
+            spacesState = tabState.spacesState,
+            onSelectSpace = navCallbacks.onSelectSpace,
+            onCreateSpace = navCallbacks.onCreateSpace,
+            onDeleteSpace = navCallbacks.onDeleteSpace,
+            onCreateFolder = navCallbacks.onCreateFolder,
+            onDeleteFolder = navCallbacks.onDeleteFolder,
+            onMoveTabToSpace = navCallbacks.onMoveTabToSpace,
+            onMoveTabToFolder = navCallbacks.onMoveTabToFolder,
+            onAddEssential = navCallbacks.onAddEssential,
+            onRemoveEssential = navCallbacks.onRemoveEssential,
             onChangeLayoutMode = { mode -> navCallbacks.onUpdateSettings { it.copy(tabLayout = mode, tabLayoutExplicit = true) } },
             onCloseAllTabs = navCallbacks.onCloseAllTabs,
             onUndoClose = navCallbacks.onUndoClose,
@@ -740,6 +751,8 @@ internal fun ShellMenuOverlay(
             ui.overlay = EtchedOverlay.SETTINGS
         },
         onAddToHomeScreen = webAppsCallbacks.onRequestAddToHome,
+        splitViewActive = tabState.splitViewState.isActive,
+        onToggleSplitView = navCallbacks.onToggleSplitView,
         commandSheetLayoutJson = settings.commandSheetLayoutJson,
         onUpdateCommandSheetLayout = { json ->
             navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }
@@ -854,6 +867,7 @@ internal fun ShellSettingsOverlay(
         profilesCallbacks = profilesCallbacks,
         webAppsState = webAppsState,
         webAppsCallbacks = webAppsCallbacks,
+        onRequestTogglePrivateTabLock = securityCallbacks.onRequestTogglePrivateTabLock,
         onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )
@@ -872,8 +886,15 @@ internal fun ShellSitePanelOverlay(
 ) {
     val currentState = tabState.currentState
     val host = UrlParser.displayHost(currentState.url).lowercase().removePrefix("www.")
-    val isAllowlisted = host.isNotEmpty() && securityState.filterConfig.allowlistedSites.any {
-        it.equals(host, ignoreCase = true)
+    val activeProfileId = settings.activeProfileId.ifBlank {
+        com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+    }
+    val isAllowlisted = host.isNotEmpty() && if (currentState.isPrivate) {
+        securityState.privateAllowlistedHosts.any { it.equals(host, ignoreCase = true) }
+    } else {
+        securityState.filterConfig.allowlistedSitesFor(activeProfileId).any {
+            it.equals(host, ignoreCase = true)
+        }
     }
     SitePanelSheet(
         state = currentState,
@@ -888,10 +909,12 @@ internal fun ShellSitePanelOverlay(
         onToggleAllowlist = { siteHost ->
             val clean = siteHost.trim().lowercase().removePrefix("www.")
             if (clean.isNotEmpty() && clean != "current page") {
-                securityCallbacks.onUpdateFilterConfig { cfg ->
-                    val next = if (clean in cfg.allowlistedSites) cfg.allowlistedSites - clean
-                    else cfg.allowlistedSites + clean
-                    cfg.copy(allowlistedSites = next)
+                if (currentState.isPrivate) {
+                    securityCallbacks.onTogglePrivateAllowlist(clean)
+                } else {
+                    securityCallbacks.onUpdateFilterConfig { cfg ->
+                        cfg.toggleAllowlistedSite(activeProfileId, clean)
+                    }
                 }
             }
         },
@@ -979,6 +1002,18 @@ internal fun ShellFloatingSheetsLayer(
             glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onOpenInTab = mediaAndPromptsCallbacks.onOpenPeekInTab,
             onOpenInBackground = mediaAndPromptsCallbacks.onOpenPeekInBackground,
+            onReverseImageSearch = if (settings.reverseImageSearchEnabled) {
+                { imageUrl ->
+                    val engine = com.etched.browser.browser.ReverseImageSearchEngine
+                        .fromId(settings.reverseImageSearchEngine)
+                    val target = com.etched.browser.browser.ReverseImageSearch.buildSearchUrl(imageUrl, engine)
+                    if (target != null) {
+                        mediaAndPromptsCallbacks.onOpenPeekInTab(target)
+                    }
+                }
+            } else {
+                null
+            },
             onCopyUrl = { url ->
                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 val clip = android.content.ClipData.newPlainText("URL", url)

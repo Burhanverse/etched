@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import com.etched.browser.engineapi.BackdropCapture
 import com.etched.browser.engineapi.BackdropRegion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -60,9 +61,13 @@ class GeckoBackdropCapture(
         }
         if (clipped.width() <= 0 || clipped.height() <= 0) return null
         val destSize = scaledSize(clipped.width(), clipped.height(), maxDimensionPx)
-        val viaPixelCopy = runCatching {
+        val viaPixelCopy = try {
             pixelCopy(view, clipped, destSize.first, destSize.second)
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
         if (viaPixelCopy != null) {
             if (isAllBlack(viaPixelCopy)) {
                 viaPixelCopy.recycle()
@@ -81,9 +86,19 @@ class GeckoBackdropCapture(
         val yEnd = (yStart + stripHeight).coerceAtMost(view.height)
         if (yEnd <= yStart) return null
         val rect = Rect(0, yStart, view.width, yEnd)
-        val bmp = runCatching { pixelCopy(view, rect, 48, 12) }.getOrNull()
-            ?: runCatching { captureStripFallback(view, rect) }.getOrNull()
-            ?: return null
+        val bmp = try {
+            pixelCopy(view, rect, 48, 12)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        } ?: try {
+            captureStripFallback(view, rect)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        } ?: return null
         return try {
             val w = bmp.width
             val h = bmp.height

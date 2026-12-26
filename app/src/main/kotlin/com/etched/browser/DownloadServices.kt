@@ -216,7 +216,6 @@ class DownloadServiceControllerImpl(context: Context) : DownloadServiceControlle
     private fun scheduleJob() {
         val scheduler = appContext.getSystemService(JobScheduler::class.java) ?: return
         val info = JobInfo.Builder(JOB_ID, ComponentName(appContext, DownloadTransferJobService::class.java))
-            .setUserInitiated(true)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(false)
             .build()

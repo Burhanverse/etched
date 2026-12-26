@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import com.etched.browser.coreui.overlays.AnchoredRectPx
@@ -426,7 +427,11 @@ fun FloatingPillBar(
         }
         Column(modifier = Modifier.fillMaxWidth()) {
             if (!isTopToolbar) {
-                Spacer(Modifier.height(DockedBarGeometry.topPaddingDp(morphFraction).dp))
+                Spacer(Modifier.layout { measurable, constraints ->
+                    val h = (DockedBarGeometry.topPaddingDp(morphFraction) * density).toInt().coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                })
             }
             Row(
                 modifier = Modifier
@@ -1021,13 +1026,23 @@ fun FloatingPillBar(
             } else {
                 // Inside the docked glass (extends behind the system bar),
                 // then the floating external spacer below it.
-                Spacer(Modifier.height(DockedBarGeometry.bottomPaddingDp(morphFraction).dp))
-                Spacer(Modifier.height(navBottomDp * morphFraction))
-                Spacer(
-                    Modifier.height(
-                        DockedBarGeometry.externalBottomSpacerDp(morphFraction, navBottomDp.value).dp,
-                    ),
-                )
+                Spacer(Modifier.layout { measurable, constraints ->
+                    val h = (DockedBarGeometry.bottomPaddingDp(morphFraction) * density).toInt().coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                })
+                Spacer(Modifier.layout { measurable, constraints ->
+                    val h = (navBottomDp.toPx() * morphFraction).toInt().coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                })
+                Spacer(Modifier.layout { measurable, constraints ->
+                    val h = (DockedBarGeometry.externalBottomSpacerDp(morphFraction, navBottomDp.value) * density)
+                        .toInt()
+                        .coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                })
             }
         } // Column
     } // Box

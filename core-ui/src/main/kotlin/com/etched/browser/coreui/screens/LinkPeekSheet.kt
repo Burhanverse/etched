@@ -63,6 +63,7 @@ fun LinkPeekSheet(
     onDismiss: () -> Unit,
     onDownloadLink: (String) -> Unit = {},
     onAddShortcutLink: ((String, String) -> Unit)? = null,
+    onReverseImageSearch: ((String) -> Unit)? = null,
     peekContentSlot: @Composable () -> Unit,
 ) {
     com.etched.browser.coreui.theme.RegisterBackHandler(com.etched.browser.browser.BackPriority.POPUP) {
@@ -306,6 +307,14 @@ fun LinkPeekSheet(
                             label = "Share",
                             onClick = { onShareUrl(title, resolvedUrl) },
                         )
+                        val imageUri = request.imageUri
+                        if (onReverseImageSearch != null && !imageUri.isNullOrBlank()) {
+                            PeekDockAction(
+                                icon = SolarIcons.SEARCH,
+                                label = "Search image",
+                                onClick = { onReverseImageSearch(imageUri) },
+                            )
+                        }
                         PeekDockAction(
                             icon = SolarIcons.DOWNLOAD,
                             label = "Download",

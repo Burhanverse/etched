@@ -123,9 +123,7 @@ class ThumbnailStore(cacheDir: File) {
             cache.put(tabId, scaled)
             publishSnapshot()
 
-            val tmp = File(thumbsDir, "$tabId.webp.tmp")
-            val dest = File(thumbsDir, "$tabId.webp")
-            FileOutputStream(tmp).use { out ->
+            AtomicFiles.writeBytes(File(thumbsDir, "$tabId.webp")) { out ->
                 val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     Bitmap.CompressFormat.WEBP_LOSSY
                 } else {
@@ -134,7 +132,6 @@ class ThumbnailStore(cacheDir: File) {
                 }
                 scaled.compress(fmt, WEBP_QUALITY, out)
             }
-            tmp.renameTo(dest)
         }
     }
 

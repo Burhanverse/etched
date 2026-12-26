@@ -11,6 +11,8 @@ import com.etched.browser.coreui.screens.UpdateSheet
 import android.app.Activity
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -211,18 +213,20 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     val density = LocalDensity.current
     val currentState = tabState.currentState
     val mediaState = mediaAndPromptsState.mediaState
-    val startPageBlur by animateDpAsState(
-        targetValue = if (
-            (ui.overlay == EtchedOverlay.TAB_SWITCHER || ui.showCustomizeSheet ||
-                ui.showAddShortcutSheet || ui.editingShortcut != null) && settings.glassEnabled
-        ) {
-            28.dp
-        } else {
-            0.dp
-        },
+    val startPageBlurActive =
+        (ui.overlay == EtchedOverlay.TAB_SWITCHER || ui.showCustomizeSheet ||
+            ui.showAddShortcutSheet || ui.editingShortcut != null) && settings.glassEnabled
+    val startPageBlurAlphaState = animateFloatAsState(
+        targetValue = if (startPageBlurActive) 1f else 0f,
         animationSpec = tween(if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
-        label = "startPageBlur",
+        label = "startPageBlurAlpha",
     )
+    val startPageBlurPx = with(density) { 28.dp.toPx() }
+    val staticStartPageBlur = remember(startPageBlurPx) {
+        android.graphics.RenderEffect
+            .createBlurEffect(startPageBlurPx, startPageBlurPx, android.graphics.Shader.TileMode.CLAMP)
+            .asComposeRenderEffect()
+    }
     val miniCoroutineScope = rememberCoroutineScope()
     var rootViewportSize by remember { mutableStateOf(IntSize.Zero) }
     val miniVideoActive = !hideChrome &&
@@ -389,7 +393,21 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
             }
         },
     ) {
-        engineContentSlot()
+        val secondarySlot = navCallbacks.secondaryEngineContentSlot
+        if (tabState.splitViewState.isActive && secondarySlot != null) {
+            com.etched.browser.coreui.components.SplitViewLayout(
+                splitState = tabState.splitViewState,
+                onFocusPane = navCallbacks.onFocusSplitPane,
+                onRatioChange = navCallbacks.onSetSplitRatio,
+                onRatioSettle = navCallbacks.onSettleSplitRatio,
+                onSwapPanes = navCallbacks.onSwapSplitPanes,
+                onExitSplit = navCallbacks.onExitSplitView,
+                primaryContent = engineContentSlot,
+                secondaryContent = secondarySlot,
+            )
+        } else {
+            engineContentSlot()
+        }
     }
 
     if (safeArea.safeAreaPlan.showStatusBackdrop && safeArea.appliedTopPx > 0 && !isStartPage) {
@@ -545,8 +563,10 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (startPageBlur > 0.dp) Modifier.blur(startPageBlur) else Modifier)
                 .hazeSource(pillHaze)
+                .graphicsLayer {
+                    renderEffect = if (startPageBlurAlphaState.value > 0.01f) staticStartPageBlur else null
+                }
                 .pointerInput(Unit) {},
         )
     }

@@ -92,6 +92,8 @@ class BrowserSettingsStoreTest {
             dohCustomUrl = "https://dns.example.org/dns-query",
             httpsOnly = true,
             gpcEnabled = true,
+            linkCleaningEnabled = false,
+            popupBlockingEnabled = false,
             downloadLocation = "Downloads/Etched",
             downloadAskEachTime = true,
             downloadAutoStart = false,
@@ -151,6 +153,11 @@ class BrowserSettingsStoreTest {
             updaterNotifyOnLaunch = false,
             singleProfileMode = false,
             activeProfileId = "prof_work",
+            privateTabLockEnabled = true,
+            privateTabLockManual = true,
+            reverseImageSearchEnabled = true,
+            reverseImageSearchConsentGiven = true,
+            reverseImageSearchEngine = "bing",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
@@ -318,6 +325,10 @@ class BrowserSettingsStoreTest {
             }
             val upgradeStore = BrowserSettingsStore(upgradePrefs, installMarkerFile = upgradeMarker, isUpgradeInstall = true)
             assertEquals(true, upgradeStore.state.value.onboardingCompleted)
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (!upgradeMarker.exists() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10L)
+            }
             assertEquals(true, upgradeMarker.exists())
         } finally {
             tmpDir.deleteRecursively()

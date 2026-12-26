@@ -122,6 +122,8 @@ fun EtchedShieldPage(
     config: FilterRuleConfig,
     totalBlockedCount: Int,
     glassEnabled: Boolean,
+    activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    ublockInstalled: Boolean = false,
     syncingRemoteIds: Set<String> = emptySet(),
     onTestUrl: (String) -> String? = { null },
     onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
@@ -222,6 +224,28 @@ fun EtchedShieldPage(
                 checked = config.easyPrivacyEnabled,
                 onCheckedChange = { en -> onUpdateConfig { it.copy(easyPrivacyEnabled = en) } },
             )
+            SettingsSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Auto-dismiss cookie banners",
+                summary = "Automatically reject cookie prompts on supported sites",
+                checked = config.autoconsentEnabled,
+                onCheckedChange = { en -> onUpdateConfig { it.copy(autoconsentEnabled = en) } },
+            )
+            SettingsSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Cosmetic ad hiding",
+                summary = "Hide ad placeholders and empty banners on pages",
+                checked = config.cosmeticFiltersEnabled,
+                onCheckedChange = { en -> onUpdateConfig { it.copy(cosmeticFiltersEnabled = en) } },
+            )
+            if (ublockInstalled && (config.autoconsentEnabled || config.cosmeticFiltersEnabled)) {
+                Text(
+                    text = "uBlock Origin is active. You can keep both on or turn these off if uBlock already handles them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                )
+            }
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {
@@ -580,9 +604,10 @@ fun EtchedShieldPage(
         }
 
         SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Allowlisted Sites (${config.allowlistedSites.size})")
+            val profileAllowlist = config.allowlistedSitesFor(activeProfileId)
+            SettingsSectionHeader("Allowlisted Sites (${profileAllowlist.size})")
             Spacer(Modifier.height(6.dp))
-            if (config.allowlistedSites.isEmpty()) {
+            if (profileAllowlist.isEmpty()) {
                 Text(
                     text = "No allowlisted sites. Pause Etched Shield on any site to exempt it.",
                     style = MaterialTheme.typography.bodySmall,
@@ -590,7 +615,7 @@ fun EtchedShieldPage(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    config.allowlistedSites.forEach { site ->
+                    profileAllowlist.forEach { site ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -611,7 +636,7 @@ fun EtchedShieldPage(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .etchedClickable(CircleShape, onClickLabel = "Remove allowlist") {
-                                        onUpdateConfig { it.copy(allowlistedSites = it.allowlistedSites - site) }
+                                        onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {

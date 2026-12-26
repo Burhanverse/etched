@@ -13,6 +13,8 @@ interface EngineTabSession {
 
     fun loadReplacingHistory(url: String) = load(url)
 
+    fun allowBlockedRedirect(url: String) = load(url)
+
     fun seedRestoredUrl(url: String) {}
 
     val pageTranslation: PageTranslationController
@@ -144,6 +146,8 @@ interface EngineSessionListener {
     fun onExtensionCloseTab(tabId: String) {}
 
     fun onExtensionUpdateTab(tabId: String, update: ExtensionTabUpdate) {}
+
+    fun onNavigationBlocked(tabId: String, event: BlockedNavigationEvent) {}
 }
 
 interface ExtensionsController {
@@ -213,9 +217,29 @@ interface EngineSettingsController {
         allowlistedHosts: Set<String>,
     ) {}
 
+    fun setProfileAllowlists(byContextId: Map<String, Set<String>>, activeContextId: String) {}
+
+    fun setPrivateAllowlist(hosts: Set<String>) {}
+
+    fun setActiveAllowlistContext(contextId: String) {}
+
+    fun setAutoconsentEnabled(enabled: Boolean) {}
+
+    fun setCosmeticFiltersEnabled(enabled: Boolean) {}
+
+    fun setCosmeticHostResolver(resolver: (host: String) -> CosmeticHostPayload) {}
+
+    fun setScopedCosmeticHostResolver(
+        resolver: (host: String, contextId: String, isPrivate: Boolean) -> CosmeticHostPayload,
+    ) {}
+
     fun setBackgroundAudioEnabled(enabled: Boolean) {}
 
     fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}
+
+    fun setLinkCleaningEnabled(enabled: Boolean) {}
+
+    fun setPopupBlockingEnabled(enabled: Boolean) {}
 }
 
 interface MediaPlaybackController {
@@ -342,6 +366,10 @@ interface BrowserEngine {
     fun attachSession(session: EngineTabSession?)
 
     fun detachSession(): EngineTabSession?
+
+    fun attachSecondarySession(session: EngineTabSession?) {}
+
+    fun destroySecondaryView() {}
 
     fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean)
 

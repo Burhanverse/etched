@@ -186,6 +186,42 @@ internal fun MainActivity.buildNavCallbacks(
         if (closing?.isPrivate == true) suggestionProvider?.clearCache()
     },
     onTogglePinTab = { tabManager.togglePinTab(it) },
+    onToggleKeepTabOpen = { tabManager.toggleKeepTabOpen(it) },
+    onToggleSplitView = { toggleSplitView() },
+    onFocusSplitPane = { pane -> focusSplitPane(pane) },
+    onSwapSplitPanes = { swapSplitPanes() },
+    onSetSplitRatio = { ratio -> splitViewController.setRatio(ratio) },
+    onSettleSplitRatio = { splitViewController.settleRatio() },
+    onExitSplitView = { exitSplitView() },
+    secondaryEngineContentSlot = {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> engine.createSecondaryView(ctx) },
+            onRelease = { view -> engine.releaseSecondaryView(view) },
+            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        )
+    },
+    onSelectSpace = { spaceId -> spacesStore.selectSpace(activeProfileIdNow(), spaceId) },
+    onCreateSpace = { name -> spacesStore.createSpace(activeProfileIdNow(), name) },
+    onDeleteSpace = { spaceId ->
+        val pid = activeProfileIdNow()
+        if (spacesStore.deleteSpace(pid, spaceId)) {
+            tabManager.clearSpaceFromTabs(pid, spaceId)
+        }
+    },
+    onCreateFolder = { name ->
+        val pid = activeProfileIdNow()
+        spacesStore.createFolder(pid, spacesStore.state.value.activeSpaceId, name)
+    },
+    onToggleFolderExpanded = { folderId -> spacesStore.toggleFolderExpanded(activeProfileIdNow(), folderId) },
+    onDeleteFolder = { folderId ->
+        val pid = activeProfileIdNow()
+        spacesStore.deleteFolder(pid, folderId)
+        tabManager.clearFolderFromTabs(pid, folderId)
+    },
+    onMoveTabToSpace = { tabId, spaceId -> tabManager.setTabSpace(tabId, spaceId) },
+    onMoveTabToFolder = { tabId, folderId -> tabManager.setTabFolder(tabId, folderId) },
+    onAddEssential = { url, title -> spacesStore.addEssential(activeProfileIdNow(), url, title) },
+    onRemoveEssential = { essentialId -> spacesStore.removeEssential(activeProfileIdNow(), essentialId) },
     onUndoClose = { tabManager.undoLastClose() },
     onReopenClosed = { tabManager.reopenClosedTab(it) },
     onRestoreArchived = { tabManager.restoreArchivedTab(it) },
@@ -323,7 +359,7 @@ internal fun MainActivity.buildNavCallbacks(
     onFinishActivity = { finish() },
     onBackDecision = { decision ->
         recordDiag("back:$decision finishing=$isFinishing")
-        android.util.Log.i("EtchedBack", "decision=$decision")
+        if (BuildConfig.DEBUG) android.util.Log.i("EtchedBack", "decision=$decision")
     },
 )
 
@@ -379,6 +415,7 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
         shieldViewModel.setSitePermission(origin, type, allowed)
     },
     onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
+    onTogglePrivateAllowlist = { site -> shieldViewModel.togglePrivateAllowlist(site) },
     onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },
     onToggleRemoteList = { id, enabled -> shieldViewModel.toggleRemoteList(id, enabled) },
     onRefreshRemoteList = { id -> shieldViewModel.refreshRemoteList(id) },
@@ -402,6 +439,9 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
         extensionsViewModel.dismissPopup()
     },
     onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
+    onUnlockPrivateTab = { tabId -> unlockPrivateTab(tabId) },
+    onLockPrivateTabs = { privateTabLockController.lock(left = false) },
+    onRequestTogglePrivateTabLock = { enabled -> requestTogglePrivateTabLock(enabled) },
 )
 
 internal fun MainActivity.buildMediaPromptsCallbacks(

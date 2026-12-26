@@ -58,8 +58,11 @@ class TabStore(private val filesDir: File) {
                     put("title", t.title)
                     put("lastActive", t.lastActiveEpochMs)
                     put("pinned", t.pinned)
+                    put("keepOpen", t.keepOpenFromArchive)
                     put("desktop", t.desktopMode)
                     put("profileId", t.profileId)
+                    if (t.spaceId != null) put("spaceId", t.spaceId)
+                    if (t.folderId != null) put("folderId", t.folderId)
                 },
             )
         }
@@ -96,8 +99,11 @@ class TabStore(private val filesDir: File) {
                     put("title", c.record.title)
                     put("lastActive", c.record.lastActiveEpochMs)
                     put("pinned", c.record.pinned)
+                    put("keepOpen", c.record.keepOpenFromArchive)
                     put("desktop", c.record.desktopMode)
                     put("profileId", c.record.profileId)
+                    if (c.record.spaceId != null) put("spaceId", c.record.spaceId)
+                    if (c.record.folderId != null) put("folderId", c.record.folderId)
                     put("closedAt", c.closedAtEpochMs)
                     put("state", c.sessionState ?: JSONObject.NULL)
                 },
@@ -139,10 +145,13 @@ class TabStore(private val filesDir: File) {
                             title = o.optString("title", "New Tab"),
                             lastActiveEpochMs = o.optLong("lastActive", 0L),
                             pinned = o.optBoolean("pinned", false),
+                            keepOpenFromArchive = o.optBoolean("keepOpen", false),
                             desktopMode = o.optBoolean("desktop", false),
                             isPrivate = false,
                             profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
                                 ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                            spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
+                            folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                         ),
                     )
                 } catch (e: JSONException) {
@@ -169,10 +178,13 @@ class TabStore(private val filesDir: File) {
                         title = o.optString("title", "Closed Tab"),
                         lastActiveEpochMs = o.optLong("lastActive", 0L),
                         pinned = o.optBoolean("pinned", false),
+                        keepOpenFromArchive = o.optBoolean("keepOpen", false),
                         desktopMode = o.optBoolean("desktop", false),
                         isPrivate = false,
                         profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
                             ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                        spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
+                        folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                     )
                     val st = o.optString("state").takeIf { it.isNotEmpty() && it != "null" }
                     list.add(ClosedTabRecord(rec, st, o.optLong("closedAt", 0L)))

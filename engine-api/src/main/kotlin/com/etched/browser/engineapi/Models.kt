@@ -37,11 +37,16 @@ data class TabRecord(
     var title: String,
     var lastActiveEpochMs: Long,
     var pinned: Boolean = false,
+    var keepOpenFromArchive: Boolean = false,
     val isPrivate: Boolean = false,
     /** Per-tab desktop-site flag (persisted for non-private tabs only). */
     var desktopMode: Boolean = false,
     /** Owning profile ID (default = "default"; private tabs are never persisted). */
     val profileId: String = DEFAULT_PROFILE_ID,
+    /** Owning Space ID inside [profileId] (null = default space). */
+    var spaceId: String? = null,
+    /** Optional folder ID inside [spaceId]. */
+    var folderId: String? = null,
 )
 
 data class ClosedTabRecord(
@@ -283,9 +288,77 @@ data class RemoteFilterList(
 data class FilterRuleConfig(
     val easyListEnabled: Boolean = true,
     val easyPrivacyEnabled: Boolean = true,
+    val autoconsentEnabled: Boolean = true,
+    val cosmeticFiltersEnabled: Boolean = true,
     val customRules: List<String> = emptyList(),
     val allowlistedSites: List<String> = emptyList(),
+    val allowlistedSitesByProfile: Map<String, List<String>> = emptyMap(),
     val remoteLists: List<RemoteFilterList> = emptyList(),
+) {
+    /** Returns paused sites for [profileId]; [DEFAULT_PROFILE_ID] maps to legacy [allowlistedSites]. */
+    fun allowlistedSitesFor(profileId: String): List<String> {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        return if (pid == DEFAULT_PROFILE_ID) allowlistedSites else allowlistedSitesByProfile[pid].orEmpty()
+    }
+
+    fun toggleAllowlistedSite(profileId: String, site: String): FilterRuleConfig {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        val clean = site.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return this
+        val current = allowlistedSitesFor(pid)
+        val next = if (clean in current) current - clean else current + clean
+        return withAllowlistedSites(pid, next)
+    }
+
+    fun removeAllowlistedSite(profileId: String, site: String): FilterRuleConfig {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        val clean = site.trim().lowercase().removePrefix("www.")
+        val current = allowlistedSitesFor(pid)
+        return withAllowlistedSites(pid, current.filterNot { it.equals(clean, ignoreCase = true) })
+    }
+
+    fun withAllowlistedSites(profileId: String, sites: List<String>): FilterRuleConfig {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        val cleaned = sites.map { it.trim().lowercase().removePrefix("www.") }.filter { it.isNotEmpty() }.distinct()
+        return if (pid == DEFAULT_PROFILE_ID) {
+            copy(allowlistedSites = cleaned)
+        } else {
+            val nextMap = allowlistedSitesByProfile.toMutableMap()
+            if (cleaned.isEmpty()) nextMap.remove(pid) else nextMap[pid] = cleaned
+            copy(allowlistedSitesByProfile = nextMap)
+        }
+    }
+
+    fun withoutProfileAllowlist(profileId: String): FilterRuleConfig {
+        val pid = profileId.trim()
+        if (pid.isEmpty() || pid == DEFAULT_PROFILE_ID || pid !in allowlistedSitesByProfile) return this
+        return copy(allowlistedSitesByProfile = allowlistedSitesByProfile - pid)
+    }
+
+    fun allAllowlistedSitesByProfile(): Map<String, Set<String>> {
+        val out = LinkedHashMap<String, Set<String>>()
+        if (allowlistedSites.isNotEmpty()) {
+            out[DEFAULT_PROFILE_ID] = allowlistedSites
+                .map { it.trim().lowercase().removePrefix("www.") }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        for ((pid, sites) in allowlistedSitesByProfile) {
+            val cleanPid = pid.trim()
+            if (cleanPid.isEmpty() || cleanPid == DEFAULT_PROFILE_ID) continue
+            val cleanSites = sites
+                .map { it.trim().lowercase().removePrefix("www.") }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (cleanSites.isNotEmpty()) out[cleanPid] = cleanSites
+        }
+        return out
+    }
+}
+
+data class CosmeticHostPayload(
+    val css: String = "",
+    val proceduralJson: String = "",
 )
 
 data class MediaPlaybackState(

@@ -129,8 +129,8 @@ internal fun MainActivity.BackdropSnapshotBridge(
     target: com.etched.browser.coreui.ShellBackdropSnapshots,
     toolbarPosition: com.etched.browser.browser.ToolbarPosition,
 ) {
-    val livePillBmp by backdropSource.pillBitmap.collectAsState()
-    val liveFullBmp by backdropSource.fullBitmap.collectAsState()
+    val livePillBmp by backdropSource.pillBitmap.collectAsStateWithLifecycle()
+    val liveFullBmp by backdropSource.fullBitmap.collectAsStateWithLifecycle()
     val backdropKeyNow = backdropContentKey
     val epoch = backdropLifecycleEpoch
     val pillSnapshot = remember(livePillBmp, backdropKeyNow, toolbarPosition, epoch) {
@@ -217,10 +217,14 @@ internal fun MainActivity.MainBrowserRoute() {
         val blockedRequests by shieldViewModel.blockedRequests.collectAsStateWithLifecycle()
         val permissionRadarLog by shieldViewModel.permissionRadarLog.collectAsStateWithLifecycle()
         val filterConfig by shieldViewModel.filterConfig.collectAsStateWithLifecycle()
+        val privateAllowlistedHosts by shieldViewModel.privateAllowlistedHosts.collectAsStateWithLifecycle()
         val syncingRemoteIds by shieldViewModel.syncingRemoteIds.collectAsStateWithLifecycle()
         val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
         val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
         val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
+        val privateTabLockState by privateTabLockController.state.collectAsStateWithLifecycle()
+        val splitViewState by splitViewController.state.collectAsStateWithLifecycle()
+        val spacesState by spacesStore.state.collectAsStateWithLifecycle()
         LaunchedEffect(extensionProcessDisabled) {
             if (extensionProcessDisabled) {
                 toastController.show(
@@ -231,9 +235,9 @@ internal fun MainActivity.MainBrowserRoute() {
                 )
             }
         }
-        val peekState by engine.peekState.collectAsState()
-        val mediaState by engine.media.state.collectAsState()
-        val activeWebPrompt by engine.activeWebPrompt.collectAsState()
+        val peekState by engine.peekState.collectAsStateWithLifecycle()
+        val mediaState by engine.media.state.collectAsStateWithLifecycle()
+        val activeWebPrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
         val isPromptActiveNow = pendingPermPrompt != null ||
             pendingPrompt != null ||
             extensionInstallEvent != null ||
@@ -250,11 +254,11 @@ internal fun MainActivity.MainBrowserRoute() {
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
-        val thumbnailsMap by thumbnailStore.bitmaps.collectAsState()
-        val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsState()
-        val faviconsMap by faviconStore.icons.collectAsState()
-        val faviconStates by faviconStore.states.collectAsState()
-        val privateFaviconStates by faviconStore.privateStates.collectAsState()
+        val thumbnailsMap by thumbnailStore.bitmaps.collectAsStateWithLifecycle()
+        val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsStateWithLifecycle()
+        val faviconsMap by faviconStore.icons.collectAsStateWithLifecycle()
+        val faviconStates by faviconStore.states.collectAsStateWithLifecycle()
+        val privateFaviconStates by faviconStore.privateStates.collectAsStateWithLifecycle()
 
         LaunchedEffect(settings.searchEngineId, settings.customSearchUrlTemplate, engine.isStarted) {
             if (engine.isStarted) {
@@ -271,7 +275,7 @@ internal fun MainActivity.MainBrowserRoute() {
         // Live backdrop frames are collected by a leaf bridge into stable
         // holder state, so a new frame does not recompose this route or the
         // shell — only the glass surfaces that draw the backdrop.
-        val bottomBarReports by bottomBarProbeStore.reports.collectAsState()
+        val bottomBarReports by bottomBarProbeStore.reports.collectAsStateWithLifecycle()
         val backdropSnapshots = androidx.compose.runtime.remember { com.etched.browser.coreui.ShellBackdropSnapshots() }
         BackdropSnapshotBridge(
             target = backdropSnapshots,
@@ -286,7 +290,9 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
-        val isBookmarked = placesUi.bookmarks.any { it.url == currentState.url }
+        val isBookmarked = remember(placesUi.bookmarks, currentState.url) {
+            placesUi.bookmarks.any { it.url == currentState.url }
+        }
         // Content identity changed (tab switch, navigation, theme/wallpaper
         // or rotation epoch): exposed snapshots filter to null above
         // (tint-only), controllers invalidate, and fresh captures are
@@ -311,7 +317,7 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         // Keep unified per-tab ThemeColorResolver synced with feature toggles immediately.
-        val resolvedThemes by themeColorResolver.resolved.collectAsState()
+        val resolvedThemes by themeColorResolver.resolved.collectAsStateWithLifecycle()
         LaunchedEffect(settings.bottomBarStyle) {
             engine.setBottomBarProbeEnabled(
                 settings.bottomBarStyle == com.etched.browser.browser.BottomBarStyle.AUTO,
@@ -523,9 +529,24 @@ internal fun MainActivity.MainBrowserRoute() {
         val debugOpenSync = remember {
             BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
         }
-        EtchedBrowserShell(
-            settings = settings,
-            tabState = ShellTabState(
+        val shellTabState = remember(
+            tabs,
+            selectedId,
+            currentState,
+            closedTabs,
+            archivedTabs,
+            undoTab,
+            placesUi.bookmarks,
+            isBookmarked,
+            placesUi.history,
+            downloadsUi.downloads,
+            placesUi.shortcuts,
+            activeScrollYProvider,
+            quickSearchTrigger,
+            splitViewState,
+            spacesState,
+        ) {
+            ShellTabState(
                 tabs = tabs,
                 selectedTabId = selectedId,
                 currentState = currentState,
@@ -538,8 +559,29 @@ internal fun MainActivity.MainBrowserRoute() {
                 downloads = downloadsUi.downloads,
                 shortcuts = placesUi.shortcuts,
                 activeScrollYProvider = activeScrollYProvider,
-            ),
-            securityState = ShellSecurityState(
+                quickSearchTrigger = quickSearchTrigger,
+                splitViewState = splitViewState,
+                spacesState = spacesState,
+            )
+        }
+        val shellSecurityState = remember(
+            extensions,
+            pendingPrompt,
+            extensionInstallEvent,
+            sitePermissions,
+            pendingPermPrompt,
+            blockedRequests,
+            permissionRadarLog,
+            filterConfig,
+            privateAllowlistedHosts,
+            syncingRemoteIds,
+            popupTitle,
+            extensionIcons,
+            tabActions,
+            extensionProcessDisabled,
+            privateTabLockState,
+        ) {
+            ShellSecurityState(
                 extensions = extensions,
                 pendingExtensionPrompt = pendingPrompt,
                 extensionInstallEvent = extensionInstallEvent,
@@ -548,24 +590,55 @@ internal fun MainActivity.MainBrowserRoute() {
                 blockedRequests = blockedRequests,
                 permissionRadarLog = permissionRadarLog,
                 filterConfig = filterConfig,
+                privateAllowlistedHosts = privateAllowlistedHosts,
                 syncingRemoteIds = syncingRemoteIds,
                 activePopupTitle = popupTitle,
                 extensionIcons = extensionIcons,
                 tabActions = tabActions,
                 extensionProcessDisabled = extensionProcessDisabled,
-            ),
-            visualState = ShellVisualState(
+                privateTabLockState = privateTabLockState,
+            )
+        }
+        val pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null
+        val activeBottomBarReport = selectedId?.let { bottomBarReports[it] }
+        val shellVisualState = remember(
+            displayedPalette,
+            themeRefreshTick,
+            pageStatusBarColor,
+            backdropSnapshots,
+            inAppPipPageSnapshot,
+            activeBottomBarReport,
+            pillBackdropState,
+            overlayBackdropArgb,
+            glassDebugLines,
+        ) {
+            ShellVisualState(
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
-                pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
+                pageStatusBarColor = pageStatusBarColor,
                 backdropSnapshots = backdropSnapshots,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
-                bottomBarReport = selectedId?.let { bottomBarReports[it] },
+                bottomBarReport = activeBottomBarReport,
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
                 glassDebugLines = glassDebugLines,
-            ),
-            mediaAndPromptsState = ShellMediaAndPromptsState(
+            )
+        }
+        val shellMediaAndPromptsState = remember(
+            mediaState,
+            shellNavUi.castRoutes,
+            videoOnlyPresentation,
+            inAppPipActive,
+            pipRestorationCoverActive,
+            shellNavUi.activeLinkPeek,
+            peekState,
+            downloadsUi.pendingConfirm,
+            downloadsUi.duplicatePrompt,
+            downloadsUi.openDownloadsNonce,
+            shellNavUi.openFindNonce,
+            activeWebPrompt,
+        ) {
+            ShellMediaAndPromptsState(
                 mediaState = mediaState,
                 castRoutes = shellNavUi.castRoutes,
                 isInPipMode = videoOnlyPresentation,
@@ -578,7 +651,14 @@ internal fun MainActivity.MainBrowserRoute() {
                 openDownloadsNonce = downloadsUi.openDownloadsNonce,
                 openFindNonce = shellNavUi.openFindNonce,
                 activeWebPrompt = activeWebPrompt,
-            ),
+            )
+        }
+        EtchedBrowserShell(
+            settings = settings,
+            tabState = shellTabState,
+            securityState = shellSecurityState,
+            visualState = shellVisualState,
+            mediaAndPromptsState = shellMediaAndPromptsState,
             navCallbacks = navCallbacks,
             viewportCallbacks = viewportCallbacks,
             downloadCallbacks = downloadCallbacks,
@@ -658,6 +738,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createPeekView(ctx) },
+                        onRelease = { view -> engine.releasePeekView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -666,6 +747,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createPopupView(ctx) },
+                        onRelease = { view -> engine.releasePopupView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -674,6 +756,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 {
                     AndroidView(
                         factory = { ctx -> engine.createMainView(ctx) },
+                        onRelease = { view -> engine.releaseMainView(view) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

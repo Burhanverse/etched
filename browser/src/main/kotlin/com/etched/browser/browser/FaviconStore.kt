@@ -513,10 +513,10 @@ class FaviconStore(
         val pngFile = File(dir, "$hash.png")
         val metaFile = File(dir, "$hash.meta")
         runCatching {
-            FileOutputStream(pngFile).use { out ->
+            AtomicFiles.writeBytes(pngFile) { out ->
                 ready.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-            metaFile.writeText("${ready.rawWidth}\n${ready.rawHeight}\n$sourceUrlHash")
+            AtomicFiles.writeUtf8(metaFile, "${ready.rawWidth}\n${ready.rawHeight}\n$sourceUrlHash")
             pruneDiskCache()
         }
     }

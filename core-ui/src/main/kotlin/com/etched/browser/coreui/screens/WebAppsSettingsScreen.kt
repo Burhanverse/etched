@@ -80,6 +80,7 @@ data class PendingHomeShortcut(
     val backgroundColorArgb: Int? = null,
 )
 
+@androidx.compose.runtime.Immutable
 data class ShellWebAppsState(
     val installedApps: List<WebAppRecord> = emptyList(),
     val appIcons: Map<String, Bitmap> = emptyMap(),

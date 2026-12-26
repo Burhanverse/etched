@@ -14,6 +14,7 @@ import com.etched.browser.engineapi.TranslationLanguageSetting
 import com.etched.browser.engineapi.TranslationLanguageSupport
 import com.etched.browser.engineapi.TranslationModel
 import com.etched.browser.engineapi.TranslationProvider
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,13 +72,14 @@ class TranslationViewModel(
     private val translation: TranslationEnginePort,
     private val tabPort: TranslationTabPort,
     private val settingsStore: SettingsStorePort,
+    collectorDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ShellTranslationState())
     val state: StateFlow<ShellTranslationState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.Unconfined) {
+        viewModelScope.launch(collectorDispatcher) {
             combine(
                 settingsStore.state
                     .map { it.translationDefaultProvider to it.translationTargetLanguage }

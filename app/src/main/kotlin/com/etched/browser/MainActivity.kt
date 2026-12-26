@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             kind: com.etched.browser.coreui.overlays.GlassToastKind,
             isError: Boolean,
             leadingDownloadIcon: Boolean,
+            durationMs: Long?,
             onAction: (() -> Unit)?,
         ) {
             toastController.show(
@@ -293,6 +294,7 @@ class MainActivity : ComponentActivity() {
                 kind = kind,
                 isError = isError,
                 leadingDownloadIcon = leadingDownloadIcon,
+                durationMs = durationMs,
                 onAction = onAction,
             )
         }
@@ -421,8 +423,11 @@ class MainActivity : ComponentActivity() {
 
     internal fun switchActiveProfile(profileId: String) {
         val target = profilesViewModel.state.value.profiles.firstOrNull { it.id == profileId } ?: return
+        exitSplitView()
         tabManager.activeProfileId = target.id
+        spacesStore.loadForProfile(target.id)
         engine.sitePermissions.setActiveContext(target.contextId)
+        engine.settings.setActiveAllowlistContext(target.contextId)
         profilesViewModel.onActiveProfileChanged(target.id)
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
         placesViewModel.clearPlaces()
@@ -502,6 +507,7 @@ class MainActivity : ComponentActivity() {
         ).also { suggestionProvider = it }
 
     /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN &&
             event.isCtrlPressed &&
@@ -533,14 +539,21 @@ class MainActivity : ComponentActivity() {
     private var overlayCaptureSeq = 0L
     private var pillCaptureSeq = 0L
     internal val mainHandler = Handler(Looper.getMainLooper())
+    private var activityCallbackToken: Long = 0L
+    private var preDrawStartListener: ViewTreeObserver.OnPreDrawListener? = null
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableStateOf(0)
+    internal var quickSearchTrigger by mutableIntStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal var inAppPipActive by mutableStateOf(false)
     internal val inAppPipState = MutableStateFlow(false)
     internal var videoOnlyPresentation by mutableStateOf(false)
     internal var pipRestorationCoverActive by mutableStateOf(false)
+    internal val privateTabLockController get() = appContainer.privateTabLockController
+    internal val splitViewController get() = appContainer.splitViewController
+    internal val spacesStore get() = appContainer.spacesStore
+    private val privateTabBiometricBridge = PrivateTabBiometricBridge()
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
     internal var notifPermissionRequested = false
@@ -620,22 +633,24 @@ class MainActivity : ComponentActivity() {
         }
 
         Trace.beginSection("etched.shell")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            runCatching {
-                val wm = WallpaperManager.getInstance(applicationContext)
-                val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
-                    themeRefreshTick++
-                    pillGlassController.invalidate()
-                    overlayGlassController.invalidate()
-                    pillBackdropState = pillGlassController.state
-                    overlayBackdropState = overlayGlassController.state
-                    schedulePillBackdropCapture(60L)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching {
+                    val wm = WallpaperManager.getInstance(applicationContext)
+                    val listener = WallpaperManager.OnColorsChangedListener { _, _ ->
+                        themeRefreshTick++
+                        pillGlassController.invalidate()
+                        overlayGlassController.invalidate()
+                        pillBackdropState = pillGlassController.state
+                        overlayBackdropState = overlayGlassController.state
+                        schedulePillBackdropCapture(60L)
+                    }
+                    wm.addOnColorsChangedListener(listener, mainHandler)
+                    wallpaperColorsListener = listener
                 }
-                wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-                wallpaperColorsListener = listener
             }
-        }
         appContainer.attachActivityBridge(activityUiBridge)
+        activityCallbackToken = engine.claimActivityCallbacks()
         WebAuthnController(this, engine) {
             tabManager.currentSession()?.exitFullScreen()
         }
@@ -773,11 +788,7 @@ class MainActivity : ComponentActivity() {
             registerReceiver(pipActionReceiver, pipFilter)
         }
         filterRuleStore.loadAsync { compiled ->
-            engine.settings.updateFilterRules(
-                compiled.blockedDomains,
-                compiled.blockedPatterns,
-                compiled.allowlistedHosts,
-            )
+            appContainer.pushCompiledFilters(compiled)
         }
         // Initialize translation controller so tabManager receives its reference.
         appContainer.translationEnginePort
@@ -893,18 +904,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        setContent {
-            MainBrowserRoute()
+            setContent {
+                MainBrowserRoute()
+            }
+        } finally {
+            Trace.endSection()
         }
-        Trace.endSection()
 
         // Start GeckoRuntime right after first frame is scheduled
         val decor = window.decorView
-        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
+                preDrawStartListener = null
                 decor.post {
+                    if (isDestroyed || isFinishing) return@post
                     engine.start {
+                        if (isDestroyed || isFinishing) return@start
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
                         translationViewModel.onRefreshRuntimeSupport()
@@ -935,6 +951,7 @@ class MainActivity : ComponentActivity() {
                             val h = placesDb.listHistory(savedActive, 50)
                             val s = placesDb.listShortcuts(savedActive)
                             runOnUiThread {
+                                if (isDestroyed || isFinishing) return@runOnUiThread
                                 profilesViewModel.onProfilesUpdated(loadedProfiles)
                                 tabManager.profileContextIdResolver = { pid ->
                                     profilesViewModel.getActiveProfileContextId(pid)
@@ -956,7 +973,9 @@ class MainActivity : ComponentActivity() {
                 }
                 return true
             }
-        })
+        }
+        preDrawStartListener = listener
+        decor.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -975,6 +994,9 @@ class MainActivity : ComponentActivity() {
         engine.settings.setDnsOverHttps(s.dohMode, s.dohProvider.resolveUri(s.dohCustomUrl))
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
+        engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
+        engine.settings.setPopupBlockingEnabled(s.popupBlockingEnabled)
+        privateTabLockController.syncSettings(s.privateTabLockEnabled, s.privateTabLockManual)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
             else when (s.themeMode) {
@@ -1036,7 +1058,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearInAppPipState()
+        preDrawStartListener?.let { listener ->
+            runCatching { window.decorView.viewTreeObserver.removeOnPreDrawListener(listener) }
+            preDrawStartListener = null
+        }
+        engine.clearActivityCallbacks(activityCallbackToken)
+        engine.releaseViewsOwnedBy(this)
         appContainer.detachActivityBridge(activityUiBridge)
+        privateTabLockController.onCancelUnlockPrompt = null
+        privateTabBiometricBridge.cancelPagePrompt()
         if (backdropSourceCreated) backdropSource.destroy()
         engine.cancelAllPrompts()
         mainHandler.removeCallbacksAndMessages(null)
@@ -1149,6 +1179,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        privateTabLockController.setInFront(hasFocus)
         backdropLifecycle.onWindowFocusChanged(hasFocus)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (hasFocus) {
@@ -1171,6 +1202,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) {
+            privateTabLockController.lock(left = true)
+        }
         toastController.setForeground(false)
         settingsViewModel.onAppBackgrounded(isChangingConfigurations)
         if (!isChangingConfigurations && syncManager.isEnabledFast) {
@@ -1195,6 +1229,86 @@ class MainActivity : ComponentActivity() {
         engine.onActivityStop()
         tabManager.finalizeAllPendingCloses()
         tabManager.archiveIdleTabsNow()
+    }
+
+    internal fun unlockPrivateTab(tabId: String) {
+        privateTabLockController.onCancelUnlockPrompt = {
+            runOnUiThread { privateTabBiometricBridge.cancelPagePrompt() }
+        }
+        val gen = privateTabLockController.beginAuth() ?: return
+        privateTabBiometricBridge.authenticate(
+            activity = this,
+            title = "Unlock private tab",
+            isPagePrompt = true,
+        ) { ok ->
+            privateTabLockController.finishUnlock(tabId, gen, ok)
+        }
+    }
+
+    internal fun requestTogglePrivateTabLock(targetEnabled: Boolean) {
+        if (!targetEnabled && !privateTabBiometricBridge.isAvailable(this)) {
+            settingsStore.update { it.copy(privateTabLockEnabled = false) }
+            privateTabLockController.syncSettings(false, settingsStore.state.value.privateTabLockManual)
+            return
+        }
+        if (targetEnabled && !privateTabBiometricBridge.isAvailable(this)) {
+            toastController.show(
+                message = "Set up a screen lock in device settings first",
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+            )
+            return
+        }
+        privateTabLockController.beginAuth() ?: return
+        val title = if (targetEnabled) "Lock private tabs" else "Unlock private tab settings"
+        privateTabBiometricBridge.authenticate(
+            activity = this,
+            title = title,
+            isPagePrompt = false,
+        ) { ok ->
+            if (privateTabLockController.finishToggleEnabled(targetEnabled, ok)) {
+                settingsStore.update { it.copy(privateTabLockEnabled = targetEnabled) }
+            }
+        }
+    }
+
+    internal fun toggleSplitView() {
+        if (splitViewController.state.value.isActive) {
+            exitSplitView()
+            return
+        }
+        val primaryId = tabManager.selectedTabId.value ?: return
+        val primary = tabManager.tabs.value.firstOrNull { it.id == primaryId } ?: return
+        val candidate = tabManager.tabs.value.firstOrNull {
+            it.id != primaryId && it.isPrivate == primary.isPrivate && it.profileId == primary.profileId
+        }
+        val secondaryId = candidate?.id ?: tabManager.openNewTab(
+            url = tabManager.defaultNewTabUrl(),
+            isPrivate = primary.isPrivate,
+        ).also {
+            tabManager.selectTab(primaryId)
+        }
+        if (splitViewController.enter(primaryId, secondaryId)) {
+            tabManager.attachSplitSecondary(secondaryId)
+        }
+    }
+
+    internal fun focusSplitPane(pane: com.etched.browser.browser.SplitPane) {
+        splitViewController.focus(pane)
+    }
+
+    internal fun swapSplitPanes() {
+        splitViewController.swap()
+        val st = splitViewController.state.value
+        if (st.isActive && st.primaryTabId != null && st.secondaryTabId != null) {
+            tabManager.selectTab(st.primaryTabId!!)
+            tabManager.attachSplitSecondary(st.secondaryTabId)
+        }
+    }
+
+    internal fun exitSplitView() {
+        splitViewController.exit()
+        tabManager.attachSplitSecondary(null)
+        engine.destroySecondaryView()
     }
 
     override fun onTrimMemory(level: Int) {

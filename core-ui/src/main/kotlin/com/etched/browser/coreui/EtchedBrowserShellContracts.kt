@@ -6,6 +6,7 @@ package com.etched.browser.coreui
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,11 @@ data class ShellTabState(
     val shortcuts: List<ShortcutRecord> = emptyList(),
     val activeScrollY: Int = 0,
     val activeScrollYProvider: () -> Int = { activeScrollY },
+    val quickSearchTrigger: Int = 0,
+    val splitViewState: com.etched.browser.browser.SplitViewState =
+        com.etched.browser.browser.SplitViewState(),
+    val spacesState: com.etched.browser.browser.SpacesUiState =
+        com.etched.browser.browser.SpacesUiState(),
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */
@@ -76,11 +82,14 @@ data class ShellSecurityState(
     val blockedRequests: Map<String, List<BlockedRequestEvent>> = emptyMap(),
     val permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
     val filterConfig: FilterRuleConfig = FilterRuleConfig(),
+    val privateAllowlistedHosts: Set<String> = emptySet(),
     val syncingRemoteIds: Set<String> = emptySet(),
     val activePopupTitle: String?,
     val extensionIcons: Map<String, Bitmap> = emptyMap(),
     val tabActions: Map<String, Map<String, com.etched.browser.engineapi.ExtensionActionState>> = emptyMap(),
     val extensionProcessDisabled: Boolean = false,
+    val privateTabLockState: com.etched.browser.browser.PrivateTabLockState =
+        com.etched.browser.browser.PrivateTabLockState(),
 )
 
 /**
@@ -151,6 +160,7 @@ data class ShellNavigationCallbacks(
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,
     val onTogglePinTab: (String) -> Unit = {},
+    val onToggleKeepTabOpen: (String) -> Unit = {},
     val onUndoClose: () -> Unit,
     val onReopenClosed: (String?) -> Unit,
     val onRestoreArchived: (String) -> Unit,
@@ -194,6 +204,23 @@ data class ShellNavigationCallbacks(
     val onFinishActivity: () -> Unit = {},
     val onBackDecision: (String) -> Unit = {},
     val onDismissSafeMode: () -> Unit = {},
+    val onToggleSplitView: () -> Unit = {},
+    val onFocusSplitPane: (com.etched.browser.browser.SplitPane) -> Unit = {},
+    val onSwapSplitPanes: () -> Unit = {},
+    val onSetSplitRatio: (Float) -> Unit = {},
+    val onSettleSplitRatio: () -> Unit = {},
+    val onExitSplitView: () -> Unit = {},
+    val secondaryEngineContentSlot: (@Composable () -> Unit)? = null,
+    val onSelectSpace: (String) -> Unit = {},
+    val onCreateSpace: (String) -> Unit = {},
+    val onDeleteSpace: (String) -> Unit = {},
+    val onCreateFolder: (String) -> Unit = {},
+    val onToggleFolderExpanded: (String) -> Unit = {},
+    val onDeleteFolder: (String) -> Unit = {},
+    val onMoveTabToSpace: (String, String?) -> Unit = { _, _ -> },
+    val onMoveTabToFolder: (String, String?) -> Unit = { _, _ -> },
+    val onAddEssential: (String, String) -> Unit = { _, _ -> },
+    val onRemoveEssential: (String) -> Unit = {},
 )
 
 /** Engine viewport, safe-area inset, IME ownership, and pull-gesture hooks. */
@@ -239,6 +266,7 @@ data class ShellSecurityCallbacks(
     val onDismissExtensionEvent: () -> Unit = {},
     val onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     val onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    val onTogglePrivateAllowlist: (String) -> Unit = {},
     val onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
     val onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
     val onRefreshRemoteList: (id: String) -> Unit = {},
@@ -257,6 +285,9 @@ data class ShellSecurityCallbacks(
     val onRemoveExtension: (String) -> Unit,
     val onDismissPopup: () -> Unit,
     val onRestartExtensionProcess: () -> Unit = {},
+    val onUnlockPrivateTab: (String) -> Unit = {},
+    val onLockPrivateTabs: () -> Unit = {},
+    val onRequestTogglePrivateTabLock: (Boolean) -> Unit = {},
 )
 
 /** Media controls, PiP transitions, cast route selection, link peek, and web prompt callbacks. */

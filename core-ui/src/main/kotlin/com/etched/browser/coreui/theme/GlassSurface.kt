@@ -384,6 +384,20 @@ fun GlassSurface(
             allowHazeBlur && hazeState != null -> {
                 val baseFill = effectiveTint.copy(alpha = clampedBaseAlpha)
                 val tintBase = baseFill.copy(alpha = 1f)
+                val hazeStyle = androidx.compose.runtime.remember(
+                    tintBase,
+                    baseFill,
+                    blurRadius,
+                    solidFallbackColor,
+                ) {
+                    HazeStyle(
+                        backgroundColor = tintBase,
+                        tint = HazeTint(baseFill),
+                        blurRadius = blurRadius,
+                        noiseFactor = 0.16f,
+                        fallbackTint = HazeTint(solidFallbackColor),
+                    )
+                }
                 // Always paint base tint underneath so a detached Haze source never leaves transparent glass.
                 Box(
                     modifier = Modifier
@@ -391,13 +405,7 @@ fun GlassSurface(
                         .background(baseFill)
                         .hazeEffect(
                             state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = tintBase,
-                                tint = HazeTint(baseFill),
-                                blurRadius = blurRadius,
-                                noiseFactor = 0.16f,
-                                fallbackTint = HazeTint(solidFallbackColor),
-                            ),
+                            style = hazeStyle,
                         )
                         .background(sheenBrush),
                 )

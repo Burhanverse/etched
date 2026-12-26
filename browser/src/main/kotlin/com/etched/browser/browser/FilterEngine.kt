@@ -10,6 +10,8 @@ data class CompiledFilters(
     val blockedDomains: Set<String>,
     val blockedPatterns: List<String>,
     val allowlistedHosts: Set<String>,
+    val globalAllowlistedHosts: Set<String> = allowlistedHosts,
+    val profileAllowlistedHosts: Map<String, Set<String>> = emptyMap(),
 )
 
 /**
@@ -151,6 +153,8 @@ object FilterEngine {
         if (config.customRules.isNotEmpty()) {
             parseRules(config.customRules.asSequence(), domains, patterns, allowlist)
         }
+        val globalAllowlist = LinkedHashSet<String>(allowlist)
+        val profileAllowlists = config.allAllowlistedSitesByProfile()
         for (site in config.allowlistedSites) {
             val clean = site.trim().lowercase().removePrefix("www.")
             if (clean.isNotEmpty()) allowlist.add(clean)
@@ -159,7 +163,28 @@ object FilterEngine {
             blockedDomains = domains,
             blockedPatterns = patterns.distinct(),
             allowlistedHosts = allowlist,
+            globalAllowlistedHosts = globalAllowlist,
+            profileAllowlistedHosts = profileAllowlists,
         )
+    }
+
+    fun isAllowlistedForProfile(
+        host: String,
+        compiled: CompiledFilters,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+        isPrivate: Boolean = false,
+        privateAllowlistedHosts: Set<String> = emptySet(),
+    ): Boolean {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isEmpty()) return false
+        if (isHostOrSubdomainIn(clean, compiled.globalAllowlistedHosts)) return true
+        return if (isPrivate) {
+            isHostOrSubdomainIn(clean, privateAllowlistedHosts)
+        } else {
+            val pid = profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+            val scoped = compiled.profileAllowlistedHosts[pid].orEmpty()
+            scoped.isNotEmpty() && isHostOrSubdomainIn(clean, scoped)
+        }
     }
 
     fun match(url: String, pageHost: String?, compiled: CompiledFilters): String? {
@@ -198,8 +223,27 @@ object FilterEngine {
         return !allDigitsAndDots
     }
 
-    private fun isHostOrSubdomainIn(host: String, set: Set<String>): Boolean =
-        findMatchingDomain(host, set) != null
+    private fun isHostOrSubdomainIn(host: String, set: Set<String>): Boolean {
+        if (host in set) return true
+        val bare = stripPort(host)
+        return bare.isNotEmpty() && findMatchingDomain(bare, set) != null
+    }
+
+    internal fun stripPort(host: String): String {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.startsWith("[")) {
+            val close = clean.indexOf(']')
+            return if (close > 0) clean.substring(0, close + 1) else clean
+        }
+        val colon = clean.lastIndexOf(':')
+        if (colon <= 0) return clean
+        val portPart = clean.substring(colon + 1)
+        return if (portPart.isNotEmpty() && portPart.all { it in '0'..'9' }) {
+            clean.substring(0, colon)
+        } else {
+            clean
+        }
+    }
 
     private fun findMatchingDomain(host: String, set: Set<String>): String? {
         var cur = host

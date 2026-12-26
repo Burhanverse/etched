@@ -54,6 +54,11 @@ class TabManager(
     private val bottomBarStore: BottomBarProbeStore? = null,
     private val faviconStore: FaviconStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
+    private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
+    private val onPrivateTabOpenedCallback: (tabId: String, openerTabId: String?) -> Unit = { _, _ -> },
+    private val onPrivateTabsClearedCallback: () -> Unit = {},
+    private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
+    private val onSplitTabInvalidated: (tabId: String) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -203,6 +208,7 @@ class TabManager(
         engine.setSelectedTabForPrompts(tabId)
         val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
         rec.lastActiveEpochMs = System.currentTimeMillis()
+        onFrontTabChangedCallback(rec.id, rec.isPrivate)
         schedulePersistTabs()
 
         if (!engine.isStarted || !engine.isMainViewReady) return
@@ -253,6 +259,7 @@ class TabManager(
                 -> defaultNewTabUrl()
             }
         }
+        val openerId = _selectedTabId.value
         val title = if (parsed == "about:blank" || parsed == "about:empty") "New Tab" else UrlParser.displayHost(parsed)
         val rec = newRecord(parsed, title, isPrivate)
         freshTabIds.add(rec.id)
@@ -265,6 +272,9 @@ class TabManager(
                 isPrivate = isPrivate,
             )
         )
+        if (isPrivate) {
+            onPrivateTabOpenedCallback(rec.id, openerId)
+        }
         selectTab(rec.id)
         schedulePersistTabs()
         return rec.id
@@ -290,6 +300,7 @@ class TabManager(
                 return current.id
             }
         }
+        val openerId = _selectedTabId.value
         val title = if (url == "about:blank" || url == "about:empty") "New Tab" else UrlParser.displayHost(url)
         val rec = newRecord(url, title, isPrivate)
         freshTabIds.add(rec.id)
@@ -302,6 +313,9 @@ class TabManager(
                 isPrivate = isPrivate,
             )
         )
+        if (isPrivate) {
+            onPrivateTabOpenedCallback(rec.id, openerId)
+        }
         selectTab(rec.id)
         schedulePersistTabs()
         return rec.id
@@ -373,7 +387,24 @@ class TabManager(
     /**
      * Tier 1 close: detaches session and holds it in pendingClose for ~6 s with Undo.
      */
+    fun attachSplitSecondary(tabId: String?) {
+        if (tabId == null) {
+            engine.attachSecondarySession(null)
+            return
+        }
+        val primary = _selectedTabId.value?.let { id -> _tabs.value.firstOrNull { it.id == id } }
+        val secondary = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (primary != null && (primary.isPrivate != secondary.isPrivate || primary.profileId != secondary.profileId)) {
+            return
+        }
+        if (!engine.isStarted) return
+        val session = liveSessions.getOrPut(tabId) { openLiveSession(secondary) }
+        engine.attachSecondarySession(session)
+        session.setActive(true)
+    }
+
     fun closeTab(tabId: String) {
+        onSplitTabInvalidated(tabId)
         onTabClosedForDownloads(tabId)
         uncommittedPopupParents.remove(tabId)
         popupOpenerParents.remove(tabId)
@@ -401,6 +432,7 @@ class TabManager(
             if (_tabs.value.none { it.isPrivate }) {
                 blurredThumbnails?.clearPrivate()
                 faviconStore?.clearPrivate()
+                onPrivateTabsClearedCallback()
             }
             live?.close()
             evictTabState(tabId, deleteDiskState = false)
@@ -425,6 +457,7 @@ class TabManager(
         if (isPrivate) {
             blurredThumbnails?.clearPrivate()
             faviconStore?.clearPrivate()
+            onPrivateTabsClearedCallback()
         }
     }
 
@@ -436,6 +469,62 @@ class TabManager(
             .sortedByDescending { it.pinned }
         _tabs.value = updated
         schedulePersistTabs()
+    }
+
+    fun toggleKeepTabOpen(tabId: String) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(keepOpenFromArchive = !it.keepOpenFromArchive) else it
+        }
+        schedulePersistTabs()
+    }
+
+    fun setTabSpace(tabId: String, spaceId: String?) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(spaceId = spaceId, folderId = null) else it
+        }
+        schedulePersistTabs()
+    }
+
+    fun setTabFolder(tabId: String, folderId: String?) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(folderId = folderId) else it
+        }
+        schedulePersistTabs()
+    }
+
+    fun clearSpaceFromTabs(profileId: String, deletedSpaceId: String) {
+        var changed = false
+        _tabs.value = _tabs.value.map {
+            if (!it.isPrivate && it.profileId == profileId && it.spaceId == deletedSpaceId) {
+                changed = true
+                it.copy(spaceId = null, folderId = null)
+            } else {
+                it
+            }
+        }
+        if (changed) schedulePersistTabs()
+    }
+
+    fun clearFolderFromTabs(profileId: String, deletedFolderId: String) {
+        var changed = false
+        _tabs.value = _tabs.value.map {
+            if (!it.isPrivate && it.profileId == profileId && it.folderId == deletedFolderId) {
+                changed = true
+                it.copy(folderId = null)
+            } else {
+                it
+            }
+        }
+        if (changed) schedulePersistTabs()
     }
 
     /**
@@ -599,8 +688,8 @@ class TabManager(
         val cutoff = System.currentTimeMillis() - hours * 3_600_000L
         val selected = _selectedTabId.value
         val toArchive = _tabs.value.filter {
-            !it.isPrivate && !it.pinned && it.id != selected && it.lastActiveEpochMs in 1 until cutoff &&
-                !engine.hasActiveInlineDrain(it.id)
+            !it.isPrivate && !it.pinned && !it.keepOpenFromArchive && it.id != selected &&
+                it.lastActiveEpochMs in 1 until cutoff && !engine.hasActiveInlineDrain(it.id)
         }
         if (toArchive.isEmpty()) return
 
@@ -995,6 +1084,38 @@ class TabManager(
 
     override fun onLinkLongPress(request: LinkPeekRequest) {
         mainHandler.post { onLinkLongPressCallback(request) }
+    }
+
+    override fun onNavigationBlocked(
+        tabId: String,
+        event: com.etched.browser.engineapi.BlockedNavigationEvent,
+    ) {
+        mainHandler.post {
+            if (_selectedTabId.value == tabId) {
+                onNavigationBlockedCallback(tabId, event)
+            }
+        }
+    }
+
+    fun allowBlockedNavigation(
+        tabId: String,
+        event: com.etched.browser.engineapi.BlockedNavigationEvent,
+    ) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        when (event.kind) {
+            com.etched.browser.engineapi.BlockedNavigationKind.POPUP -> {
+                openNewTab(event.url, isPrivate = tab?.isPrivate ?: false)
+            }
+            com.etched.browser.engineapi.BlockedNavigationKind.REDIRECT -> {
+                val session = liveSessions[tabId]
+                if (session != null) {
+                    session.allowBlockedRedirect(event.url)
+                } else if (tab != null) {
+                    selectTab(tabId)
+                    loadInTab(tabId, event.url)
+                }
+            }
+        }
     }
 
     override fun onWebAppManifest(

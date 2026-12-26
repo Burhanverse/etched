@@ -390,31 +390,11 @@ internal fun MainActivity.openExtensionOptions(extensionId: String, explicitUrl:
 
 internal fun MainActivity.launchExternalUri(rawUri: String) {
     try {
-        val viewIntent = if (rawUri.startsWith("intent:", ignoreCase = true)) {
-            Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME).apply {
-                if (action != null && action != Intent.ACTION_VIEW) {
-                    throw SecurityException("Unsupported external action")
-                }
-                if (`package` == packageName) {
-                    throw SecurityException("Self-targeting intent rejected")
-                }
-                action = Intent.ACTION_VIEW
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                component = null
-                selector = null
-                clipData = null
-                flags = flags and (
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                    ).inv()
-            }
-        } else {
-            Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-            }
-        }
+        val viewIntent = ExternalIntentSanitizer.parse(
+            rawUri = rawUri,
+            ownPackageName = packageName,
+            addNewTask = false,
+        ) ?: throw SecurityException("Blocked external intent")
         startActivity(viewIntent)
     } catch (_: Throwable) {
         toastController.show(
@@ -426,6 +406,23 @@ internal fun MainActivity.launchExternalUri(rawUri: String) {
 }
 
 internal fun MainActivity.handleViewIntent(intent: Intent?) {
+    if (intent?.action == "$packageName.ACTION_QUICK_SEARCH") {
+        quickSearchTrigger++
+        return
+    }
+    if (intent?.action == "$packageName.ACTION_NEW_PRIVATE_TAB") {
+        tabManager.openNewTab(tabManager.defaultNewTabUrl(), isPrivate = true)
+        quickSearchTrigger++
+        return
+    }
+    if (intent?.action == "$packageName.ACTION_OPEN_SHARED") {
+        val url = intent.getStringExtra(ShareActivity.EXTRA_SHARED_URL)?.trim().orEmpty()
+        val priv = intent.getBooleanExtra(ShareActivity.EXTRA_SHARED_PRIVATE, false)
+        if (url.isNotEmpty()) {
+            tabManager.openNewTab(url, isPrivate = priv, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+        }
+        return
+    }
     if (intent?.action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
         val appId = intent.getStringExtra(com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
         if (!appId.isNullOrEmpty()) {

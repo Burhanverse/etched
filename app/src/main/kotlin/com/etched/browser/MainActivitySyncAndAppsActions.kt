@@ -336,7 +336,9 @@ internal fun MainActivity.buildProfilesCallbacks(): ShellProfilesCallbacks = She
         tabManager.purgeProfileTabs(profileId)
         engine.storage.clearForContext(targetCtx)
         engine.sitePermissions.clearContext(targetCtx)
+        shieldViewModel.updateFilterConfig { it.withoutProfileAllowlist(profileId) }
         appLinkPreferenceStore.clearForProfile(profileId)
+        spacesStore.deleteForProfile(profileId)
         BgExecutors.io.execute {
             val removedApps = placesDb.listWebAppsForProfile(profileId)
             removedApps.forEach { WebAppIconFetcher.deleteIcon(filesDir, it.id) }
