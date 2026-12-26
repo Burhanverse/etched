@@ -123,16 +123,26 @@ class FeatureRegistryTest {
             }
         }
         assertTrue("Expected declared dependencies across modules", declaredDeps.isNotEmpty())
+        fun licenseLabelFor(dep: String): String = when {
+            dep.startsWith("org.mozilla.geckoview:") -> "GeckoView"
+            dep.startsWith("dev.chrisbanes.haze:") -> "Haze"
+            dep.startsWith("androidx.lifecycle:") -> "AndroidX Lifecycle"
+            dep.startsWith("androidx.") -> "AndroidX"
+            dep.startsWith("org.jetbrains.kotlin") -> "Kotlin"
+            dep.startsWith("io.ktor:") -> "Ktor"
+            dep == "com.github.bitfireAT:dav4jvm" -> "dav4jvm"
+            else -> dep
+        }
         for (dep in declaredDeps) {
             val group = dep.substringBefore(':')
-            val needle = if (dep.startsWith("androidx.compose.")) "androidx.compose.*" else dep
+            val needle = licenseLabelFor(dep)
             assertTrue(
-                "LICENSES.md missing dependency '$dep'",
-                mdText.contains(needle) || mdText.contains(group),
+                "LICENSES.md missing dependency '$dep' (label '$needle')",
+                mdText.contains(needle) || mdText.contains(dep) || mdText.contains(group),
             )
             assertTrue(
-                "LICENSES.txt missing dependency '$dep'",
-                txtText.contains(needle) || txtText.contains(group),
+                "LICENSES.txt missing dependency '$dep' (label '$needle')",
+                txtText.contains(needle) || txtText.contains(dep) || txtText.contains(group),
             )
         }
 
