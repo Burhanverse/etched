@@ -29,8 +29,17 @@ class AutoconsentConfigTest {
         val text = scriptFile.readText(Charsets.UTF_8)
         assertTrue(text.contains("MPL-2.0"))
         assertTrue(text.contains("__etchedAutoconsent"))
+        assertTrue(text.contains("""autoAction:e?"optIn":"optOut""""))
         assertFalse(text.contains("taraClick"))
         assertFalse(text.contains("__taraAutoconsent"))
         assertFalse(text.contains("taraCookieMode"))
+
+        val bgCandidates = listOf(
+            File("app/src/main/assets/extensions/etched_shield/background.js"),
+            File("../app/src/main/assets/extensions/etched_shield/background.js"),
+        )
+        val bgText = (bgCandidates.firstOrNull { it.isFile } ?: error("background.js not found"))
+            .readText(Charsets.UTF_8)
+        assertFalse(bgText.contains("etchedCookieMode"))
     }
 }

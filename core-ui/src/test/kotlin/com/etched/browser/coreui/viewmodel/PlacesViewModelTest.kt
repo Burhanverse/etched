@@ -30,7 +30,7 @@ class PlacesViewModelTest {
         val bookmarks = LinkedHashMap<String, BookmarkRecord>()
         val history = LinkedHashMap<String, HistoryRecord>()
         val shortcuts = LinkedHashMap<String, ShortcutRecord>()
-        var events = mutableListOf<String>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<String>()
 
         override fun listBookmarksForProfile(profileId: String): List<BookmarkRecord> =
             bookmarks.values.toList()
@@ -195,7 +195,12 @@ class PlacesViewModelTest {
         vm.onClearSearchHistory("default")
         vm.onEditShortcut("default", "id", "Title", "https://example.org", null)
         vm.onReorderShortcuts("default", listOf("a", "b"))
-        awaitUntil { repo.events.contains("reorder:a,b") }
+        awaitUntil {
+            repo.events.contains("clearHistorySince:1234") &&
+                repo.events.contains("clearSearchHistory") &&
+                repo.events.any { it.startsWith("updateShortcut:id:") } &&
+                repo.events.contains("reorder:a,b")
+        }
         assertTrue(repo.events.contains("clearHistorySince:1234"))
         assertTrue(repo.events.contains("clearSearchHistory"))
         assertNotNull(repo.events.firstOrNull { it.startsWith("updateShortcut:id:") })
