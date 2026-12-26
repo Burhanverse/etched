@@ -11,7 +11,9 @@ import android.os.Build
 import com.etched.browser.browser.BrowserSettingsStore
 import com.etched.browser.browser.HistoryBookmarkDb
 import com.etched.browser.browser.PlacesSchema
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -153,6 +155,10 @@ class EtchedSyncManager(
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun close() {
+        scope.cancel()
+    }
     private val mutex = Mutex()
     @Volatile private var clock = HybridLogicalClock(deviceId(), nowMs)
 
@@ -540,6 +546,8 @@ class EtchedSyncManager(
                 }
                 storage.writeDeviceBackup(loaded.vaultId, loaded.masterKey, localSnapshot)
                 savedAny = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Non-fatal: backup retries on next change, background, or sync cycle.
             } finally {
@@ -686,7 +694,9 @@ class EtchedSyncManager(
                         isDifferentVault = currentVaultId != null && otherId != null && otherId != currentVaultId,
                     )
                 }
-            } catch (e: SyncStorageException) {
+            } catch (e: CancellationException) {
+            throw e
+        } catch (e: SyncStorageException) {
                 SyncFolderInspectResult("Sync folder", hasExistingVault = false, error = e.message)
             } catch (_: Exception) {
                 SyncFolderInspectResult("Sync folder", hasExistingVault = false, error = "Couldn't inspect the selected folder.")
@@ -938,6 +948,8 @@ class EtchedSyncManager(
                 runSyncInternal(isInitialJoin = isInitialJoin, onlyKind = kind)
             }
             onResult(Result.success(Unit))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SyncStorageException) {
             onResult(Result.failure(e))
         } catch (e: IllegalArgumentException) {
@@ -1116,7 +1128,9 @@ class EtchedSyncManager(
                 }
                 _uiState.value = _uiState.value.copy(restorePrompt = prompt)
                 onResult(Result.success(prompt))
-            } catch (e: SyncStorageException) {
+            } catch (e: CancellationException) {
+            throw e
+        } catch (e: SyncStorageException) {
                 onResult(Result.failure(e))
             } catch (e: IllegalArgumentException) {
                 onResult(Result.failure(e))
@@ -1979,6 +1993,8 @@ class EtchedSyncManager(
                         ),
                     )
                     keptOpen = true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: SyncStorageException.PermissionLost) {
                     setBackendUiStatus(kind, SyncStatusKind.FOLDER_ACCESS_LOST, errorMessage = e.message)
                 } catch (e: SyncStorageException.StillSyncing) {
@@ -2115,6 +2131,8 @@ class EtchedSyncManager(
                     }
                     setBackendUiStatus(outcome.kind, SyncStatusKind.READY, statusMessage = statusMsg)
                     anyPushed = true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: SyncStorageException.PermissionLost) {
                     setBackendUiStatus(outcome.kind, SyncStatusKind.FOLDER_ACCESS_LOST, errorMessage = e.message)
                 } catch (e: SyncStorageException.StillSyncing) {

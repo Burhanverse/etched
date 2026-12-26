@@ -21,6 +21,7 @@ import com.etched.browser.engineapi.TranslationLanguageSetting
 import com.etched.browser.engineapi.TranslationLanguageSupport
 import com.etched.browser.engineapi.TranslationLanguages
 import com.etched.browser.engineapi.TranslationModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,21 +75,21 @@ internal class GeckoTranslationEngine(
 
     override suspend fun isSupported(): Boolean {
         if (!isRuntimeStarted()) return false
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.isTranslationsEngineSupported().awaitResult() == true
         }.getOrDefault(false)
     }
 
     override suspend fun preferredLanguages(): List<String> {
         if (!isRuntimeStarted()) return emptyList()
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.preferredLanguages().awaitResult().orEmpty()
         }.getOrDefault(emptyList())
     }
 
     override suspend fun supportedLanguages(): TranslationLanguageSupport {
         if (!isRuntimeStarted()) return TranslationLanguageSupport()
-        return runCatching {
+        return runCatchingCancellable {
             val support = TranslationsController.RuntimeTranslation.listSupportedLanguages().awaitResult()
                 ?: return TranslationLanguageSupport()
             TranslationLanguageSupport(
@@ -102,7 +103,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun listModels(): List<TranslationModel> {
         if (!isRuntimeStarted()) return emptyList()
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.listModelDownloadStates().awaitResult().orEmpty()
                 .map { model ->
                     TranslationModel(
@@ -117,14 +118,14 @@ internal class GeckoTranslationEngine(
 
     override suspend fun checkPairDownloadSize(fromLang: String, toLang: String): Long? {
         if (!isRuntimeStarted()) return null
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.checkPairDownloadSize(fromLang, toLang).awaitResult()
         }.getOrNull()
     }
 
     override suspend fun downloadLanguageModel(code: String): Result<Unit> {
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
-        return runCatching {
+        return runCatchingCancellable {
             val options = TranslationsController.RuntimeTranslation.ModelManagementOptions.Builder()
                 .languageToManage(code)
                 .operation(TranslationsController.RuntimeTranslation.DOWNLOAD)
@@ -137,7 +138,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun deleteLanguageModel(code: String): Result<Unit> {
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
-        return runCatching {
+        return runCatchingCancellable {
             val options = TranslationsController.RuntimeTranslation.ModelManagementOptions.Builder()
                 .languageToManage(code)
                 .operation(TranslationsController.RuntimeTranslation.DELETE)
@@ -150,7 +151,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun deleteAllModels(): Result<Unit> {
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
-        return runCatching {
+        return runCatchingCancellable {
             val options = TranslationsController.RuntimeTranslation.ModelManagementOptions.Builder()
                 .operation(TranslationsController.RuntimeTranslation.DELETE)
                 .operationLevel(TranslationsController.RuntimeTranslation.ALL)
@@ -162,7 +163,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun getLanguageSetting(code: String): TranslationLanguageSetting {
         if (!isRuntimeStarted()) return TranslationLanguageSetting.OFFER
-        return runCatching {
+        return runCatchingCancellable {
             val raw = TranslationsController.RuntimeTranslation.getLanguageSetting(code).awaitResult()
             raw.toLanguageSetting()
         }.getOrDefault(TranslationLanguageSetting.OFFER)
@@ -170,7 +171,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun getLanguageSettings(): Map<String, TranslationLanguageSetting> {
         if (!isRuntimeStarted()) return emptyMap()
-        return runCatching {
+        return runCatchingCancellable {
             val raw = TranslationsController.RuntimeTranslation.getLanguageSettings().awaitResult().orEmpty()
             raw.mapValues { (_, value) -> value.toLanguageSetting() }
         }.getOrDefault(emptyMap())
@@ -178,7 +179,7 @@ internal class GeckoTranslationEngine(
 
     override suspend fun setLanguageSetting(code: String, setting: TranslationLanguageSetting): Result<Unit> {
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
-        return runCatching {
+        return runCatchingCancellable {
             val value = when (setting) {
                 TranslationLanguageSetting.ALWAYS -> TranslationsController.RuntimeTranslation.ALWAYS
                 TranslationLanguageSetting.OFFER -> TranslationsController.RuntimeTranslation.OFFER
@@ -191,18 +192,27 @@ internal class GeckoTranslationEngine(
 
     override suspend fun getNeverTranslateSites(): List<String> {
         if (!isRuntimeStarted()) return emptyList()
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.getNeverTranslateSiteList().awaitResult().orEmpty().sorted()
         }.getOrDefault(emptyList())
     }
 
     override suspend fun setNeverTranslateSite(host: String, never: Boolean): Result<Unit> {
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
-        return runCatching {
+        return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.setNeverTranslateSpecifiedSite(never, host).awaitResult()
             Unit
         }
     }
+
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
 
     private companion object {
         const val PREF_TRANSLATIONS_ENABLE = "browser.translations.enable"

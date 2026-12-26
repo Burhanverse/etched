@@ -361,6 +361,10 @@ class TranslationController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
+    fun close() {
+        scope.cancel()
+    }
+
     private val _tabStates = MutableStateFlow<Map<String, TranslationSession>>(emptyMap())
     val tabStates: StateFlow<Map<String, TranslationSession>> = _tabStates.asStateFlow()
 

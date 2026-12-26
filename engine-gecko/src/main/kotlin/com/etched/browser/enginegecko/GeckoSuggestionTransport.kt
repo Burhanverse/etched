@@ -6,6 +6,7 @@ package com.etched.browser.enginegecko
 import com.etched.browser.engineapi.SuggestionTransport
 import com.etched.browser.engineapi.UserAgentPolicy
 import org.mozilla.geckoview.GeckoSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -60,7 +61,7 @@ class GeckoSuggestionTransport(
             runCatching { executor().fetch(builder.build(), flags) }.getOrNull() ?: return@withContext null
         } ?: return null
         val handled = result.withHandler(android.os.Handler(android.os.Looper.getMainLooper()))
-        val webResponse = runCatching {
+        val webResponse = try {
             suspendCancellableCoroutine<org.mozilla.geckoview.WebResponse> { cont ->
                 handled.accept(
                     { value ->
@@ -77,7 +78,11 @@ class GeckoSuggestionTransport(
                 )
                 cont.invokeOnCancellation { runCatching { result.cancel() } }
             }
-        }.getOrNull() ?: return null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        } ?: return null
         return withContext(Dispatchers.IO) {
             runCatching {
                 runCatching { webResponse.setReadTimeoutMillis(timeoutMs) }

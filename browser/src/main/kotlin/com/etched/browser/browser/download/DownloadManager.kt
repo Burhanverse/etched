@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,6 +107,10 @@ class DownloadManager(
     private val onAlreadyDownloading: (String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun close() {
+        scope.cancel()
+    }
     private val itemsMutex = Any()
     private val mutableItems = HashMap<String, DownloadItem>()
     private val controls = ConcurrentHashMap<String, TransferControl>()
@@ -993,6 +998,8 @@ class DownloadManager(
                 kotlinx.coroutines.withTimeoutOrNull(PROBE_WAIT_TIMEOUT_MS) {
                     engine.probe(request.copy(headers = validatorHeaders(initial, resumable)), control = control)
                 } ?: throw IllegalStateException("Timed out connecting to server")
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 if (DownloadLifecycle.shouldFallBackToSingle(true, initial.bytesDownloaded, resumable)) {
                     android.util.Log.d(
@@ -1134,6 +1141,9 @@ class DownloadManager(
             update(done)
             checkpoint(done)
             onDownloadCompleted(done)
+        } catch (e: CancellationException) {
+            runCatching { sink.close() }
+            throw e
         } catch (t: Throwable) {
             runCatching { sink.close() }
             throw t
