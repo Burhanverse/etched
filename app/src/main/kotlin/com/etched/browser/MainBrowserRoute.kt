@@ -539,6 +539,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 downloads = downloadsUi.downloads,
                 shortcuts = placesUi.shortcuts,
                 activeScrollYProvider = activeScrollYProvider,
+                quickSearchTrigger = quickSearchTrigger,
             ),
             securityState = ShellSecurityState(
                 extensions = extensions,
@@ -690,7 +691,6 @@ internal fun MainActivity.MainBrowserRoute() {
             } else {
                 com.etched.browser.coreui.screens.SettingsDestination.MAIN
             },
-            quickSearchTrigger = quickSearchTrigger,
         )
 
         downloadsUi.pendingApkOpen?.let { pending ->

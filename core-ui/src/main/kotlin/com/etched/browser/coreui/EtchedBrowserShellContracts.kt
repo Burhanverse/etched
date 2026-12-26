@@ -63,6 +63,7 @@ data class ShellTabState(
     val shortcuts: List<ShortcutRecord> = emptyList(),
     val activeScrollY: Int = 0,
     val activeScrollYProvider: () -> Int = { activeScrollY },
+    val quickSearchTrigger: Int = 0,
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */

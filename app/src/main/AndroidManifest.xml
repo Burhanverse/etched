@@ -77,8 +77,9 @@
         <activity
             android:name=".ShareActivity"
             android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustNothing"
             android:exported="true"
-            android:theme="@style/Theme.Etched.ShareSheet">
+            android:theme="@style/Theme.Etched">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

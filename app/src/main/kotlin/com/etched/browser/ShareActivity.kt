@@ -6,7 +6,6 @@ package com.etched.browser
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,7 +38,6 @@ class ShareActivity : ComponentActivity() {
         val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
         val parsed = ShareIntentParser.parse(sharedText, sharedSubject)
         if (parsed is ParsedSharePayload.Unsupported) {
-            Toast.makeText(this, "Can't open shared item", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -92,13 +90,11 @@ class ShareActivity : ComponentActivity() {
                     BgExecutors.io.execute {
                         appContainer.placesDb.addBookmark(pid, targetUrl, title)
                     }
-                    Toast.makeText(this@ShareActivity, "Bookmark saved", Toast.LENGTH_SHORT).show()
                     finish()
                 },
                 onSendToPeer = {
                     if (peer != null) {
                         appContainer.syncManager.sendTabToDevice(peer.deviceId, targetUrl, title)
-                        Toast.makeText(this@ShareActivity, "Sent to ${peer.name}", Toast.LENGTH_SHORT).show()
                     }
                     finish()
                 },
@@ -119,7 +115,7 @@ class ShareActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_SHARED_URL = "com.etched.browser.extra.SHARED_URL"
-        const val EXTRA_SHARED_PRIVATE = "com.etched.browser.extra.SHARED_PRIVATE"
+        const val EXTRA_SHARED_URL = "etched.extra.SHARED_URL"
+        const val EXTRA_SHARED_PRIVATE = "etched.extra.SHARED_PRIVATE"
     }
 }

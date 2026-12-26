@@ -215,8 +215,8 @@ class GlassConsistencyTest {
         val root = repoRoot()
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
         val activities = Regex("""<activity\b""").findAll(manifest).count()
-        // MainActivity (browser) + unexported WebAppActivity (standalone installed web apps).
-        assertTrue("expected 1..2 activities, found $activities", activities in 1..2)
+        // MainActivity (browser) + unexported WebAppActivity (standalone web apps) + ShareActivity (ACTION_SEND).
+        assertTrue("expected 1..3 activities, found $activities", activities in 1..3)
         assertTrue("MainActivity must use the opaque Etched theme", manifest.contains("Theme.Etched"))
     }
 
