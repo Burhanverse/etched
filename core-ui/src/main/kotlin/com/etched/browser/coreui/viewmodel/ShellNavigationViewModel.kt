@@ -23,6 +23,7 @@ data class PendingExternalAppRequest(
     val isHttpAppLink: Boolean = false,
 )
 
+@androidx.compose.runtime.Immutable
 data class ShellNavigationUiState(
     val openFindNonce: Int = 0,
     val pendingExternalUri: String? = null,

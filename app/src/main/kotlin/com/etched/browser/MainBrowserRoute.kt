@@ -129,8 +129,8 @@ internal fun MainActivity.BackdropSnapshotBridge(
     target: com.etched.browser.coreui.ShellBackdropSnapshots,
     toolbarPosition: com.etched.browser.browser.ToolbarPosition,
 ) {
-        val livePillBmp by backdropSource.pillBitmap.collectAsStateWithLifecycle()
-        val liveFullBmp by backdropSource.fullBitmap.collectAsStateWithLifecycle()
+    val livePillBmp by backdropSource.pillBitmap.collectAsStateWithLifecycle()
+    val liveFullBmp by backdropSource.fullBitmap.collectAsStateWithLifecycle()
     val backdropKeyNow = backdropContentKey
     val epoch = backdropLifecycleEpoch
     val pillSnapshot = remember(livePillBmp, backdropKeyNow, toolbarPosition, epoch) {
@@ -290,7 +290,9 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
-        val isBookmarked = placesUi.bookmarks.any { it.url == currentState.url }
+        val isBookmarked = remember(placesUi.bookmarks, currentState.url) {
+            placesUi.bookmarks.any { it.url == currentState.url }
+        }
         // Content identity changed (tab switch, navigation, theme/wallpaper
         // or rotation epoch): exposed snapshots filter to null above
         // (tint-only), controllers invalidate, and fresh captures are
@@ -527,9 +529,24 @@ internal fun MainActivity.MainBrowserRoute() {
         val debugOpenSync = remember {
             BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
         }
-        EtchedBrowserShell(
-            settings = settings,
-            tabState = ShellTabState(
+        val shellTabState = remember(
+            tabs,
+            selectedId,
+            currentState,
+            closedTabs,
+            archivedTabs,
+            undoTab,
+            placesUi.bookmarks,
+            isBookmarked,
+            placesUi.history,
+            downloadsUi.downloads,
+            placesUi.shortcuts,
+            activeScrollYProvider,
+            quickSearchTrigger,
+            splitViewState,
+            spacesState,
+        ) {
+            ShellTabState(
                 tabs = tabs,
                 selectedTabId = selectedId,
                 currentState = currentState,
@@ -545,8 +562,26 @@ internal fun MainActivity.MainBrowserRoute() {
                 quickSearchTrigger = quickSearchTrigger,
                 splitViewState = splitViewState,
                 spacesState = spacesState,
-            ),
-            securityState = ShellSecurityState(
+            )
+        }
+        val shellSecurityState = remember(
+            extensions,
+            pendingPrompt,
+            extensionInstallEvent,
+            sitePermissions,
+            pendingPermPrompt,
+            blockedRequests,
+            permissionRadarLog,
+            filterConfig,
+            privateAllowlistedHosts,
+            syncingRemoteIds,
+            popupTitle,
+            extensionIcons,
+            tabActions,
+            extensionProcessDisabled,
+            privateTabLockState,
+        ) {
+            ShellSecurityState(
                 extensions = extensions,
                 pendingExtensionPrompt = pendingPrompt,
                 extensionInstallEvent = extensionInstallEvent,
@@ -562,19 +597,48 @@ internal fun MainActivity.MainBrowserRoute() {
                 tabActions = tabActions,
                 extensionProcessDisabled = extensionProcessDisabled,
                 privateTabLockState = privateTabLockState,
-            ),
-            visualState = ShellVisualState(
+            )
+        }
+        val pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null
+        val activeBottomBarReport = selectedId?.let { bottomBarReports[it] }
+        val shellVisualState = remember(
+            displayedPalette,
+            themeRefreshTick,
+            pageStatusBarColor,
+            backdropSnapshots,
+            inAppPipPageSnapshot,
+            activeBottomBarReport,
+            pillBackdropState,
+            overlayBackdropArgb,
+            glassDebugLines,
+        ) {
+            ShellVisualState(
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
-                pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null,
+                pageStatusBarColor = pageStatusBarColor,
                 backdropSnapshots = backdropSnapshots,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
-                bottomBarReport = selectedId?.let { bottomBarReports[it] },
+                bottomBarReport = activeBottomBarReport,
                 pillBackdropState = pillBackdropState,
                 overlayBackdropArgb = overlayBackdropArgb,
                 glassDebugLines = glassDebugLines,
-            ),
-            mediaAndPromptsState = ShellMediaAndPromptsState(
+            )
+        }
+        val shellMediaAndPromptsState = remember(
+            mediaState,
+            shellNavUi.castRoutes,
+            videoOnlyPresentation,
+            inAppPipActive,
+            pipRestorationCoverActive,
+            shellNavUi.activeLinkPeek,
+            peekState,
+            downloadsUi.pendingConfirm,
+            downloadsUi.duplicatePrompt,
+            downloadsUi.openDownloadsNonce,
+            shellNavUi.openFindNonce,
+            activeWebPrompt,
+        ) {
+            ShellMediaAndPromptsState(
                 mediaState = mediaState,
                 castRoutes = shellNavUi.castRoutes,
                 isInPipMode = videoOnlyPresentation,
@@ -587,7 +651,14 @@ internal fun MainActivity.MainBrowserRoute() {
                 openDownloadsNonce = downloadsUi.openDownloadsNonce,
                 openFindNonce = shellNavUi.openFindNonce,
                 activeWebPrompt = activeWebPrompt,
-            ),
+            )
+        }
+        EtchedBrowserShell(
+            settings = settings,
+            tabState = shellTabState,
+            securityState = shellSecurityState,
+            visualState = shellVisualState,
+            mediaAndPromptsState = shellMediaAndPromptsState,
             navCallbacks = navCallbacks,
             viewportCallbacks = viewportCallbacks,
             downloadCallbacks = downloadCallbacks,

@@ -26,6 +26,14 @@ android {
     }
 }
 
+composeCompiler {
+    if (project.findProperty("composeReports") == "true") {
+        val outDir = layout.buildDirectory.dir("compose_reports")
+        reportsDestination.set(outDir)
+        metricsDestination.set(outDir)
+    }
+}
+
 dependencies {
     implementation(project(":engine-api"))
     implementation(project(":browser"))

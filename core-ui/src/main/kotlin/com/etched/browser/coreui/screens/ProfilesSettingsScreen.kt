@@ -92,6 +92,7 @@ import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.ProfileIdentityValidator
 import com.etched.browser.engineapi.ProfileInfo
 
+@androidx.compose.runtime.Immutable
 data class ShellProfilesState(
     val profiles: List<ProfileInfo> = listOf(
         ProfileInfo(DEFAULT_PROFILE_ID, "Default", DEFAULT_PROFILE_ID, isDefault = true),
