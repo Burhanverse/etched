@@ -194,6 +194,7 @@ class WebAppActivity : ComponentActivity() {
         securityPromptActive = false
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null
+        mainHandler.removeCallbacksAndMessages(null)
         engine.cancelPromptsForTab(sessionTabId)
         standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
         standaloneGeckoView = null
@@ -215,6 +216,7 @@ class WebAppActivity : ComponentActivity() {
     private val sessionListener = object : EngineSessionListener {
         override fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState) {
             mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
                 val next = updater(runtimeState)
                 val wasFs = runtimeState.isFullscreen
                 runtimeState = next
@@ -230,7 +232,9 @@ class WebAppActivity : ComponentActivity() {
         override fun onSessionStateSerialized(tabId: String, serializedState: String) {}
 
         override fun onFirstContentfulPaint(tabId: String) {
-            mainHandler.post { showSplash = false }
+            mainHandler.post {
+                if (!isDestroyed && !isFinishing) showSplash = false
+            }
         }
 
         override fun shouldAllowTopLevelNavigation(tabId: String, url: String, isRedirect: Boolean): Boolean {
@@ -299,6 +303,7 @@ class WebAppActivity : ComponentActivity() {
 
         override fun onTabThemeColor(tabId: String, argb: Int, source: TabThemeSource) {
             mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
                 liveThemeColorArgb = argb
                 applySystemBars(
                     argb,
@@ -313,7 +318,9 @@ class WebAppActivity : ComponentActivity() {
         override fun onFaviconCandidates(tabId: String, pageUrl: String, isPrivate: Boolean, candidates: List<FaviconCandidate>) {}
 
         override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
-            mainHandler.post { showSplash = false }
+            mainHandler.post {
+                if (!isDestroyed && !isFinishing) showSplash = false
+            }
         }
     }
 
@@ -335,6 +342,7 @@ class WebAppActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun applySystemBars(themeColorArgb: Int?, fullscreen: Boolean) {
+        if (isDestroyed || isFinishing) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (fullscreen) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

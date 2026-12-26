@@ -1074,7 +1074,24 @@ class EtchedAppContainer(private val app: Application) {
                     SafSyncFolderBackend(appContext, uri)
                 }
             },
-        )
+        ).also { mgr ->
+            EtchedSyncJobService.activeManager = mgr
+            placesDb.onLocalChange = { mgr.onLocalDataChanged() }
+            tabManager.onNonPrivateTabsChanged = {
+                if (mgr.isEnabledFast) {
+                    mgr.onBackupStateChanged()
+                    if (mgr.uiState.value.syncOpenTabs) {
+                        mgr.onLocalDataChanged()
+                    }
+                }
+            }
+            settingsStore.onUserAllowlistedSettingsChanged = { keys ->
+                mgr.onUserSettingsChanged(keys)
+            }
+            settingsStore.onAnySettingsChanged = {
+                if (mgr.isEnabledFast) mgr.onBackupStateChanged()
+            }
+        }
     }
 
     /** Trim caches under memory pressure without destroying the live runtime. */

@@ -114,6 +114,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+internal fun shouldHandleInitialLaunchIntent(hasSavedInstanceState: Boolean): Boolean = !hasSavedInstanceState
+
 class MainActivity : ComponentActivity() {
     internal val appContainer: EtchedAppContainer get() = (application as EtchedApp).container
     internal val settingsStore get() = appContainer.settingsStore
@@ -356,7 +358,14 @@ class MainActivity : ComponentActivity() {
             scheduleThemeSettleSampling(tabId = tabId, url = url, includeSeries = includeSeries)
         }
         override fun onFirstContentPaint() {
-            window.decorView.postDelayed({ captureCurrentThumbnail() }, 450L)
+            mainHandler.postDelayed(
+                {
+                    if (!isDestroyed && !isFinishing) {
+                        captureCurrentThumbnail()
+                    }
+                },
+                450L,
+            )
             schedulePillBackdropCapture(80L)
             val activeId = tabManager.selectedTabId.value
             val activeUrl = tabManager.currentState()?.url ?: "about:blank"
@@ -543,7 +552,7 @@ class MainActivity : ComponentActivity() {
     private var preDrawStartListener: ViewTreeObserver.OnPreDrawListener? = null
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
-    internal var themeRefreshTick by mutableStateOf(0)
+    internal var themeRefreshTick by mutableIntStateOf(0)
     internal var quickSearchTrigger by mutableIntStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal var inAppPipActive by mutableStateOf(false)
@@ -853,10 +862,13 @@ class MainActivity : ComponentActivity() {
         tabManager.activeProfileId = initialProfileId
         engine.sitePermissions.setActiveContext(initialProfileId)
 
+        val handleInitialIntent = shouldHandleInitialLaunchIntent(savedInstanceState != null)
         tabManager.loadInitialSnapshotAsync { selected ->
             tabManager.attachSelectedIfReady()
             thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
-            handleViewIntent(intent)
+            if (handleInitialIntent) {
+                handleViewIntent(intent)
+            }
         }
 
         BgExecutors.io.execute {
@@ -925,22 +937,7 @@ class MainActivity : ComponentActivity() {
                         tabManager.attachSelectedIfReady()
                         translationViewModel.onRefreshRuntimeSupport()
                         settingsViewModel.onAppIdleAfterFirstFrame()
-                        EtchedSyncJobService.activeManager = syncManager
-                        placesDb.onLocalChange = { syncManager.onLocalDataChanged() }
-                        tabManager.onNonPrivateTabsChanged = {
-                            if (syncManager.isEnabledFast) {
-                                syncManager.onBackupStateChanged()
-                                if (syncManager.uiState.value.syncOpenTabs) {
-                                    syncManager.onLocalDataChanged()
-                                }
-                            }
-                        }
-                        settingsStore.onUserAllowlistedSettingsChanged = { keys ->
-                            syncManager.onUserSettingsChanged(keys)
-                        }
-                        settingsStore.onAnySettingsChanged = {
-                            if (syncManager.isEnabledFast) syncManager.onBackupStateChanged()
-                        }
+                        val syncMgr = syncManager
                         BgExecutors.io.execute {
                             val loadedProfiles = placesDb.listProfiles()
                             val savedActive = settingsStore.state.value.activeProfileId
@@ -965,7 +962,7 @@ class MainActivity : ComponentActivity() {
                             }
                             refreshWebAppsAsync()
                         }
-                        if (syncManager.isEnabledFast) syncManager.initIfEnabled()
+                        if (syncMgr.isEnabledFast) syncMgr.initIfEnabled()
                         if (BuildConfig.DEBUG && intent != null) {
                             dispatchDebugSyncIntent(intent)
                         }
@@ -1057,6 +1054,7 @@ class MainActivity : ComponentActivity() {
     )
 
     override fun onDestroy() {
+        securityPromptActive = false
         clearInAppPipState()
         preDrawStartListener?.let { listener ->
             runCatching { window.decorView.viewTreeObserver.removeOnPreDrawListener(listener) }
@@ -1227,8 +1225,10 @@ class MainActivity : ComponentActivity() {
         overlayBackdropState = overlayGlassController.state
         captureCurrentThumbnail()
         engine.onActivityStop()
-        tabManager.finalizeAllPendingCloses()
-        tabManager.archiveIdleTabsNow()
+        if (!isChangingConfigurations) {
+            tabManager.finalizeAllPendingCloses()
+            tabManager.archiveIdleTabsNow()
+        }
     }
 
     internal fun unlockPrivateTab(tabId: String) {
