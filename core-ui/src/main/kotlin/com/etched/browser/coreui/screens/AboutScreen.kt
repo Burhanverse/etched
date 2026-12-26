@@ -259,6 +259,8 @@ fun AboutScreen(
                 glassEnabled = glassEnabled,
                 onOpenLicenses = { navigateTo(AboutSubPage.LICENSES) },
                 onOpenPrivacy = { navigateTo(AboutSubPage.PRIVACY) },
+                onOpenPrivacyPolicy = { onOpenUrlInNewTab(AboutUiModel.PRIVACY_URL) },
+                onOpenTerms = { onOpenUrlInNewTab(AboutUiModel.TERMS_URL) },
                 onOpenGplLicense = { onOpenUrlInNewTab(AboutUiModel.LICENSE_URL) },
                 onBack = { navigateBack() },
             )
@@ -821,6 +823,8 @@ private fun AboutPrivacyAndLicensesPage(
     glassEnabled: Boolean,
     onOpenLicenses: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    onOpenTerms: () -> Unit,
     onOpenGplLicense: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -852,6 +856,24 @@ private fun AboutPrivacyAndLicensesPage(
                 titleMaxLines = 2,
                 summaryMaxLines = 2,
                 onClick = onOpenPrivacy,
+            )
+            EtchedRow(
+                icon = SolarIcons.SHIELD,
+                title = stringResource(R.string.about_row_privacy_policy),
+                summary = stringResource(R.string.about_row_privacy_policy_sub),
+                showChevron = true,
+                titleMaxLines = 2,
+                summaryMaxLines = 2,
+                onClick = onOpenPrivacyPolicy,
+            )
+            EtchedRow(
+                icon = SolarIcons.INFO,
+                title = stringResource(R.string.about_row_terms),
+                summary = stringResource(R.string.about_row_terms_sub),
+                showChevron = true,
+                titleMaxLines = 2,
+                summaryMaxLines = 2,
+                onClick = onOpenTerms,
             )
             EtchedRow(
                 icon = SolarIcons.COPY,

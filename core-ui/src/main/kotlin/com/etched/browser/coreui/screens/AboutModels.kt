@@ -131,6 +131,8 @@ object AboutUiModel {
     const val REPO_URL = "https://github.com/Burhanverse/etched"
     const val ISSUES_URL = "https://github.com/Burhanverse/etched/issues"
     const val LICENSE_URL = "https://github.com/Burhanverse/etched/blob/main/LICENSE"
+    const val PRIVACY_URL = "https://github.com/Burhanverse/etched/blob/main/PRIVACY.md"
+    const val TERMS_URL = "https://github.com/Burhanverse/etched/blob/main/TERMS.md"
 
     fun mainSections(): List<AboutMainSectionId> = listOf(
         AboutMainSectionId.HERO,
