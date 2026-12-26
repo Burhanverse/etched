@@ -981,6 +981,18 @@ internal fun ShellFloatingSheetsLayer(
             glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
             onOpenInTab = mediaAndPromptsCallbacks.onOpenPeekInTab,
             onOpenInBackground = mediaAndPromptsCallbacks.onOpenPeekInBackground,
+            onReverseImageSearch = if (settings.reverseImageSearchEnabled) {
+                { imageUrl ->
+                    val engine = com.etched.browser.browser.ReverseImageSearchEngine
+                        .fromId(settings.reverseImageSearchEngine)
+                    val target = com.etched.browser.browser.ReverseImageSearch.buildSearchUrl(imageUrl, engine)
+                    if (target != null) {
+                        mediaAndPromptsCallbacks.onOpenPeekInTab(target)
+                    }
+                }
+            } else {
+                null
+            },
             onCopyUrl = { url ->
                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 val clip = android.content.ClipData.newPlainText("URL", url)

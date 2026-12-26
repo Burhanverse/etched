@@ -159,6 +159,10 @@ data class BrowserSettings(
     /** Local-only biometric lock for private tabs (never synced across devices). */
     val privateTabLockEnabled: Boolean = false,
     val privateTabLockManual: Boolean = false,
+    /** Local-only opt-in reverse image search (off by default). */
+    val reverseImageSearchEnabled: Boolean = false,
+    val reverseImageSearchConsentGiven: Boolean = false,
+    val reverseImageSearchEngine: String = "google_lens",
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -434,6 +438,9 @@ class BrowserSettingsStore internal constructor(
         }.getOrDefault(com.etched.browser.engineapi.AppLinksMode.ASK),
         privateTabLockEnabled = prefs.getBoolean("private_tab_lock_enabled", false),
         privateTabLockManual = prefs.getBoolean("private_tab_lock_manual", false),
+        reverseImageSearchEnabled = prefs.getBoolean("reverse_image_search_enabled", false),
+        reverseImageSearchConsentGiven = prefs.getBoolean("reverse_image_search_consent", false),
+        reverseImageSearchEngine = prefs.getString("reverse_image_search_engine", "google_lens") ?: "google_lens",
         commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
     )
 
@@ -785,6 +792,9 @@ class BrowserSettingsStore internal constructor(
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
             .putBoolean("private_tab_lock_enabled", next.privateTabLockEnabled)
             .putBoolean("private_tab_lock_manual", next.privateTabLockManual)
+            .putBoolean("reverse_image_search_enabled", next.reverseImageSearchEnabled)
+            .putBoolean("reverse_image_search_consent", next.reverseImageSearchConsentGiven)
+            .putString("reverse_image_search_engine", next.reverseImageSearchEngine)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

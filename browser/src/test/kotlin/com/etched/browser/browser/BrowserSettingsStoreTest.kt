@@ -155,6 +155,9 @@ class BrowserSettingsStoreTest {
             activeProfileId = "prof_work",
             privateTabLockEnabled = true,
             privateTabLockManual = true,
+            reverseImageSearchEnabled = true,
+            reverseImageSearchConsentGiven = true,
+            reverseImageSearchEngine = "bing",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.

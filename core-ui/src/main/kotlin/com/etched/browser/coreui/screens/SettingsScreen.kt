@@ -1303,6 +1303,8 @@ private fun SearchPage(
 ) {
     val glass = settings.glassEnabled
     var showEnginePicker by remember { mutableStateOf(false) }
+    var showImageSearchConsent by remember { mutableStateOf(false) }
+    var showImageEnginePicker by remember { mutableStateOf(false) }
     var showCustomEngineEditor by remember { mutableStateOf(false) }
     var customName by remember(settings.customSearchName) { mutableStateOf(settings.customSearchName) }
     var customTemplate by remember(settings.customSearchUrlTemplate) { mutableStateOf(settings.customSearchUrlTemplate) }
@@ -1429,6 +1431,29 @@ private fun SearchPage(
                 checked = settings.privateTabRemoteSuggestionsEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabRemoteSuggestionsEnabled = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SEARCH,
+                title = "Reverse image search",
+                summary = "Search images from the long-press menu",
+                checked = settings.reverseImageSearchEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && !settings.reverseImageSearchConsentGiven) {
+                        showImageSearchConsent = true
+                    } else {
+                        onUpdateSettings { s -> s.copy(reverseImageSearchEnabled = enabled) }
+                    }
+                },
+            )
+            if (settings.reverseImageSearchEnabled) {
+                SettingsGroupRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Image search engine",
+                    summary = com.etched.browser.browser.ReverseImageSearchEngine
+                        .fromId(settings.reverseImageSearchEngine).label,
+                    showChevron = true,
+                    onClick = { showImageEnginePicker = true },
+                )
+            }
         }
 
         SettingsGroupedCard(glassEnabled = glass) {
@@ -1456,6 +1481,37 @@ private fun SearchPage(
             glassEnabled = glass,
             onSelect = { id -> onUpdateSettings { it.copy(searchEngineId = id) } },
             onDismiss = { showEnginePicker = false },
+        )
+    }
+
+    if (showImageSearchConsent) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Enable reverse image search?",
+            message = "When you use Search image from the long-press menu, the image's web address is sent to a third-party service (Google Lens or Bing).",
+            icon = SolarIcons.SEARCH,
+            confirmLabel = "Enable",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showImageSearchConsent = false
+                onUpdateSettings {
+                    it.copy(
+                        reverseImageSearchEnabled = true,
+                        reverseImageSearchConsentGiven = true,
+                    )
+                }
+            },
+            onDismiss = { showImageSearchConsent = false },
+        )
+    }
+
+    if (showImageEnginePicker) {
+        EtchedPickerSheet(
+            title = "Image Search Engine",
+            options = com.etched.browser.browser.ReverseImageSearchEngine.entries.map { it.id to it.label },
+            selected = settings.reverseImageSearchEngine,
+            glassEnabled = glass,
+            onSelect = { id -> onUpdateSettings { it.copy(reverseImageSearchEngine = id) } },
+            onDismiss = { showImageEnginePicker = false },
         )
     }
 }
