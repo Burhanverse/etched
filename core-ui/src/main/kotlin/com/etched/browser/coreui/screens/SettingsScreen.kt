@@ -1143,6 +1143,7 @@ private fun TabsStartupPage(
                 12 to "After 12 hours",
                 24 to "After 1 day",
                 168 to "After 7 days",
+                720 to "After 30 days",
                 0 to "Never",
             ),
             selected = settings.archiveAfterHours,

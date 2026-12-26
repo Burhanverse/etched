@@ -151,6 +151,7 @@ data class ShellNavigationCallbacks(
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,
     val onTogglePinTab: (String) -> Unit = {},
+    val onToggleKeepTabOpen: (String) -> Unit = {},
     val onUndoClose: () -> Unit,
     val onReopenClosed: (String?) -> Unit,
     val onRestoreArchived: (String) -> Unit,

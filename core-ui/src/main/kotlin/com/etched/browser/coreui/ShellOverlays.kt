@@ -347,6 +347,7 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
             },
             onCloseTab = navCallbacks.onCloseTab,
             onTogglePinTab = navCallbacks.onTogglePinTab,
+            onToggleKeepTabOpen = navCallbacks.onToggleKeepTabOpen,
             onChangeLayoutMode = { mode -> navCallbacks.onUpdateSettings { it.copy(tabLayout = mode, tabLayoutExplicit = true) } },
             onCloseAllTabs = navCallbacks.onCloseAllTabs,
             onUndoClose = navCallbacks.onUndoClose,

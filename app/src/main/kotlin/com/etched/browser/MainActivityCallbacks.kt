@@ -186,6 +186,7 @@ internal fun MainActivity.buildNavCallbacks(
         if (closing?.isPrivate == true) suggestionProvider?.clearCache()
     },
     onTogglePinTab = { tabManager.togglePinTab(it) },
+    onToggleKeepTabOpen = { tabManager.toggleKeepTabOpen(it) },
     onUndoClose = { tabManager.undoLastClose() },
     onReopenClosed = { tabManager.reopenClosedTab(it) },
     onRestoreArchived = { tabManager.restoreArchivedTab(it) },

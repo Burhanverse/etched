@@ -37,6 +37,7 @@ data class TabRecord(
     var title: String,
     var lastActiveEpochMs: Long,
     var pinned: Boolean = false,
+    var keepOpenFromArchive: Boolean = false,
     val isPrivate: Boolean = false,
     /** Per-tab desktop-site flag (persisted for non-private tabs only). */
     var desktopMode: Boolean = false,

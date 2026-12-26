@@ -479,6 +479,7 @@ class EtchedAppContainer(private val app: Application) {
             override fun selectTab(tabId: String) = tabManager.selectTab(tabId)
             override fun closeTab(tabId: String) = tabManager.closeTab(tabId)
             override fun togglePinTab(tabId: String) = tabManager.togglePinTab(tabId)
+            override fun toggleKeepTabOpen(tabId: String) = tabManager.toggleKeepTabOpen(tabId)
             override fun reopenClosedTab(closedId: String?) = tabManager.reopenClosedTab(closedId)
             override fun restoreArchivedTab(archiveId: String) = tabManager.restoreArchivedTab(archiveId)
             override fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean =

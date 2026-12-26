@@ -28,6 +28,7 @@ class TabsViewModelTest {
         }
         override fun closeTab(tabId: String) { calls += "close:$tabId" }
         override fun togglePinTab(tabId: String) { calls += "pin:$tabId" }
+        override fun toggleKeepTabOpen(tabId: String) { calls += "keepOpen:$tabId" }
         override fun reopenClosedTab(closedId: String?) { calls += "reopen:$closedId" }
         override fun restoreArchivedTab(archiveId: String) { calls += "restore:$archiveId" }
         override fun setTabDesktopMode(tabId: String, enabled: Boolean): Boolean {

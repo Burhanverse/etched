@@ -439,6 +439,16 @@ class TabManager(
         schedulePersistTabs()
     }
 
+    fun toggleKeepTabOpen(tabId: String) {
+        val current = _tabs.value
+        val target = current.firstOrNull { it.id == tabId } ?: return
+        if (target.isPrivate) return
+        _tabs.value = current.map {
+            if (it.id == tabId) it.copy(keepOpenFromArchive = !it.keepOpenFromArchive) else it
+        }
+        schedulePersistTabs()
+    }
+
     /**
      * Tier 1 Undo (instant re-attach) or Tier 2 fallback if timer already fired.
      */
@@ -600,8 +610,8 @@ class TabManager(
         val cutoff = System.currentTimeMillis() - hours * 3_600_000L
         val selected = _selectedTabId.value
         val toArchive = _tabs.value.filter {
-            !it.isPrivate && !it.pinned && it.id != selected && it.lastActiveEpochMs in 1 until cutoff &&
-                !engine.hasActiveInlineDrain(it.id)
+            !it.isPrivate && !it.pinned && !it.keepOpenFromArchive && it.id != selected &&
+                it.lastActiveEpochMs in 1 until cutoff && !engine.hasActiveInlineDrain(it.id)
         }
         if (toArchive.isEmpty()) return
 

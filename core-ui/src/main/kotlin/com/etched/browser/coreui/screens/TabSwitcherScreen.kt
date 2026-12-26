@@ -169,6 +169,7 @@ fun TabSwitcherScreen(
     onManageProfiles: () -> Unit = {},
     onCloseTab: (String) -> Unit,
     onTogglePinTab: (String) -> Unit = {},
+    onToggleKeepTabOpen: (String) -> Unit = {},
     onChangeLayoutMode: (TabLayoutMode) -> Unit = {},
     onCloseAllTabs: (Boolean) -> Unit = {},
     onUndoClose: () -> Unit,
@@ -204,12 +205,14 @@ fun TabSwitcherScreen(
     val profileChipFocusRequester = remember { FocusRequester() }
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
+    var actionMenuTab by remember { mutableStateOf<TabRecord?>(null) }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-        enabled = showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
+        enabled = actionMenuTab != null || showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
     ) {
         when {
+            actionMenuTab != null -> actionMenuTab = null
             showProfileSheet -> showProfileSheet = false
             searchExpanded -> collapseSearch()
             else -> {
@@ -829,7 +832,7 @@ fun TabSwitcherScreen(
                                                                                     coverHaptic.performHapticFeedback(
                                                                                         HapticFeedbackType.LongPress,
                                                                                     )
-                                                                                    onTogglePinTab(tab.id)
+                                                                                    actionMenuTab = tab
                                                                                 }
                                                                                 hit == CoverCarouselLayout.nearestIndex(
                                                                                     posNow,
@@ -1007,7 +1010,7 @@ fun TabSwitcherScreen(
                                     glassEnabled = glassEnabled,
                                     onSelect = { onSelectTab(tab.id) },
                                     onClose = { onCloseTab(tab.id) },
-                                    onTogglePin = { onTogglePinTab(tab.id) },
+                                    onTogglePin = { actionMenuTab = tab },
                                 )
                             }
                         }
@@ -1177,6 +1180,45 @@ fun TabSwitcherScreen(
                 onDismiss = { showProfileSheet = false },
             )
         }
+        EtchedAnchoredMenu(
+            expanded = actionMenuTab != null,
+            items = actionMenuTab?.let { tab ->
+                buildList {
+                    add(
+                        EtchedMenuOption(
+                            id = "pin",
+                            label = if (tab.pinned) "Unpin tab" else "Pin tab",
+                            icon = SolarIcons.OUTLINE_PIN,
+                        ) {
+                            onTogglePinTab(tab.id)
+                        },
+                    )
+                    if (!tab.isPrivate && !tab.pinned) {
+                        add(
+                            EtchedMenuOption(
+                                id = "keep_open",
+                                label = if (tab.keepOpenFromArchive) "Allow auto-archive" else "Keep tab open",
+                                icon = SolarIcons.LOCK,
+                            ) {
+                                onToggleKeepTabOpen(tab.id)
+                            },
+                        )
+                    }
+                    add(
+                        EtchedMenuOption(
+                            id = "close",
+                            label = "Close tab",
+                            icon = SolarIcons.CLOSE,
+                            isDestructive = true,
+                        ) {
+                            onCloseTab(tab.id)
+                        },
+                    )
+                }
+            } ?: emptyList(),
+            alignment = Alignment.Center,
+            onDismiss = { actionMenuTab = null },
+        )
     }
     }
     if (privateFilter) {
@@ -1374,6 +1416,14 @@ private fun RecentsCoverCard(
                     tint = scheme.primary,
                     modifier = Modifier.size(14.dp),
                 )
+            } else if (tab.keepOpenFromArchive) {
+                Spacer(Modifier.width(6.dp))
+                SolarIcon(
+                    SolarIcons.LOCK,
+                    "Kept open from archive",
+                    tint = scheme.primary,
+                    modifier = Modifier.size(13.dp),
+                )
             }
             if (isSelected) {
                 Spacer(Modifier.width(6.dp))
@@ -1550,6 +1600,13 @@ private fun GridTabCard(
                         SolarIcon(
                             SolarIcons.OUTLINE_PIN,
                             "Pinned",
+                            tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    } else if (tab.keepOpenFromArchive) {
+                        SolarIcon(
+                            SolarIcons.LOCK,
+                            "Kept open from archive",
                             tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary,
                             modifier = Modifier.size(12.dp),
                         )
@@ -1876,13 +1933,25 @@ private fun TabListRow(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = tab.title.ifBlank { "New Tab" },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = tab.title.ifBlank { "New Tab" },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (tab.keepOpenFromArchive && !tab.pinned) {
+                        Spacer(Modifier.width(6.dp))
+                        SolarIcon(
+                            SolarIcons.LOCK,
+                            "Kept open from archive",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
                 Text(
                     text = UrlParser.displayHost(tab.url),
                     style = MaterialTheme.typography.bodySmall,

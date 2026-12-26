@@ -58,6 +58,7 @@ class TabStore(private val filesDir: File) {
                     put("title", t.title)
                     put("lastActive", t.lastActiveEpochMs)
                     put("pinned", t.pinned)
+                    put("keepOpen", t.keepOpenFromArchive)
                     put("desktop", t.desktopMode)
                     put("profileId", t.profileId)
                 },
@@ -96,6 +97,7 @@ class TabStore(private val filesDir: File) {
                     put("title", c.record.title)
                     put("lastActive", c.record.lastActiveEpochMs)
                     put("pinned", c.record.pinned)
+                    put("keepOpen", c.record.keepOpenFromArchive)
                     put("desktop", c.record.desktopMode)
                     put("profileId", c.record.profileId)
                     put("closedAt", c.closedAtEpochMs)
@@ -139,6 +141,7 @@ class TabStore(private val filesDir: File) {
                             title = o.optString("title", "New Tab"),
                             lastActiveEpochMs = o.optLong("lastActive", 0L),
                             pinned = o.optBoolean("pinned", false),
+                            keepOpenFromArchive = o.optBoolean("keepOpen", false),
                             desktopMode = o.optBoolean("desktop", false),
                             isPrivate = false,
                             profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
@@ -169,6 +172,7 @@ class TabStore(private val filesDir: File) {
                         title = o.optString("title", "Closed Tab"),
                         lastActiveEpochMs = o.optLong("lastActive", 0L),
                         pinned = o.optBoolean("pinned", false),
+                        keepOpenFromArchive = o.optBoolean("keepOpen", false),
                         desktopMode = o.optBoolean("desktop", false),
                         isPrivate = false,
                         profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
