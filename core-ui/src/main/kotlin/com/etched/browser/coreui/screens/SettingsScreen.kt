@@ -874,6 +874,13 @@ private fun PrivacyPage(
                 checked = settings.linkCleaningEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(linkCleaningEnabled = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Block popups & redirects",
+                summary = "Stop unsolicited popups and cross-site redirects",
+                checked = settings.popupBlockingEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(popupBlockingEnabled = it) } },
+            )
         }
 
         SettingsCategoryLabel("Connection")

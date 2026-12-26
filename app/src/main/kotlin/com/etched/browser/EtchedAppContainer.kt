@@ -312,6 +312,16 @@ class EtchedAppContainer(private val app: Application) {
             onLinkLongPressCallback = { req ->
                 uiBridge?.onLinkLongPress(req)
             },
+            onNavigationBlockedCallback = { tabId, event ->
+                runOnMain {
+                    uiBridge?.onToast(
+                        message = event.message,
+                        actionLabel = com.etched.browser.engineapi.PopupBlockingPolicy.OPEN_ANYWAY,
+                        kind = GlassToastKind.ACTION,
+                        onAction = { tabManager.allowBlockedNavigation(tabId, event) },
+                    )
+                }
+            },
         ).also { tm ->
             if (BuildConfig.DEBUG) {
                 runCatching {

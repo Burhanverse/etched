@@ -54,6 +54,7 @@ class TabManager(
     private val bottomBarStore: BottomBarProbeStore? = null,
     private val faviconStore: FaviconStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
+    private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -995,6 +996,38 @@ class TabManager(
 
     override fun onLinkLongPress(request: LinkPeekRequest) {
         mainHandler.post { onLinkLongPressCallback(request) }
+    }
+
+    override fun onNavigationBlocked(
+        tabId: String,
+        event: com.etched.browser.engineapi.BlockedNavigationEvent,
+    ) {
+        mainHandler.post {
+            if (_selectedTabId.value == tabId) {
+                onNavigationBlockedCallback(tabId, event)
+            }
+        }
+    }
+
+    fun allowBlockedNavigation(
+        tabId: String,
+        event: com.etched.browser.engineapi.BlockedNavigationEvent,
+    ) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        when (event.kind) {
+            com.etched.browser.engineapi.BlockedNavigationKind.POPUP -> {
+                openNewTab(event.url, isPrivate = tab?.isPrivate ?: false)
+            }
+            com.etched.browser.engineapi.BlockedNavigationKind.REDIRECT -> {
+                val session = liveSessions[tabId]
+                if (session != null) {
+                    session.allowBlockedRedirect(event.url)
+                } else if (tab != null) {
+                    selectTab(tabId)
+                    loadInTab(tabId, event.url)
+                }
+            }
+        }
     }
 
     override fun onWebAppManifest(

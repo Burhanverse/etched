@@ -976,6 +976,7 @@ class MainActivity : ComponentActivity() {
         engine.settings.setHttpsOnly(s.httpsOnly)
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
+        engine.settings.setPopupBlockingEnabled(s.popupBlockingEnabled)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
             else when (s.themeMode) {

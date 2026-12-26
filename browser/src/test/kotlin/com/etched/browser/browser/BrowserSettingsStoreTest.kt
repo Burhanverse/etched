@@ -93,6 +93,7 @@ class BrowserSettingsStoreTest {
             httpsOnly = true,
             gpcEnabled = true,
             linkCleaningEnabled = false,
+            popupBlockingEnabled = false,
             downloadLocation = "Downloads/Etched",
             downloadAskEachTime = true,
             downloadAutoStart = false,

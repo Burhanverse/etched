@@ -795,6 +795,12 @@ class GeckoEngine(
     @Volatile
     private var linkCleaningEnabled: Boolean = true
 
+    @Volatile
+    private var popupBlockingEnabled: Boolean = true
+
+    @Volatile
+    private var lastScreenTouchAtMs: Long = 0L
+
     private fun isHostAllowlisted(host: String): Boolean {
         var cur = host.trim().lowercase().removePrefix("www.")
         while (cur.isNotEmpty()) {
@@ -991,6 +997,10 @@ class GeckoEngine(
 
         override fun setLinkCleaningEnabled(enabled: Boolean) {
             linkCleaningEnabled = enabled
+        }
+
+        override fun setPopupBlockingEnabled(enabled: Boolean) {
+            popupBlockingEnabled = enabled
         }
 
         override fun setDarkThemePreference(dark: Boolean?) {
@@ -1371,8 +1381,12 @@ class GeckoEngine(
             }
         }
 
-        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
-            if (miniPlayerActive) true else super.onInterceptTouchEvent(ev)
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_UP) {
+                lastScreenTouchAtMs = SystemClock.elapsedRealtime()
+            }
+            return if (miniPlayerActive) true else super.onInterceptTouchEvent(ev)
+        }
 
         /**
          * Forwards one event to PanZoom and returns the most recently
@@ -2061,6 +2075,10 @@ class GeckoEngine(
             isLinkCleaningAllowed = { host ->
                 linkCleaningEnabled && (host == null || !isHostAllowlisted(host))
             },
+            isPopupBlockingAllowed = { host ->
+                popupBlockingEnabled && (host == null || !isHostAllowlisted(host))
+            },
+            lastTouchAtProvider = { lastScreenTouchAtMs },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
                 activeMediaSession = session
@@ -2967,6 +2985,8 @@ private class GeckoSessionWrapper(
     private val onInlineDrainStarted: (String) -> Unit = {},
     private val onInlineDrainFinished: (String) -> Unit = {},
     private val isLinkCleaningAllowed: (String?) -> Boolean = { true },
+    private val isPopupBlockingAllowed: (String?) -> Boolean = { true },
+    private val lastTouchAtProvider: () -> Long = { 0L },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -2985,6 +3005,10 @@ private class GeckoSessionWrapper(
     private var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
     private var userStopped = false
     private val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
+    private var pageFinishedAtMs: Long = 0L
+    private var appLoadAtMs: Long = 0L
+    private var lastGestureAtMs: Long = 0L
+    private var oneShotAllowedRedirectUrl: String? = null
     val currentUrl: String get() = lastUrl
 
     private fun effectivePageUrl(): String? =
@@ -3135,6 +3159,7 @@ private class GeckoSessionWrapper(
                 lastUrl = url
                 userStopped = false
                 isPageLoading = true
+                pageFinishedAtMs = 0L
                 currentScrollY = 0
                 onScrollChangedCallback(tabId, 0, 0)
                 val newHost = UrlParser.displayHost(url).lowercase().removePrefix("www.")
@@ -3164,6 +3189,7 @@ private class GeckoSessionWrapper(
                 isPageLoading = false
                 isRestoringSession = false
                 lastDispatchedLoadUrl = null
+                pageFinishedAtMs = SystemClock.elapsedRealtime()
                 if (!success && !userStopped && UrlParser.isExtensionPage(lastUrl)) {
                     listener.onStateChanged(tabId) {
                         if (it.errorMessage == null) it.copy(errorMessage = "Unable to load extension page.") else it
@@ -3510,14 +3536,41 @@ private class GeckoSessionWrapper(
             override fun onPopupPrompt(
                 session: GeckoSession,
                 prompt: GeckoSession.PromptDelegate.PopupPrompt,
-            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> =
-                enqueuePrompt(prompt, WebPromptKind.Popup(prompt.targetUri.orEmpty())) { outcome ->
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                val pageUrl = effectivePageUrl()
+                val pageHost = UrlParser.displayHost(pageUrl.orEmpty()).ifBlank { null }
+                if (isPopupBlockingAllowed(pageHost)) {
+                    val target = prompt.targetUri?.trim().orEmpty()
+                    if (target.isEmpty()) {
+                        return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+                    }
+                    if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksPopup(
+                            linkTapped = false,
+                            fromUrl = pageUrl,
+                            toUrl = target,
+                            sized = false,
+                        )
+                    ) {
+                        listener.onNavigationBlocked(
+                            tabId,
+                            com.etched.browser.engineapi.BlockedNavigationEvent(
+                                url = target,
+                                kind = com.etched.browser.engineapi.BlockedNavigationKind.POPUP,
+                                message = com.etched.browser.engineapi.PopupBlockingPolicy.popupBlockedMessage(target),
+                            ),
+                        )
+                        return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+                    }
+                    return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+                }
+                return enqueuePrompt(prompt, WebPromptKind.Popup(prompt.targetUri.orEmpty())) { outcome ->
                     when (outcome) {
                         is WebPromptOutcome.Allow ->
                             prompt.confirm(if (outcome.allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
                         else -> prompt.dismiss()
                     }
                 }
+            }
 
             // PLACEHOLDER(RM-26)
             override fun onColorPrompt(
@@ -3801,6 +3854,41 @@ private class GeckoSessionWrapper(
                             }
                         }
                         return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                }
+                if (isHttp && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
+                    if (request.hasUserGesture) {
+                        lastGestureAtMs = SystemClock.elapsedRealtime()
+                    }
+                    val allowedOnce = oneShotAllowedRedirectUrl
+                    if (allowedOnce != null && com.etched.browser.engineapi.LinkCleaner.sameAddress(allowedOnce, request.uri)) {
+                        oneShotAllowedRedirectUrl = null
+                    } else if (!request.isDirectNavigation && !request.hasUserGesture) {
+                        val pageUrl = effectivePageUrl().orEmpty()
+                        val pageHost = UrlParser.displayHost(pageUrl).ifBlank { null }
+                        if (!UrlParser.isExtensionPage(pageUrl) && isPopupBlockingAllowed(pageHost)) {
+                            val effectiveTouchAt = maxOf(lastTouchAtProvider(), lastGestureAtMs)
+                            if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksRedirect(
+                                    fromUrl = pageUrl,
+                                    toUrl = request.uri,
+                                    navigationInFlight = isPageLoading,
+                                    pageFinishedAt = pageFinishedAtMs,
+                                    lastTouchAt = effectiveTouchAt,
+                                    appLoadAt = appLoadAtMs,
+                                    now = SystemClock.elapsedRealtime(),
+                                )
+                            ) {
+                                listener.onNavigationBlocked(
+                                    tabId,
+                                    com.etched.browser.engineapi.BlockedNavigationEvent(
+                                        url = request.uri,
+                                        kind = com.etched.browser.engineapi.BlockedNavigationKind.REDIRECT,
+                                        message = com.etched.browser.engineapi.PopupBlockingPolicy.redirectBlockedMessage(request.uri),
+                                    ),
+                                )
+                                return GeckoResult.fromValue(AllowOrDeny.DENY)
+                            }
+                        }
                     }
                 }
                 val isTopLevel = request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT ||
@@ -4302,6 +4390,7 @@ private class GeckoSessionWrapper(
         }
         lastDispatchedLoadUrl = url
         lastDispatchedLoadAtMs = now
+        appLoadAtMs = now
         userStopped = false
         isPageLoading = true
         lastUrl = url
@@ -4319,10 +4408,17 @@ private class GeckoSessionWrapper(
         }
     }
 
+    override fun allowBlockedRedirect(url: String) {
+        oneShotAllowedRedirectUrl = url
+        appLoadAtMs = SystemClock.elapsedRealtime()
+        load(url)
+    }
+
     override fun loadReplacingHistory(url: String) {
         val now = SystemClock.elapsedRealtime()
         lastDispatchedLoadUrl = url
         lastDispatchedLoadAtMs = now
+        appLoadAtMs = now
         userStopped = false
         isPageLoading = true
         lastUrl = url
@@ -4340,6 +4436,7 @@ private class GeckoSessionWrapper(
         lastSerializedState = serializedState
         val state = GeckoSession.SessionState.fromString(serializedState)
         if (state != null) {
+            appLoadAtMs = SystemClock.elapsedRealtime()
             isRestoringSession = true
             listener.onPageLoadEvent(
                 tabId,

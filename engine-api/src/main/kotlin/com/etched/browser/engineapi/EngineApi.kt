@@ -13,6 +13,8 @@ interface EngineTabSession {
 
     fun loadReplacingHistory(url: String) = load(url)
 
+    fun allowBlockedRedirect(url: String) = load(url)
+
     fun seedRestoredUrl(url: String) {}
 
     val pageTranslation: PageTranslationController
@@ -144,6 +146,8 @@ interface EngineSessionListener {
     fun onExtensionCloseTab(tabId: String) {}
 
     fun onExtensionUpdateTab(tabId: String, update: ExtensionTabUpdate) {}
+
+    fun onNavigationBlocked(tabId: String, event: BlockedNavigationEvent) {}
 }
 
 interface ExtensionsController {
@@ -218,6 +222,8 @@ interface EngineSettingsController {
     fun setDnsOverHttps(mode: DohMode, resolverUri: String) {}
 
     fun setLinkCleaningEnabled(enabled: Boolean) {}
+
+    fun setPopupBlockingEnabled(enabled: Boolean) {}
 }
 
 interface MediaPlaybackController {

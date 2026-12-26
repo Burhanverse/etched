@@ -342,6 +342,7 @@ object SyncSettingsPolicy {
         "httpsOnly",
         "gpcEnabled",
         "linkCleaningEnabled",
+        "popupBlockingEnabled",
         "homepageShortcutsEnabled",
         "homepageRecentClosedEnabled",
         "homepageShortcutsRows",
@@ -430,6 +431,7 @@ object SyncSettingsPolicy {
         "httpsOnly" -> settings.httpsOnly.toString()
         "gpcEnabled" -> settings.gpcEnabled.toString()
         "linkCleaningEnabled" -> settings.linkCleaningEnabled.toString()
+        "popupBlockingEnabled" -> settings.popupBlockingEnabled.toString()
         "homepageShortcutsEnabled" -> settings.homepageShortcutsEnabled.toString()
         "homepageRecentClosedEnabled" -> settings.homepageRecentClosedEnabled.toString()
         "homepageShortcutsRows" -> settings.homepageShortcutsRows.toString()
@@ -526,6 +528,7 @@ object SyncSettingsPolicy {
         "httpsOnly" -> s.copy(httpsOnly = v.toBoolean())
         "gpcEnabled" -> s.copy(gpcEnabled = v.toBoolean())
         "linkCleaningEnabled" -> s.copy(linkCleaningEnabled = v.toBoolean())
+        "popupBlockingEnabled" -> s.copy(popupBlockingEnabled = v.toBoolean())
         "homepageShortcutsEnabled" -> s.copy(homepageShortcutsEnabled = v.toBoolean())
         "homepageRecentClosedEnabled" -> s.copy(homepageRecentClosedEnabled = v.toBoolean())
         "homepageShortcutsRows" -> s.copy(homepageShortcutsRows = v.toInt())
