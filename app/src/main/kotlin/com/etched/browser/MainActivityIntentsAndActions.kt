@@ -426,6 +426,15 @@ internal fun MainActivity.launchExternalUri(rawUri: String) {
 }
 
 internal fun MainActivity.handleViewIntent(intent: Intent?) {
+    if (intent?.action == "$packageName.ACTION_QUICK_SEARCH") {
+        quickSearchTrigger++
+        return
+    }
+    if (intent?.action == "$packageName.ACTION_NEW_PRIVATE_TAB") {
+        tabManager.openNewTab(tabManager.defaultNewTabUrl(), isPrivate = true)
+        quickSearchTrigger++
+        return
+    }
     if (intent?.action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
         val appId = intent.getStringExtra(com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
         if (!appId.isNullOrEmpty()) {

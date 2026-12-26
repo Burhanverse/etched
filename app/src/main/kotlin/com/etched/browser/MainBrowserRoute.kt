@@ -690,6 +690,7 @@ internal fun MainActivity.MainBrowserRoute() {
             } else {
                 com.etched.browser.coreui.screens.SettingsDestination.MAIN
             },
+            quickSearchTrigger = quickSearchTrigger,
         )
 
         downloadsUi.pendingApkOpen?.let { pending ->

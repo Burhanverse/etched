@@ -93,6 +93,29 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <service
+            android:name=".widget.SearchTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_solar_search"
+            android:label="Search in Etched"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".widget.EtchedSearchWidgetProvider"
+            android:exported="true"
+            android:label="Etched Search">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_etched_search_info" />
+        </receiver>
+
         <receiver
             android:name="com.etched.browser.browser.download.DownloadActionReceiver"
             android:exported="false">

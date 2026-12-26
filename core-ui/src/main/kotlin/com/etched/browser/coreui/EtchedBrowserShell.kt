@@ -329,6 +329,7 @@ fun EtchedBrowserShell(
     webAppsCallbacks: com.etched.browser.coreui.screens.ShellWebAppsCallbacks = com.etched.browser.coreui.screens.ShellWebAppsCallbacks(),
     initialOverlay: EtchedOverlay? = null,
     initialSettingsPage: SettingsDestination = SettingsDestination.MAIN,
+    quickSearchTrigger: Int = 0,
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     toastController: GlassToastController = remember { GlassToastController() },
     peekContentSlot: @Composable () -> Unit = {},
@@ -336,6 +337,11 @@ fun EtchedBrowserShell(
     engineContentSlot: @Composable () -> Unit,
 ) {
     val ui = rememberShellUiState(settings.onboardingCompleted, initialOverlay, initialSettingsPage)
+    LaunchedEffect(quickSearchTrigger) {
+        if (quickSearchTrigger > 0) {
+            ui.overlay = EtchedOverlay.OMNIBOX
+        }
+    }
     val pillHaze = rememberHazeState()
     val currentState = tabState.currentState
     val isStartPage = currentState.url == "about:blank"

@@ -536,6 +536,7 @@ class MainActivity : ComponentActivity() {
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableStateOf(0)
+    internal var quickSearchTrigger by mutableIntStateOf(0)
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal var inAppPipActive by mutableStateOf(false)
     internal val inAppPipState = MutableStateFlow(false)
