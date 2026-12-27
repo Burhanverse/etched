@@ -190,6 +190,11 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        engine.sitePermissions.setActiveContext(profileContextId)
+    }
+
     override fun onDestroy() {
         securityPromptActive = false
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -388,7 +393,8 @@ class WebAppActivity : ComponentActivity() {
     private fun renderContent() {
         setContent {
             val settings by settingsStore.state.collectAsStateWithLifecycle()
-            val activePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
+            val rawActivePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
+            val activePrompt = rawActivePrompt?.takeIf { it.tabId == sessionTabId }
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsStateWithLifecycle()
             androidx.compose.runtime.SideEffect {
                 securityPromptActive = pendingPermPrompt != null ||

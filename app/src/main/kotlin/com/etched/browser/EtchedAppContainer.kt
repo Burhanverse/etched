@@ -296,6 +296,7 @@ class EtchedAppContainer(private val app: Application) {
             onPrivateTabsClearedCallback = {
                 filterRuleStore.clearPrivateAllowlist()
                 engine.settings.setPrivateAllowlist(emptySet())
+                appLinkHandler.clearAllTabSessions()
             },
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 uiBridge?.onScheduleThemeSettleSampling(
@@ -330,6 +331,7 @@ class EtchedAppContainer(private val app: Application) {
             },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
+                appLinkHandler.clearTabSession(tabId)
             },
             onLinkLongPressCallback = { req ->
                 uiBridge?.onLinkLongPress(req)
@@ -1032,6 +1034,8 @@ class EtchedAppContainer(private val app: Application) {
                             ?: targetActiveProfile
                         tabManager.activeProfileId = targetActiveProfile
                         engine.sitePermissions.setActiveContext(activeCtx)
+                        engine.settings.setActiveAllowlistContext(activeCtx)
+                        spacesStore.loadForProfile(targetActiveProfile)
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
                         uiBridge?.onSettingsUpdated()

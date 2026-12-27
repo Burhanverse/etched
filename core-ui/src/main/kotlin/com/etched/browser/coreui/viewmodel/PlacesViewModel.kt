@@ -298,17 +298,52 @@ class PlacesViewModel(
         isPrivate: Boolean,
         profileId: String = activeProfileId(),
     ) {
+        if (isPrivate) {
+            emitToast("Shortcuts aren't available in private tabs")
+            return
+        }
+        val normalized = ShortcutRules.normalizeUrl(rawUrl)
+        if (normalized == null) {
+            emitToast(
+                message = "Invalid shortcut URL",
+                kind = GlassToastKind.ERROR,
+                isError = true,
+            )
+            return
+        }
         io {
-            val normalized = ShortcutRules.normalizeUrl(rawUrl)
-            val existing = normalized?.let { target ->
-                repository.listShortcuts(profileId).firstOrNull {
-                    ShortcutRules.normalizeUrl(it.url) == target
-                }
+            val existing = repository.listShortcuts(profileId).firstOrNull {
+                ShortcutRules.normalizeUrl(it.url) == normalized
             }
             if (existing != null) {
-                onRemoveShortcutWithUndo(existing, profileId)
+                removeShortcut(profileId, existing.id)
+                if (isActive(profileId)) {
+                    emitToast(
+                        message = "Shortcut removed",
+                        actionLabel = "Undo",
+                        kind = GlassToastKind.ACTION,
+                        profileId = profileId,
+                        undoShortcutAdd = existing,
+                    )
+                }
             } else {
-                onAddShortcut(title, rawUrl, isPrivate, profileId)
+                val record = ShortcutRecord.create(
+                    title = title,
+                    url = normalized,
+                    nowMs = System.currentTimeMillis(),
+                )
+                if (repository.addShortcut(profileId, record)) {
+                    refreshShortcuts(profileId)
+                    if (isActive(profileId)) {
+                        emitToast(
+                            message = "Shortcut added",
+                            actionLabel = "Undo",
+                            kind = GlassToastKind.ACTION,
+                            profileId = profileId,
+                            undoShortcutRemove = record,
+                        )
+                    }
+                }
             }
         }
     }

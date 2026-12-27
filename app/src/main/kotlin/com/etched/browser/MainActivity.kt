@@ -860,7 +860,7 @@ class MainActivity : ComponentActivity() {
 
         val initialProfileId = settingsStore.state.value.activeProfileId
         tabManager.activeProfileId = initialProfileId
-        engine.sitePermissions.setActiveContext(initialProfileId)
+        syncActiveProfileEngineContext(initialProfileId)
 
         val handleInitialIntent = shouldHandleInitialLaunchIntent(savedInstanceState != null)
         tabManager.loadInitialSnapshotAsync { selected ->
@@ -954,7 +954,8 @@ class MainActivity : ComponentActivity() {
                                     profilesViewModel.getActiveProfileContextId(pid)
                                 }
                                 tabManager.activeProfileId = savedActive
-                                engine.sitePermissions.setActiveContext(activeCtx)
+                                syncActiveProfileEngineContext(savedActive)
+                                spacesStore.loadForProfile(savedActive)
                                 if (activeProfileIdNow() != savedActive) {
                                     settingsStore.update { it.copy(activeProfileId = savedActive) }
                                 }
@@ -1163,8 +1164,17 @@ class MainActivity : ComponentActivity() {
         maybeDispatchResumeBackdropCapture()
     }
 
+    private fun syncActiveProfileEngineContext(
+        profileId: String = settingsStore.state.value.activeProfileId,
+    ) {
+        val ctx = profilesViewModel.getActiveProfileContextId(profileId)
+        engine.sitePermissions.setActiveContext(ctx)
+        engine.settings.setActiveAllowlistContext(ctx)
+    }
+
     override fun onResume() {
         super.onResume()
+        syncActiveProfileEngineContext()
         ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
         ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
