@@ -59,6 +59,7 @@ class TabManager(
     private val onPrivateTabsClearedCallback: () -> Unit = {},
     private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
     private val onSplitTabInvalidated: (tabId: String) -> Unit = {},
+    private val onSessionAttachedCallback: (tabId: String) -> Unit = {},
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -195,15 +196,28 @@ class TabManager(
                 ?: tabs.filter { it.profileId == activeProfileId }.maxByOrNull { it.lastActiveEpochMs }?.id
                 ?: tabs.first().id
             val selectedRec = tabs.firstOrNull { it.id == selectedId }
+            var selectedDiskState: String? = null
             if (selectedRec != null && !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(selectedRec.url)) {
-                thumbnails?.loadSyncForColdStart(selectedId)
+                thumbnails.loadSyncForColdStart(selectedId)
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d("etched.startup", "tabSnapshot.thumbDone dt=${android.os.SystemClock.elapsedRealtime() - t0}ms")
+                }
+                if (!selectedRec.isPrivate) {
+                    selectedDiskState = store.readState(selectedId)
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "etched.startup",
+                            "tabSnapshot.stateDone dt=${android.os.SystemClock.elapsedRealtime() - t0}ms hasState=${selectedDiskState != null}",
+                        )
+                    }
                 }
             }
 
             mainHandler.post {
                 if (!_initialSnapshotLoaded.value) {
+                    if (selectedDiskState != null) {
+                        latestStates[selectedId] = selectedDiskState
+                    }
                     _tabs.value = tabs
                     _selectedTabId.value = selectedId
                     _closedTabs.value = snap.closed.takeLast(settings.state.value.closedTabHistoryLimit)
@@ -266,6 +280,9 @@ class TabManager(
             engine.attachSession(session)
             session.setActive(true)
             engine.setTabActiveForExtensions(session, true)
+            if (tabId == _selectedTabId.value) {
+                onSessionAttachedCallback(tabId)
+            }
         }
     }
 
@@ -684,16 +701,21 @@ class TabManager(
 
     override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
-        if (success || com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
-            val currentMap = _runtimeStates.value
-            val prev = currentMap[tabId]
-            if (prev != null && !prev.hasFirstContentfulPaint) {
-                _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = true))
-            }
+        val currentMap = _runtimeStates.value
+        val prev = currentMap[tabId]
+        val isSpuriousBlankStop = prev != null &&
+            com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url) &&
+            !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(prev.url)
+        val settledFirstPaint = prev != null && !prev.hasFirstContentfulPaint && !isSpuriousBlankStop
+        if (settledFirstPaint) {
+            _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = true))
         }
         themeResolver?.onLoadFinished(tabId, url, success, isPrivate)
         translationController?.onTabLoadFinished(tabId, url, success)
         if (tabId == _selectedTabId.value) {
+            if (settledFirstPaint) {
+                onFirstContentPaint()
+            }
             onNavigationSettledTrigger(tabId, url)
         }
     }
@@ -854,7 +876,7 @@ class TabManager(
         val cached = if (isFresh) null else latestStates[rec.id]
         val isBlankStart = rec.url == "about:blank" || rec.url == "about:empty"
         val allowData = rec.url.startsWith("data:", ignoreCase = true)
-        if (UrlParser.isExtensionPage(rec.url)) {
+        if (!isBlankStart) {
             session.seedRestoredUrl(rec.url)
         }
         if (cached != null) {
@@ -912,6 +934,9 @@ class TabManager(
             updated
         }
         _runtimeStates.value = currentMap + (tabId to next)
+        if (!prev.hasFirstContentfulPaint && next.hasFirstContentfulPaint && tabId == _selectedTabId.value) {
+            onFirstContentPaint()
+        }
 
         _tabs.value.firstOrNull { it.id == tabId }?.let { rec ->
             val changed = rec.url != next.url || rec.title != next.title

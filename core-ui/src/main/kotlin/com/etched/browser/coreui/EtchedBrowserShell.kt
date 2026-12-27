@@ -722,6 +722,7 @@ fun EtchedBrowserShell(
                         resolvedSearchEngine = resolvedSearchEngine,
                         navCallbacks = navCallbacks,
                         mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                        onHomepageDrawn = viewportCallbacks.onHomepageDrawn,
                         engineContentSlot = engineContentSlot,
                     )
                     ShellChromeAndFindLayer(

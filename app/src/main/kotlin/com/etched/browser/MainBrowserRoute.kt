@@ -299,6 +299,10 @@ internal fun MainActivity.MainBrowserRoute() {
             selectedTabIsPrivate = selectedId?.let { runtimeMap[it]?.isPrivate } == true,
             hasFirstContentfulPaint = currentState.hasFirstContentfulPaint,
             launchKind = startupLaunchKind,
+            isRecreation = startupRecreated,
+            engineStarted = initialEngineStarted,
+            sessionAttached = initialSessionAttached,
+            homepageDrawn = initialHomepageDrawn,
         )
         val isBookmarked = remember(placesUi.bookmarks, currentState.url) {
             placesUi.bookmarks.any { it.url == currentState.url }
@@ -418,6 +422,16 @@ internal fun MainActivity.MainBrowserRoute() {
             com.etched.browser.browser.ThemeMode.BLACK,
             -> true
             com.etched.browser.browser.ThemeMode.SYSTEM -> systemDark
+        }
+        LaunchedEffect(
+            settings.themeMode,
+            settings.useMaterialYou,
+            settings.accentIndex,
+            effectiveDark,
+            themeRefreshTick,
+        ) {
+            engine.setSurfaceCoverColor(resolveStartupSurfaceColorArgb())
+            syncPlatformSplashTheme(settings.themeMode)
         }
         val activeResolved = resolvedThemes[selectedId]
         val targetPalette = remember(

@@ -346,6 +346,9 @@ interface BrowserEngine {
      */
     fun setBottomBarProbeEnabled(enabled: Boolean) {}
 
+    /** Sets the GeckoView first-paint cover and background color to match the active theme surface. */
+    fun setSurfaceCoverColor(argb: Int) {}
+
     fun cancelPromptsForTab(tabId: String) {}
 
     fun start(onReady: () -> Unit)

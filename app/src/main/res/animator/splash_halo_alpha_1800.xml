@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="sequentially">
+    <objectAnimator
+        android:duration="990"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0"
+        android:valueTo="0"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="630"
+        android:interpolator="@interpolator/splash_emphasized"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0"
+        android:valueTo="1.0"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="180"
+        android:interpolator="@interpolator/splash_ease_out"
+        android:propertyName="fillAlpha"
+        android:valueFrom="1.0"
+        android:valueTo="0.28"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="1100"
+        android:interpolator="@interpolator/splash_breathe"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0.28"
+        android:valueTo="0.64"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="1100"
+        android:interpolator="@interpolator/splash_breathe"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0.64"
+        android:valueTo="0.28"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="1100"
+        android:interpolator="@interpolator/splash_breathe"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0.28"
+        android:valueTo="0.64"
+        android:valueType="floatType" />
+    <objectAnimator
+        android:duration="1100"
+        android:interpolator="@interpolator/splash_breathe"
+        android:propertyName="fillAlpha"
+        android:valueFrom="0.64"
+        android:valueTo="0.28"
+        android:valueType="floatType" />
+</set>

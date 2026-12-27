@@ -592,6 +592,29 @@ object EtchedContrast {
         if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
 }
 
+/**
+ * Resolves the active theme's opaque surface ARGB color for window backgrounds,
+ * platform splash transitions, and GeckoView's pre-first-paint cover.
+ */
+fun resolveSurfaceColorArgb(
+    context: Context,
+    settings: BrowserSettings,
+    systemDark: Boolean,
+): Int {
+    val amoledBlack = settings.themeMode == ThemeMode.BLACK
+    val dark = when (settings.themeMode) {
+        ThemeMode.DARK, ThemeMode.BLACK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> systemDark
+    }
+    val base = if (settings.useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        EtchedRolePalette.fromSystemTones(context, dark)
+    } else {
+        EtchedPalette.presetRolePalette(settings.accentIndex, dark)
+    }
+    return if (amoledBlack) base.toAmoledBlack().surface else base.surface
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EtchedTheme(

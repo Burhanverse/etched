@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="together">
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="455"
+            android:interpolator="@interpolator/splash_emphasized"
+            android:propertyName="scaleX"
+            android:startOffset="715"
+            android:valueFrom="0.97"
+            android:valueTo="1.018"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="130"
+            android:interpolator="@interpolator/splash_ease_out"
+            android:propertyName="scaleX"
+            android:valueFrom="1.018"
+            android:valueTo="1.0"
+            android:valueType="floatType" />
+    </set>
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="455"
+            android:interpolator="@interpolator/splash_emphasized"
+            android:propertyName="scaleY"
+            android:startOffset="715"
+            android:valueFrom="0.97"
+            android:valueTo="1.018"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="130"
+            android:interpolator="@interpolator/splash_ease_out"
+            android:propertyName="scaleY"
+            android:valueFrom="1.018"
+            android:valueTo="1.0"
+            android:valueType="floatType" />
+    </set>
+</set>

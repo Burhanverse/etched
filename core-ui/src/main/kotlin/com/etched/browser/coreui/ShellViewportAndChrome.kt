@@ -74,6 +74,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
@@ -209,6 +210,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     resolvedSearchEngine: SearchEngine,
     navCallbacks: ShellNavigationCallbacks,
     mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
+    onHomepageDrawn: () -> Unit = {},
     engineContentSlot: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -517,7 +519,17 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                 .background(EtchedThemeTokens.colors.canvas)
                 .pointerInput(Unit) {},
         )
-    } else if (!isStartPage && visualState.showColdStartThumb && ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode) {
+    }
+    AnimatedVisibility(
+        visible = !isRestoring && !isStartPage && visualState.showColdStartThumb &&
+            ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode,
+        enter = androidx.compose.animation.EnterTransition.None,
+        exit = if (animationsEnabled) {
+            fadeOut(tween(com.etched.browser.engineapi.StartupStateResolver.SPLASH_EXIT_CROSSFADE_MS.toInt()))
+        } else {
+            androidx.compose.animation.ExitTransition.None
+        },
+    ) {
         val coldThumb = visualState.coldStartThumb?.takeUnless(Bitmap::isRecycled)
         val coverTopDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
         val coverLeftDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
@@ -541,7 +553,19 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     }
 
     if (isStartPage) {
-        StartPage(
+        val drawReported = remember { booleanArrayOf(false) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    if (!drawReported[0]) {
+                        drawReported[0] = true
+                        onHomepageDrawn()
+                    }
+                },
+        ) {
+            StartPage(
             glassEnabled = settings.glassEnabled,
             isPrivate = currentState.isPrivate,
             searchEngineName = resolvedSearchEngine.name,
@@ -600,6 +624,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                 }
                 .pointerInput(Unit) {},
         )
+        }
     }
 
     val extensionPageError = if (!isStartPage && !currentState.isLoading) {

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="together">
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="990"
+            android:propertyName="scaleX"
+            android:valueFrom="0.90"
+            android:valueTo="0.90"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="630"
+            android:interpolator="@interpolator/splash_emphasized"
+            android:propertyName="scaleX"
+            android:valueFrom="0.90"
+            android:valueTo="1.02"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="180"
+            android:interpolator="@interpolator/splash_ease_out"
+            android:propertyName="scaleX"
+            android:valueFrom="1.02"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleX"
+            android:valueFrom="0.96"
+            android:valueTo="1.015"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleX"
+            android:valueFrom="1.015"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleX"
+            android:valueFrom="0.96"
+            android:valueTo="1.015"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleX"
+            android:valueFrom="1.015"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+    </set>
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="990"
+            android:propertyName="scaleY"
+            android:valueFrom="0.90"
+            android:valueTo="0.90"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="630"
+            android:interpolator="@interpolator/splash_emphasized"
+            android:propertyName="scaleY"
+            android:valueFrom="0.90"
+            android:valueTo="1.02"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="180"
+            android:interpolator="@interpolator/splash_ease_out"
+            android:propertyName="scaleY"
+            android:valueFrom="1.02"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleY"
+            android:valueFrom="0.96"
+            android:valueTo="1.015"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleY"
+            android:valueFrom="1.015"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleY"
+            android:valueFrom="0.96"
+            android:valueTo="1.015"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="1100"
+            android:interpolator="@interpolator/splash_breathe"
+            android:propertyName="scaleY"
+            android:valueFrom="1.015"
+            android:valueTo="0.96"
+            android:valueType="floatType" />
+    </set>
+</set>

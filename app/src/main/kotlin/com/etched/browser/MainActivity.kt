@@ -358,6 +358,17 @@ class MainActivity : ComponentActivity() {
             scheduleThemeSettleSampling(tabId = tabId, url = url, includeSeries = includeSeries)
         }
         override fun onFirstContentPaint() {
+            val dt = SystemClock.elapsedRealtime() - startupOnCreateMs
+            if (!firstPaintLogged) {
+                firstPaintLogged = true
+                recordStartupStep("firstPaint", dt)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "firstContentfulPaint dt=${dt}ms")
+                }
+            }
+            if (!splashReleased) {
+                maybeReleaseSplash("first_paint")
+            }
             mainHandler.postDelayed(
                 {
                     if (!isDestroyed && !isFinishing) {
@@ -375,6 +386,17 @@ class MainActivity : ComponentActivity() {
                     url = activeUrl,
                     includeSeries = !com.etched.browser.browser.ThemeColorResolver.isSpecialOrInternalPage(activeUrl),
                 )
+            }
+        }
+        override fun onSessionAttached(tabId: String) {
+            if (tabId == tabManager.selectedTabId.value && !initialSessionAttached) {
+                initialSessionAttached = true
+                val dt = SystemClock.elapsedRealtime() - startupOnCreateMs
+                recordStartupStep("sessionAttached", dt)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "session.attached dt=${dt}ms")
+                }
+                maybeReleaseSplash("session_attached")
             }
         }
         override fun onSchedulePillBackdropCapture(delayMs: Long) {
@@ -553,8 +575,25 @@ class MainActivity : ComponentActivity() {
     private var startupOnCreateMs: Long = 0L
     private var splashTimeoutRunnable: Runnable? = null
     internal var startupLaunchKind by mutableStateOf(com.etched.browser.engineapi.StartupLaunchKind.NORMAL)
+    internal var startupRecreated by mutableStateOf(false)
     internal var initialPlacesLoaded by mutableStateOf(false)
+    internal var initialEngineStarted by mutableStateOf(false)
+    internal var initialSessionAttached by mutableStateOf(false)
+    internal var initialHomepageDrawn by mutableStateOf(false)
     internal var splashTimedOut by mutableStateOf(false)
+    private var isTrueColdStart = false
+    private var splashAnimDoneRunnable: Runnable? = null
+    private var engineStartRequested = false
+    private var firstPaintLogged = false
+    private var pendingSplashView: android.window.SplashScreenView? = null
+    private var splashReleased = false
+    private var otherThumbsPreloaded = false
+    private val startupTimings = LinkedHashMap<String, Long>()
+    private var activeSplashVariant = com.etched.browser.engineapi.SplashDurationVariant.MEDIUM
+    private var firstReadyElapsedMs: Long = -1L
+    private var coldStartSampleRecorded: Boolean = false
+    private var splashExitAnimator: android.animation.Animator? = null
+    private var lastSyncedSplashThemeKey: String? = null
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableIntStateOf(0)
@@ -635,9 +674,302 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun isSystemDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    internal fun resolveStartupSurfaceColorArgb(): Int =
+        com.etched.browser.coreui.theme.resolveSurfaceColorArgb(
+            context = this,
+            settings = settingsStore.state.value,
+            systemDark = isSystemDarkMode(),
+        )
+
+    private fun stopSplashAnimators(view: android.window.SplashScreenView?) {
+        splashExitAnimator?.cancel()
+        splashExitAnimator = null
+        val iconDrawable = (view?.iconView as? android.widget.ImageView)?.drawable
+        if (iconDrawable is android.graphics.drawable.Animatable) {
+            runCatching { iconDrawable.stop() }
+        }
+    }
+
+    internal fun syncPlatformSplashTheme(mode: com.etched.browser.browser.ThemeMode) {
+        val reduceMotion = com.etched.browser.coreui.theme.isReduceMotionEnabled(this)
+        val systemDark = isSystemDarkMode()
+        val nextVariant = appContainer.splashTimingStore.nextLaunchVariant(Build.VERSION.SDK_INT)
+        val key = "$mode:$nextVariant:$reduceMotion:$systemDark"
+        if (lastSyncedSplashThemeKey == key) return
+        lastSyncedSplashThemeKey = key
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                splashScreen.setSplashScreenTheme(
+                    StartupSplashPolicy.persistedSplashThemeResFor(
+                        mode = mode,
+                        variant = nextVariant,
+                        reduceMotion = reduceMotion,
+                        systemDark = systemDark,
+                    ),
+                )
+            }
+        }
+        runCatching {
+            getSystemService(android.app.UiModeManager::class.java)
+                ?.setApplicationNightMode(StartupSplashPolicy.appNightModeFor(mode))
+        }
+    }
+
+    private fun recordStartupStep(step: String, dtMs: Long) {
+        startupTimings.putIfAbsent(step, dtMs)
+    }
+
+    private fun preloadOtherTabThumbnailsOnce() {
+        if (otherThumbsPreloaded) return
+        otherThumbsPreloaded = true
+        val selectedIdNow = tabManager.selectedTabId.value
+        val otherTabIds = tabManager.tabs.value.mapNotNull { it.id.takeIf { id -> id != selectedIdNow } }
+        if (otherTabIds.isNotEmpty()) {
+            thumbnailStore.preloadAsync(otherTabIds)
+        }
+    }
+
+    internal fun maybeReleaseSplash(trigger: String) {
+        if (splashReleased) return
+        val selId = tabManager.selectedTabId.value
+        val selState = selId?.let { tabManager.runtimeStates.value[it] }
+        val decision = com.etched.browser.engineapi.StartupStateResolver.resolve(
+            tabsLoaded = tabManager.initialSnapshotLoaded.value,
+            placesLoaded = initialPlacesLoaded,
+            splashTimedOut = splashTimedOut,
+            selectedTabUrl = selState?.url,
+            selectedTabIsPrivate = selState?.isPrivate == true,
+            hasFirstContentfulPaint = selState?.hasFirstContentfulPaint == true,
+            launchKind = startupLaunchKind,
+            isRecreation = startupRecreated,
+            engineStarted = initialEngineStarted,
+            sessionAttached = initialSessionAttached,
+            homepageDrawn = initialHomepageDrawn,
+            isWarmStart = !isTrueColdStart && !startupRecreated,
+        )
+        val elapsedMs = SystemClock.elapsedRealtime() - startupOnCreateMs
+        if (isTrueColdStart && firstReadyElapsedMs < 0L && (!decision.keepSplashOnScreen || splashTimedOut)) {
+            firstReadyElapsedMs = elapsedMs
+            recordStartupStep("contentReady", elapsedMs)
+        }
+        val reduceMotion = com.etched.browser.coreui.theme.isReduceMotionEnabled(this)
+        if (com.etched.browser.engineapi.StartupStateResolver.shouldKeepSplash(
+                decision = decision,
+                elapsedMs = elapsedMs,
+                isTrueColdStart = isTrueColdStart,
+                reduceMotion = reduceMotion,
+                introDurationMs = activeSplashVariant.introMs,
+            )
+        ) {
+            return
+        }
+        splashReleased = true
+        splashAnimDoneRunnable?.let(mainHandler::removeCallbacks)
+        splashAnimDoneRunnable = null
+        splashTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        splashTimeoutRunnable = null
+        recordStartupStep("splashReleased", elapsedMs)
+
+        if (isTrueColdStart && !coldStartSampleRecorded) {
+            coldStartSampleRecorded = true
+            val sampleMs = if (firstReadyElapsedMs >= 0L) firstReadyElapsedMs else elapsedMs
+            val nextVariant = appContainer.splashTimingStore.recordColdStartReady(
+                readyElapsedMs = sampleMs,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+            syncPlatformSplashTheme(settingsStore.state.value.themeMode)
+            if (BuildConfig.DEBUG) {
+                val medianMs = appContainer.splashTimingStore.currentMedianMs()
+                val hist = appContainer.splashTimingStore.currentHistory().joinToString(",")
+                android.util.Log.d(
+                    "etched.startup",
+                    "splash.adaptive sample=${sampleMs}ms median=${medianMs}ms history=[$hist] active=${activeSplashVariant.id}ms next=${nextVariant.id}ms",
+                )
+            }
+        }
+
+        if (splashTimedOut) {
+            android.util.Log.w(
+                "etched.startup",
+                "splash.safetyCapHit dt=${elapsedMs}ms mode=${decision.mode} trigger=$trigger " +
+                    "tabs=${tabManager.initialSnapshotLoaded.value} places=$initialPlacesLoaded " +
+                    "engine=$initialEngineStarted attached=$initialSessionAttached " +
+                    "fcp=${selState?.hasFirstContentfulPaint} homeDrawn=$initialHomepageDrawn",
+            )
+        }
+        if (BuildConfig.DEBUG) {
+            var prev = 0L
+            var slowestName = "none"
+            var slowestDur = -1L
+            val stepParts = ArrayList<String>(startupTimings.size)
+            for ((k, v) in startupTimings) {
+                val delta = (v - prev).coerceAtLeast(0L)
+                if (delta > slowestDur) {
+                    slowestDur = delta
+                    slowestName = "$k(+${delta}ms)"
+                }
+                stepParts.add("$k=${v}ms")
+                prev = v
+            }
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d(
+                    "etched.startup",
+                    "splash.released dt=${elapsedMs}ms mode=${decision.mode} reason=${decision.releaseReason} " +
+                        "trigger=$trigger cold=$isTrueColdStart timedOut=$splashTimedOut " +
+                        "slowest=$slowestName steps=[${stepParts.joinToString(", ")}]",
+                )
+            }
+        }
+
+        val view = pendingSplashView
+        pendingSplashView = null
+        if (view != null) {
+            mainHandler.post {
+                if (isDestroyed) return@post
+                if (!com.etched.browser.engineapi.StartupStateResolver.shouldAnimateSplashExit(
+                        isRecreation = startupRecreated,
+                        reduceMotion = reduceMotion,
+                    )
+                ) {
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "etched.startup",
+                            "splash.exitImmediate dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms recreated=$startupRecreated reduceMotion=$reduceMotion",
+                        )
+                    }
+                    stopSplashAnimators(view)
+                    runCatching { view.remove() }
+                } else {
+                    view.setBackgroundColor(resolveStartupSurfaceColorArgb())
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "etched.startup",
+                            "splash.exitStart dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms",
+                        )
+                    }
+                    splashExitAnimator?.cancel()
+                    val anim = android.animation.ObjectAnimator.ofFloat(
+                        view,
+                        android.view.View.ALPHA,
+                        1f,
+                        0f,
+                    ).apply {
+                        duration = com.etched.browser.engineapi.StartupStateResolver.SPLASH_EXIT_CROSSFADE_MS
+                        startDelay = 0L
+                        interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                        addListener(
+                            object : android.animation.AnimatorListenerAdapter() {
+                                override fun onAnimationEnd(animation: android.animation.Animator) {
+                                    stopSplashAnimators(view)
+                                    runCatching { view.remove() }
+                                    if (BuildConfig.DEBUG) {
+                                        android.util.Log.d(
+                                            "etched.startup",
+                                            "splash.exitDone dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms",
+                                        )
+                                    }
+                                }
+
+                                override fun onAnimationCancel(animation: android.animation.Animator) {
+                                    stopSplashAnimators(view)
+                                    runCatching { view.remove() }
+                                }
+                            },
+                        )
+                    }
+                    splashExitAnimator = anim
+                    anim.start()
+                }
+            }
+        }
+        preloadOtherTabThumbnailsOnce()
+    }
+
+    private fun ensureEngineStarted(reason: String) {
+        if (engineStartRequested || isDestroyed || isFinishing) return
+        engineStartRequested = true
+        val reqDt = SystemClock.elapsedRealtime() - startupOnCreateMs
+        recordStartupStep("engineReq", reqDt)
+        if (BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "etched.startup",
+                "engine.startRequested reason=$reason dt=${reqDt}ms",
+            )
+        }
+        engine.start {
+            if (isDestroyed || isFinishing) return@start
+            val startedDt = SystemClock.elapsedRealtime() - startupOnCreateMs
+            initialEngineStarted = true
+            recordStartupStep("engineStarted", startedDt)
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("etched.startup", "engine.started dt=${startedDt}ms")
+            }
+            applyEngineSettings()
+            tabManager.attachSelectedIfReady()
+            maybeReleaseSplash("engine_started")
+            translationViewModel.onRefreshRuntimeSupport()
+            settingsViewModel.onAppIdleAfterFirstFrame()
+            val syncMgr = syncManager
+            BgExecutors.io.execute {
+                refreshWebAppsAsync()
+            }
+            if (syncMgr.isEnabledFast) syncMgr.initIfEnabled()
+            if (BuildConfig.DEBUG && intent != null) {
+                dispatchDebugSyncIntent(intent)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         startupOnCreateMs = SystemClock.elapsedRealtime()
+        val initialThemeMode = settingsStore.state.value.themeMode
+        val initialReduceMotion = com.etched.browser.coreui.theme.isReduceMotionEnabled(this)
+        activeSplashVariant = appContainer.splashTimingStore.activeLaunchVariant(Build.VERSION.SDK_INT)
+        setTheme(
+            StartupSplashPolicy.splashThemeResFor(
+                mode = initialThemeMode,
+                variant = activeSplashVariant,
+                reduceMotion = initialReduceMotion,
+                systemDark = isSystemDarkMode(),
+            ),
+        )
         super.onCreate(savedInstanceState)
+        recordStartupStep("onCreate", 0L)
+        startupRecreated = savedInstanceState != null
+        isTrueColdStart = !startupRecreated && !appContainer.coldStartSplashPlayed
+        appContainer.coldStartSplashPlayed = true
+        val startupSurfaceArgb = resolveStartupSurfaceColorArgb()
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(startupSurfaceArgb))
+        engine.setSurfaceCoverColor(startupSurfaceArgb)
+        syncPlatformSplashTheme(initialThemeMode)
+        runCatching {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                if (splashReleased) {
+                    mainHandler.post {
+                        stopSplashAnimators(splashScreenView)
+                        runCatching { splashScreenView.remove() }
+                    }
+                    return@setOnExitAnimationListener
+                }
+                val dt = SystemClock.elapsedRealtime() - startupOnCreateMs
+                recordStartupStep("splashAttached", dt)
+                splashScreenView.setBackgroundColor(resolveStartupSurfaceColorArgb())
+                pendingSplashView = splashScreenView
+                if (BuildConfig.DEBUG) {
+                    val iconDurMs = splashScreenView.iconAnimationDuration?.toMillis()
+                    val iconViewName = splashScreenView.iconView?.javaClass?.simpleName
+                    if (BuildConfig.DEBUG) android.util.Log.d(
+                        "etched.startup",
+                        "splash.viewAttached dt=${dt}ms active=${activeSplashVariant.id}ms iconAnimDur=${iconDurMs}ms iconView=$iconViewName",
+                    )
+                }
+                maybeReleaseSplash("exit_listener")
+            }
+        }
         window.decorView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
         startupLaunchKind = com.etched.browser.engineapi.StartupStateResolver.classifyLaunchIntent(
@@ -650,11 +982,22 @@ class MainActivity : ComponentActivity() {
             externalLinkPreviewEnabled = settingsStore.state.value.externalLinkPreviewEnabled,
         )
         if (BuildConfig.DEBUG) {
-            android.util.Log.d("etched.startup", "onCreate.start kind=$startupLaunchKind")
+            android.util.Log.d(
+                "etched.startup",
+                "onCreate.start kind=$startupLaunchKind recreated=$startupRecreated cold=$isTrueColdStart",
+            )
+        }
+        if (isTrueColdStart && !initialReduceMotion) {
+            val animDone = Runnable { maybeReleaseSplash("anim_done") }
+            splashAnimDoneRunnable = animDone
+            mainHandler.postDelayed(
+                animDone,
+                activeSplashVariant.introMs,
+            )
         }
         val splashTimeout = Runnable {
             splashTimedOut = true
-            window.decorView.invalidate()
+            maybeReleaseSplash("safety_cap")
         }
         splashTimeoutRunnable = splashTimeout
         mainHandler.postDelayed(
@@ -690,9 +1033,6 @@ class MainActivity : ComponentActivity() {
         WebAuthnController(this, engine) {
             tabManager.currentSession()?.exitFullScreen()
         }
-        if (settingsStore.state.value.themeMode == com.etched.browser.browser.ThemeMode.BLACK) {
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
-        }
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
             engine.onRootWindowInsetsChanged(insets)
             ViewCompat.onApplyWindowInsets(v, insets)
@@ -700,6 +1040,7 @@ class MainActivity : ComponentActivity() {
         engine.setOnMainViewReadyListener {
             tabManager.attachSelectedIfReady()
         }
+        ensureEngineStarted("onCreate_early")
         engine.onBackdropSurfaceChanged = { widthPx, heightPx, surfaceValid ->
             runOnUiThread {
                 if (surfaceValid && widthPx > 0 && heightPx > 0) {
@@ -891,11 +1232,22 @@ class MainActivity : ComponentActivity() {
 
         val handleInitialIntent = shouldHandleInitialLaunchIntent(savedInstanceState != null)
         tabManager.loadInitialSnapshotAsync { selected ->
+            val snapDt = SystemClock.elapsedRealtime() - startupOnCreateMs
+            recordStartupStep("tabsLoaded", snapDt)
             if (handleInitialIntent) {
                 handleViewIntent(intent)
             }
             tabManager.attachSelectedIfReady()
-            window.decorView.invalidate()
+            val selectedUrlNow = tabManager.currentState()?.url ?: selected?.url
+            if (com.etched.browser.engineapi.StartupStateResolver.shouldStartEngineEarlyForSnapshot(
+                    tabsLoaded = true,
+                    selectedTabUrl = selectedUrlNow,
+                    launchKind = startupLaunchKind,
+                )
+            ) {
+                window.decorView.post { ensureEngineStarted("web_snapshot_ready") }
+            }
+            maybeReleaseSplash("tabs_loaded")
         }
 
         BgExecutors.io.execute {
@@ -955,15 +1307,12 @@ class MainActivity : ComponentActivity() {
                 }
                 downloadsViewModel.onLegacyDownloadsLoaded(legacyItems)
                 initialPlacesLoaded = true
-                window.decorView.invalidate()
+                val placesDt = SystemClock.elapsedRealtime() - startupOnCreateMs
+                recordStartupStep("placesLoaded", placesDt)
                 if (BuildConfig.DEBUG) {
-                    android.util.Log.d("etched.startup", "places.mainApplied dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+                    android.util.Log.d("etched.startup", "places.mainApplied dt=${placesDt}ms")
                 }
-            }
-            val selectedIdNow = tabManager.selectedTabId.value
-            val otherTabIds = tabManager.tabs.value.mapNotNull { it.id.takeIf { id -> id != selectedIdNow } }
-            if (otherTabIds.isNotEmpty()) {
-                thumbnailStore.preloadAsync(otherTabIds)
+                maybeReleaseSplash("places_loaded")
             }
         }
 
@@ -974,61 +1323,8 @@ class MainActivity : ComponentActivity() {
             Trace.endSection()
         }
 
-        // Start GeckoRuntime right after first frame is scheduled
-        val decor = window.decorView
-        val listener = object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                val selId = tabManager.selectedTabId.value
-                val selState = selId?.let { tabManager.runtimeStates.value[it] }
-                val decision = com.etched.browser.engineapi.StartupStateResolver.resolve(
-                    tabsLoaded = tabManager.initialSnapshotLoaded.value,
-                    placesLoaded = initialPlacesLoaded,
-                    splashTimedOut = splashTimedOut,
-                    selectedTabUrl = selState?.url,
-                    selectedTabIsPrivate = selState?.isPrivate == true,
-                    hasFirstContentfulPaint = selState?.hasFirstContentfulPaint == true,
-                    launchKind = startupLaunchKind,
-                )
-                val elapsedMs = SystemClock.elapsedRealtime() - startupOnCreateMs
-                if (com.etched.browser.engineapi.StartupStateResolver.shouldKeepSplash(decision, elapsedMs)) {
-                    return false
-                }
-                decor.viewTreeObserver.removeOnPreDrawListener(this)
-                preDrawStartListener = null
-                splashTimeoutRunnable?.let(mainHandler::removeCallbacks)
-                splashTimeoutRunnable = null
-                if (BuildConfig.DEBUG) {
-                    android.util.Log.d("etched.startup", "splash.released dt=${elapsedMs}ms mode=${decision.mode}")
-                }
-                decor.post {
-                    if (isDestroyed || isFinishing) return@post
-                    if (BuildConfig.DEBUG) {
-                        android.util.Log.d("etched.startup", "engine.startRequested dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
-                    }
-                    engine.start {
-                        if (isDestroyed || isFinishing) return@start
-                        if (BuildConfig.DEBUG) {
-                            android.util.Log.d("etched.startup", "engine.started dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
-                        }
-                        applyEngineSettings()
-                        tabManager.attachSelectedIfReady()
-                        translationViewModel.onRefreshRuntimeSupport()
-                        settingsViewModel.onAppIdleAfterFirstFrame()
-                        val syncMgr = syncManager
-                        BgExecutors.io.execute {
-                            refreshWebAppsAsync()
-                        }
-                        if (syncMgr.isEnabledFast) syncMgr.initIfEnabled()
-                        if (BuildConfig.DEBUG && intent != null) {
-                            dispatchDebugSyncIntent(intent)
-                        }
-                    }
-                }
-                return true
-            }
-        }
-        preDrawStartListener = listener
-        decor.viewTreeObserver.addOnPreDrawListener(listener)
+        // Start GeckoRuntime immediately after frame scheduling without blocking draws.
+        window.decorView.post { ensureEngineStarted("onCreate_post") }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1107,10 +1403,27 @@ class MainActivity : ComponentActivity() {
                 backdropSource.setFullPeriodicActive(fullActive)
             }
         },
+        onHomepageDrawn = {
+            if (!initialHomepageDrawn) {
+                initialHomepageDrawn = true
+                val dt = SystemClock.elapsedRealtime() - startupOnCreateMs
+                recordStartupStep("homepageDrawn", dt)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "homepage.drawn dt=${dt}ms")
+                }
+                mainHandler.post { maybeReleaseSplash("homepage_drawn") }
+            }
+        },
     )
 
     override fun onDestroy() {
         securityPromptActive = false
+        stopSplashAnimators(pendingSplashView)
+        runCatching { pendingSplashView?.remove() }
+        pendingSplashView = null
+        runCatching { splashScreen.clearOnExitAnimationListener() }
+        splashAnimDoneRunnable?.let(mainHandler::removeCallbacks)
+        splashAnimDoneRunnable = null
         splashTimeoutRunnable?.let(mainHandler::removeCallbacks)
         splashTimeoutRunnable = null
         clearInAppPipState()

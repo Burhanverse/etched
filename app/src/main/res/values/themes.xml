@@ -4,6 +4,105 @@
     <style name="Theme.Etched" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/etched_window_bg</item>
         <item name="android:windowSplashScreenBackground">@color/etched_window_bg</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light</item>
+        <item name="android:windowSplashScreenAnimationDuration">1300</item>
+    </style>
+
+    <style name="Theme.Etched.Fast" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light_900</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+    </style>
+
+    <style name="Theme.Etched.Slow" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light_1800</item>
+        <item name="android:windowSplashScreenAnimationDuration">1800</item>
+    </style>
+
+    <style name="Theme.Etched.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light</item>
+        <item name="android:windowSplashScreenAnimationDuration">1300</item>
+    </style>
+
+    <style name="Theme.Etched.Light.Fast" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light_900</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+    </style>
+
+    <style name="Theme.Etched.Light.Slow" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_light_1800</item>
+        <item name="android:windowSplashScreenAnimationDuration">1800</item>
+    </style>
+
+    <style name="Theme.Etched.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_dark</item>
+        <item name="android:windowSplashScreenAnimationDuration">1300</item>
+    </style>
+
+    <style name="Theme.Etched.Dark.Fast" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_dark_900</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+    </style>
+
+    <style name="Theme.Etched.Dark.Slow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_dark_1800</item>
+        <item name="android:windowSplashScreenAnimationDuration">1800</item>
+    </style>
+
+    <style name="Theme.Etched.Amoled" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_amoled</item>
+        <item name="android:windowSplashScreenAnimationDuration">1300</item>
+    </style>
+
+    <style name="Theme.Etched.Amoled.Fast" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_amoled_900</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+    </style>
+
+    <style name="Theme.Etched.Amoled.Slow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_animated_amoled_1800</item>
+        <item name="android:windowSplashScreenAnimationDuration">1800</item>
+    </style>
+
+    <style name="Theme.Etched.Light.Static" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_static_light</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="Theme.Etched.Dark.Static" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/etched_window_bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_static_dark</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="Theme.Etched.Amoled.Static" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_static_amoled</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>

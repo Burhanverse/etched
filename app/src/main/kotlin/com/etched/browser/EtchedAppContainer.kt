@@ -99,6 +99,9 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class EtchedAppContainer(private val app: Application) {
 
+    @Volatile
+    var coldStartSplashPlayed: Boolean = false
+
     /**
      * Narrow callback bridge attached while a [MainActivity] is alive and cleared in `onDestroy()`.
      * Never retains the Activity instance once detached.
@@ -140,6 +143,7 @@ class EtchedAppContainer(private val app: Application) {
         fun onLinkLongPress(request: LinkPeekRequest)
         fun onScheduleThemeSettleSampling(tabId: String, url: String, includeSeries: Boolean)
         fun onFirstContentPaint()
+        fun onSessionAttached(tabId: String)
         fun onSchedulePillBackdropCapture(delayMs: Long)
         fun onUnknownSourcesPermissionNeeded()
         fun onRequestNotificationPermission()
@@ -175,6 +179,9 @@ class EtchedAppContainer(private val app: Application) {
     }
 
     val settingsStore: BrowserSettingsStore by lazy { BrowserSettingsStore(appContext) }
+    internal val splashTimingStore: StartupSplashTimingStore by lazy {
+        StartupSplashTimingStore(appContext)
+    }
     val engine: GeckoEngine by lazy {
         GeckoEngine(appContext, BuildConfig.DEBUG).also { eng ->
             eng.onOpenExtensionOptionsPage = { extId, url ->
@@ -358,6 +365,9 @@ class EtchedAppContainer(private val app: Application) {
                 if (!splitViewController.state.value.isActive) {
                     engine.destroySecondaryView()
                 }
+            },
+            onSessionAttachedCallback = { attachedTabId ->
+                uiBridge?.onSessionAttached(attachedTabId)
             },
         ).also { tm ->
             if (BuildConfig.DEBUG) {

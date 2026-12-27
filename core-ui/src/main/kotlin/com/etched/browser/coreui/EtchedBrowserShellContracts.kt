@@ -236,6 +236,8 @@ data class ShellViewportCallbacks(
     val onRegisterViewportTapHandler: ((() -> Unit)?) -> Unit = {},
     /** Reports which backdrop channels currently have a visible consumer, so periodic refresh can skip hidden ones. */
     val onBackdropConsumersChanged: (pillActive: Boolean, fullActive: Boolean) -> Unit = { _, _ -> },
+    /** Reports when the homepage [StartPage] has completed its first real draw pass. */
+    val onHomepageDrawn: () -> Unit = {},
 )
 
 /** Download manager lifecycle, transfer actions, and prompt resolution callbacks. */

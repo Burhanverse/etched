@@ -113,6 +113,7 @@ class GeckoEngine(
     private var lastActiveScrollAtMs: Long = 0L
     private var pendingPopupSession: GeckoSession? = null
     private var wasBackgrounded = false
+    @Volatile private var surfaceCoverColorArgb: Int = android.graphics.Color.rgb(28, 27, 31)
 
     private val extensionsManager = GeckoExtensionsManager(
         context = appContext,
@@ -134,6 +135,7 @@ class GeckoEngine(
                     if (pv.session !== session) {
                         pv.releaseSession()
                         pv.setSession(session)
+                        pv.coverUntilFirstPaint(surfaceCoverColorArgb)
                     }
                 } else {
                     pv.releaseSession()
@@ -1407,6 +1409,8 @@ class GeckoEngine(
         private var lastBoundSession: GeckoSession? = null
 
         init {
+            setBackgroundColor(surfaceCoverColorArgb)
+            coverUntilFirstPaint(surfaceCoverColorArgb)
             applyAutofillBoundary(false)
         }
 
@@ -1465,6 +1469,7 @@ class GeckoEngine(
                 }
                 releaseSessionWithAutofillCleanup()
                 setSession(next)
+                coverUntilFirstPaint(surfaceCoverColorArgb)
                 if (allow) {
                     val geckoDelegate = next.autofillDelegate
                     if (geckoDelegate != null && geckoDelegate !is ForwardingAutofillDelegate) {
@@ -1873,14 +1878,53 @@ class GeckoEngine(
         secondaryGeckoView?.takeIf { it.context === context }?.let { releaseSecondaryView(it) }
     }
 
+    override fun setSurfaceCoverColor(argb: Int) {
+        surfaceCoverColorArgb = argb
+        val apply = Runnable {
+            val cover = surfaceCoverColorArgb
+            mainGeckoView?.let { gv ->
+                gv.setBackgroundColor(cover)
+                if (gv.session == null) {
+                    gv.coverUntilFirstPaint(cover)
+                }
+            }
+            secondaryGeckoView?.let { gv ->
+                gv.setBackgroundColor(cover)
+                if (gv.session == null) {
+                    gv.coverUntilFirstPaint(cover)
+                }
+            }
+            peekGeckoView?.let { gv ->
+                gv.setBackgroundColor(cover)
+                if (gv.session == null) {
+                    gv.coverUntilFirstPaint(cover)
+                }
+            }
+            popupGeckoView?.let { gv ->
+                gv.setBackgroundColor(cover)
+                if (gv.session == null) {
+                    gv.coverUntilFirstPaint(cover)
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply.run()
+        } else {
+            mainHandler.post(apply)
+        }
+    }
+
     fun createStandaloneView(context: Context, session: EngineTabSession?): android.view.View {
         val view = GeckoView(context).apply {
             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             autofillEnabled = false
+            setBackgroundColor(surfaceCoverColorArgb)
+            coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         val target = (session as? GeckoSessionWrapper)?.session
         if (target != null) {
             view.setSession(target)
+            view.coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         return view
     }
@@ -1893,6 +1937,7 @@ class GeckoEngine(
         } else if (gv.session !== target) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(target)
+            gv.coverUntilFirstPaint(surfaceCoverColorArgb)
         }
     }
 
@@ -1906,6 +1951,7 @@ class GeckoEngine(
             (existing.parent as? ViewGroup)?.let { parent ->
                 parent.removeView(existing)
             }
+            existing.setBackgroundColor(surfaceCoverColorArgb)
             bindView(existing)
             return existing
         }
@@ -1917,7 +1963,10 @@ class GeckoEngine(
     }
 
     fun createPopupView(context: Context): android.view.View {
-        val view = GeckoView(context)
+        val view = GeckoView(context).apply {
+            setBackgroundColor(surfaceCoverColorArgb)
+            coverUntilFirstPaint(surfaceCoverColorArgb)
+        }
         bindPopupView(view)
         return view
     }
@@ -1930,12 +1979,15 @@ class GeckoEngine(
         val view = GeckoView(context).apply {
             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             autofillEnabled = false
+            setBackgroundColor(surfaceCoverColorArgb)
+            coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         peekGeckoView = view
         val current = peekSession
         if (current != null && view.session !== current) {
             view.releaseSession()
             view.setSession(current)
+            view.coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         return view
     }
@@ -1944,12 +1996,15 @@ class GeckoEngine(
         val view = GeckoView(context).apply {
             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             autofillEnabled = false
+            setBackgroundColor(surfaceCoverColorArgb)
+            coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         secondaryGeckoView = view
         val current = secondarySession?.session
         if (current != null && view.session !== current) {
             view.releaseSession()
             view.setSession(current)
+            view.coverUntilFirstPaint(surfaceCoverColorArgb)
         }
         return view
     }
@@ -1966,6 +2021,7 @@ class GeckoEngine(
         if (view.session !== target) {
             view.releaseSession()
             view.setSession(target)
+            view.coverUntilFirstPaint(surfaceCoverColorArgb)
         }
     }
 
@@ -2139,6 +2195,7 @@ class GeckoEngine(
             if (pending != null && view.session !== pending) {
                 view.releaseSession()
                 view.setSession(pending)
+                view.coverUntilFirstPaint(surfaceCoverColorArgb)
             }
         } else {
             popupGeckoView?.releaseSession()
@@ -3412,6 +3469,8 @@ private class GeckoSessionWrapper(
     private var isPageLoading = false
     private var isRestoringSession = false
     private var lastDispatchedLoadUrl: String? = null
+    private var pendingNonBlankTargetUrl: String? = null
+    private var nonBlankNavigationStarted: Boolean = false
     private var lastDispatchedLoadAtMs = 0L
     private var typedNavActive = false
     private var typedNavSiteKey: String = ""
@@ -3536,6 +3595,16 @@ private class GeckoSessionWrapper(
         translationController.attachDelegate(session)
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                if (com.etched.browser.engineapi.StartupStateResolver.shouldIgnoreInitialBlankCallback(
+                        url,
+                        pendingNonBlankTargetUrl,
+                    )
+                ) {
+                    return
+                }
+                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
+                    nonBlankNavigationStarted = true
+                }
                 lastUrl = url
                 userStopped = false
                 isPageLoading = true
@@ -3566,6 +3635,13 @@ private class GeckoSessionWrapper(
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                if (pendingNonBlankTargetUrl != null && !nonBlankNavigationStarted) {
+                    return
+                }
+                if (!success || userStopped) {
+                    pendingNonBlankTargetUrl = null
+                    nonBlankNavigationStarted = false
+                }
                 isPageLoading = false
                 isCommittedPageLoading = false
                 isRestoringSession = false
@@ -3633,6 +3709,12 @@ private class GeckoSessionWrapper(
             }
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
+                if (pendingNonBlankTargetUrl != null) return
+                val isPendingNonBlank = isRestoringSession ||
+                    (lastDispatchedLoadUrl != null && !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastDispatchedLoadUrl))
+                if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) && isPendingNonBlank) {
+                    return
+                }
                 listener.onFirstContentfulPaint(tabId)
             }
 
@@ -3677,6 +3759,8 @@ private class GeckoSessionWrapper(
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                pendingNonBlankTargetUrl = null
+                nonBlankNavigationStarted = false
                 listener.onPageLoadEvent(
                     tabId,
                     com.etched.browser.engineapi.PageLoadEvent(
@@ -4105,6 +4189,17 @@ private class GeckoSessionWrapper(
                 hasUserGesture: Boolean,
             ) {
                 val cleanUrl = url ?: return
+                if (com.etched.browser.engineapi.StartupStateResolver.shouldIgnoreInitialBlankCallback(
+                        cleanUrl,
+                        pendingNonBlankTargetUrl,
+                    )
+                ) {
+                    return
+                }
+                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(cleanUrl)) {
+                    pendingNonBlankTargetUrl = null
+                    nonBlankNavigationStarted = false
+                }
                 val previousUrl = lastUrl
                 val changed = cleanUrl != previousUrl
                 val sameDoc = isSameDocumentNavigation(previousUrl, cleanUrl)
@@ -4413,6 +4508,8 @@ private class GeckoSessionWrapper(
                 uri: String?,
                 error: WebRequestError,
             ): GeckoResult<String> {
+                pendingNonBlankTargetUrl = null
+                nonBlankNavigationStarted = false
                 val targetLabel = if (UrlParser.isExtensionPage(uri ?: "")) {
                     "extension page"
                 } else {
@@ -4763,6 +4860,12 @@ private class GeckoSessionWrapper(
             val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
             if (saved != null) {
                 isRestoringSession = true
+                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
+                    com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
+                ) {
+                    pendingNonBlankTargetUrl = lastUrl
+                    nonBlankNavigationStarted = false
+                }
                 listener.onPageLoadEvent(
                     tabId,
                     com.etched.browser.engineapi.PageLoadEvent(
@@ -4783,6 +4886,12 @@ private class GeckoSessionWrapper(
         val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
         if (saved != null) {
             isRestoringSession = true
+            if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
+                com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
+            ) {
+                pendingNonBlankTargetUrl = lastUrl
+                nonBlankNavigationStarted = false
+            }
             listener.onPageLoadEvent(
                 tabId,
                 com.etched.browser.engineapi.PageLoadEvent(
@@ -4797,8 +4906,14 @@ private class GeckoSessionWrapper(
     }
 
     override fun seedRestoredUrl(url: String) {
-        if (UrlParser.isExtensionPage(url)) {
+        if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
             lastUrl = url
+            if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)) {
+                pendingNonBlankTargetUrl = url
+                nonBlankNavigationStarted = false
+            }
+        }
+        if (UrlParser.isExtensionPage(url)) {
             extensionSessionOrigin = UrlParser.extensionOrigin(url)
         }
     }
@@ -4821,6 +4936,13 @@ private class GeckoSessionWrapper(
         userStopped = false
         isPageLoading = true
         lastUrl = url
+        if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
+            pendingNonBlankTargetUrl = null
+            nonBlankNavigationStarted = false
+        } else if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)) {
+            pendingNonBlankTargetUrl = url
+            nonBlankNavigationStarted = false
+        }
         if (UrlParser.isExtensionPage(url)) {
             extensionSessionOrigin = UrlParser.extensionOrigin(url)
         }
@@ -4849,6 +4971,13 @@ private class GeckoSessionWrapper(
         userStopped = false
         isPageLoading = true
         lastUrl = url
+        if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
+            pendingNonBlankTargetUrl = null
+            nonBlankNavigationStarted = false
+        } else if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)) {
+            pendingNonBlankTargetUrl = url
+            nonBlankNavigationStarted = false
+        }
         if (UrlParser.isExtensionPage(url)) {
             extensionSessionOrigin = UrlParser.extensionOrigin(url)
         }
@@ -4865,6 +4994,12 @@ private class GeckoSessionWrapper(
         if (state != null) {
             appLoadAtMs = SystemClock.elapsedRealtime()
             isRestoringSession = true
+            if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
+                com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
+            ) {
+                pendingNonBlankTargetUrl = lastUrl
+                nonBlankNavigationStarted = false
+            }
             listener.onPageLoadEvent(
                 tabId,
                 com.etched.browser.engineapi.PageLoadEvent(
@@ -4890,6 +5025,8 @@ private class GeckoSessionWrapper(
 
     override fun stop() {
         userStopped = true
+        pendingNonBlankTargetUrl = null
+        nonBlankNavigationStarted = false
         listener.onPageLoadEvent(
             tabId,
             com.etched.browser.engineapi.PageLoadEvent(

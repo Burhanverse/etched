@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_splash_dark">
+    <target android:name="mark_settle" android:animation="@animator/splash_mark_settle_900" />
+    <target android:name="halo_group" android:animation="@animator/splash_halo_scale_900" />
+    <target android:name="halo_lobe_0" android:animation="@animator/splash_halo_alpha_900" />
+    <target android:name="halo_lobe_1" android:animation="@animator/splash_halo_alpha_900" />
+    <target android:name="halo_lobe_2" android:animation="@animator/splash_halo_alpha_900" />
+    <target android:name="halo_lobe_3" android:animation="@animator/splash_halo_alpha_900" />
+    <target android:name="mark_outline" android:animation="@animator/splash_outline_draw_900" />
+    <target android:name="mark_fill" android:animation="@animator/splash_fill_emerge_900" />
+    <target android:name="tip_light" android:animation="@animator/splash_tip_motion_900" />
+    <target android:name="tip_orb" android:animation="@animator/splash_tip_alpha_900" />
+</animated-vector>
