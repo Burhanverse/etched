@@ -11,98 +11,90 @@ import org.junit.Test
 class PillProgressRingGeometryTest {
 
     @Test
-    fun `segmentFraction is monotonic and completes loop on finish`() {
-        val f0 = PillProgressRingGeometry.segmentFraction(0f, isFinishing = false)
+    fun `segmentFraction follows actual load progress without minimum floor`() {
+        assertEquals(0f, PillProgressRingGeometry.segmentFraction(0f, isFinishing = false), 0.0001f)
         val f25 = PillProgressRingGeometry.segmentFraction(0.25f, isFinishing = false)
         val f50 = PillProgressRingGeometry.segmentFraction(0.50f, isFinishing = false)
         val f85 = PillProgressRingGeometry.segmentFraction(0.85f, isFinishing = false)
         val fDone = PillProgressRingGeometry.segmentFraction(0.50f, isFinishing = true)
 
-        assertEquals(PillProgressRingGeometry.MIN_COMET_FRACTION, f0, 0.0001f)
-        assertTrue(f25 > f0 && f50 > f25 && f85 > f50)
+        assertEquals(0.25f, f25, 0.0001f)
+        assertEquals(0.50f, f50, 0.0001f)
+        assertEquals(0.85f, f85, 0.0001f)
         assertEquals(1f, fDone, 0.0001f)
         assertEquals(1f, PillProgressRingGeometry.segmentFraction(1f, isFinishing = false), 0.0001f)
     }
 
     @Test
-    fun `computePerimeterSegments preserves total arc length and splits wrap-around`() {
+    fun `computePerimeterSegments anchors at top center, grows by progress, and splits wrap-around`() {
         val totalLen = 600f
+        assertTrue(
+            PillProgressRingGeometry.computePerimeterSegments(
+                totalLength = totalLen,
+                width = 240f,
+                height = 48f,
+                progress = 0f,
+                isFinishing = false,
+                isRtl = false,
+            ).isEmpty(),
+        )
+
+        val origin = PillProgressRingGeometry.topCenterOffset(240f, 48f, totalLen)
         val segs = PillProgressRingGeometry.computePerimeterSegments(
             totalLength = totalLen,
             width = 240f,
             height = 48f,
-            progress = 0.5f,
-            revolutionFraction = 0.8f,
+            progress = 0.90f,
             isFinishing = false,
             isRtl = false,
-            animationsEnabled = true,
         )
         val drawn = segs.sumOf { (it.end - it.start).toDouble() }.toFloat()
-        val expected = totalLen * PillProgressRingGeometry.segmentFraction(0.5f, isFinishing = false)
-        assertEquals(expected, drawn, 0.5f)
+        assertEquals(totalLen * 0.90f, drawn, 0.5f)
+        assertEquals(origin, segs.first().start, 0.01f)
         assertTrue(segs.all { it.start >= 0f && it.end <= totalLen && it.end > it.start })
         assertEquals(2, segs.size)
     }
 
     @Test
-    fun `rtl mirrors direction relative to ltr and reduced motion stays anchored`() {
+    fun `rtl mirrors perimeter segment direction relative to ltr`() {
         val totalLen = 600f
+        val origin = PillProgressRingGeometry.topCenterOffset(240f, 48f, totalLen)
         val ltr = PillProgressRingGeometry.computePerimeterSegments(
             totalLength = totalLen,
             width = 240f,
             height = 48f,
-            progress = 0.2f,
-            revolutionFraction = 0.1f,
+            progress = 0.1f,
             isFinishing = false,
             isRtl = false,
-            animationsEnabled = true,
         ).first()
         val rtl = PillProgressRingGeometry.computePerimeterSegments(
             totalLength = totalLen,
             width = 240f,
             height = 48f,
-            progress = 0.2f,
-            revolutionFraction = 0.1f,
+            progress = 0.1f,
             isFinishing = false,
             isRtl = true,
-            animationsEnabled = true,
         ).first()
-        val origin = PillProgressRingGeometry.topCenterOffset(240f, 48f, totalLen)
-        assertTrue(ltr.start > origin)
-        assertTrue(rtl.end < origin || rtl.start > origin)
-
-        val staticA = PillProgressRingGeometry.computePerimeterSegments(
-            totalLength = totalLen,
-            width = 240f,
-            height = 48f,
-            progress = 0.4f,
-            revolutionFraction = 0.1f,
-            isFinishing = false,
-            isRtl = false,
-            animationsEnabled = false,
-        )
-        val staticB = PillProgressRingGeometry.computePerimeterSegments(
-            totalLength = totalLen,
-            width = 240f,
-            height = 48f,
-            progress = 0.4f,
-            revolutionFraction = 0.7f,
-            isFinishing = false,
-            isRtl = false,
-            animationsEnabled = false,
-        )
-        assertEquals(staticA, staticB)
+        assertEquals(origin, ltr.start, 0.01f)
+        assertEquals(origin, rtl.end, 0.01f)
     }
 
     @Test
-    fun `docked edge mirrors ltr and rtl and handles animations off`() {
+    fun `docked edge draws single progress fill in ltr and rtl`() {
+        val empty = PillProgressRingGeometry.computeDockedEdge(
+            width = 400f,
+            progress = 0f,
+            isFinishing = false,
+            isRtl = false,
+        )
+        assertEquals(0f, empty.fillStart, 0.01f)
+        assertEquals(0f, empty.fillEnd, 0.01f)
+
         val ltr = PillProgressRingGeometry.computeDockedEdge(
             width = 400f,
             progress = 0.5f,
-            revolutionFraction = 0.5f,
             isFinishing = false,
             isRtl = false,
-            animationsEnabled = true,
         )
         assertEquals(0f, ltr.fillStart, 0.01f)
         assertEquals(200f, ltr.fillEnd, 0.01f)
@@ -110,24 +102,25 @@ class PillProgressRingGeometryTest {
         val rtl = PillProgressRingGeometry.computeDockedEdge(
             width = 400f,
             progress = 0.5f,
-            revolutionFraction = 0.5f,
             isFinishing = false,
             isRtl = true,
-            animationsEnabled = true,
         )
         assertEquals(200f, rtl.fillStart, 0.01f)
         assertEquals(400f, rtl.fillEnd, 0.01f)
+    }
 
-        val reduced = PillProgressRingGeometry.computeDockedEdge(
-            width = 400f,
-            progress = 0.6f,
-            revolutionFraction = 0.3f,
-            isFinishing = false,
-            isRtl = false,
-            animationsEnabled = false,
-        )
-        assertEquals(reduced.fillStart, reduced.headStart, 0.01f)
-        assertEquals(reduced.fillEnd, reduced.headEnd, 0.01f)
+    @Test
+    fun `sweepStopForTip maps clockwise ltr and mirrored rtl tips monotonically`() {
+        val rightLtr = PillProgressRingGeometry.sweepStopForTip(dx = 100f, dy = 0f, progressFraction = 0.25f, isRtl = false)
+        val bottomLtr = PillProgressRingGeometry.sweepStopForTip(dx = 0f, dy = 24f, progressFraction = 0.50f, isRtl = false)
+        val leftLtr = PillProgressRingGeometry.sweepStopForTip(dx = -100f, dy = 0f, progressFraction = 0.75f, isRtl = false)
+        assertEquals(0.25f, rightLtr, 0.01f)
+        assertEquals(0.50f, bottomLtr, 0.01f)
+        assertEquals(0.75f, leftLtr, 0.01f)
+
+        val leftRtl = PillProgressRingGeometry.sweepStopForTip(dx = -100f, dy = 0f, progressFraction = 0.25f, isRtl = true)
+        assertEquals(0.25f, leftRtl, 0.01f)
+        assertEquals(1f, PillProgressRingGeometry.sweepStopForTip(dx = 0f, dy = -24f, progressFraction = 1f, isRtl = false), 0.001f)
     }
 
     @Test

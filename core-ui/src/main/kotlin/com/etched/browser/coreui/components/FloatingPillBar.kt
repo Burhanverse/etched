@@ -6,25 +6,24 @@ package com.etched.browser.coreui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SweepGradient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
@@ -166,6 +165,21 @@ fun FloatingPillBar(
     val animationsEnabled = rememberAnimationsEnabled()
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val brightPrimary = if (isDarkTheme) lerp(primary, onPrimaryContainer, 0.28f) else lerp(primary, tertiary, 0.14f)
+    val brightTertiary = if (isDarkTheme) lerp(tertiary, onPrimaryContainer, 0.24f) else tertiary
+    val tailColor = brightPrimary.copy(alpha = if (isDarkTheme) 0.78f else 0.72f)
+    val glowColorList = remember(tailColor, brightTertiary, brightPrimary) {
+        listOf(
+            tailColor.copy(alpha = tailColor.alpha * 0.40f),
+            brightTertiary.copy(alpha = 0.36f),
+            brightPrimary.copy(alpha = 0.46f),
+        )
+    }
+    val coreColorList = remember(tailColor, brightTertiary, brightPrimary) {
+        listOf(tailColor, brightTertiary, brightPrimary)
+    }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
         androidx.compose.ui.unit.LayoutDirection.Rtl
 
@@ -207,25 +221,16 @@ fun FloatingPillBar(
                 displayProgress.snapTo(0f)
             }
             LoadProgressPhase.LOADING -> {
-                val target = (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.96f)
-                if (barAlpha.value < 0.01f) {
-                    displayProgress.snapTo(target)
-                }
+                val target = (effectiveProgress.progress / 100f).coerceIn(0.05f, 0.99f)
                 if (animationsEnabled) {
+                    if (barAlpha.value < 0.01f) {
+                        displayProgress.snapTo(target)
+                    }
                     barAlpha.animateTo(1f, tween(durationMillis = 120))
                     if (target > displayProgress.value) {
                         displayProgress.animateTo(
                             targetValue = target,
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        )
-                    }
-                    while (displayProgress.value < 0.92f) {
-                        kotlinx.coroutines.delay(250L)
-                        val nextStep = (displayProgress.value + (0.92f - displayProgress.value) * 0.08f)
-                            .coerceAtMost(0.92f)
-                        displayProgress.animateTo(
-                            targetValue = nextStep,
-                            animationSpec = tween(durationMillis = 250, easing = LinearEasing),
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         )
                     }
                 } else {
@@ -257,46 +262,22 @@ fun FloatingPillBar(
         else -> 0
     }
 
-    val cometFractionState: State<Float>?
-    val auraAlphaState: State<Float>?
-    if (isRingActive && animationsEnabled) {
-        val cometTransition = rememberInfiniteTransition(label = "etchedComet")
-        cometFractionState = cometTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1350, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "cometFraction",
-        )
-        auraAlphaState = cometTransition.animateFloat(
-            initialValue = 0.08f,
-            targetValue = 0.20f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "auraAlpha",
-        )
-    } else {
-        cometFractionState = null
-        auraAlphaState = null
-    }
-
     val outlinePath = remember { Path() }
     val segPath = remember { Path() }
     val pathMeasure = remember { PathMeasure() }
+    val shaderMatrix = remember { Matrix() }
 
     val indicatorMode = PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar, morphFraction)
-    val cometModifier = if (
+    val isFinishingPhase = effectiveProgress.phase == LoadProgressPhase.FINISHING
+    val progressRingModifier = if (
         isRingActive &&
         indicatorMode == PillProgressRingGeometry.PillProgressIndicatorMode.FLOATING_RING
     ) {
         Modifier.drawWithCache {
             val corner = CornerRadius(size.height / 2f, size.height / 2f)
-            val strokePx = 2.5.dp.toPx()
-            val inset = strokePx / 2f
+            val coreStrokePx = 2.6.dp.toPx()
+            val glowStrokePx = 6.5.dp.toPx()
+            val inset = coreStrokePx / 2f
             outlinePath.reset()
             outlinePath.addRoundRect(
                 RoundRect(
@@ -309,34 +290,66 @@ fun FloatingPillBar(
             )
             pathMeasure.setPath(outlinePath, forceClosed = true)
             val totalLen = pathMeasure.length
-            val cometBrush = Brush.linearGradient(
-                colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
+            val coreStroke = Stroke(width = coreStrokePx, cap = StrokeCap.Round)
+            val glowStroke = Stroke(width = glowStrokePx, cap = StrokeCap.Round)
+            val coreArgb = intArrayOf(
+                coreColorList[0].toArgb(),
+                coreColorList[1].toArgb(),
+                coreColorList[2].toArgb(),
+                coreColorList[0].toArgb(),
             )
-            val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+            val glowArgb = intArrayOf(
+                glowColorList[0].toArgb(),
+                glowColorList[1].toArgb(),
+                glowColorList[2].toArgb(),
+                glowColorList[0].toArgb(),
+            )
+            val stops = FloatArray(4)
+            val cx = size.width / 2f
+            val cy = size.height / 2f
             onDrawWithContent {
                 drawContent()
                 val alpha = barAlpha.value.coerceIn(0f, 1f)
+                val p = displayProgress.value.coerceIn(0f, 1f)
                 if (alpha <= 0.001f || totalLen <= 0f) return@onDrawWithContent
-                val auraAlpha = (auraAlphaState?.value ?: 0.14f) * alpha
-                drawRoundRect(
-                    color = primary.copy(alpha = auraAlpha),
-                    cornerRadius = corner,
-                )
                 val segments = PillProgressRingGeometry.computePerimeterSegments(
                     totalLength = totalLen,
                     width = size.width,
                     height = size.height,
-                    progress = displayProgress.value,
-                    revolutionFraction = cometFractionState?.value ?: 0f,
-                    isFinishing = effectiveProgress.phase == LoadProgressPhase.FINISHING,
+                    progress = p,
+                    isFinishing = isFinishingPhase,
                     isRtl = isRtl,
-                    animationsEnabled = animationsEnabled,
                 )
+                if (segments.isEmpty()) return@onDrawWithContent
                 segPath.reset()
                 for (seg in segments) {
                     pathMeasure.getSegment(seg.start, seg.end, segPath, startWithMoveTo = true)
                 }
-                drawPath(path = segPath, brush = cometBrush, alpha = alpha, style = stroke)
+                val tipDist = if (isRtl) segments.first().start else segments.last().end
+                val tipPos = pathMeasure.getPosition(tipDist)
+                val tipStop = PillProgressRingGeometry.sweepStopForTip(
+                    dx = tipPos.x - cx,
+                    dy = tipPos.y - cy,
+                    progressFraction = PillProgressRingGeometry.segmentFraction(p, isFinishingPhase),
+                    isRtl = isRtl,
+                )
+                stops[0] = 0f
+                stops[1] = tipStop * 0.55f
+                stops[2] = tipStop
+                stops[3] = 1f
+                shaderMatrix.reset()
+                if (isRtl) {
+                    shaderMatrix.postScale(-1f, 1f, cx, cy)
+                }
+                shaderMatrix.postRotate(-90f, cx, cy)
+                val glowBrush = ShaderBrush(
+                    SweepGradient(cx, cy, glowArgb, stops).apply { setLocalMatrix(shaderMatrix) },
+                )
+                val coreBrush = ShaderBrush(
+                    SweepGradient(cx, cy, coreArgb, stops).apply { setLocalMatrix(shaderMatrix) },
+                )
+                drawPath(path = segPath, brush = glowBrush, alpha = alpha, style = glowStroke)
+                drawPath(path = segPath, brush = coreBrush, alpha = alpha, style = coreStroke)
             }
         }
     } else {
@@ -385,39 +398,47 @@ fun FloatingPillBar(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(10.dp)
+                    .offset(y = (-4).dp)
                     .drawWithCache {
-                        val strokePx = 2.5.dp.toPx()
-                        val y = strokePx / 2f
-                        val cometBrush = Brush.linearGradient(
-                            colors = listOf(primary.copy(alpha = 0.35f), tertiary, primary),
-                        )
+                        val coreStrokePx = 2.6.dp.toPx()
+                        val glowStrokePx = 6.5.dp.toPx()
+                        val y = size.height / 2f
                         onDrawBehind {
                             val dockAlpha = barAlpha.value.coerceIn(0f, 1f)
                             if (dockAlpha <= 0.001f) return@onDrawBehind
                             val edge = PillProgressRingGeometry.computeDockedEdge(
                                 width = size.width,
                                 progress = displayProgress.value,
-                                revolutionFraction = cometFractionState?.value ?: 0f,
-                                isFinishing = effectiveProgress.phase == LoadProgressPhase.FINISHING,
+                                isFinishing = isFinishingPhase,
                                 isRtl = isRtl,
-                                animationsEnabled = animationsEnabled,
                             )
                             if (edge.fillEnd > edge.fillStart) {
+                                val startX = if (isRtl) edge.fillEnd else edge.fillStart
+                                val endX = if (isRtl) edge.fillStart else edge.fillEnd
+                                val glowBrush = Brush.linearGradient(
+                                    colors = glowColorList,
+                                    start = Offset(startX, y),
+                                    end = Offset(endX, y),
+                                )
+                                val coreBrush = Brush.linearGradient(
+                                    colors = coreColorList,
+                                    start = Offset(startX, y),
+                                    end = Offset(endX, y),
+                                )
                                 drawLine(
-                                    color = primary.copy(alpha = 0.45f * dockAlpha),
+                                    brush = glowBrush,
                                     start = Offset(edge.fillStart, y),
                                     end = Offset(edge.fillEnd, y),
-                                    strokeWidth = strokePx,
+                                    strokeWidth = glowStrokePx,
                                     cap = StrokeCap.Round,
+                                    alpha = dockAlpha,
                                 )
-                            }
-                            if (edge.headEnd > edge.headStart) {
                                 drawLine(
-                                    brush = cometBrush,
-                                    start = Offset(edge.headStart, y),
-                                    end = Offset(edge.headEnd, y),
-                                    strokeWidth = strokePx,
+                                    brush = coreBrush,
+                                    start = Offset(edge.fillStart, y),
+                                    end = Offset(edge.fillEnd, y),
+                                    strokeWidth = coreStrokePx,
                                     cap = StrokeCap.Round,
                                     alpha = dockAlpha,
                                 )
@@ -644,7 +665,7 @@ fun FloatingPillBar(
                         onClickLabel = "Search or enter URL",
                         onLongClickLabel = "Address bar actions",
                     )
-                    .then(cometModifier)
+                    .then(progressRingModifier)
                     .padding(start = 6.dp, end = 14.dp)
                     .graphicsLayer {
                         translationX = pillOffsetX.value

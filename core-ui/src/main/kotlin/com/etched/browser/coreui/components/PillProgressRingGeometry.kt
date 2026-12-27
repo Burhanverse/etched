@@ -4,15 +4,14 @@
 package com.etched.browser.coreui.components
 
 import com.etched.browser.browser.DockedBarGeometry
+import kotlin.math.PI
+import kotlin.math.atan2
 
 /**
- * Pure geometry helpers for the floating pill perimeter comet and its
- * docked top-edge counterpart.
+ * Pure geometry helpers for the single real-progress tracker on the floating pill
+ * perimeter and its docked top-edge counterpart.
  */
 object PillProgressRingGeometry {
-
-    const val MIN_COMET_FRACTION = 0.26f
-    private const val MAX_LOADING_FRACTION = 0.96f
 
     data class RingSegment(
         val start: Float,
@@ -22,15 +21,11 @@ object PillProgressRingGeometry {
     data class DockedEdgeGeometry(
         val fillStart: Float,
         val fillEnd: Float,
-        val headStart: Float,
-        val headEnd: Float,
     )
 
     fun segmentFraction(progress: Float, isFinishing: Boolean): Float {
         if (isFinishing || progress >= 1f) return 1f
-        val p = progress.coerceIn(0f, 1f)
-        return (MIN_COMET_FRACTION + p * (MAX_LOADING_FRACTION - MIN_COMET_FRACTION))
-            .coerceIn(MIN_COMET_FRACTION, MAX_LOADING_FRACTION)
+        return progress.coerceIn(0f, 1f)
     }
 
     /**
@@ -47,24 +42,18 @@ object PillProgressRingGeometry {
         width: Float,
         height: Float,
         progress: Float,
-        revolutionFraction: Float,
         isFinishing: Boolean,
         isRtl: Boolean,
-        animationsEnabled: Boolean,
     ): List<RingSegment> {
         if (totalLength <= 0f) return emptyList()
         val arcLen = totalLength * segmentFraction(progress, isFinishing)
+        if (arcLen <= 0.5f) return emptyList()
         if (arcLen >= totalLength - 0.5f) {
             return listOf(RingSegment(0f, totalLength))
         }
 
         val origin = topCenterOffset(width, height, totalLength)
-        val rev = ((revolutionFraction % 1f) + 1f) % 1f
-        val rawStart = if (animationsEnabled && !isFinishing) {
-            if (isRtl) origin - rev * totalLength - arcLen else origin + rev * totalLength
-        } else {
-            if (isRtl) origin - arcLen else origin
-        }
+        val rawStart = if (isRtl) origin - arcLen else origin
         val start = ((rawStart % totalLength) + totalLength) % totalLength
         val end = start + arcLen
         return if (end <= totalLength) {
@@ -80,36 +69,34 @@ object PillProgressRingGeometry {
     fun computeDockedEdge(
         width: Float,
         progress: Float,
-        revolutionFraction: Float,
         isFinishing: Boolean,
         isRtl: Boolean,
-        animationsEnabled: Boolean,
     ): DockedEdgeGeometry {
-        if (width <= 0f) return DockedEdgeGeometry(0f, 0f, 0f, 0f)
-        val p = if (isFinishing) 1f else progress.coerceIn(0f, 1f)
-        val fillStart = if (isRtl) width * (1f - p) else 0f
-        val fillEnd = if (isRtl) width else width * p
+        if (width <= 0f) return DockedEdgeGeometry(0f, 0f)
+        val f = segmentFraction(progress, isFinishing)
+        if (f <= 0f) return DockedEdgeGeometry(0f, 0f)
+        val fillStart = if (isRtl) width * (1f - f) else 0f
+        val fillEnd = if (isRtl) width else width * f
+        return DockedEdgeGeometry(fillStart = fillStart, fillEnd = fillEnd)
+    }
 
-        if (!animationsEnabled || isFinishing) {
-            return DockedEdgeGeometry(fillStart, fillEnd, fillStart, fillEnd)
-        }
-
-        val rev = ((revolutionFraction % 1f) + 1f) % 1f
-        val headLen = width * MIN_COMET_FRACTION
-        val travelSpan = width + headLen
-        val rawHeadStart = if (isRtl) {
-            width - rev * travelSpan
-        } else {
-            -headLen + rev * travelSpan
-        }
-        val headStart = rawHeadStart.coerceIn(0f, width)
-        val headEnd = (rawHeadStart + headLen).coerceIn(0f, width)
-        return DockedEdgeGeometry(
-            fillStart = fillStart,
-            fillEnd = fillEnd,
-            headStart = minOf(headStart, headEnd),
-            headEnd = maxOf(headStart, headEnd),
-        )
+    /**
+     * Maps the leading progress tip vector `(dx, dy)` relative to the pill center
+     * to a normalized sweep stop in `[0.02f, 1f]` starting at top-center (`-90deg`).
+     */
+    fun sweepStopForTip(
+        dx: Float,
+        dy: Float,
+        progressFraction: Float,
+        isRtl: Boolean,
+    ): Float {
+        if (progressFraction >= 0.995f) return 1f
+        if (progressFraction <= 0.005f) return 0.02f
+        val twoPi = (2.0 * PI).toFloat()
+        // Angle clockwise from top-center (0, -1): atan2(dx, -dy) in [-PI, PI]
+        val signed = if (isRtl) atan2(-dx, -dy) else atan2(dx, -dy)
+        val norm = ((signed % twoPi) + twoPi) % twoPi / twoPi
+        return norm.coerceIn(0.02f, 1f)
     }
 
     enum class PillProgressIndicatorMode {
