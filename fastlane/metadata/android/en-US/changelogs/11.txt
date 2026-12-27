@@ -1,0 +1,7 @@
+- Animated Etched logo splash screen on cold start
+- Updated onboarding highlights for privacy and sync
+- Unified red gradient page loading indicator
+- Smoother progress tracking across redirects and tabs
+- Fixed blank homepage flash when restoring tabs
+- Fixed external app handoffs and profile isolation
+- Improved bookmark sync safety and startup responsiveness

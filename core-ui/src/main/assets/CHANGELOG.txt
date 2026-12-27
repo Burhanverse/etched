@@ -1,5 +1,22 @@
 # Etched Changelog
 
+## 0.6.2 (2026-12-27)
+
+### Improved
+- Animated Etched logo splash screen on cold start.
+- Updated onboarding highlights showcasing privacy and sync features.
+- Unified red gradient page loading indicator on address bar.
+- Smoother, non-backtracking progress tracking across redirects and tabs.
+- Responsive splash timing that waits for first page paint.
+
+### Fixed
+- Blank homepage flash when restoring tabs on startup.
+- External app handoffs preserving required payment and intent extras.
+- Profile and private tab isolation across browsing contexts.
+- Bookmark sync order preservation and folder move safety.
+- Background storage reads preventing startup stalls.
+- Process-death link replay and dismissed prompt handling.
+
 ## 0.6.1 (2026-12-26)
 
 ### New
@@ -61,21 +78,5 @@
 - Prevented crashes when starting downloads or media in background.
 - Keep your place when changing system font size or language.
 - Prevented rare crashes from unexpected page or number data.
-
-## 0.5.1 (2026-12-20)
-
-### Improved
-- Updated the browsing engine for the latest security fixes.
-- Simpler About page with an upfront update card.
-- Restored the default browser option in Settings.
-- Lower memory use across tabs, icons, and downloads.
-
-### Fixed
-- Stricter site permissions and clearer address bar security indicators.
-- Stronger privacy protection for private tabs and windows.
-- Safer handling of downloaded files and app installer prompts.
-- Safer bookmark imports, error pages, and extension downloads.
-- Updates now recheck saved installers before opening them.
-- Prevented duplicate sections on the About page.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)
