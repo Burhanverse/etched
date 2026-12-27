@@ -160,4 +160,46 @@ class PillProgressRingGeometryTest {
             PillProgressRingGeometry.resolveIndicatorMode(isTopToolbar = true, morphFraction = 1f),
         )
     }
+
+    @Test
+    fun `boostCometPalette lifts muted grey accents into vivid gradient in dark and light`() {
+        val muted = androidx.compose.ui.graphics.Color(0.55f, 0.55f, 0.56f, 1f)
+        val dark = PillProgressRingGeometry.boostCometPalette(muted, muted, muted, isDark = true)
+        val light = PillProgressRingGeometry.boostCometPalette(muted, muted, muted, isDark = false)
+
+        fun sat(c: androidx.compose.ui.graphics.Color): Float {
+            val max = maxOf(c.red, c.green, c.blue)
+            val min = minOf(c.red, c.green, c.blue)
+            val d = max - min
+            if (d < 0.0001f) return 0f
+            val l = (max + min) / 2f
+            return if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+        }
+
+        assertTrue(sat(dark.mid) >= 0.70f)
+        assertTrue(sat(dark.headCore) >= 0.75f)
+        assertTrue(sat(light.mid) >= 0.75f)
+        assertTrue(dark.tail != dark.mid)
+        assertTrue(light.tail != light.mid)
+    }
+
+    @Test
+    fun `comet alphas fade tail to zero, peak at head, and close seamlessly at 100 percent`() {
+        assertEquals(0f, PillProgressRingGeometry.cometCoreAlpha(0f, 0.5f, isFinishing = false), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.cometCoreAlpha(1f, 0.5f, isFinishing = false), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.cometCoreAlpha(0f, 1f, isFinishing = true), 0.001f)
+
+        val aTail = PillProgressRingGeometry.cometAuraAlpha(0f, 0.5f, isFinishing = false, isDark = true)
+        val aMid = PillProgressRingGeometry.cometAuraAlpha(0.5f, 0.5f, isFinishing = false, isDark = true)
+        val aHead = PillProgressRingGeometry.cometAuraAlpha(1f, 0.5f, isFinishing = false, isDark = true)
+        assertEquals(0f, aTail, 0.001f)
+        assertTrue(aHead > aMid && aMid > aTail)
+    }
+
+    @Test
+    fun `monotonicTargetProgress never moves backwards within one load generation`() {
+        assertEquals(0.65f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.40f, isNewGeneration = false), 0.001f)
+        assertEquals(0.80f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.80f, isNewGeneration = false), 0.001f)
+        assertEquals(0.15f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.15f, isNewGeneration = true), 0.001f)
+    }
 }
