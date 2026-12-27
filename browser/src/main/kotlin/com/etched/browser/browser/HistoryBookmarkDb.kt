@@ -20,6 +20,22 @@ import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.ShortcutRecord
 import java.util.UUID
 
+internal fun wouldCreateFolderCycle(
+    folderId: String,
+    newParentId: String?,
+    parentLookup: (String) -> String?,
+): Boolean {
+    if (newParentId == null) return false
+    if (newParentId == folderId) return true
+    val seen = HashSet<String>()
+    var cur: String? = newParentId
+    while (cur != null && seen.add(cur)) {
+        if (cur == folderId) return true
+        cur = parentLookup(cur)
+    }
+    return false
+}
+
 /**
  * Lazy SQLite store for bookmarks and history. Never opened during cold start.
  */
@@ -378,11 +394,33 @@ class HistoryBookmarkDb(
     }
 
     fun moveBookmarkFolder(profileId: String, folderId: String, newParentId: String?) {
-        val cv = ContentValues().apply {
-            if (newParentId != null) put("parent_id", newParentId) else putNull("parent_id")
-            put("hlc", nextHlc())
+        if (newParentId == folderId) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (newParentId != null) {
+                val targetExists = db.rawQuery(
+                    "SELECT 1 FROM bookmark_folders WHERE profile_id = ? AND id = ? AND deleted = 0 LIMIT 1",
+                    arrayOf(profileId, newParentId),
+                ).use { it.moveToFirst() }
+                if (!targetExists) return
+                val createsCycle = wouldCreateFolderCycle(folderId, newParentId) { curId ->
+                    db.rawQuery(
+                        "SELECT parent_id FROM bookmark_folders WHERE profile_id = ? AND id = ? AND deleted = 0 LIMIT 1",
+                        arrayOf(profileId, curId),
+                    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+                }
+                if (createsCycle) return
+            }
+            val cv = ContentValues().apply {
+                if (newParentId != null) put("parent_id", newParentId) else putNull("parent_id")
+                put("hlc", nextHlc())
+            }
+            db.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, folderId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        writableDatabase.update("bookmark_folders", cv, "profile_id = ? AND id = ? AND deleted = 0", arrayOf(profileId, folderId))
         notifyDefaultProfileChanged(profileId)
     }
 

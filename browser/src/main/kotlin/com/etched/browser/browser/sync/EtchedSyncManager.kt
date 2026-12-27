@@ -888,8 +888,9 @@ class EtchedSyncManager(
                     shouldRunSync = true
                     isInitialJoin = existedBefore || kind == SyncBackendKind.WEBDAV
                 } else {
-                    val currentVaultId = loadedKey!!.vaultId!!
-                    val currentKey = loadedKey.masterKey!!
+                    val currentVaultId = loadedKey.vaultId
+                        ?: throw IllegalStateException("Sync vault is not unlocked.")
+                    val currentKey = loadedKey.masterKey
                     val existingMeta = storage.readVaultMeta()
                     if (existingMeta == null) {
                         val currentMeta = resolveCurrentVaultMeta(currentVaultId, otherEnabled)
@@ -1711,8 +1712,9 @@ class EtchedSyncManager(
             }
             refreshSchedule()
             _uiState.value = if (remaining.isEmpty()) readInitialState() else deriveUiState()
-            if (remoteError != null) {
-                onDone?.invoke(Result.failure(remoteError!!))
+            val err = remoteError
+            if (err != null) {
+                onDone?.invoke(Result.failure(err))
             } else {
                 onDone?.invoke(Result.success(Unit))
             }
@@ -1748,8 +1750,9 @@ class EtchedSyncManager(
             initialized = false
             refreshSchedule()
             _uiState.value = readInitialState()
-            if (remoteError != null) {
-                onDone?.invoke(Result.failure(remoteError!!))
+            val err = remoteError
+            if (err != null) {
+                onDone?.invoke(Result.failure(err))
             } else {
                 onDone?.invoke(Result.success(Unit))
             }

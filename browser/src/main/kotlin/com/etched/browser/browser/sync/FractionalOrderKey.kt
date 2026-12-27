@@ -28,50 +28,53 @@ object FractionalOrderKey {
     fun between(before: String?, after: String?): String {
         val a = before?.takeIf { it.isNotEmpty() }
         val b = after?.takeIf { it.isNotEmpty() }
-        if (a != null && b != null && a >= b) {
-            // Degenerate bounds: extend slightly after 'a'.
-            return appendMid(a)
-        }
         if (a == null && b == null) return initial(0)
-        if (a == null) {
-            val firstIdx = ALPHABET.indexOf(b!![0]).coerceAtLeast(0)
-            if (firstIdx > 1) {
-                return ALPHABET[firstIdx / 2].toString()
-            }
-            return "0" + between(null, b.drop(1).ifEmpty { null })
+        if (a == null) return beforeKey(b ?: return initial(0))
+        if (b == null) return afterKey(a)
+        if (a >= b) {
+            // Degenerate bounds: extend slightly after 'a'.
+            return afterKey(a)
         }
-        if (b == null) {
-            val lastChar = a.last()
-            val idx = ALPHABET.indexOf(lastChar).coerceAtLeast(0)
-            return if (idx + 1 < BASE - 1) {
-                a.dropLast(1) + ALPHABET[(idx + BASE) / 2]
-            } else {
-                appendMid(a)
-            }
+        if (b.startsWith(a)) {
+            val suffix = b.substring(a.length)
+            if (suffix == "0") return a
+            return (a + beforeKey(suffix)).take(MAX_KEY_LEN)
         }
-
-        val maxLen = minOf(maxOf(a.length, b.length) + 2, MAX_KEY_LEN)
-        val out = StringBuilder()
+        val limit = minOf(a.length, b.length)
         var i = 0
-        while (i < maxLen) {
-            val ca = if (i < a.length) ALPHABET.indexOf(a[i]).coerceAtLeast(0) else 0
-            val cb = if (i < b.length) ALPHABET.indexOf(b[i]).coerceAtLeast(0) else BASE - 1
-            if (ca == cb) {
-                out.append(ALPHABET[ca])
-                i++
-                continue
-            }
-            if (cb - ca > 1) {
-                out.append(ALPHABET[(ca + cb) / 2])
-                return out.toString()
-            }
-            // Adjacent digits: emit ca and continue with suffix strictly > a.substring(i+1).
-            out.append(ALPHABET[ca])
-            val tailA = if (i + 1 < a.length) a.substring(i + 1) else null
-            out.append(between(tailA, null))
-            return out.toString().take(MAX_KEY_LEN)
+        while (i < limit && a[i] == b[i]) {
+            i++
         }
-        return appendMid(a)
+        if (i >= limit) return appendMid(a)
+        val ca = ALPHABET.indexOf(a[i]).coerceAtLeast(0)
+        val cb = ALPHABET.indexOf(b[i]).coerceAtLeast(0)
+        val prefix = a.substring(0, i)
+        if (cb - ca > 1) {
+            return (prefix + ALPHABET[(ca + cb) / 2]).take(MAX_KEY_LEN)
+        }
+        val tailA = a.substring(i + 1)
+        val nextTail = if (tailA.isEmpty()) "V" else afterKey(tailA)
+        return (prefix + a[i] + nextTail).take(MAX_KEY_LEN)
+    }
+
+    private fun beforeKey(b: String): String {
+        for (j in b.indices) {
+            val c = ALPHABET.indexOf(b[j]).coerceAtLeast(0)
+            if (c > 0) {
+                val tail = if (c > 1) ALPHABET[c / 2].toString() else "0V"
+                return ("0".repeat(j) + tail).take(MAX_KEY_LEN)
+            }
+        }
+        return if (b.length >= 2) "0".repeat(b.length / 2) else "0"
+    }
+
+    private fun afterKey(a: String): String {
+        val idx = ALPHABET.indexOf(a.last()).coerceAtLeast(0)
+        return if (idx + 1 < BASE - 1) {
+            (a.dropLast(1) + ALPHABET[(idx + BASE) / 2]).take(MAX_KEY_LEN)
+        } else {
+            appendMid(a)
+        }
     }
 
     private fun appendMid(prefix: String): String =
