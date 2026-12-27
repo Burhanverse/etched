@@ -76,6 +76,7 @@
         <!-- Lightweight share sheet for ACTION_SEND (ACTION_VIEW stays on MainActivity). -->
         <activity
             android:name=".ShareActivity"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustNothing"
             android:exported="true"

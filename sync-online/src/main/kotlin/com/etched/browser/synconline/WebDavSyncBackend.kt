@@ -59,6 +59,7 @@ class WebDavSyncBackend(
     private val callTimeoutMs: Long = 60_000L,
     private val pingMaxAttempts: Int = DEFAULT_PING_MAX_ATTEMPTS,
     private val pingRetryDelayMs: Long = DEFAULT_PING_RETRY_DELAY_MS,
+    private val isMainThread: () -> Boolean = ::defaultIsMainThread,
 ) : SyncFolderBackend, AutoCloseable {
 
     override val requiresNetwork: Boolean = true
@@ -189,8 +190,8 @@ class WebDavSyncBackend(
     }
 
     fun testConnection(): WebDavTestResult {
+        val res = davResource("", asCollection = true)
         return try {
-            val res = davResource("", asCollection = true)
             runBlocking {
                 res.propfind(0, WebDAV.ResourceType).collect { }
             }
@@ -481,8 +482,16 @@ class WebDavSyncBackend(
         if (parent.isNotEmpty()) mkdirs(parent)
     }
 
-    private fun davResource(relPath: String, asCollection: Boolean): DavResource =
-        DavResource(httpClient, resolveKtorUrl(relPath, asCollection), silentLogger)
+    private fun assertOffMainThread() {
+        check(!isMainThread()) {
+            "WebDavSyncBackend must not run on the main thread"
+        }
+    }
+
+    private fun davResource(relPath: String, asCollection: Boolean): DavResource {
+        assertOffMainThread()
+        return DavResource(httpClient, resolveKtorUrl(relPath, asCollection), silentLogger)
+    }
 
     private fun resolveKtorUrl(relPath: String, asCollection: Boolean): Url {
         val resolved = WebDavUrlRules.resolveChildUrl(baseHttpUrl, relPath, asCollection)
@@ -547,5 +556,9 @@ class WebDavSyncBackend(
         private const val DEFAULT_PING_MAX_ATTEMPTS = 3
         private const val DEFAULT_PING_RETRY_DELAY_MS = 1_500L
         private const val MAX_PING_RETRY_AFTER_SEC = 15L
+
+        private fun defaultIsMainThread(): Boolean =
+            runCatching { android.os.Looper.getMainLooper()?.thread === Thread.currentThread() }
+                .getOrDefault(false)
     }
 }

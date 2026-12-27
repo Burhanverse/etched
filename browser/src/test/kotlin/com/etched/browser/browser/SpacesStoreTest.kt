@@ -59,4 +59,18 @@ class SpacesStoreTest {
         assertNull(store.addEssential("default", "javascript:alert(1)", "Bad"))
         assertNull(store.addEssential("default", "file:///etc/passwd", "Bad"))
     }
+
+    @Test
+    fun deletingFolderReparentsChildFoldersToParent() {
+        val store = SpacesStore(tempFolder.newFolder("spaces-nested"))
+        store.loadForProfile("default")
+        val spaceId = store.state.value.activeSpaceId
+        val parent = store.createFolder("default", spaceId, "Parent")
+        val child = store.createFolder("default", spaceId, "Child", parentFolderId = parent.id)
+        store.deleteFolder("default", parent.id)
+        val remaining = store.state.value.folders
+        assertEquals(1, remaining.size)
+        assertEquals(child.id, remaining.single().id)
+        assertNull(remaining.single().parentFolderId)
+    }
 }

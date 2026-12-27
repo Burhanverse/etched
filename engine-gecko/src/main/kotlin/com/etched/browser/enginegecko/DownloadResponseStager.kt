@@ -8,6 +8,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 internal class DownloadResponseStager(
     private val directory: File,
@@ -78,12 +81,24 @@ internal class DownloadResponseStager(
                         output.write(buffer, 0, count)
                         onBytesCopied(copied)
                     }
+                    output.flush()
+                    runCatching { output.fd.sync() }
                 }
                 if (normalizedExpected > 0L && copied != normalizedExpected) {
                     throw IOException("The browser response ended before all expected bytes were saved")
                 }
-                if (!resolvedPartial.renameTo(resolvedTarget)) {
-                    throw IOException("Could not finalize the staged response")
+                try {
+                    Files.move(
+                        resolvedPartial.toPath(),
+                        resolvedTarget.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(
+                        resolvedPartial.toPath(),
+                        resolvedTarget.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
                 }
                 return resolvedTarget
             }

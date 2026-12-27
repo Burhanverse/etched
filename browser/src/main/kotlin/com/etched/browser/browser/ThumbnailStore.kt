@@ -58,6 +58,21 @@ class ThumbnailStore(cacheDir: File) {
 
     fun getCached(tabId: String): Bitmap? = cache.get(tabId)
 
+    /**
+     * Synchronously decodes a cached thumbnail for the active restored tab during
+     * cold start. Must only be called from `BgExecutors.io`.
+     */
+    fun loadSyncForColdStart(tabId: String): Bitmap? {
+        cache.get(tabId)?.takeUnless { it.isRecycled }?.let { return it }
+        val file = File(thumbsDir, "$tabId.webp")
+        val bmp = if (file.isFile) BitmapFactory.decodeFile(file.absolutePath) else null
+        if (bmp != null) {
+            cache.put(tabId, bmp)
+            publishSnapshot()
+        }
+        return bmp
+    }
+
     fun versionFor(tabId: String): Long = versions[tabId] ?: 0L
 
     private fun publishSnapshot() {

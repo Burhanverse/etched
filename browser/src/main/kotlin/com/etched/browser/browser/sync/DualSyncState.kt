@@ -70,9 +70,10 @@ object DualSyncPolicy {
                 folderIdMap[f.id] = newId
                 f
             }
-            .map { f ->
+            .mapNotNull { f ->
+                val newId = folderIdMap[f.id] ?: return@mapNotNull null
                 f.copy(
-                    id = folderIdMap[f.id]!!,
+                    id = newId,
                     parentId = f.parentId?.let { folderIdMap[it] },
                 )
             }

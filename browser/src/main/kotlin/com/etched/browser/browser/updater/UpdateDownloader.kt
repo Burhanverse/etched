@@ -161,6 +161,8 @@ class UpdateDownloader(
                             output.write(buf, 0, read)
                             onProgress(downloaded, expectedTotal)
                         }
+                        output.flush()
+                        runCatching { output.fd.sync() }
                     }
                 }
                 if (downloaded != expectedTotal) {

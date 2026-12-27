@@ -111,6 +111,7 @@ class SettingsViewModel(
                     bannerRelease = values[2] as UpdateRelease?,
                     lastCheckedAtMs = values[3] as Long,
                     hasPendingUpdate = values[4] as Boolean,
+                    showWhatsNewBanner = values[5] as Boolean,
                     launchToastRelease = values[6] as UpdateRelease?,
                     skippedVersion = values[7] as String?,
                     isFirstLaunchFreshInstall = values[8] as Boolean,
@@ -127,6 +128,7 @@ class SettingsViewModel(
         bannerRelease: UpdateRelease? = updater?.bannerRelease?.value,
         lastCheckedAtMs: Long = updater?.lastCheckedAtMs?.value ?: 0L,
         hasPendingUpdate: Boolean = updater?.hasPendingUpdate?.value ?: false,
+        showWhatsNewBanner: Boolean = updater?.showWhatsNewBanner?.value ?: false,
         launchToastRelease: UpdateRelease? = updater?.launchToastRelease?.value,
         skippedVersion: String? = updater?.skippedVersionFlow?.value,
         isFirstLaunchFreshInstall: Boolean = updater?.isFirstLaunchFreshInstall?.value ?: false,
@@ -149,7 +151,7 @@ class SettingsViewModel(
                 launchToastDismissedThisSession = updater?.launchDismissedThisSession ?: false,
                 isFirstLaunchAfterFreshInstall = isFirstLaunchFreshInstall,
             ),
-            showWhatsNewBanner = updater?.showWhatsNewBanner?.value ?: false,
+            showWhatsNewBanner = showWhatsNewBanner,
             openUnknownSourcesSettingsSignal = openUnknownSourcesSettingsSignal,
         )
     }

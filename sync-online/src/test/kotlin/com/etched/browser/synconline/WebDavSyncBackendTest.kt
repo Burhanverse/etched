@@ -582,4 +582,54 @@ class WebDavSyncBackendTest {
             fastBackend.close()
         }
     }
+
+    @Test
+    fun mainThreadGuardRejectsAllNetworkOperationsAndAllowsIoThread() {
+        val mainThreadBackend = WebDavSyncBackend(
+            config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+            allowLoopbackHttpForTests = true,
+            isMainThread = { true },
+        )
+        try {
+            // Non-network metadata/cleanup methods must remain safe.
+            assertTrue(mainThreadBackend.folderDisplayName().isNotBlank())
+
+            val guardedCalls: List<Pair<String, () -> Any?>> = listOf(
+                "ping" to { mainThreadBackend.ping() },
+                "testConnection" to { mainThreadBackend.testConnection() },
+                "list" to { mainThreadBackend.list("") },
+                "stat" to { mainThreadBackend.stat("x") },
+                "readBytes" to { mainThreadBackend.readBytes("x", 1024) },
+                "writeBytes" to { mainThreadBackend.writeBytes("x", byteArrayOf(1)) },
+                "writeBytesIfAbsent" to { mainThreadBackend.writeBytesIfAbsent("x", byteArrayOf(1)) },
+                "rename" to { mainThreadBackend.rename("x", "y") },
+                "delete" to { mainThreadBackend.delete("x") },
+                "mkdirs" to { mainThreadBackend.mkdirs("dir") },
+            )
+            for ((name, call) in guardedCalls) {
+                val err = runCatching { call() }.exceptionOrNull()
+                assertTrue(
+                    "Expected IllegalStateException for $name on main thread, got $err",
+                    err is IllegalStateException && err.message?.contains("main thread") == true,
+                )
+            }
+        } finally {
+            mainThreadBackend.close()
+        }
+
+        // Verify execution on an IO/worker thread succeeds when not on main thread.
+        val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val result = ioExecutor.submit<WebDavTestResult> {
+                WebDavSyncBackend(
+                    config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+                    allowLoopbackHttpForTests = true,
+                    isMainThread = { false },
+                ).use { it.testConnection() }
+            }.get()
+            assertTrue(result.ok)
+        } finally {
+            ioExecutor.shutdownNow()
+        }
+    }
 }

@@ -28,9 +28,15 @@ data class SpacesUiState(
  * Atomic JSON store for Spaces, Folders, and Essentials, strictly scoped by `profileId`.
  * Private tabs never touch this store.
  */
-class SpacesStore(filesDir: File) {
+class SpacesStore(
+    filesDir: File,
+    private val writeExecutor: java.util.concurrent.Executor = defaultWriteExecutor(),
+) {
     private val file = File(filesDir, "spaces.json")
     private val lock = Any()
+    private val diskLock = Any()
+    @Volatile
+    private var writeSeq = 0L
 
     private var allSpaces = ArrayList<SpaceRecord>()
     private var allFolders = ArrayList<TabFolderRecord>()
@@ -156,8 +162,14 @@ class SpacesStore(filesDir: File) {
 
     fun deleteFolder(profileId: String, folderId: String) {
         synchronized(lock) {
-            val removed = allFolders.removeAll { it.profileId == profileId && it.id == folderId }
-            if (!removed) return
+            val target = allFolders.firstOrNull { it.profileId == profileId && it.id == folderId } ?: return
+            for (i in allFolders.indices) {
+                val f = allFolders[i]
+                if (f.profileId == profileId && f.parentFolderId == folderId) {
+                    allFolders[i] = f.copy(parentFolderId = target.parentFolderId)
+                }
+            }
+            allFolders.removeAll { it.profileId == profileId && it.id == folderId }
             writeToDiskLocked()
             publishLocked(profileId)
         }
@@ -392,7 +404,31 @@ class SpacesStore(filesDir: File) {
                 )
                 put("activeSpaceByProfile", JSONObject(activeSpaceByProfile as Map<*, *>))
             }
-            AtomicFiles.writeUtf8(file, root.toString())
+            val payload = root.toString()
+            val seq = ++writeSeq
+            writeExecutor.execute {
+                synchronized(diskLock) {
+                    if (seq == writeSeq) {
+                        runCatching {
+                            file.parentFile?.mkdirs()
+                            AtomicFiles.writeUtf8(file, payload)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        fun defaultWriteExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executor { task ->
+            val onMain = runCatching {
+                android.os.Looper.getMainLooper()?.thread === Thread.currentThread()
+            }.getOrDefault(false)
+            if (onMain) {
+                BgExecutors.io.execute(task)
+            } else {
+                task.run()
+            }
         }
     }
 }

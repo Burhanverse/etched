@@ -17,7 +17,9 @@ import com.etched.browser.browser.sync.SyncTriggerPolicy
 class EtchedSyncJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val manager = activeManager ?: return false
+        val manager = activeManager
+            ?: (applicationContext as? EtchedApp)?.container?.syncManager
+            ?: return false
         val kind = when (params.jobId) {
             SyncTriggerPolicy.JOB_ID_FOLDER -> SyncBackendKind.FOLDER
             SyncTriggerPolicy.JOB_ID_WEBDAV -> SyncBackendKind.WEBDAV

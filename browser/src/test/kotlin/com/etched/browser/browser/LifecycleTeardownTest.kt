@@ -38,4 +38,20 @@ class LifecycleTeardownTest {
         UpdateInstaller.clearCallback()
         assertFalse(field.get(UpdateInstaller) != null)
     }
+
+    @Test
+    fun `MainActivity never assigns singleton sync callbacks and clears unlock prompt on destroy`() {
+        var dir = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(5) {
+            if (java.io.File(dir, "settings.gradle.kts").exists()) return@repeat
+            dir = dir.parentFile ?: return@repeat
+        }
+        val mainActivity = java.io.File(dir, "app/src/main/kotlin/com/etched/browser/MainActivity.kt").readText()
+        assertFalse(mainActivity.contains("placesDb.onLocalChange ="))
+        assertFalse(mainActivity.contains("tabManager.onNonPrivateTabsChanged ="))
+        assertFalse(mainActivity.contains("settingsStore.onUserAllowlistedSettingsChanged ="))
+        assertFalse(mainActivity.contains("settingsStore.onAnySettingsChanged ="))
+        assertFalse(mainActivity.contains("EtchedSyncJobService.activeManager ="))
+        assertTrue(mainActivity.contains("privateTabLockController.onCancelUnlockPrompt = null"))
+    }
 }

@@ -68,6 +68,10 @@ internal class AppLinkHandler(
         promptedSitesByTab.remove(tabId)
     }
 
+    fun clearAllTabSessions() {
+        promptedSitesByTab.clear()
+    }
+
     fun handleNavigation(req: AppLinkNavRequest): AppLinkNavOutcome {
         val now = SystemClock.elapsedRealtime()
         val siteKey = if (req.isExternalScheme) "" else AppLinkPolicy.canonicalSiteKey(req.url)

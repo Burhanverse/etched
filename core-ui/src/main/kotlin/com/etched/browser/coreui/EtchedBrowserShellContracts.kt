@@ -69,6 +69,8 @@ data class ShellTabState(
         com.etched.browser.browser.SplitViewState(),
     val spacesState: com.etched.browser.browser.SpacesUiState =
         com.etched.browser.browser.SpacesUiState(),
+    val startupMode: com.etched.browser.engineapi.StartupShellMode =
+        com.etched.browser.engineapi.StartupShellMode.HOME_PAGE,
 )
 
 /** Extension, site-permission, and content-shield state rendered by the shell and overlays. */

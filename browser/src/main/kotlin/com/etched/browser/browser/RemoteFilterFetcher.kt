@@ -72,10 +72,14 @@ object RemoteFilterFetcher {
         if (!trimmed.startsWith("https://") || trimmed.any { it.isWhitespace() }) return false
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
         if (uri.scheme != "https") return false
-        val host = uri.host?.lowercase()?.trim() ?: return false
-        if (host.isEmpty()) return false
-        if (host == "localhost" || host == "0.0.0.0" || host == "::1" || host == "[::1]") return false
-        if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.")) return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val cleanHost = uri.host?.trim()?.removePrefix("[")?.removeSuffix("]")?.lowercase() ?: return false
+        if (com.etched.browser.engineapi.PublicNetworkPolicy.isBlockedHostname(cleanHost)) return false
+        val isIpLiteral = cleanHost.contains(':') || cleanHost.all { it.isDigit() || it == '.' }
+        if (isIpLiteral) {
+            val addr = runCatching { java.net.InetAddress.getByName(cleanHost) }.getOrNull() ?: return false
+            if (!com.etched.browser.engineapi.PublicNetworkPolicy.isPublicIpAddress(addr)) return false
+        }
         return true
     }
 

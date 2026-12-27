@@ -206,4 +206,15 @@ class PlacesViewModelTest {
         assertNotNull(repo.events.firstOrNull { it.startsWith("updateShortcut:id:") })
         assertNull(vm.state.value.toast)
     }
+
+    @Test
+    fun toggleShortcutInPrivateTabNeverDeletesExistingNonPrivateShortcut() {
+        val repo = FakeRepository()
+        val rec = ShortcutRecord.create("Example", "https://example.org", 0L, id = "sc-priv-1")
+        repo.shortcuts[rec.id] = rec
+        val vm = create(repo)
+        vm.onToggleShortcutForCurrent("Example", "https://example.org", isPrivate = true)
+        assertEquals(1, repo.shortcuts.size)
+        assertEquals("Shortcuts aren't available in private tabs", vm.state.value.toast?.message)
+    }
 }

@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -83,10 +84,24 @@ class WebAppActivity : ComponentActivity() {
     private var lastLoadedUrl: String? = null
     private var dismissSplashRunnable: Runnable? = null
     private var profileContextId: String = "default"
+    private var securityPromptActive = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
+                securityPromptActive = securityPromptActive,
+                flags = ev.flags,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
 
         val appId = savedInstanceState?.getString(WebAppShortcuts.EXTRA_WEB_APP_ID)
             ?: intent?.getStringExtra(WebAppShortcuts.EXTRA_WEB_APP_ID)
@@ -108,15 +123,25 @@ class WebAppActivity : ComponentActivity() {
             }
         }
         liveThemeColorArgb = record.themeColorArgb
-        appIconBitmap = WebAppIconFetcher.loadSavedIcon(record.iconPath)
         lastLoadedUrl = savedInstanceState?.getString(KEY_LAST_URL)
             ?.takeIf { WebAppManifestValidator.isInScope(it, record) }
             ?: record.startUrl
 
         applyOrientation(record.orientation)
-        applyTaskDescription(record, appIconBitmap)
+        applyTaskDescription(record, null)
         applySystemBars(liveThemeColorArgb, record.display == WebAppDisplayMode.FULLSCREEN)
-        BgExecutors.io.execute { placesDb.touchWebAppLaunched(record.id) }
+        BgExecutors.io.execute {
+            placesDb.touchWebAppLaunched(record.id)
+            val icon = WebAppIconFetcher.loadSavedIcon(record.iconPath)
+            if (icon != null) {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        appIconBitmap = icon
+                        applyTaskDescription(record, icon)
+                    }
+                }
+            }
+        }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -175,9 +200,16 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        engine.sitePermissions.setActiveContext(profileContextId)
+    }
+
     override fun onDestroy() {
+        securityPromptActive = false
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null
+        mainHandler.removeCallbacksAndMessages(null)
         engine.cancelPromptsForTab(sessionTabId)
         standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
         standaloneGeckoView = null
@@ -199,6 +231,7 @@ class WebAppActivity : ComponentActivity() {
     private val sessionListener = object : EngineSessionListener {
         override fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState) {
             mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
                 val next = updater(runtimeState)
                 val wasFs = runtimeState.isFullscreen
                 runtimeState = next
@@ -214,7 +247,9 @@ class WebAppActivity : ComponentActivity() {
         override fun onSessionStateSerialized(tabId: String, serializedState: String) {}
 
         override fun onFirstContentfulPaint(tabId: String) {
-            mainHandler.post { showSplash = false }
+            mainHandler.post {
+                if (!isDestroyed && !isFinishing) showSplash = false
+            }
         }
 
         override fun shouldAllowTopLevelNavigation(tabId: String, url: String, isRedirect: Boolean): Boolean {
@@ -283,6 +318,7 @@ class WebAppActivity : ComponentActivity() {
 
         override fun onTabThemeColor(tabId: String, argb: Int, source: TabThemeSource) {
             mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
                 liveThemeColorArgb = argb
                 applySystemBars(
                     argb,
@@ -297,7 +333,9 @@ class WebAppActivity : ComponentActivity() {
         override fun onFaviconCandidates(tabId: String, pageUrl: String, isPrivate: Boolean, candidates: List<FaviconCandidate>) {}
 
         override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
-            mainHandler.post { showSplash = false }
+            mainHandler.post {
+                if (!isDestroyed && !isFinishing) showSplash = false
+            }
         }
     }
 
@@ -319,6 +357,7 @@ class WebAppActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun applySystemBars(themeColorArgb: Int?, fullscreen: Boolean) {
+        if (isDestroyed || isFinishing) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (fullscreen) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -364,8 +403,15 @@ class WebAppActivity : ComponentActivity() {
     private fun renderContent() {
         setContent {
             val settings by settingsStore.state.collectAsStateWithLifecycle()
-            val activePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
+            val rawActivePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
+            val activePrompt = rawActivePrompt?.takeIf { it.tabId == sessionTabId }
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsStateWithLifecycle()
+            androidx.compose.runtime.SideEffect {
+                securityPromptActive = pendingPermPrompt != null ||
+                    activePrompt != null ||
+                    pendingExternalUri != null ||
+                    pendingOutsideUrl != null
+            }
             val record = appRecord
             val currentUrl = runtimeState.url
             val inScope = record == null ||

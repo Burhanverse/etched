@@ -119,6 +119,8 @@ data class TabRuntimeState(
     val errorMessage: String? = null,
     /** True while DOM/media fullscreen is active (the only truly edge-to-edge state). */
     val isFullscreen: Boolean = false,
+    /** True once the page has painted its first contentful frame (or is a blank/error surface). */
+    val hasFirstContentfulPaint: Boolean = false,
 )
 
 data class ExtensionActionState(

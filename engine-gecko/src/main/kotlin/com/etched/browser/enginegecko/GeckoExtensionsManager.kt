@@ -516,12 +516,22 @@ class GeckoExtensionsManager(
                 override fun onTogglePopup(
                     extension: WebExtension,
                     action: WebExtension.Action,
-                ): GeckoResult<GeckoSession> = openPopupSession(extension)
+                ): GeckoResult<GeckoSession> {
+                    if (isPrivate && !isExtensionAllowed(extension)) {
+                        return GeckoResult.fromValue(null)
+                    }
+                    return openPopupSession(extension)
+                }
 
                 override fun onOpenPopup(
                     extension: WebExtension,
                     action: WebExtension.Action,
-                ): GeckoResult<GeckoSession> = openPopupSession(extension)
+                ): GeckoResult<GeckoSession> {
+                    if (isPrivate && !isExtensionAllowed(extension)) {
+                        return GeckoResult.fromValue(null)
+                    }
+                    return openPopupSession(extension)
+                }
             },
         )
         sc.setTabDelegate(
@@ -870,8 +880,18 @@ class GeckoExtensionsManager(
     }
 
     override fun triggerAction(id: String, tabId: String?) {
+        val ext = rawExtensions[id]
+        val isPrivate = tabId != null && liveSessionMeta[tabId]?.second == true
+        if (!isActionAllowedInTab(isPrivate, ext?.let(::isExtensionAllowed) ?: true)) {
+            return
+        }
         val action = (tabId?.let { perTabActions[it]?.get(id) }) ?: latestActions[id] ?: return
         action.click()
+    }
+
+    internal companion object {
+        fun isActionAllowedInTab(isPrivateTab: Boolean, allowedInPrivate: Boolean): Boolean =
+            !isPrivateTab || allowedInPrivate
     }
 
     override fun dismissPopup() {

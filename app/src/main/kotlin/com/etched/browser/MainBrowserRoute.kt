@@ -199,6 +199,7 @@ internal fun MainActivity.MainBrowserRoute() {
             )
         }
         val tabs by tabsViewModel.tabs.collectAsStateWithLifecycle()
+        val initialSnapshotLoaded by tabManager.initialSnapshotLoaded.collectAsStateWithLifecycle()
         val webAppManifestsMap by tabManager.webAppManifests.collectAsStateWithLifecycle()
         val selectedId by tabsViewModel.selectedTabId.collectAsStateWithLifecycle()
         LaunchedEffect(selectedId) {
@@ -290,6 +291,15 @@ internal fun MainActivity.MainBrowserRoute() {
         }
 
         val currentState = selectedId?.let { runtimeMap[it] } ?: TabRuntimeState(tabId = "init")
+        val startupDecision = com.etched.browser.engineapi.StartupStateResolver.resolve(
+            tabsLoaded = initialSnapshotLoaded,
+            placesLoaded = initialPlacesLoaded,
+            splashTimedOut = splashTimedOut,
+            selectedTabUrl = selectedId?.let { runtimeMap[it]?.url },
+            selectedTabIsPrivate = selectedId?.let { runtimeMap[it]?.isPrivate } == true,
+            hasFirstContentfulPaint = currentState.hasFirstContentfulPaint,
+            launchKind = startupLaunchKind,
+        )
         val isBookmarked = remember(placesUi.bookmarks, currentState.url) {
             placesUi.bookmarks.any { it.url == currentState.url }
         }
@@ -545,6 +555,7 @@ internal fun MainActivity.MainBrowserRoute() {
             quickSearchTrigger,
             splitViewState,
             spacesState,
+            startupDecision.mode,
         ) {
             ShellTabState(
                 tabs = tabs,
@@ -562,6 +573,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 quickSearchTrigger = quickSearchTrigger,
                 splitViewState = splitViewState,
                 spacesState = spacesState,
+                startupMode = startupDecision.mode,
             )
         }
         val shellSecurityState = remember(
@@ -601,10 +613,13 @@ internal fun MainActivity.MainBrowserRoute() {
         }
         val pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null
         val activeBottomBarReport = selectedId?.let { bottomBarReports[it] }
+        val coldStartThumb = selectedId?.let { thumbnailsMap[it] }
         val shellVisualState = remember(
             displayedPalette,
             themeRefreshTick,
             pageStatusBarColor,
+            coldStartThumb,
+            startupDecision.showWebColdStartCover,
             backdropSnapshots,
             inAppPipPageSnapshot,
             activeBottomBarReport,
@@ -616,6 +631,8 @@ internal fun MainActivity.MainBrowserRoute() {
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
                 pageStatusBarColor = pageStatusBarColor,
+                coldStartThumb = coldStartThumb,
+                showColdStartThumb = startupDecision.showWebColdStartCover,
                 backdropSnapshots = backdropSnapshots,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
                 bottomBarReport = activeBottomBarReport,
@@ -821,8 +838,9 @@ internal fun MainActivity.MainBrowserRoute() {
                     val launched = appLinkHandler.launchRequest(extReq)
                     if (!launched) {
                         val fb = extReq.fallbackUrl
-                        if (fb != null && !extReq.tabId.isNullOrBlank()) {
-                            tabManager.loadInTab(extReq.tabId!!, fb)
+                        val tabId = extReq.tabId
+                        if (fb != null && !tabId.isNullOrBlank()) {
+                            tabManager.loadInTab(tabId, fb)
                         } else if (!extReq.isHttpAppLink) {
                             toastController.show(
                                 message = "No app available to open this link",
@@ -842,8 +860,10 @@ internal fun MainActivity.MainBrowserRoute() {
                             choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
                         )
                     }
-                    if (!extReq.isHttpAppLink && extReq.fallbackUrl != null && !extReq.tabId.isNullOrBlank()) {
-                        tabManager.loadInTab(extReq.tabId!!, extReq.fallbackUrl!!)
+                    val fb = extReq.fallbackUrl
+                    val tabId = extReq.tabId
+                    if (!extReq.isHttpAppLink && fb != null && !tabId.isNullOrBlank()) {
+                        tabManager.loadInTab(tabId, fb)
                     }
                 },
             )

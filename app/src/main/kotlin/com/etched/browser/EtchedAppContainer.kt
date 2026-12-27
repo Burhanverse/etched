@@ -296,6 +296,7 @@ class EtchedAppContainer(private val app: Application) {
             onPrivateTabsClearedCallback = {
                 filterRuleStore.clearPrivateAllowlist()
                 engine.settings.setPrivateAllowlist(emptySet())
+                appLinkHandler.clearAllTabSessions()
             },
             onNavigationSettledTrigger = { settledTabId, settledUrl ->
                 uiBridge?.onScheduleThemeSettleSampling(
@@ -330,6 +331,7 @@ class EtchedAppContainer(private val app: Application) {
             },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
+                appLinkHandler.clearTabSession(tabId)
             },
             onLinkLongPressCallback = { req ->
                 uiBridge?.onLinkLongPress(req)
@@ -861,11 +863,11 @@ class EtchedAppContainer(private val app: Application) {
                         .filter { !BuiltInExtensions.isBuiltIn(it) }
                         .mapNotNull { ext ->
                             val amo = ext.amoListingUrl
-                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                            if (amo != null && SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
                                 SyncExtensionEntry(
                                     id = ext.id,
                                     name = ext.name,
-                                    amoListingUrl = amo!!,
+                                    amoListingUrl = amo,
                                 )
                             } else {
                                 null
@@ -937,8 +939,8 @@ class EtchedAppContainer(private val app: Application) {
                         .filter { !BuiltInExtensions.isBuiltIn(it) }
                         .mapNotNull { ext ->
                             val amo = ext.amoListingUrl
-                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
-                                SyncExtensionEntry(ext.id, ext.name, amo!!)
+                            if (amo != null && SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                SyncExtensionEntry(ext.id, ext.name, amo)
                             } else {
                                 null
                             }
@@ -1032,6 +1034,8 @@ class EtchedAppContainer(private val app: Application) {
                             ?: targetActiveProfile
                         tabManager.activeProfileId = targetActiveProfile
                         engine.sitePermissions.setActiveContext(activeCtx)
+                        engine.settings.setActiveAllowlistContext(activeCtx)
+                        spacesStore.loadForProfile(targetActiveProfile)
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
                         uiBridge?.onSettingsUpdated()
@@ -1074,7 +1078,24 @@ class EtchedAppContainer(private val app: Application) {
                     SafSyncFolderBackend(appContext, uri)
                 }
             },
-        )
+        ).also { mgr ->
+            EtchedSyncJobService.activeManager = mgr
+            placesDb.onLocalChange = { mgr.onLocalDataChanged() }
+            tabManager.onNonPrivateTabsChanged = {
+                if (mgr.isEnabledFast) {
+                    mgr.onBackupStateChanged()
+                    if (mgr.uiState.value.syncOpenTabs) {
+                        mgr.onLocalDataChanged()
+                    }
+                }
+            }
+            settingsStore.onUserAllowlistedSettingsChanged = { keys ->
+                mgr.onUserSettingsChanged(keys)
+            }
+            settingsStore.onAnySettingsChanged = {
+                if (mgr.isEnabledFast) mgr.onBackupStateChanged()
+            }
+        }
     }
 
     /** Trim caches under memory pressure without destroying the live runtime. */

@@ -813,9 +813,9 @@ private fun ProfileEditorDialog(
                             }
                         }
                     }
-                    if (emojiFeedback != null) {
+                    emojiFeedback?.let { feedback ->
                         Text(
-                            text = emojiFeedback!!,
+                            text = feedback,
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.primary,
                         )

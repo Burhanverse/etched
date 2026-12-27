@@ -133,16 +133,20 @@ class GeckoBackdropCapture(
         } ?: return null
         return withContext(Dispatchers.IO) {
             try {
-                val crop = Bitmap.createBitmap(
-                    full,
-                    rect.left.coerceIn(0, full.width - 1),
-                    rect.top.coerceIn(0, full.height - 1),
-                    rect.width().coerceIn(1, full.width),
-                    rect.height().coerceIn(1, full.height),
-                )
+                val bounds = clampCropBounds(
+                    fullW = full.width,
+                    fullH = full.height,
+                    left = rect.left,
+                    top = rect.top,
+                    right = rect.right,
+                    bottom = rect.bottom,
+                ) ?: return@withContext null
+                val crop = Bitmap.createBitmap(full, bounds[0], bounds[1], bounds[2], bounds[3])
                 Bitmap.createScaledBitmap(crop, 48, 12, true).also {
                     if (it !== crop) crop.recycle()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 null
             } finally {
@@ -226,7 +230,15 @@ class GeckoBackdropCapture(
         } ?: return null
         return withContext(Dispatchers.IO) {
             try {
-                val crop = Bitmap.createBitmap(full, rect.left, rect.top, rect.width(), rect.height())
+                val bounds = clampCropBounds(
+                    fullW = full.width,
+                    fullH = full.height,
+                    left = rect.left,
+                    top = rect.top,
+                    right = rect.right,
+                    bottom = rect.bottom,
+                ) ?: return@withContext null
+                val crop = Bitmap.createBitmap(full, bounds[0], bounds[1], bounds[2], bounds[3])
                 val (dw, dh) = scaledSize(crop.width, crop.height, maxDimensionPx)
                 val scaled = if (dw != crop.width || dh != crop.height) {
                     Bitmap.createScaledBitmap(crop, dw, dh, true).also {
@@ -247,6 +259,8 @@ class GeckoBackdropCapture(
                 } else {
                     scaled
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 null
             } finally {
@@ -291,6 +305,24 @@ class GeckoBackdropCapture(
             null
         } finally {
             if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    internal companion object {
+        fun clampCropBounds(
+            fullW: Int,
+            fullH: Int,
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+        ): IntArray? {
+            if (fullW <= 0 || fullH <= 0 || right <= left || bottom <= top) return null
+            val x = left.coerceIn(0, fullW - 1)
+            val y = top.coerceIn(0, fullH - 1)
+            val w = (right - left).coerceIn(1, fullW - x)
+            val h = (bottom - top).coerceIn(1, fullH - y)
+            return intArrayOf(x, y, w, h)
         }
     }
 }
