@@ -5,14 +5,26 @@ package com.etched.browser
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 
 /**
  * Single sanitizer for external `intent://` and custom-scheme URIs.
- * Strips URI permission grants, extras, component/selector overrides, dangerous schemes,
- * and self-targeting packages/components.
+ * Preserves ordinary `intent://` extras (needed for payment and app handoffs) while stripping
+ * URI permission grants, component/selector/clipData overrides, dangerous schemes,
+ * non-VIEW actions, and self-targeting packages/components.
  */
 object ExternalIntentSanitizer {
+
+    internal interface MutableParsedIntent {
+        var action: String?
+        val targetPackage: String?
+        val componentPackage: String?
+        val dataScheme: String?
+        var flags: Int
+        fun addBrowsableCategory()
+        fun clearComponent()
+        fun clearSelector()
+        fun clearClipData()
+    }
 
     private const val STRIPPED_GRANT_FLAGS: Int =
         Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -54,30 +66,79 @@ object ExternalIntentSanitizer {
         return isAllowedExternalTargetScheme(dataScheme)
     }
 
+    internal fun sanitizeFlags(flags: Int, addNewTask: Boolean): Int {
+        var nextFlags = flags and STRIPPED_GRANT_FLAGS.inv()
+        if (addNewTask) nextFlags = nextFlags or Intent.FLAG_ACTIVITY_NEW_TASK
+        return nextFlags
+    }
+
+    internal fun sanitizeParsedIntent(
+        target: MutableParsedIntent,
+        ownPackageName: String,
+        addNewTask: Boolean,
+    ): Boolean {
+        if (!isAllowedParsedExternalIntent(
+                action = target.action,
+                targetPackage = target.targetPackage,
+                componentPackage = target.componentPackage,
+                dataScheme = target.dataScheme,
+                ownPackageName = ownPackageName,
+            )
+        ) {
+            return false
+        }
+        target.action = Intent.ACTION_VIEW
+        target.addBrowsableCategory()
+        target.clearComponent()
+        target.clearSelector()
+        target.clearClipData()
+        target.flags = sanitizeFlags(target.flags, addNewTask)
+        return true
+    }
+
     fun parse(rawUri: String, ownPackageName: String, addNewTask: Boolean): Intent? = try {
         val trimmed = rawUri.trim()
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith("intent:", ignoreCase = true)) {
             Intent.parseUri(trimmed, Intent.URI_INTENT_SCHEME).apply {
-                if (!isAllowedParsedExternalIntent(
-                        action = action,
-                        targetPackage = `package`,
-                        componentPackage = component?.packageName,
-                        dataScheme = data?.scheme,
-                        ownPackageName = ownPackageName,
-                    )
-                ) {
+                val parsed = this
+                val wrapper = object : MutableParsedIntent {
+                    override var action: String?
+                        get() = parsed.action
+                        set(value) {
+                            parsed.action = value
+                        }
+                    override val targetPackage: String?
+                        get() = parsed.`package`
+                    override val componentPackage: String?
+                        get() = parsed.component?.packageName
+                    override val dataScheme: String?
+                        get() = parsed.data?.scheme
+                    override var flags: Int
+                        get() = parsed.flags
+                        set(value) {
+                            parsed.flags = value
+                        }
+
+                    override fun addBrowsableCategory() {
+                        parsed.addCategory(Intent.CATEGORY_BROWSABLE)
+                    }
+
+                    override fun clearComponent() {
+                        parsed.component = null
+                    }
+
+                    override fun clearSelector() {
+                        parsed.selector = null
+                    }
+
+                    override fun clearClipData() {
+                        parsed.clipData = null
+                    }
+                }
+                if (!sanitizeParsedIntent(wrapper, ownPackageName, addNewTask)) {
                     return null
                 }
-                action = Intent.ACTION_VIEW
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                component = null
-                selector = null
-                clipData = null
-                replaceExtras(null as Bundle?)
-                var nextFlags = flags and STRIPPED_GRANT_FLAGS.inv()
-                if (addNewTask) nextFlags = nextFlags or Intent.FLAG_ACTIVITY_NEW_TASK
-                flags = nextFlags
             }
         } else {
             val uri = Uri.parse(trimmed)
