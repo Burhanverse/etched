@@ -4,6 +4,8 @@
 package com.etched.browser.coreui
 
 import com.etched.browser.coreui.components.PillProgressRingGeometry
+import com.etched.browser.engineapi.LoadProgressPhase
+import com.etched.browser.engineapi.TabLoadProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -201,5 +203,48 @@ class PillProgressRingGeometryTest {
         assertEquals(0.65f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.40f, isNewGeneration = false), 0.001f)
         assertEquals(0.80f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.80f, isNewGeneration = false), 0.001f)
         assertEquals(0.15f, PillProgressRingGeometry.monotonicTargetProgress(0.65f, 0.15f, isNewGeneration = true), 0.001f)
+    }
+
+    @Test
+    fun `creepProgress starts fast, eases into slow creep, and caps at 90 percent`() {
+        val c0 = PillProgressRingGeometry.creepProgress(0L)
+        val c500 = PillProgressRingGeometry.creepProgress(500L)
+        val c2000 = PillProgressRingGeometry.creepProgress(2_000L)
+        val c60000 = PillProgressRingGeometry.creepProgress(60_000L)
+        assertEquals(0.08f, c0, 0.001f)
+        assertTrue(c500 > 0.20f)
+        assertTrue(c2000 > c500)
+        assertTrue(c60000 <= 0.90f)
+    }
+
+    @Test
+    fun `loadingTargetProgress and stepSmoothProgress stay monotonic and smooth`() {
+        val target = PillProgressRingGeometry.loadingTargetProgress(realProgress = 72, elapsedMs = 200L)
+        assertEquals(0.72f, target, 0.001f)
+        val s1 = PillProgressRingGeometry.stepSmoothProgress(0.20f, 0.72f, 0.016f)
+        val s2 = PillProgressRingGeometry.stepSmoothProgress(s1, 0.72f, 0.016f)
+        assertTrue(s1 > 0.20f && s2 > s1 && s2 <= 0.72f)
+        assertEquals(0.72f, PillProgressRingGeometry.stepSmoothProgress(0.72f, 0.40f, 0.016f), 0.001f)
+    }
+
+    @Test
+    fun `initialVisualProgress preserves live progress on tab switch and rotation`() {
+        val loading = TabLoadProgress(
+            phase = LoadProgressPhase.LOADING,
+            progress = 64,
+            generation = 3L,
+            visible = true,
+            startedAtMs = 1_000L,
+        )
+        assertEquals(0.64f, PillProgressRingGeometry.initialVisualProgress(loading, nowMs = 1_200L), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.initialVisualAlpha(loading), 0.001f)
+
+        val cancelling = TabLoadProgress(phase = LoadProgressPhase.CANCELLING, progress = 42, generation = 3L, visible = true)
+        assertEquals(0.42f, PillProgressRingGeometry.initialVisualProgress(cancelling, nowMs = 2_000L), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.initialVisualAlpha(cancelling), 0.001f)
+
+        val idle = TabLoadProgress()
+        assertEquals(0f, PillProgressRingGeometry.initialVisualProgress(idle, nowMs = 2_000L), 0.001f)
+        assertEquals(0f, PillProgressRingGeometry.initialVisualAlpha(idle), 0.001f)
     }
 }

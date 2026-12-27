@@ -5,9 +5,12 @@ package com.etched.browser.coreui.components
 
 import androidx.compose.ui.graphics.Color
 import com.etched.browser.browser.DockedBarGeometry
+import com.etched.browser.engineapi.LoadProgressPhase
+import com.etched.browser.engineapi.TabLoadProgress
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.pow
 
 /**
@@ -165,6 +168,36 @@ object PillProgressRingGeometry {
         val clamped = incomingProgress.coerceIn(0f, 1f)
         return if (isNewGeneration) clamped else maxOf(currentDisplay.coerceIn(0f, 1f), clamped)
     }
+
+    fun creepProgress(elapsedMs: Long): Float {
+        if (elapsedMs <= 0L) return 0.08f
+        val sec = elapsedMs / 1000f
+        return (0.08f + (0.90f - 0.08f) * (1f - exp(-sec / 2.2f))).coerceIn(0.08f, 0.90f)
+    }
+
+    fun loadingTargetProgress(realProgress: Int, elapsedMs: Long): Float =
+        maxOf((realProgress / 100f).coerceIn(0f, 0.99f), creepProgress(elapsedMs))
+            .coerceIn(0.08f, 0.99f)
+
+    fun stepSmoothProgress(current: Float, target: Float, dtSec: Float): Float {
+        if (target <= current) return current.coerceIn(0f, 1f)
+        val k = 1f - exp(-dtSec.coerceIn(0f, 0.1f) * 8.5f)
+        return (current + (target - current) * k).coerceIn(current, target)
+    }
+
+    fun initialVisualProgress(loadProgress: TabLoadProgress, nowMs: Long): Float =
+        when (loadProgress.phase) {
+            LoadProgressPhase.IDLE -> 0f
+            LoadProgressPhase.LOADING -> loadingTargetProgress(
+                realProgress = loadProgress.progress,
+                elapsedMs = (nowMs - loadProgress.startedAtMs).coerceAtLeast(0L),
+            )
+            LoadProgressPhase.FINISHING -> 1f
+            LoadProgressPhase.CANCELLING -> (loadProgress.progress / 100f).coerceIn(0.08f, 0.99f)
+        }
+
+    fun initialVisualAlpha(loadProgress: TabLoadProgress): Float =
+        if (loadProgress.phase == LoadProgressPhase.IDLE) 0f else 1f
 
     fun boostCometPalette(
         primary: Color,

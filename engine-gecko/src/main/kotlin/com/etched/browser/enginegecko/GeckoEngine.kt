@@ -3471,6 +3471,7 @@ private class GeckoSessionWrapper(
     private var lastDispatchedLoadUrl: String? = null
     private var pendingNonBlankTargetUrl: String? = null
     private var nonBlankNavigationStarted: Boolean = false
+    private var pendingRedirectStart: Boolean = false
     private var lastDispatchedLoadAtMs = 0L
     private var typedNavActive = false
     private var typedNavSiteKey: String = ""
@@ -3629,6 +3630,7 @@ private class GeckoSessionWrapper(
                     com.etched.browser.engineapi.PageLoadEvent(
                         kind = com.etched.browser.engineapi.PageLoadEventKind.PAGE_START,
                         url = url,
+                        isRedirect = pendingRedirectStart.also { pendingRedirectStart = false },
                     ),
                 )
                 listener.onPageNavigationStarted(tabId, url)
@@ -3642,6 +3644,7 @@ private class GeckoSessionWrapper(
                     pendingNonBlankTargetUrl = null
                     nonBlankNavigationStarted = false
                 }
+                pendingRedirectStart = false
                 isPageLoading = false
                 isCommittedPageLoading = false
                 isRestoringSession = false
@@ -4355,8 +4358,10 @@ private class GeckoSessionWrapper(
                 if (isHttp && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
                     val cleanedUrl = linkCleaner.cleaned(request.uri, isLinkCleaningAllowed)
                     if (cleanedUrl != null && cleanedUrl != request.uri) {
+                        val wasLoading = isPageLoading
                         wrapperMainHandler.post {
                             if (!isClosed && session.isOpen) {
+                                pendingRedirectStart = wasLoading
                                 lastDispatchedLoadUrl = cleanedUrl
                                 session.loadUri(cleanedUrl)
                             }
@@ -4462,6 +4467,9 @@ private class GeckoSessionWrapper(
                         }
                     }
                 }
+                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
+                    pendingRedirectStart = request.isRedirect
+                }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
@@ -4510,6 +4518,7 @@ private class GeckoSessionWrapper(
             ): GeckoResult<String> {
                 pendingNonBlankTargetUrl = null
                 nonBlankNavigationStarted = false
+                pendingRedirectStart = false
                 val targetLabel = if (UrlParser.isExtensionPage(uri ?: "")) {
                     "extension page"
                 } else {
@@ -4934,6 +4943,7 @@ private class GeckoSessionWrapper(
         lastDispatchedLoadAtMs = now
         appLoadAtMs = now
         userStopped = false
+        pendingRedirectStart = false
         isPageLoading = true
         lastUrl = url
         if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
@@ -4969,6 +4979,7 @@ private class GeckoSessionWrapper(
         lastDispatchedLoadAtMs = now
         appLoadAtMs = now
         userStopped = false
+        pendingRedirectStart = false
         isPageLoading = true
         lastUrl = url
         if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
@@ -5019,6 +5030,7 @@ private class GeckoSessionWrapper(
 
     override fun reload() {
         userStopped = false
+        pendingRedirectStart = false
         lastDispatchedLoadUrl = null
         session.reload()
     }
@@ -5027,6 +5039,7 @@ private class GeckoSessionWrapper(
         userStopped = true
         pendingNonBlankTargetUrl = null
         nonBlankNavigationStarted = false
+        pendingRedirectStart = false
         listener.onPageLoadEvent(
             tabId,
             com.etched.browser.engineapi.PageLoadEvent(

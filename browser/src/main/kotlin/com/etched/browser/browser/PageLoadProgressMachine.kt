@@ -11,13 +11,15 @@ import com.etched.browser.engineapi.TabLoadProgress
 /**
  * Pure per-tab state machine for page-load progress.
  *
- * Eliminates false starts (background XHR, subframes, about:blank, session restore,
- * same-document SPA/hash changes), debounces instant/bfcache loads, enforces monotonic
- * progress per navigation generation, and cleans up stalled loads via a watchdog.
+ * Appears immediately on top-level navigation start, ignores false starts
+ * (background XHR, subframes, about:blank, session restore, same-document SPA/hash),
+ * continues across main-frame redirects, enforces monotonic progress per generation,
+ * holds briefly on completion, and fades out gracefully on cancel/error/stall.
  */
 class PageLoadProgressMachine(
-    private val scheduleDebounce: (tabId: String, generation: Long, delayMs: Long) -> Unit = { _, _, _ -> },
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val scheduleFinish: (tabId: String, generation: Long, delayMs: Long) -> Unit = { _, _, _ -> },
+    private val scheduleCancel: (tabId: String, generation: Long, delayMs: Long) -> Unit = { _, _, _ -> },
     private val scheduleWatchdog: (tabId: String, generation: Long, delayMs: Long) -> Unit = { _, _, _ -> },
 ) {
 
@@ -26,6 +28,9 @@ class PageLoadProgressMachine(
         var progress: Int = 0,
         var generation: Long = 0L,
         var visible: Boolean = false,
+        var startedAtMs: Long = 0L,
+        var hadRealProgress: Boolean = false,
+        var isBriefFinish: Boolean = false,
         var suppressNextRestoreStart: Boolean = false,
     ) {
         fun toSnapshot(): TabLoadProgress = TabLoadProgress(
@@ -33,6 +38,8 @@ class PageLoadProgressMachine(
             progress = progress,
             generation = generation,
             visible = visible,
+            startedAtMs = startedAtMs,
+            isBriefFinish = isBriefFinish,
         )
     }
 
@@ -48,9 +55,7 @@ class PageLoadProgressMachine(
                 slot.suppressNextRestoreStart = true
                 if (slot.phase != LoadProgressPhase.IDLE) {
                     slot.generation++
-                    slot.phase = LoadProgressPhase.IDLE
-                    slot.progress = 0
-                    slot.visible = false
+                    resetSlotToIdle(slot)
                 }
             }
 
@@ -62,54 +67,52 @@ class PageLoadProgressMachine(
                 if (shouldIgnoreStartUrl(event.url)) {
                     return slot.toSnapshot()
                 }
-                slot.generation++
-                val gen = slot.generation
-                slot.phase = LoadProgressPhase.PENDING
-                slot.progress = INITIAL_HEAD_START
-                slot.visible = false
-                scheduleDebounce(tabId, gen, PENDING_DEBOUNCE_MS)
-                scheduleWatchdog(tabId, gen, STALL_WATCHDOG_MS)
-            }
-
-            PageLoadEventKind.LOCATION_CHANGE -> {
-                if (event.isSameDocument || slot.phase == LoadProgressPhase.IDLE) {
+                if (event.isRedirect && slot.phase == LoadProgressPhase.LOADING) {
+                    scheduleWatchdog(tabId, slot.generation, STALL_WATCHDOG_MS)
                     return slot.toSnapshot()
                 }
+                slot.generation++
+                slot.phase = LoadProgressPhase.LOADING
+                slot.progress = INITIAL_PROGRESS
+                slot.visible = true
+                slot.startedAtMs = nowMs()
+                slot.hadRealProgress = false
+                slot.isBriefFinish = false
+                scheduleWatchdog(tabId, slot.generation, STALL_WATCHDOG_MS)
             }
 
+            PageLoadEventKind.LOCATION_CHANGE -> Unit
+
             PageLoadEventKind.PROGRESS_CHANGE -> {
-                if (slot.phase != LoadProgressPhase.PENDING && slot.phase != LoadProgressPhase.LOADING) {
+                if (slot.phase != LoadProgressPhase.LOADING) {
                     return slot.toSnapshot()
                 }
                 val clamped = event.progress.coerceIn(0, 99)
+                if (clamped > INITIAL_PROGRESS) {
+                    slot.hadRealProgress = true
+                }
                 slot.progress = maxOf(slot.progress, clamped)
                 scheduleWatchdog(tabId, slot.generation, STALL_WATCHDOG_MS)
             }
 
             PageLoadEventKind.PAGE_STOP -> {
                 slot.suppressNextRestoreStart = false
-                when (slot.phase) {
-                    LoadProgressPhase.PENDING -> {
-                        slot.generation++
-                        slot.phase = LoadProgressPhase.IDLE
-                        slot.progress = 0
-                        slot.visible = false
+                if (slot.phase == LoadProgressPhase.LOADING) {
+                    if (event.success) {
+                        val elapsed = (nowMs() - slot.startedAtMs).coerceAtLeast(0L)
+                        val brief = elapsed < BFCACHE_BRIEF_THRESHOLD_MS && !slot.hadRealProgress
+                        slot.phase = LoadProgressPhase.FINISHING
+                        slot.progress = 100
+                        slot.visible = true
+                        slot.isBriefFinish = brief
+                        scheduleFinish(
+                            tabId,
+                            slot.generation,
+                            if (brief) BRIEF_FINISH_TOTAL_MS else FINISHING_TOTAL_MS,
+                        )
+                    } else {
+                        enterCancelling(tabId, slot)
                     }
-                    LoadProgressPhase.LOADING -> {
-                        slot.generation++
-                        if (event.success) {
-                            slot.phase = LoadProgressPhase.FINISHING
-                            slot.progress = 100
-                            slot.visible = true
-                            scheduleFinish(tabId, slot.generation, FINISHING_FADE_MS)
-                        } else {
-                            slot.phase = LoadProgressPhase.IDLE
-                            slot.progress = 0
-                            slot.visible = false
-                        }
-                    }
-                    LoadProgressPhase.IDLE,
-                    LoadProgressPhase.FINISHING -> Unit
                 }
             }
 
@@ -118,43 +121,35 @@ class PageLoadProgressMachine(
             PageLoadEventKind.CRASH_OR_KILL,
             PageLoadEventKind.STOP_REQUESTED -> {
                 slot.suppressNextRestoreStart = false
-                if (slot.phase != LoadProgressPhase.IDLE) {
-                    slot.generation++
-                    slot.phase = LoadProgressPhase.IDLE
-                    slot.progress = 0
-                    slot.visible = false
+                when (slot.phase) {
+                    LoadProgressPhase.LOADING -> enterCancelling(tabId, slot)
+                    LoadProgressPhase.FINISHING -> resetSlotToIdle(slot)
+                    LoadProgressPhase.IDLE,
+                    LoadProgressPhase.CANCELLING -> Unit
                 }
             }
         }
         return slot.toSnapshot()
     }
 
-    fun onDebounceTimeout(tabId: String, generation: Long): TabLoadProgress? {
-        val slot = slots[tabId] ?: return null
-        if (slot.generation != generation || slot.phase != LoadProgressPhase.PENDING) return null
-        slot.phase = LoadProgressPhase.LOADING
-        slot.progress = maxOf(slot.progress, INITIAL_HEAD_START)
-        slot.visible = true
-        return slot.toSnapshot()
-    }
-
     fun onFinishTimeout(tabId: String, generation: Long): TabLoadProgress? {
         val slot = slots[tabId] ?: return null
         if (slot.generation != generation || slot.phase != LoadProgressPhase.FINISHING) return null
-        slot.phase = LoadProgressPhase.IDLE
-        slot.progress = 0
-        slot.visible = false
+        resetSlotToIdle(slot)
+        return slot.toSnapshot()
+    }
+
+    fun onCancelTimeout(tabId: String, generation: Long): TabLoadProgress? {
+        val slot = slots[tabId] ?: return null
+        if (slot.generation != generation || slot.phase != LoadProgressPhase.CANCELLING) return null
+        resetSlotToIdle(slot)
         return slot.toSnapshot()
     }
 
     fun onWatchdogTimeout(tabId: String, generation: Long): TabLoadProgress? {
         val slot = slots[tabId] ?: return null
-        if (slot.generation != generation) return null
-        if (slot.phase != LoadProgressPhase.PENDING && slot.phase != LoadProgressPhase.LOADING) return null
-        slot.generation++
-        slot.phase = LoadProgressPhase.IDLE
-        slot.progress = 0
-        slot.visible = false
+        if (slot.generation != generation || slot.phase != LoadProgressPhase.LOADING) return null
+        enterCancelling(tabId, slot)
         return slot.toSnapshot()
     }
 
@@ -162,11 +157,33 @@ class PageLoadProgressMachine(
         slots.remove(tabId)
     }
 
+    private fun enterCancelling(tabId: String, slot: TabSlot) {
+        slot.phase = LoadProgressPhase.CANCELLING
+        slot.visible = true
+        slot.isBriefFinish = false
+        scheduleCancel(tabId, slot.generation, CANCEL_FADE_MS)
+    }
+
+    private fun resetSlotToIdle(slot: TabSlot) {
+        slot.phase = LoadProgressPhase.IDLE
+        slot.progress = 0
+        slot.visible = false
+        slot.startedAtMs = 0L
+        slot.hadRealProgress = false
+        slot.isBriefFinish = false
+    }
+
     companion object {
-        const val INITIAL_HEAD_START = 8
-        const val PENDING_DEBOUNCE_MS = 135L
-        const val FINISHING_FADE_MS = 220L
-        const val STALL_WATCHDOG_MS = 15_000L
+        const val INITIAL_PROGRESS = 8
+        const val CREEP_CAP_PROGRESS = 90
+        const val BFCACHE_BRIEF_THRESHOLD_MS = 120L
+        const val FINISH_RUN_MS = 140L
+        const val FINISH_HOLD_MS = 200L
+        const val FINISH_FADE_MS = 180L
+        const val FINISHING_TOTAL_MS = 560L
+        const val BRIEF_FINISH_TOTAL_MS = 180L
+        const val CANCEL_FADE_MS = 220L
+        const val STALL_WATCHDOG_MS = 20_000L
 
         internal fun shouldIgnoreStartUrl(url: String): Boolean {
             val trimmed = url.trim()

@@ -23,21 +23,23 @@ class PageLoadProgressMachineTest {
     )
 
     private class Harness {
-        val debounces = mutableListOf<ScheduledTimer>()
+        var now: Long = 1_000L
         val finishes = mutableListOf<ScheduledTimer>()
+        val cancels = mutableListOf<ScheduledTimer>()
         val watchdogs = mutableListOf<ScheduledTimer>()
 
         val machine = PageLoadProgressMachine(
-            scheduleDebounce = { tabId, gen, delay -> debounces += ScheduledTimer(tabId, gen, delay) },
+            nowMs = { now },
             scheduleFinish = { tabId, gen, delay -> finishes += ScheduledTimer(tabId, gen, delay) },
+            scheduleCancel = { tabId, gen, delay -> cancels += ScheduledTimer(tabId, gen, delay) },
             scheduleWatchdog = { tabId, gen, delay -> watchdogs += ScheduledTimer(tabId, gen, delay) },
         )
 
-        fun fireLatestDebounce(tabId: String) =
-            debounces.lastOrNull { it.tabId == tabId }?.let { machine.onDebounceTimeout(it.tabId, it.generation) }
-
         fun fireLatestFinish(tabId: String) =
             finishes.lastOrNull { it.tabId == tabId }?.let { machine.onFinishTimeout(it.tabId, it.generation) }
+
+        fun fireLatestCancel(tabId: String) =
+            cancels.lastOrNull { it.tabId == tabId }?.let { machine.onCancelTimeout(it.tabId, it.generation) }
 
         fun fireLatestWatchdog(tabId: String) =
             watchdogs.lastOrNull { it.tabId == tabId }?.let { machine.onWatchdogTimeout(it.tabId, it.generation) }
@@ -52,37 +54,18 @@ class PageLoadProgressMachineTest {
             assertFalse(state.visible)
             assertEquals(0, state.progress)
         }
-        assertTrue(h.debounces.isEmpty())
     }
 
     @Test
-    fun `instant or bfcache load finishing before debounce never shows bar`() {
+    fun `navigation start appears immediately at initial minimum and finishes with hold then idle`() {
         val h = Harness()
-        val pending = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-        assertEquals(LoadProgressPhase.PENDING, pending.phase)
-        assertFalse(pending.visible)
-
-        val stopped = h.machine.onEvent(
-            "t1",
-            PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://example.com", success = true),
-        )
-        assertEquals(LoadProgressPhase.IDLE, stopped.phase)
-        assertFalse(stopped.visible)
-        assertNull(h.fireLatestDebounce("t1"))
-    }
-
-    @Test
-    fun `real navigation is monotonic and finishes cleanly`() {
-        val h = Harness()
-        val pending = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-        assertEquals(LoadProgressPhase.PENDING, pending.phase)
-
-        val loading = h.fireLatestDebounce("t1")
-        assertNotNull(loading)
-        assertEquals(LoadProgressPhase.LOADING, loading!!.phase)
+        val loading = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
+        assertEquals(LoadProgressPhase.LOADING, loading.phase)
         assertTrue(loading.visible)
-        assertEquals(PageLoadProgressMachine.INITIAL_HEAD_START, loading.progress)
+        assertEquals(PageLoadProgressMachine.INITIAL_PROGRESS, loading.progress)
+        assertEquals(1_000L, loading.startedAtMs)
 
+        h.now = 1_400L
         val p35 = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 35))
         assertEquals(35, p35.progress)
 
@@ -99,13 +82,53 @@ class PageLoadProgressMachineTest {
         )
         assertEquals(LoadProgressPhase.FINISHING, finishing.phase)
         assertEquals(100, finishing.progress)
-        assertTrue(finishing.visible)
+        assertEquals(loading.generation, finishing.generation)
+        assertFalse(finishing.isBriefFinish)
+        assertTrue(h.finishes.last().delayMs >= 520L)
 
         val idle = h.fireLatestFinish("t1")
         assertNotNull(idle)
         assertEquals(LoadProgressPhase.IDLE, idle!!.phase)
         assertEquals(0, idle.progress)
         assertFalse(idle.visible)
+    }
+
+    @Test
+    fun `bfcache or instant stop under threshold uses brief finish`() {
+        val h = Harness()
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://cached.example"))
+        h.now = 1_050L
+        val finishing = h.machine.onEvent(
+            "t1",
+            PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://cached.example", success = true),
+        )
+        assertEquals(LoadProgressPhase.FINISHING, finishing.phase)
+        assertTrue(finishing.isBriefFinish)
+        assertEquals(PageLoadProgressMachine.BRIEF_FINISH_TOTAL_MS, h.finishes.last().delayMs)
+    }
+
+    @Test
+    fun `main-frame redirect continues same generation and progress while new nav restarts`() {
+        val h = Harness()
+        val start = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://short.link"))
+        val p45 = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 45))
+
+        val redirected = h.machine.onEvent(
+            "t1",
+            PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://dest.example", isRedirect = true),
+        )
+        assertEquals(LoadProgressPhase.LOADING, redirected.phase)
+        assertEquals(start.generation, redirected.generation)
+        assertEquals(p45.progress, redirected.progress)
+        assertEquals(start.startedAtMs, redirected.startedAtMs)
+
+        // Explicit new navigation restarts cleanly with a new generation.
+        val newNav = h.machine.onEvent(
+            "t1",
+            PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://other.example", isRedirect = false),
+        )
+        assertTrue(newNav.generation > start.generation)
+        assertEquals(PageLoadProgressMachine.INITIAL_PROGRESS, newNav.progress)
     }
 
     @Test
@@ -118,7 +141,7 @@ class PageLoadProgressMachineTest {
     }
 
     @Test
-    fun `same document hash and spa pushState do not start loading`() {
+    fun `same document hash and spa pushState do not start or replay loading`() {
         val h = Harness()
         val state = h.machine.onEvent(
             "t1",
@@ -141,27 +164,24 @@ class PageLoadProgressMachineTest {
         assertFalse(restoredStart.visible)
 
         val nextStart = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.org"))
-        assertEquals(LoadProgressPhase.PENDING, nextStart.phase)
-        val loading = h.fireLatestDebounce("t1")
-        assertEquals(LoadProgressPhase.LOADING, loading?.phase)
+        assertEquals(LoadProgressPhase.LOADING, nextStart.phase)
     }
 
     @Test
-    fun `stale generation timers are ignored after new navigation`() {
+    fun `stale finish and cancel timers are ignored after new navigation`() {
         val h = Harness()
         h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://first.example"))
-        val firstDebounce = h.debounces.last()
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://first.example", success = true))
+        val firstFinish = h.finishes.last()
 
         val second = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://second.example"))
-        assertTrue(second.generation > firstDebounce.generation)
-
-        assertNull(h.machine.onDebounceTimeout(firstDebounce.tabId, firstDebounce.generation))
-        val secondLoading = h.fireLatestDebounce("t1")
-        assertEquals(LoadProgressPhase.LOADING, secondLoading?.phase)
+        assertTrue(second.generation > firstFinish.generation)
+        assertNull(h.machine.onFinishTimeout(firstFinish.tabId, firstFinish.generation))
+        assertEquals(LoadProgressPhase.LOADING, h.machine.current("t1").phase)
     }
 
     @Test
-    fun `terminal events reset loading immediately`() {
+    fun `stop error and offline cancel gracefully without pretending 100 percent`() {
         val terminals = listOf(
             PageLoadEvent(PageLoadEventKind.LOAD_ERROR, success = false),
             PageLoadEvent(PageLoadEventKind.STOP_REQUESTED, success = false),
@@ -171,35 +191,45 @@ class PageLoadProgressMachineTest {
         )
         for (terminal in terminals) {
             val h = Harness()
-            h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-            h.fireLatestDebounce("t1")
-            val result = h.machine.onEvent("t1", terminal)
-            assertEquals("Expected IDLE for ${terminal.kind}", LoadProgressPhase.IDLE, result.phase)
-            assertFalse(result.visible)
-            assertEquals(0, result.progress)
+            val start = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
+            h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 42))
+            val cancelling = h.machine.onEvent("t1", terminal)
+            assertEquals("Expected CANCELLING for ${terminal.kind}", LoadProgressPhase.CANCELLING, cancelling.phase)
+            assertEquals(start.generation, cancelling.generation)
+            assertEquals(42, cancelling.progress)
+            assertTrue(cancelling.visible)
+
+            // Subsequent data: error page load never revives or jumps to 100%.
+            h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "data:text/html,error"))
+            assertEquals(LoadProgressPhase.CANCELLING, h.machine.current("t1").phase)
+
+            val idle = h.fireLatestCancel("t1")
+            assertNotNull(idle)
+            assertEquals(LoadProgressPhase.IDLE, idle!!.phase)
+            assertFalse(idle.visible)
         }
     }
 
     @Test
-    fun `stall watchdog resets pending or loading tab to idle`() {
+    fun `stall watchdog cancels loading tab without pretending 100 percent`() {
         val h = Harness()
         h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://slow.example"))
-        h.fireLatestDebounce("t1")
-        val reset = h.fireLatestWatchdog("t1")
-        assertNotNull(reset)
-        assertEquals(LoadProgressPhase.IDLE, reset!!.phase)
-        assertFalse(reset.visible)
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 33))
+        val cancelling = h.fireLatestWatchdog("t1")
+        assertNotNull(cancelling)
+        assertEquals(LoadProgressPhase.CANCELLING, cancelling!!.phase)
+        assertEquals(33, cancelling.progress)
+        val idle = h.fireLatestCancel("t1")
+        assertEquals(LoadProgressPhase.IDLE, idle?.phase)
     }
 
     @Test
     fun `per tab isolation and close cleanup`() {
         val h = Harness()
         h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://a.example"))
-        h.fireLatestDebounce("a")
         h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 60))
 
         h.machine.onEvent("b", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://b.example"))
-        h.fireLatestDebounce("b")
         h.machine.onEvent("b", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 25))
 
         assertEquals(60, h.machine.current("a").progress)
@@ -214,14 +244,12 @@ class PageLoadProgressMachineTest {
     fun `reload of same url starts fresh generation`() {
         val h = Harness()
         h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-        h.fireLatestDebounce("t1")
         h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://example.com", success = true))
         h.fireLatestFinish("t1")
 
         val reload = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-        assertEquals(LoadProgressPhase.PENDING, reload.phase)
-        val loading = h.fireLatestDebounce("t1")
-        assertEquals(LoadProgressPhase.LOADING, loading?.phase)
+        assertEquals(LoadProgressPhase.LOADING, reload.phase)
+        assertEquals(PageLoadProgressMachine.INITIAL_PROGRESS, reload.progress)
     }
 
     @Test

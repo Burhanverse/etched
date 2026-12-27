@@ -7,8 +7,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -173,9 +176,8 @@ fun FloatingPillBar(
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
         androidx.compose.ui.unit.LayoutDirection.Rtl
 
-    val effectiveProgress = remember(loadProgress, isLoading, progress, suppressProgressBar) {
+    val effectiveProgress = remember(loadProgress, isLoading, progress) {
         when {
-            suppressProgressBar -> TabLoadProgress()
             loadProgress.generation > 0L || loadProgress.phase != LoadProgressPhase.IDLE -> loadProgress
             isLoading -> TabLoadProgress(
                 phase = LoadProgressPhase.LOADING,
@@ -185,70 +187,131 @@ fun FloatingPillBar(
             else -> TabLoadProgress()
         }
     }
-    val showLoaderIndicator = effectiveProgress.phase == LoadProgressPhase.LOADING
-    val isRingActive = effectiveProgress.phase == LoadProgressPhase.LOADING ||
-        effectiveProgress.phase == LoadProgressPhase.FINISHING
+    val showLoaderIndicator = !suppressProgressBar && effectiveProgress.phase == LoadProgressPhase.LOADING
+    val isRingActive = effectiveProgress.phase != LoadProgressPhase.IDLE
 
-    val initialFraction = if (effectiveProgress.phase == LoadProgressPhase.LOADING) {
-        (effectiveProgress.progress / 100f).coerceIn(0.05f, 0.96f)
-    } else {
-        0f
+    val displayProgress = remember(tabId) {
+        mutableFloatStateOf(
+            PillProgressRingGeometry.initialVisualProgress(
+                effectiveProgress,
+                android.os.SystemClock.elapsedRealtime(),
+            ),
+        )
     }
-    val initialAlpha = if (effectiveProgress.phase == LoadProgressPhase.LOADING) 1f else 0f
-    val displayProgress = remember(tabId) { Animatable(initialFraction) }
-    val barAlpha = remember(tabId) { Animatable(initialAlpha) }
-    val lastGeneration = remember(tabId) { mutableLongStateOf(-1L) }
+    val barAlpha = remember(tabId) {
+        mutableFloatStateOf(PillProgressRingGeometry.initialVisualAlpha(effectiveProgress))
+    }
+    val lastGeneration = remember(tabId) { mutableLongStateOf(effectiveProgress.generation) }
+    val latestRealProgress by rememberUpdatedState(effectiveProgress.progress)
+    val latestStartedAtMs by rememberUpdatedState(effectiveProgress.startedAtMs)
+    val latestBriefFinish by rememberUpdatedState(effectiveProgress.isBriefFinish)
+    val latestSuppressProgressBar by rememberUpdatedState(suppressProgressBar)
+
+    LaunchedEffect(tabId, effectiveProgress.progress, animationsEnabled) {
+        if (!animationsEnabled && effectiveProgress.phase == LoadProgressPhase.LOADING) {
+            val target = (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.99f)
+            displayProgress.floatValue = maxOf(displayProgress.floatValue, target)
+        }
+    }
+
     LaunchedEffect(
         tabId,
         effectiveProgress.phase,
-        effectiveProgress.progress,
         effectiveProgress.generation,
         animationsEnabled,
     ) {
         when (effectiveProgress.phase) {
-            LoadProgressPhase.IDLE,
-            LoadProgressPhase.PENDING -> {
+            LoadProgressPhase.IDLE -> {
                 lastGeneration.longValue = effectiveProgress.generation
-                barAlpha.snapTo(0f)
-                displayProgress.snapTo(0f)
+                barAlpha.floatValue = 0f
+                displayProgress.floatValue = 0f
             }
             LoadProgressPhase.LOADING -> {
-                val isNewGen = effectiveProgress.generation != lastGeneration.longValue
+                val isNewNav = effectiveProgress.generation != lastGeneration.longValue
                 lastGeneration.longValue = effectiveProgress.generation
-                val rawTarget = (effectiveProgress.progress / 100f).coerceIn(0.05f, 0.99f)
-                if (isNewGen || barAlpha.value < 0.01f) {
-                    displayProgress.snapTo(if (animationsEnabled) 0f else rawTarget)
+                if (isNewNav) {
+                    displayProgress.floatValue = 0.08f
                 }
-                val target = PillProgressRingGeometry.monotonicTargetProgress(
-                    currentDisplay = displayProgress.value,
-                    incomingProgress = rawTarget,
-                    isNewGeneration = false,
-                )
-                if (animationsEnabled) {
-                    barAlpha.animateTo(1f, tween(durationMillis = 120))
-                    if (target > displayProgress.value) {
-                        displayProgress.animateTo(
-                            targetValue = target,
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                        )
-                    }
+                barAlpha.floatValue = 1f
+                if (!animationsEnabled) {
+                    displayProgress.floatValue = maxOf(
+                        displayProgress.floatValue,
+                        (latestRealProgress / 100f).coerceIn(0.08f, 0.99f),
+                    )
                 } else {
-                    barAlpha.snapTo(1f)
-                    displayProgress.snapTo(target)
+                    var lastFrameNanos = 0L
+                    while (true) {
+                        withFrameNanos { frameNanos ->
+                            val dtSec = if (lastFrameNanos == 0L) {
+                                0.016f
+                            } else {
+                                ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                            }
+                            lastFrameNanos = frameNanos
+                            val elapsed = if (latestStartedAtMs > 0L) {
+                                (android.os.SystemClock.elapsedRealtime() - latestStartedAtMs).coerceAtLeast(0L)
+                            } else {
+                                0L
+                            }
+                            val target = PillProgressRingGeometry.loadingTargetProgress(
+                                realProgress = latestRealProgress,
+                                elapsedMs = elapsed,
+                            )
+                            displayProgress.floatValue = PillProgressRingGeometry.stepSmoothProgress(
+                                current = displayProgress.floatValue,
+                                target = target,
+                                dtSec = dtSec,
+                            )
+                        }
+                    }
                 }
             }
             LoadProgressPhase.FINISHING -> {
-                if (animationsEnabled) {
-                    barAlpha.snapTo(1f)
-                    displayProgress.animateTo(
+                lastGeneration.longValue = effectiveProgress.generation
+                if (!animationsEnabled) {
+                    barAlpha.floatValue = 0f
+                    displayProgress.floatValue = 0f
+                } else if (latestBriefFinish) {
+                    barAlpha.floatValue = 1f
+                    animate(
+                        initialValue = displayProgress.floatValue,
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-                    )
-                    barAlpha.animateTo(0f, tween(durationMillis = 200))
+                        animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing),
+                    ) { v, _ -> displayProgress.floatValue = v }
+                    animate(
+                        initialValue = barAlpha.floatValue,
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 80),
+                    ) { v, _ -> barAlpha.floatValue = v }
+                    displayProgress.floatValue = 0f
                 } else {
-                    barAlpha.snapTo(0f)
+                    barAlpha.floatValue = 1f
+                    animate(
+                        initialValue = displayProgress.floatValue,
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                    ) { v, _ -> displayProgress.floatValue = v }
+                    delay(200L)
+                    animate(
+                        initialValue = barAlpha.floatValue,
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 180),
+                    ) { v, _ -> barAlpha.floatValue = v }
+                    displayProgress.floatValue = 0f
                 }
-                displayProgress.snapTo(0f)
+            }
+            LoadProgressPhase.CANCELLING -> {
+                lastGeneration.longValue = effectiveProgress.generation
+                if (animationsEnabled && barAlpha.floatValue > 0.01f) {
+                    animate(
+                        initialValue = barAlpha.floatValue,
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 200),
+                    ) { v, _ -> barAlpha.floatValue = v }
+                } else {
+                    barAlpha.floatValue = 0f
+                }
+                displayProgress.floatValue = 0f
             }
         }
     }
@@ -339,8 +402,8 @@ fun FloatingPillBar(
             val coreChunks = 28
 
             onDrawBehind {
-                val alpha = barAlpha.value.coerceIn(0f, 1f)
-                val p = displayProgress.value.coerceIn(0f, 1f)
+                val alpha = if (latestSuppressProgressBar) 0f else barAlpha.floatValue.coerceIn(0f, 1f)
+                val p = displayProgress.floatValue.coerceIn(0f, 1f)
                 if (alpha <= 0.001f || totalLen <= 1f) return@onDrawBehind
 
                 val frac = PillProgressRingGeometry.segmentFraction(p, isFinishingPhase)
@@ -511,8 +574,8 @@ fun FloatingPillBar(
                         val coreChunks = 28
 
                         onDrawBehind {
-                            val dockAlpha = barAlpha.value.coerceIn(0f, 1f)
-                            val p = displayProgress.value.coerceIn(0f, 1f)
+                            val dockAlpha = if (latestSuppressProgressBar) 0f else barAlpha.floatValue.coerceIn(0f, 1f)
+                            val p = displayProgress.floatValue.coerceIn(0f, 1f)
                             if (dockAlpha <= 0.001f) return@onDrawBehind
                             val edge = PillProgressRingGeometry.computeDockedEdge(
                                 width = size.width,

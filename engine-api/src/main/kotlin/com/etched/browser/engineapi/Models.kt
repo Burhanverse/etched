@@ -65,9 +65,9 @@ data class ArchivedTabRecord(
 
 enum class LoadProgressPhase {
     IDLE,
-    PENDING,
     LOADING,
     FINISHING,
+    CANCELLING,
 }
 
 data class TabLoadProgress(
@@ -75,6 +75,8 @@ data class TabLoadProgress(
     val progress: Int = 0,
     val generation: Long = 0L,
     val visible: Boolean = false,
+    val startedAtMs: Long = 0L,
+    val isBriefFinish: Boolean = false,
 )
 
 enum class PageLoadEventKind {
@@ -95,6 +97,7 @@ data class PageLoadEvent(
     val progress: Int = 0,
     val success: Boolean = true,
     val isSameDocument: Boolean = false,
+    val isRedirect: Boolean = false,
 )
 
 data class TabRuntimeState(

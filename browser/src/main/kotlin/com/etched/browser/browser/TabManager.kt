@@ -75,21 +75,13 @@ class TabManager(
     private val pendingCloses = LinkedHashMap<String, PendingClose>()
     private val loadGenerations = HashMap<String, Long>()
     private val freshTabIds = HashSet<String>()
-    private val progressDebounceRunnables = HashMap<String, Runnable>()
+    private val progressCancelRunnables = HashMap<String, Runnable>()
     private val progressFinishRunnables = HashMap<String, Runnable>()
     private val progressWatchdogRunnables = HashMap<String, Runnable>()
     private var progressDebugObserver: ((String, PageLoadEvent, Boolean, TabLoadProgress) -> Unit)? = null
 
     private val progressMachine: PageLoadProgressMachine = PageLoadProgressMachine(
-        scheduleDebounce = { tabId, generation, delayMs ->
-            progressDebounceRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
-            val r = Runnable {
-                progressDebounceRunnables.remove(tabId)
-                progressMachine.onDebounceTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
-            }
-            progressDebounceRunnables[tabId] = r
-            mainHandler.postDelayed(r, delayMs)
-        },
+        nowMs = { android.os.SystemClock.elapsedRealtime() },
         scheduleFinish = { tabId, generation, delayMs ->
             progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
@@ -97,6 +89,15 @@ class TabManager(
                 progressMachine.onFinishTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
             }
             progressFinishRunnables[tabId] = r
+            mainHandler.postDelayed(r, delayMs)
+        },
+        scheduleCancel = { tabId, generation, delayMs ->
+            progressCancelRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                progressCancelRunnables.remove(tabId)
+                progressMachine.onCancelTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
+            }
+            progressCancelRunnables[tabId] = r
             mainHandler.postDelayed(r, delayMs)
         },
         scheduleWatchdog = { tabId, generation, delayMs ->
@@ -808,7 +809,7 @@ class TabManager(
         latestStates.remove(tabId)
         loadGenerations.remove(tabId)
         freshTabIds.remove(tabId)
-        progressDebounceRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+        progressCancelRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressMachine.onTabClosed(tabId)
