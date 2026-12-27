@@ -4,6 +4,8 @@
 package com.etched.browser.coreui
 
 import com.etched.browser.coreui.components.PillProgressRingGeometry
+import com.etched.browser.coreui.theme.EtchedPalette
+import com.etched.browser.coreui.theme.SampleAccentSeed
 import com.etched.browser.engineapi.LoadProgressPhase
 import com.etched.browser.engineapi.TabLoadProgress
 import org.junit.Assert.assertEquals
@@ -164,38 +166,53 @@ class PillProgressRingGeometryTest {
     }
 
     @Test
-    fun `boostCometPalette lifts muted grey accents into vivid gradient in dark and light`() {
-        val muted = androidx.compose.ui.graphics.Color(0.55f, 0.55f, 0.56f, 1f)
-        val dark = PillProgressRingGeometry.boostCometPalette(muted, muted, muted, isDark = true)
-        val light = PillProgressRingGeometry.boostCometPalette(muted, muted, muted, isDark = false)
+    fun `theme defines icon-red comet gradient for light, dark, and amoled`() {
+        val light = EtchedPalette.sampleRolePalette(SampleAccentSeed.ROSE, dark = false).toEtchedColors()
+        val dark = EtchedPalette.sampleRolePalette(SampleAccentSeed.ROSE, dark = true).toEtchedColors()
+        val amoled = EtchedPalette.sampleRolePalette(SampleAccentSeed.ROSE, dark = true).toAmoledBlack()
+            .toEtchedColors(amoledBlack = true)
 
-        fun sat(c: androidx.compose.ui.graphics.Color): Float {
-            val max = maxOf(c.red, c.green, c.blue)
-            val min = minOf(c.red, c.green, c.blue)
-            val d = max - min
-            if (d < 0.0001f) return 0f
-            val l = (max + min) / 2f
-            return if (l > 0.5f) d / (2f - max - min) else d / (max + min)
-        }
+        assertEquals(0xFF270707.toInt(), light.progressCometDeep.hashCode().let {
+            (light.progressCometDeep.alpha * 255f).toInt() shl 24 or
+                ((light.progressCometDeep.red * 255f).toInt() shl 16) or
+                ((light.progressCometDeep.green * 255f).toInt() shl 8) or
+                (light.progressCometDeep.blue * 255f).toInt()
+        })
+        assertEquals(0xFF860000.toInt(), ((light.progressCometBright.alpha * 255f).toInt() shl 24) or
+            ((light.progressCometBright.red * 255f).toInt() shl 16) or
+            ((light.progressCometBright.green * 255f).toInt() shl 8) or
+            (light.progressCometBright.blue * 255f).toInt())
 
-        assertTrue(sat(dark.mid) >= 0.70f)
-        assertTrue(sat(dark.headCore) >= 0.75f)
-        assertTrue(sat(light.mid) >= 0.75f)
-        assertTrue(dark.tail != dark.mid)
-        assertTrue(light.tail != light.mid)
+        assertEquals(0xFF7A1F22.toInt(), ((dark.progressCometDeep.alpha * 255f).toInt() shl 24) or
+            ((dark.progressCometDeep.red * 255f).toInt() shl 16) or
+            ((dark.progressCometDeep.green * 255f).toInt() shl 8) or
+            (dark.progressCometDeep.blue * 255f).toInt())
+        assertEquals(0xFFD62828.toInt(), ((dark.progressCometBright.alpha * 255f).toInt() shl 24) or
+            ((dark.progressCometBright.red * 255f).toInt() shl 16) or
+            ((dark.progressCometBright.green * 255f).toInt() shl 8) or
+            (dark.progressCometBright.blue * 255f).toInt())
+
+        assertEquals(0xFF8A2226.toInt(), ((amoled.progressCometDeep.alpha * 255f).toInt() shl 24) or
+            ((amoled.progressCometDeep.red * 255f).toInt() shl 16) or
+            ((amoled.progressCometDeep.green * 255f).toInt() shl 8) or
+            (amoled.progressCometDeep.blue * 255f).toInt())
+        assertEquals(0xFFE53232.toInt(), ((amoled.progressCometBright.alpha * 255f).toInt() shl 24) or
+            ((amoled.progressCometBright.red * 255f).toInt() shl 16) or
+            ((amoled.progressCometBright.green * 255f).toInt() shl 8) or
+            (amoled.progressCometBright.blue * 255f).toInt())
     }
 
     @Test
-    fun `comet alphas fade tail to zero, peak at head, and close seamlessly at 100 percent`() {
+    fun `comet alpha and color position fade tail to zero, peak at head, and close seamlessly at 100 percent`() {
         assertEquals(0f, PillProgressRingGeometry.cometCoreAlpha(0f, 0.5f, isFinishing = false), 0.001f)
         assertEquals(1f, PillProgressRingGeometry.cometCoreAlpha(1f, 0.5f, isFinishing = false), 0.001f)
         assertEquals(1f, PillProgressRingGeometry.cometCoreAlpha(0f, 1f, isFinishing = true), 0.001f)
 
-        val aTail = PillProgressRingGeometry.cometAuraAlpha(0f, 0.5f, isFinishing = false, isDark = true)
-        val aMid = PillProgressRingGeometry.cometAuraAlpha(0.5f, 0.5f, isFinishing = false, isDark = true)
-        val aHead = PillProgressRingGeometry.cometAuraAlpha(1f, 0.5f, isFinishing = false, isDark = true)
-        assertEquals(0f, aTail, 0.001f)
-        assertTrue(aHead > aMid && aMid > aTail)
+        assertEquals(0f, PillProgressRingGeometry.cometColorPosition(0f, 0.5f, isFinishing = false), 0.001f)
+        assertEquals(0.5f, PillProgressRingGeometry.cometColorPosition(0.5f, 0.5f, isFinishing = false), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.cometColorPosition(1f, 0.5f, isFinishing = false), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.cometColorPosition(0f, 1f, isFinishing = true), 0.001f)
+        assertEquals(1f, PillProgressRingGeometry.cometColorPosition(0.5f, 1f, isFinishing = true), 0.001f)
     }
 
     @Test

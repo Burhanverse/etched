@@ -153,6 +153,16 @@ data class EtchedRolePalette(
 
     fun toEtchedColors(glassAlpha: Float = 0.78f, amoledBlack: Boolean = false): EtchedColors {
         val clampedGlass = glassAlpha.coerceIn(0.66f, 0.78f)
+        val cometDeep = when {
+            amoledBlack -> ProgressCometAmoledDeep
+            isDark -> ProgressCometDarkDeep
+            else -> ProgressCometLightDeep
+        }
+        val cometBright = when {
+            amoledBlack -> ProgressCometAmoledBright
+            isDark -> ProgressCometDarkBright
+            else -> ProgressCometLightBright
+        }
         return EtchedColors(
             canvas = if (amoledBlack) Color(0xFF000000) else Color(surface),
             card = Color(surfaceContainerHigh),
@@ -162,6 +172,8 @@ data class EtchedRolePalette(
             ambientOrb1 = if (amoledBlack) Color.Transparent else Color(primary).copy(alpha = if (isDark) 0.34f else 0.28f),
             ambientOrb2 = if (amoledBlack) Color.Transparent else Color(tertiary).copy(alpha = if (isDark) 0.26f else 0.22f),
             ambientOrb3 = if (amoledBlack) Color.Transparent else Color(primaryContainer).copy(alpha = if (isDark) 0.42f else 0.46f),
+            progressCometDeep = cometDeep,
+            progressCometBright = cometBright,
             isDark = isDark,
             isAmoledBlack = amoledBlack,
         )
@@ -236,6 +248,13 @@ data class EtchedRolePalette(
 
 const val DEFAULT_GLASS_INTENSITY: Float = 0.78f
 
+private val ProgressCometLightDeep = Color(0xFF270707)
+private val ProgressCometLightBright = Color(0xFF860000)
+private val ProgressCometDarkDeep = Color(0xFF7A1F22)
+private val ProgressCometDarkBright = Color(0xFFD62828)
+private val ProgressCometAmoledDeep = Color(0xFF8A2226)
+private val ProgressCometAmoledBright = Color(0xFFE53232)
+
 data class EtchedColors(
     val canvas: Color,
     val card: Color,
@@ -245,6 +264,8 @@ data class EtchedColors(
     val ambientOrb1: Color,
     val ambientOrb2: Color,
     val ambientOrb3: Color,
+    val progressCometDeep: Color,
+    val progressCometBright: Color,
     val isDark: Boolean,
     val isAmoledBlack: Boolean = false,
 )
@@ -659,8 +680,17 @@ fun EtchedTheme(
     }
 
     val scheme = remember(roles) { roles.toColorScheme() }
-    val etchedColors = remember(roles, amoledBlack) {
-        roles.toEtchedColors(DEFAULT_GLASS_INTENSITY, amoledBlack = amoledBlack)
+    val useAmoledComet = amoledBlack || (!isPrivate && settings.themeMode == ThemeMode.BLACK && dark)
+    val etchedColors = remember(roles, amoledBlack, useAmoledComet) {
+        val baseColors = roles.toEtchedColors(DEFAULT_GLASS_INTENSITY, amoledBlack = amoledBlack)
+        if (useAmoledComet && !amoledBlack) {
+            baseColors.copy(
+                progressCometDeep = ProgressCometAmoledDeep,
+                progressCometBright = ProgressCometAmoledBright,
+            )
+        } else {
+            baseColors
+        }
     }
 
     val view = LocalView.current
