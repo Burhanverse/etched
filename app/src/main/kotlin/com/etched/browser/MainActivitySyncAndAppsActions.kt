@@ -252,25 +252,30 @@ internal fun MainActivity.buildSyncCallbacks(
     onPinRestoredShortcut = { wa ->
         val rec = wa.toRecord()
         val canvasPx = WebAppShortcuts.launcherCanvasSizePx(applicationContext)
-        val icon = WebAppIconFetcher.loadSavedIcon(
-            WebAppIconFetcher.iconFile(filesDir, rec.id).absolutePath,
-        ) ?: WebAppShortcuts.createAdaptiveIcon(
-            raw = null,
-            label = rec.shortName.ifBlank { rec.name },
-            backgroundColorArgb = rec.backgroundColorArgb ?: rec.themeColorArgb,
-            isMaskable = false,
-            canvasSizePx = canvasPx,
-        )
-        val ok = WebAppShortcuts.pinWebAppShortcut(
-            context = applicationContext,
-            app = rec,
-            iconBitmap = icon,
-            trampolineActivityClass = MainActivity::class.java,
-        )
-        toastController.show(
-            if (ok) "Confirm pin for ${rec.name}" else "Could not request shortcut pin",
-            kind = GlassToastKind.INFO,
-        )
+        com.etched.browser.browser.BgExecutors.io.execute {
+            val icon = WebAppIconFetcher.loadSavedIcon(
+                WebAppIconFetcher.iconFile(filesDir, rec.id).absolutePath,
+            ) ?: WebAppShortcuts.createAdaptiveIcon(
+                raw = null,
+                label = rec.shortName.ifBlank { rec.name },
+                backgroundColorArgb = rec.backgroundColorArgb ?: rec.themeColorArgb,
+                isMaskable = false,
+                canvasSizePx = canvasPx,
+            )
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val ok = WebAppShortcuts.pinWebAppShortcut(
+                    context = applicationContext,
+                    app = rec,
+                    iconBitmap = icon,
+                    trampolineActivityClass = MainActivity::class.java,
+                )
+                toastController.show(
+                    if (ok) "Confirm pin for ${rec.name}" else "Could not request shortcut pin",
+                    kind = GlassToastKind.INFO,
+                )
+            }
+        }
     },
     onDismissShortcutRestore = { syncManager.clearShortcutRestorePrompt() },
     onClearRestoreSummary = { syncManager.clearRestoreSummary() },

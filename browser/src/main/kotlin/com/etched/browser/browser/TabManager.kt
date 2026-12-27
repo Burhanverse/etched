@@ -166,7 +166,11 @@ class TabManager(
     fun loadInitialSnapshotAsync(onSnapshotReady: (TabRecord?) -> Unit) {
         BgExecutors.io.execute {
             Trace.beginSection("etched.tab.restore")
-            val snap = store.readSnapshot()
+            val snap = try {
+                store.readSnapshot()
+            } finally {
+                Trace.endSection()
+            }
             val tabs = if (!settings.state.value.restoreTabsOnLaunch || snap.tabs.isEmpty()) {
                 listOf(newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false))
             } else {
@@ -191,7 +195,6 @@ class TabManager(
                 }
                 _runtimeStates.value = map
                 onSnapshotReady(tabs.firstOrNull { it.id == selectedId })
-                Trace.endSection()
             }
         }
     }

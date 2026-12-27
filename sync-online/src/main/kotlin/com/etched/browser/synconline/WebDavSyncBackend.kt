@@ -481,8 +481,17 @@ class WebDavSyncBackend(
         if (parent.isNotEmpty()) mkdirs(parent)
     }
 
-    private fun davResource(relPath: String, asCollection: Boolean): DavResource =
-        DavResource(httpClient, resolveKtorUrl(relPath, asCollection), silentLogger)
+    private fun assertOffMainThread() {
+        val mainThread = runCatching { android.os.Looper.getMainLooper()?.thread }.getOrNull()
+        check(mainThread == null || Thread.currentThread() !== mainThread) {
+            "WebDavSyncBackend must not run on the main thread"
+        }
+    }
+
+    private fun davResource(relPath: String, asCollection: Boolean): DavResource {
+        assertOffMainThread()
+        return DavResource(httpClient, resolveKtorUrl(relPath, asCollection), silentLogger)
+    }
 
     private fun resolveKtorUrl(relPath: String, asCollection: Boolean): Url {
         val resolved = WebDavUrlRules.resolveChildUrl(baseHttpUrl, relPath, asCollection)

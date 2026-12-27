@@ -896,6 +896,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val shortcuts = placesDb.listShortcuts(resolvedPid)
+            spacesStore.loadForProfile(resolvedPid)
             val d = downloadStore.readDownloads()
             runOnUiThread {
                 profilesViewModel.onProfilesUpdated(loadedProfiles)

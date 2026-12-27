@@ -123,15 +123,25 @@ class WebAppActivity : ComponentActivity() {
             }
         }
         liveThemeColorArgb = record.themeColorArgb
-        appIconBitmap = WebAppIconFetcher.loadSavedIcon(record.iconPath)
         lastLoadedUrl = savedInstanceState?.getString(KEY_LAST_URL)
             ?.takeIf { WebAppManifestValidator.isInScope(it, record) }
             ?: record.startUrl
 
         applyOrientation(record.orientation)
-        applyTaskDescription(record, appIconBitmap)
+        applyTaskDescription(record, null)
         applySystemBars(liveThemeColorArgb, record.display == WebAppDisplayMode.FULLSCREEN)
-        BgExecutors.io.execute { placesDb.touchWebAppLaunched(record.id) }
+        BgExecutors.io.execute {
+            placesDb.touchWebAppLaunched(record.id)
+            val icon = WebAppIconFetcher.loadSavedIcon(record.iconPath)
+            if (icon != null) {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        appIconBitmap = icon
+                        applyTaskDescription(record, icon)
+                    }
+                }
+            }
+        }
 
         onBackPressedDispatcher.addCallback(
             this,
