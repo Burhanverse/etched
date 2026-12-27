@@ -126,6 +126,9 @@ class TabManager(
     private val _selectedTabId = MutableStateFlow<String?>(null)
     val selectedTabId: StateFlow<String?> = _selectedTabId.asStateFlow()
 
+    private val _initialSnapshotLoaded = MutableStateFlow(false)
+    val initialSnapshotLoaded: kotlinx.coroutines.flow.StateFlow<Boolean> = _initialSnapshotLoaded.asStateFlow()
+
     private val _runtimeStates = MutableStateFlow<Map<String, TabRuntimeState>>(emptyMap())
     val runtimeStates: StateFlow<Map<String, TabRuntimeState>> = _runtimeStates.asStateFlow()
 
@@ -164,12 +167,24 @@ class TabManager(
     private var persistRunnable: Runnable? = null
 
     fun loadInitialSnapshotAsync(onSnapshotReady: (TabRecord?) -> Unit) {
+        if (_initialSnapshotLoaded.value) {
+            val current = _tabs.value.firstOrNull { it.id == _selectedTabId.value }
+            onSnapshotReady(current)
+            return
+        }
+        val t0 = android.os.SystemClock.elapsedRealtime()
         BgExecutors.io.execute {
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("etched.startup", "tabSnapshot.ioStart dt=${android.os.SystemClock.elapsedRealtime() - t0}ms")
+            }
             Trace.beginSection("etched.tab.restore")
             val snap = try {
                 store.readSnapshot()
             } finally {
                 Trace.endSection()
+            }
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("etched.startup", "tabSnapshot.ioDone dt=${android.os.SystemClock.elapsedRealtime() - t0}ms tabs=${snap.tabs.size}")
             }
             val tabs = if (!settings.state.value.restoreTabsOnLaunch || snap.tabs.isEmpty()) {
                 listOf(newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false))
@@ -177,24 +192,39 @@ class TabManager(
                 snap.tabs
             }
             val selectedId = snap.selectedTabId?.takeIf { id -> tabs.any { it.id == id } }
+                ?: tabs.filter { it.profileId == activeProfileId }.maxByOrNull { it.lastActiveEpochMs }?.id
                 ?: tabs.first().id
+            val selectedRec = tabs.firstOrNull { it.id == selectedId }
+            if (selectedRec != null && !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(selectedRec.url)) {
+                thumbnails?.loadSyncForColdStart(selectedId)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "tabSnapshot.thumbDone dt=${android.os.SystemClock.elapsedRealtime() - t0}ms")
+                }
+            }
 
             mainHandler.post {
-                _tabs.value = tabs
-                _selectedTabId.value = selectedId
-                _closedTabs.value = snap.closed.takeLast(settings.state.value.closedTabHistoryLimit)
-                _archivedTabs.value = snap.archived
-                val map = HashMap<String, TabRuntimeState>(tabs.size)
-                for (t in tabs) {
-                    map[t.id] = TabRuntimeState(
-                        tabId = t.id,
-                        url = t.url,
-                        title = t.title,
-                        isPrivate = t.isPrivate,
-                    )
+                if (!_initialSnapshotLoaded.value) {
+                    _tabs.value = tabs
+                    _selectedTabId.value = selectedId
+                    _closedTabs.value = snap.closed.takeLast(settings.state.value.closedTabHistoryLimit)
+                    _archivedTabs.value = snap.archived
+                    val map = HashMap<String, TabRuntimeState>(tabs.size)
+                    for (t in tabs) {
+                        map[t.id] = TabRuntimeState(
+                            tabId = t.id,
+                            url = t.url,
+                            title = t.title,
+                            isPrivate = t.isPrivate,
+                            hasFirstContentfulPaint = com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(t.url),
+                        )
+                    }
+                    _runtimeStates.value = map
+                    _initialSnapshotLoaded.value = true
                 }
-                _runtimeStates.value = map
-                onSnapshotReady(tabs.firstOrNull { it.id == selectedId })
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "tabSnapshot.mainApplied dt=${android.os.SystemClock.elapsedRealtime() - t0}ms selectedBlank=${com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(selectedRec?.url)}")
+                }
+                onSnapshotReady(_tabs.value.firstOrNull { it.id == _selectedTabId.value })
             }
         }
     }
@@ -654,6 +684,13 @@ class TabManager(
 
     override fun onPageLoadFinished(tabId: String, url: String, success: Boolean) {
         val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate ?: false
+        if (success || com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(url)) {
+            val currentMap = _runtimeStates.value
+            val prev = currentMap[tabId]
+            if (prev != null && !prev.hasFirstContentfulPaint) {
+                _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = true))
+            }
+        }
         themeResolver?.onLoadFinished(tabId, url, success, isPrivate)
         translationController?.onTabLoadFinished(tabId, url, success)
         if (tabId == _selectedTabId.value) {
@@ -866,7 +903,14 @@ class TabManager(
     override fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState) {
         val currentMap = _runtimeStates.value
         val prev = currentMap[tabId] ?: TabRuntimeState(tabId = tabId)
-        val next = updater(prev)
+        val updated = updater(prev)
+        val next = if (!updated.hasFirstContentfulPaint &&
+            (updated.errorMessage != null || com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(updated.url))
+        ) {
+            updated.copy(hasFirstContentfulPaint = true)
+        } else {
+            updated
+        }
         _runtimeStates.value = currentMap + (tabId to next)
 
         _tabs.value.firstOrNull { it.id == tabId }?.let { rec ->
@@ -889,6 +933,11 @@ class TabManager(
     }
 
     override fun onFirstContentfulPaint(tabId: String) {
+        val currentMap = _runtimeStates.value
+        val prev = currentMap[tabId]
+        if (prev != null && !prev.hasFirstContentfulPaint) {
+            _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = true))
+        }
         val rec = _tabs.value.firstOrNull { it.id == tabId }
         if (rec != null) {
             themeResolver?.onFirstContentfulPaint(tabId, rec.url, rec.isPrivate)

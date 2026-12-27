@@ -343,7 +343,8 @@ fun EtchedBrowserShell(
     }
     val pillHaze = rememberHazeState()
     val currentState = tabState.currentState
-    val isStartPage = currentState.url == "about:blank"
+    val isRestoring = tabState.startupMode == com.etched.browser.engineapi.StartupShellMode.RESTORING
+    val isStartPage = !isRestoring && currentState.url == "about:blank"
     val isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP
     val resolvedSearchEngine = SearchEngine.resolve(
         settings.searchEngineId,
@@ -710,6 +711,7 @@ fun EtchedBrowserShell(
                         ui = ui,
                         safeArea = safeArea,
                         pillHaze = pillHaze,
+                        isRestoring = isRestoring,
                         isStartPage = isStartPage,
                         isTopToolbar = isTopToolbar,
                         hideChrome = hideChrome,

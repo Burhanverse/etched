@@ -115,6 +115,7 @@ import kotlin.math.abs
 @Composable
 fun FloatingPillBar(
     url: String,
+    isRestoring: Boolean = false,
     tabCount: Int,
     isSecure: Boolean,
     isLoading: Boolean,
@@ -503,9 +504,9 @@ fun FloatingPillBar(
         var showPillContextMenu by remember { mutableStateOf(false) }
         var clipboardText by remember { mutableStateOf<String?>(null) }
         val effectiveUrl = translatedOriginalUrl?.takeIf { it.isNotBlank() } ?: url
-        val isStartPage = effectiveUrl == "about:blank"
+        val isStartPage = !isRestoring && effectiveUrl == "about:blank"
         val compactDisplay = remember(effectiveUrl, extensions) { UrlParser.formatCompactDisplay(effectiveUrl, extensions) }
-        val host = if (isStartPage) "" else compactDisplay.primaryText
+        val host = if (isRestoring || isStartPage) "" else compactDisplay.primaryText
         val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
         val badgeLetter = remember(effectiveUrl, searchEngineName, host) {
             val source = if (isStartPage) searchEngineName else host
@@ -664,6 +665,13 @@ fun FloatingPillBar(
                                 modifier = Modifier.size(18.dp),
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                        } else if (isRestoring) {
+                            SolarIcon(
+                                icon = SolarIcons.SEARCH,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
                         } else if (isStartPage && isPrivate) {
                             SolarIcon(
                                 icon = SolarIcons.PRIVATE,
@@ -685,7 +693,7 @@ fun FloatingPillBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        } else if (compactDisplay.isExtensionPage) {
+                        } else if (!isRestoring && compactDisplay.isExtensionPage) {
                             if (extIcon != null && !extIcon.isRecycled) {
                                 Image(
                                     bitmap = extIcon.asImageBitmap(),

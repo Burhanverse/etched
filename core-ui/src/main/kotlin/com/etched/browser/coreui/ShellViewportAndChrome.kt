@@ -198,6 +198,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     ui: ShellUiState,
     safeArea: ShellSafeAreaState,
     pillHaze: HazeState,
+    isRestoring: Boolean = false,
     isStartPage: Boolean,
     isTopToolbar: Boolean,
     hideChrome: Boolean,
@@ -509,6 +510,36 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
         }
     }
 
+    if (isRestoring) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(EtchedThemeTokens.colors.canvas)
+                .pointerInput(Unit) {},
+        )
+    } else if (!isStartPage && visualState.showColdStartThumb && ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode) {
+        val coldThumb = visualState.coldStartThumb?.takeUnless(Bitmap::isRecycled)
+        val coverTopDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
+        val coverLeftDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
+        val coverRightDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(EtchedThemeTokens.colors.canvas)
+                .padding(start = coverLeftDp, top = coverTopDp, end = coverRightDp),
+        ) {
+            if (coldThumb != null) {
+                Image(
+                    bitmap = coldThumb.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
     if (isStartPage) {
         StartPage(
             glassEnabled = settings.glassEnabled,
@@ -701,6 +732,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val currentState = tabState.currentState
+    val isRestoring = tabState.startupMode == com.etched.browser.engineapi.StartupShellMode.RESTORING
     val activeTabs = com.etched.browser.browser.ProfileTabRules.visibleTabs(
         tabState.tabs,
         profilesState.activeProfileId,
@@ -817,6 +849,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
         if (pillHiddenFraction < 0.99f) {
             FloatingPillBar(
                 url = currentState.url,
+                isRestoring = isRestoring,
                 tabCount = activeTabs.size,
                 isSecure = currentState.isSecure,
                 isLoading = currentState.isLoading,

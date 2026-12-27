@@ -550,6 +550,11 @@ class MainActivity : ComponentActivity() {
     internal val mainHandler = Handler(Looper.getMainLooper())
     private var activityCallbackToken: Long = 0L
     private var preDrawStartListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var startupOnCreateMs: Long = 0L
+    private var splashTimeoutRunnable: Runnable? = null
+    internal var startupLaunchKind by mutableStateOf(com.etched.browser.engineapi.StartupLaunchKind.NORMAL)
+    internal var initialPlacesLoaded by mutableStateOf(false)
+    internal var splashTimedOut by mutableStateOf(false)
     internal var pillCaptureRunnable: Runnable? = null
     internal var clearInAppPipRunnable: Runnable? = null
     internal var themeRefreshTick by mutableIntStateOf(0)
@@ -631,9 +636,31 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupOnCreateMs = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         window.decorView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
+        startupLaunchKind = com.etched.browser.engineapi.StartupStateResolver.classifyLaunchIntent(
+            action = intent?.action,
+            dataString = intent?.dataString,
+            sharedUrl = intent?.getStringExtra(ShareActivity.EXTRA_SHARED_URL),
+            sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT),
+            packageName = packageName,
+            hasSavedInstanceState = savedInstanceState != null,
+            externalLinkPreviewEnabled = settingsStore.state.value.externalLinkPreviewEnabled,
+        )
+        if (BuildConfig.DEBUG) {
+            android.util.Log.d("etched.startup", "onCreate.start kind=$startupLaunchKind")
+        }
+        val splashTimeout = Runnable {
+            splashTimedOut = true
+            window.decorView.invalidate()
+        }
+        splashTimeoutRunnable = splashTimeout
+        mainHandler.postDelayed(
+            splashTimeout,
+            com.etched.browser.engineapi.StartupStateResolver.SPLASH_KEEP_TIMEOUT_MS,
+        )
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build(),
@@ -864,14 +891,17 @@ class MainActivity : ComponentActivity() {
 
         val handleInitialIntent = shouldHandleInitialLaunchIntent(savedInstanceState != null)
         tabManager.loadInitialSnapshotAsync { selected ->
-            tabManager.attachSelectedIfReady()
-            thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
             if (handleInitialIntent) {
                 handleViewIntent(intent)
             }
+            tabManager.attachSelectedIfReady()
+            window.decorView.invalidate()
         }
 
         BgExecutors.io.execute {
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("etched.startup", "places.ioStart dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+            }
             val initialPid = settingsStore.state.value.activeProfileId
             val loadedProfiles = placesDb.listProfiles()
             val resolvedPid = initialPid
@@ -898,11 +928,21 @@ class MainActivity : ComponentActivity() {
             val shortcuts = placesDb.listShortcuts(resolvedPid)
             spacesStore.loadForProfile(resolvedPid)
             val d = downloadStore.readDownloads()
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("etched.startup", "places.ioDone dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+            }
             runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
                 profilesViewModel.onProfilesUpdated(loadedProfiles)
-                if (activeProfileIdNow() == resolvedPid) {
-                    placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
+                tabManager.profileContextIdResolver = { pid ->
+                    profilesViewModel.getActiveProfileContextId(pid)
                 }
+                tabManager.activeProfileId = resolvedPid
+                syncActiveProfileEngineContext(resolvedPid)
+                if (activeProfileIdNow() != resolvedPid) {
+                    settingsStore.update { it.copy(activeProfileId = resolvedPid) }
+                }
+                placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
                 val legacyItems = d.map { rec ->
                     DownloadItem(
                         id = rec.id,
@@ -914,6 +954,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 downloadsViewModel.onLegacyDownloadsLoaded(legacyItems)
+                initialPlacesLoaded = true
+                window.decorView.invalidate()
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "places.mainApplied dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+                }
+            }
+            val selectedIdNow = tabManager.selectedTabId.value
+            val otherTabIds = tabManager.tabs.value.mapNotNull { it.id.takeIf { id -> id != selectedIdNow } }
+            if (otherTabIds.isNotEmpty()) {
+                thumbnailStore.preloadAsync(otherTabIds)
             }
         }
 
@@ -928,40 +978,44 @@ class MainActivity : ComponentActivity() {
         val decor = window.decorView
         val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                val selId = tabManager.selectedTabId.value
+                val selState = selId?.let { tabManager.runtimeStates.value[it] }
+                val decision = com.etched.browser.engineapi.StartupStateResolver.resolve(
+                    tabsLoaded = tabManager.initialSnapshotLoaded.value,
+                    placesLoaded = initialPlacesLoaded,
+                    splashTimedOut = splashTimedOut,
+                    selectedTabUrl = selState?.url,
+                    selectedTabIsPrivate = selState?.isPrivate == true,
+                    hasFirstContentfulPaint = selState?.hasFirstContentfulPaint == true,
+                    launchKind = startupLaunchKind,
+                )
+                val elapsedMs = SystemClock.elapsedRealtime() - startupOnCreateMs
+                if (com.etched.browser.engineapi.StartupStateResolver.shouldKeepSplash(decision, elapsedMs)) {
+                    return false
+                }
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
                 preDrawStartListener = null
+                splashTimeoutRunnable?.let(mainHandler::removeCallbacks)
+                splashTimeoutRunnable = null
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d("etched.startup", "splash.released dt=${elapsedMs}ms mode=${decision.mode}")
+                }
                 decor.post {
                     if (isDestroyed || isFinishing) return@post
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.d("etched.startup", "engine.startRequested dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+                    }
                     engine.start {
                         if (isDestroyed || isFinishing) return@start
+                        if (BuildConfig.DEBUG) {
+                            android.util.Log.d("etched.startup", "engine.started dt=${SystemClock.elapsedRealtime() - startupOnCreateMs}ms")
+                        }
                         applyEngineSettings()
                         tabManager.attachSelectedIfReady()
                         translationViewModel.onRefreshRuntimeSupport()
                         settingsViewModel.onAppIdleAfterFirstFrame()
                         val syncMgr = syncManager
                         BgExecutors.io.execute {
-                            val loadedProfiles = placesDb.listProfiles()
-                            val savedActive = settingsStore.state.value.activeProfileId
-                                .takeIf { id -> loadedProfiles.any { it.id == id } }
-                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-                            val activeCtx = loadedProfiles.firstOrNull { it.id == savedActive }?.contextId ?: savedActive
-                            val b = placesDb.listBookmarksForProfile(savedActive)
-                            val h = placesDb.listHistory(savedActive, 50)
-                            val s = placesDb.listShortcuts(savedActive)
-                            runOnUiThread {
-                                if (isDestroyed || isFinishing) return@runOnUiThread
-                                profilesViewModel.onProfilesUpdated(loadedProfiles)
-                                tabManager.profileContextIdResolver = { pid ->
-                                    profilesViewModel.getActiveProfileContextId(pid)
-                                }
-                                tabManager.activeProfileId = savedActive
-                                syncActiveProfileEngineContext(savedActive)
-                                spacesStore.loadForProfile(savedActive)
-                                if (activeProfileIdNow() != savedActive) {
-                                    settingsStore.update { it.copy(activeProfileId = savedActive) }
-                                }
-                                placesViewModel.onProfilesAndPlacesRestored(b, h, s)
-                            }
                             refreshWebAppsAsync()
                         }
                         if (syncMgr.isEnabledFast) syncMgr.initIfEnabled()
@@ -1057,6 +1111,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         securityPromptActive = false
+        splashTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        splashTimeoutRunnable = null
         clearInAppPipState()
         preDrawStartListener?.let { listener ->
             runCatching { window.decorView.viewTreeObserver.removeOnPreDrawListener(listener) }
