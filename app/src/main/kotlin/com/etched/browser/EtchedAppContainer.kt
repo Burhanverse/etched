@@ -863,11 +863,11 @@ class EtchedAppContainer(private val app: Application) {
                         .filter { !BuiltInExtensions.isBuiltIn(it) }
                         .mapNotNull { ext ->
                             val amo = ext.amoListingUrl
-                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                            if (amo != null && SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
                                 SyncExtensionEntry(
                                     id = ext.id,
                                     name = ext.name,
-                                    amoListingUrl = amo!!,
+                                    amoListingUrl = amo,
                                 )
                             } else {
                                 null
@@ -939,8 +939,8 @@ class EtchedAppContainer(private val app: Application) {
                         .filter { !BuiltInExtensions.isBuiltIn(it) }
                         .mapNotNull { ext ->
                             val amo = ext.amoListingUrl
-                            if (SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
-                                SyncExtensionEntry(ext.id, ext.name, amo!!)
+                            if (amo != null && SyncAmoPolicy.isAllowedAmoListingUrl(amo)) {
+                                SyncExtensionEntry(ext.id, ext.name, amo)
                             } else {
                                 null
                             }

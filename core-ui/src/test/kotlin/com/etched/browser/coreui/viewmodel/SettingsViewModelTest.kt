@@ -189,4 +189,15 @@ class SettingsViewModelTest {
         vm.onAppBackgrounded(false)
         assertEquals(0, vm.state.value.updater.openSheetSignal)
     }
+
+    @Test
+    fun whatsNewBannerFlowEmissionUpdatesStateDeterministically() {
+        val updater = FakeUpdater()
+        val vm = create(updater = updater)
+        assertFalse(vm.state.value.showWhatsNewBanner)
+        updater.showWhatsNewBanner.value = true
+        assertTrue(vm.state.value.showWhatsNewBanner)
+        updater.showWhatsNewBanner.value = false
+        assertFalse(vm.state.value.showWhatsNewBanner)
+    }
 }

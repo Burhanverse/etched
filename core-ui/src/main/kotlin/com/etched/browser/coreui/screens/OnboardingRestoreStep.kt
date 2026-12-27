@@ -236,9 +236,9 @@ fun OnboardingRestoreStep(
                             )
                             Spacer(Modifier.height(8.dp))
                             OnboardingField(passphrase, { passphrase = it; errorMsg = null }, "Enter sync passphrase", isPassword = true)
-                            if (errorMsg != null) {
+                            errorMsg?.let { err ->
                                 Spacer(Modifier.height(6.dp))
-                                Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                                Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             }
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,9 +290,9 @@ fun OnboardingRestoreStep(
                         )
                         Spacer(Modifier.height(8.dp))
                         OnboardingField(passphrase, { passphrase = it; errorMsg = null }, "Enter sync passphrase", isPassword = true)
-                        if (errorMsg != null) {
+                        errorMsg?.let { err ->
                             Spacer(Modifier.height(6.dp))
-                            Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,9 +390,9 @@ fun OnboardingRestoreStep(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
-                            if (errorMsg != null) {
+                            errorMsg?.let { err ->
                                 Spacer(Modifier.height(6.dp))
-                                Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                                Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             }
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -448,8 +448,8 @@ fun OnboardingRestoreStep(
                                 }
                                 Spacer(Modifier.height(6.dp))
                             }
-                            if (errorMsg != null) {
-                                Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                            errorMsg?.let { err ->
+                                Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                                 Spacer(Modifier.height(6.dp))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

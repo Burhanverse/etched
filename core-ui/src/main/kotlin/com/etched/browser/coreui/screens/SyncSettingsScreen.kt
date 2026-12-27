@@ -201,9 +201,9 @@ fun SyncSettingsScreen(
                         onValueChange = { unlockPass = it; unlockErr = null },
                         placeholder = "Enter sync passphrase",
                     )
-                    if (unlockErr != null) {
+                    unlockErr?.let { errMsg ->
                         Spacer(Modifier.height(6.dp))
-                        Text(unlockErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                        Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                     Spacer(Modifier.height(10.dp))
                     SyncPrimaryPillButton(
@@ -454,8 +454,8 @@ fun SyncSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SyncPassphraseField(oldPass, { oldPass = it; err = null }, "Current passphrase")
                     SyncPassphraseField(newPass, { newPass = it; err = null }, "New passphrase (min 8 chars)")
-                    if (err != null) {
-                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    err?.let { errMsg ->
+                        Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                 }
             },
@@ -677,8 +677,8 @@ private fun RestoreDeviceDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
-                    if (!err.isNullOrBlank()) {
-                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    err?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                        Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                 }
             },
@@ -725,8 +725,8 @@ private fun RestoreDeviceDialog(
                             onClick = { selectedCandId = cand.deviceId },
                         )
                     }
-                    if (!err.isNullOrBlank()) {
-                        Text(err!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                    err?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                        Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                 }
             },
@@ -909,9 +909,9 @@ private fun SyncFolderBackendCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (pendingFolder.error != null) scheme.error else scheme.onSurfaceVariant,
             )
-            if (linkErr != null) {
+            linkErr?.let { errMsg ->
                 Spacer(Modifier.height(4.dp))
-                Text(linkErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -995,9 +995,9 @@ private fun SyncWebDavBackendCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
-                    if (linkErr != null) {
+                    linkErr?.let { errMsg ->
                         Spacer(Modifier.height(4.dp))
-                        Text(linkErr!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                        Text(errMsg, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

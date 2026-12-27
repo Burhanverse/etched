@@ -821,8 +821,9 @@ internal fun MainActivity.MainBrowserRoute() {
                     val launched = appLinkHandler.launchRequest(extReq)
                     if (!launched) {
                         val fb = extReq.fallbackUrl
-                        if (fb != null && !extReq.tabId.isNullOrBlank()) {
-                            tabManager.loadInTab(extReq.tabId!!, fb)
+                        val tabId = extReq.tabId
+                        if (fb != null && !tabId.isNullOrBlank()) {
+                            tabManager.loadInTab(tabId, fb)
                         } else if (!extReq.isHttpAppLink) {
                             toastController.show(
                                 message = "No app available to open this link",
@@ -842,8 +843,10 @@ internal fun MainActivity.MainBrowserRoute() {
                             choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
                         )
                     }
-                    if (!extReq.isHttpAppLink && extReq.fallbackUrl != null && !extReq.tabId.isNullOrBlank()) {
-                        tabManager.loadInTab(extReq.tabId!!, extReq.fallbackUrl!!)
+                    val fb = extReq.fallbackUrl
+                    val tabId = extReq.tabId
+                    if (!extReq.isHttpAppLink && fb != null && !tabId.isNullOrBlank()) {
+                        tabManager.loadInTab(tabId, fb)
                     }
                 },
             )

@@ -1310,9 +1310,11 @@ class MainActivity : ComponentActivity() {
     internal fun swapSplitPanes() {
         splitViewController.swap()
         val st = splitViewController.state.value
-        if (st.isActive && st.primaryTabId != null && st.secondaryTabId != null) {
-            tabManager.selectTab(st.primaryTabId!!)
-            tabManager.attachSplitSecondary(st.secondaryTabId)
+        val primaryId = st.primaryTabId
+        val secondaryId = st.secondaryTabId
+        if (st.isActive && primaryId != null && secondaryId != null) {
+            tabManager.selectTab(primaryId)
+            tabManager.attachSplitSecondary(secondaryId)
         }
     }
 
