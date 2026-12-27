@@ -163,8 +163,8 @@ fun ExtensionsScreen(
         EtchedCard(glassEnabled = glassEnabled) {
             EtchedRow(
                 icon = SolarIcons.GLOBE,
-                title = "Browse Firefox Add-ons",
-                summary = "addons.mozilla.org · Install with Add to Firefox",
+                title = "Browse add-ons",
+                summary = "addons.mozilla.org · Tap Add to install",
                 showChevron = true,
                 onClick = onBrowseAmo,
             )
@@ -262,7 +262,7 @@ fun ExtensionsScreen(
             EtchedEmptyState(
                 icon = SolarIcons.EXTENSIONS,
                 title = "No user extensions installed",
-                message = "Install uBlock Origin above or add a signed Firefox extension.",
+                message = "Install uBlock Origin above or add a signed .xpi add-on.",
                 glassEnabled = glassEnabled,
             )
         } else {
@@ -415,7 +415,7 @@ private fun ExtensionDetailPage(
             if (!ext.amoListingUrl.isNullOrBlank()) {
                 EtchedRow(
                     icon = SolarIcons.GLOBE,
-                    title = "View on Firefox Add-ons",
+                    title = "View in add-on store",
                     summary = "Open add-on listing page",
                     showChevron = true,
                     onClick = { onOpenUrl(ext.amoListingUrl.orEmpty()) },

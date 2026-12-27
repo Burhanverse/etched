@@ -1,6 +1,6 @@
 # Privacy Policy — Etched Browser
 
-Etched is an open-source Android web browser built on Mozilla GeckoView. We do not run servers to collect your browsing history, analytics, or crash reports. This policy explains, based strictly on Etched's source code, what data stays on your device, what leaves it, when, and how you can control or delete it.
+Etched is an open-source Android web browser built on GeckoView. We do not run servers to collect your browsing history, analytics, or crash reports. This policy explains, based strictly on Etched's source code, what data stays on your device, what leaves it, when, and how you can control or delete it.
 
 ---
 
@@ -35,7 +35,7 @@ Unless you turn on **Etched Sync**, all browser data stays in Android's private,
 | **In-app update check** | GitHub (`api.github.com`, `github.com`) | On app launch/foreground & manual check (sends `User-Agent: Etched/<version>`) | **On** (omitted in no-updater builds) |
 | **On-device translation** | Mozilla Remote Settings | Only when you download/update a language model | Off until you translate / download |
 | **Yandex web translation** | Yandex (`translate.yandex.com`) | Only after you explicitly grant consent and choose Yandex | **Off** |
-| **Firefox add-ons** | Mozilla Add-ons (`addons.mozilla.org`) | When you tap "Install uBlock Origin", install an `.xpi`, or GeckoView checks add-on updates | Off until you install an add-on |
+| **Add-ons** | Mozilla Add-ons (`addons.mozilla.org`) | When you tap "Install uBlock Origin", install an `.xpi`, or GeckoView checks add-on updates | Off until you install an add-on |
 | **Remote filter lists** | GitHub Raw, OISD, Peter Lowe, or your custom HTTPS URL | Only when you enable/refresh a remote filter list in Etched Shield (bundled EasyList/EasyPrivacy are local) | **Off** (bundled lists are local) |
 | **DNS over HTTPS (DoH)** | Cloudflare, Quad9, NextDNS, Mullvad, AdGuard, or custom HTTPS URL | Every DNS lookup when enabled | **Off** (uses system/network DNS) |
 | **Favicons & web app icons** | The website's own HTTPS origin | When loading a site (no cookies, Auth, or Referer) or adding a site to Home screen | On (direct to site origin) |

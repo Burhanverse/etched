@@ -719,7 +719,7 @@ fun CommandSheet(
                                         },
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                     ) {
-                                        Text("Browse Firefox Add-ons")
+                                        Text("Browse add-ons")
                                     }
                                 } else {
                                     userExts.forEachIndexed { i, ext ->

@@ -1,6 +1,6 @@
 # Etched
 
-A frosted-glass, Material You Android browser built on Mozilla GeckoView. Zero telemetry, zero analytics, and zero sponsored content.
+A frosted-glass, Material You Android browser built on GeckoView. Zero telemetry, zero analytics, and zero sponsored content.
 
 ## Download
 
@@ -8,7 +8,7 @@ Get the latest signed `arm64-v8a` APK (Android 12+ / API 31+) from [GitHub Relea
 
 ## Features
 
-- **Engine & Extensions:** Built on **GeckoView 162** Lite (`arm64-v8a`) with Firefox Add-ons (`.xpi` / `uBlock Origin`), extension page support, and per-tab Desktop mode.
+- **Engine & Extensions:** Built on **GeckoView 162** Lite (`arm64-v8a`) with web add-ons (`.xpi` / `uBlock Origin`), extension page support, and per-tab Desktop mode.
 - **Privacy:** Etched Shield (EasyList / EasyPrivacy + Tracking Protection), HTTPS-Only mode, private browsing, and local-only data storage.
 - **Frosted Glass & Adaptive UI:** Translucent frosted surfaces with `RenderEffect` blur, Material You dynamic colors, live page-color theming for status bar and accents, Solar icons, and an adaptive floating/docked bottom bar.
 - **Tabs & Sessions:** Cover, Grid, List, and Stack tab switchers with single-tap style switching, one-tab Cover swipes, lazy tab restoration, undo close, and persistent closed-tab history.

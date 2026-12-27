@@ -3,7 +3,11 @@
 
 package com.etched.browser.coreui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -1038,10 +1042,25 @@ fun OnboardingScreen(
     onImportBookmarks: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
+    val context = LocalContext.current
     var step by remember { mutableIntStateOf(0) }
-    var uBlockStatus by remember { mutableStateOf("Tap") }
+    var uBlockStatus by remember { mutableStateOf("Optional") }
     val scheme = MaterialTheme.colorScheme
     val totalSteps = 4
+
+    val openDefaultApps = {
+        val primary = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching { context.startActivity(primary) }.isSuccess
+        if (!launched) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
@@ -1176,7 +1195,7 @@ fun OnboardingScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Frosted-glass GeckoView browser built for Material You.",
+                        text = "Private, frosted-glass browsing built for Material You.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -1184,44 +1203,34 @@ fun OnboardingScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     EtchedStatusChip(
-                        text = "GeckoView 162 · Extensions · Zero Telemetry",
+                        text = "Zero Telemetry · Local-First",
                         tone = EtchedChipTone.PRIMARY,
                         horizontalPaddingDp = 14,
                         verticalPaddingDp = 6,
                     )
                     Spacer(Modifier.height(22.dp))
                     EtchedSection(
-                        title = "What makes Etched different",
+                        title = "Privacy & protection",
                         glassEnabled = glassEnabled,
                     ) {
                         EtchedRow(
                             icon = SolarIcons.SHIELD,
-                            title = "Etched Shield & DoH",
-                            summary = "EasyList filtering, GitHub blocklists & Permission Radar",
+                            title = "Etched Shield & cookie banners",
+                            summary = "Blocks ads, trackers, and cookie prompts locally",
+                        )
+                        EtchedRow(
+                            icon = SolarIcons.PRIVATE,
+                            title = "Private tab lock (optional)",
+                            summary = "Protect private tabs with biometrics or screen lock",
                         )
                         EtchedRow(
                             icon = SolarIcons.EXTENSIONS,
-                            title = "Firefox Add-ons (AMO)",
-                            summary = "Install uBlock Origin, Dark Reader & custom .xpi files",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.PIP,
-                            title = "Frosted Glass & Media",
-                            summary = "Translucent pills, Cover Flow tabs, Link Peek & PiP",
+                            title = "Add-ons (optional)",
+                            summary = "Install uBlock Origin and compatible .xpi add-ons",
                         )
                     }
                 }
                 1 -> {
-                    OnboardingRestoreStep(
-                        syncState = syncState,
-                        callbacks = syncCallbacks,
-                        glassEnabled = glassEnabled,
-                        onImportBookmarks = onImportBookmarks,
-                        onStartFresh = { step = 2 },
-                        onRestoreComplete = { step = 2 },
-                    )
-                }
-                2 -> {
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -1230,7 +1239,7 @@ fun OnboardingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         SolarIcon(
-                            icon = SolarIcons.SHIELD,
+                            icon = SolarIcons.TABS,
                             contentDescription = null,
                             tint = scheme.primary,
                             modifier = Modifier.size(38.dp),
@@ -1238,47 +1247,52 @@ fun OnboardingScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "Privacy & Add-ons",
+                        text = "Built for how you browse",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Built-in protection works locally before pages even load.",
+                        text = "Organize tabs and translate pages on your device.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     Spacer(Modifier.height(20.dp))
-                    EtchedSection(title = "Protection & extensions", glassEnabled = glassEnabled) {
+                    EtchedSection(title = "Workspace & tools", glassEnabled = glassEnabled) {
                         EtchedRow(
-                            icon = SolarIcons.SHIELD,
-                            title = "Tracking Protection Active",
-                            summary = "Standard ETP, GPC & HTTPS-Only ready",
+                            icon = SolarIcons.PROFILES,
+                            title = "Profiles & Spaces",
+                            summary = "Group tabs in Spaces; optional separate profiles",
+                        )
+                        EtchedRow(
+                            icon = SolarIcons.LAYOUT_GRID,
+                            title = "Split view",
+                            summary = "Browse two tabs side by side in one window",
+                        )
+                        EtchedRow(
+                            icon = SolarIcons.GLOBE,
+                            title = "On-device translation",
+                            summary = "Translate pages locally without sending text online",
                         )
                         EtchedRow(
                             icon = SolarIcons.LOCK,
-                            title = "Etched XT Built-ins Ready",
-                            summary = "Etched Shield & Media Bridge enabled",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.EXTENSIONS,
-                            title = "Install uBlock Origin",
-                            summary = "Wide-spectrum content blocker from AMO",
-                            valueText = uBlockStatus,
-                            showChevron = true,
-                            onClick = {
-                                if (uBlockStatus == "Tap" || uBlockStatus == "Retry") {
-                                    uBlockStatus = "Installing…"
-                                    onInstallUBlock { res ->
-                                        uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
-                                    }
-                                }
-                            },
+                            title = "Backup & sync (optional)",
+                            summary = "End-to-end encrypted folder or WebDAV sync",
                         )
                     }
+                }
+                2 -> {
+                    OnboardingRestoreStep(
+                        syncState = syncState,
+                        callbacks = syncCallbacks,
+                        glassEnabled = glassEnabled,
+                        onImportBookmarks = onImportBookmarks,
+                        onStartFresh = { step = 3 },
+                        onRestoreComplete = { step = 3 },
+                    )
                 }
                 else -> {
                     Box(
@@ -1297,40 +1311,47 @@ fun OnboardingScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "You're all set!",
+                        text = "Ready to browse",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Master Etched's gesture shell and signature features.",
+                        text = "Optional quick setup before you start.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     Spacer(Modifier.height(20.dp))
-                    EtchedSection(title = "Signature gestures & tools", glassEnabled = glassEnabled) {
+                    EtchedSection(title = "Quick setup (optional)", glassEnabled = glassEnabled) {
+                        EtchedRow(
+                            icon = SolarIcons.PHONE,
+                            title = "Set as default browser",
+                            summary = "Open web links in Etched automatically",
+                            showChevron = true,
+                            onClick = { openDefaultApps() },
+                        )
+                        EtchedRow(
+                            icon = SolarIcons.EXTENSIONS,
+                            title = "Install uBlock Origin",
+                            summary = "Optional content blocker from the add-on store",
+                            valueText = uBlockStatus,
+                            showChevron = true,
+                            onClick = {
+                                if (uBlockStatus == "Optional" || uBlockStatus == "Retry") {
+                                    uBlockStatus = "Installing…"
+                                    onInstallUBlock { res ->
+                                        uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
+                                    }
+                                }
+                            },
+                        )
                         EtchedRow(
                             icon = SolarIcons.SEARCH,
-                            title = "Gesture Pill Bar",
-                            summary = "Swipe pill left/right for tabs, or up for Tab Switcher",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.UNDO,
-                            title = "6s Undo & Reopen",
-                            summary = "Long-press tab count to restore recently closed tabs",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.TABS,
-                            title = "Link Peek & Reader",
-                            summary = "Long-press any link to preview; strip clutter in Command Sheet",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.SUN,
-                            title = "Live Material You Glass",
-                            summary = "Wallpaper-matched frosted tint with auto-hide scrolling",
+                            title = "Gesture navigation",
+                            summary = "Swipe pill left/right for tabs, or up for overview",
                         )
                     }
                 }

@@ -111,7 +111,7 @@
     <string name="about_engine_label">Engine</string>
     <string name="about_engine_value_format">GeckoView %1$s</string>
     <string name="about_compat_label">Compatible with</string>
-    <string name="about_compat_value_format">Firefox %1$s (Lite)</string>
+    <string name="about_compat_value_format">Gecko %1$s (Lite)</string>
     <string name="about_row_licenses">Open-source licenses</string>
     <string name="about_row_licenses_sub">GeckoView (MPL-2.0), Solar Icons by 480 Design (CC BY 4.0)</string>
     <string name="about_row_privacy">Privacy</string>
@@ -135,9 +135,9 @@
     <string name="about_row_default_browser_sub">System default apps</string>
     <string name="about_row_advanced">Advanced</string>
     <string name="about_row_advanced_sub">Device &amp; diagnostics</string>
-    <string name="about_footer_engine_format">GeckoView %1$s · Firefox %2$s (Lite)</string>
+    <string name="about_footer_engine_format">GeckoView %1$s (Lite)</string>
     <string name="about_footer_copy_debug_a11y">Copy debug info</string>
-    <string name="about_trademark_footer">Built on GeckoView. Etched is not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation.</string>
+    <string name="about_trademark_footer">Built on GeckoView. Etched is not affiliated with Mozilla.</string>
     <string name="about_update_settings_title">Update settings</string>
     <string name="about_advanced_title">Advanced</string>
     <string name="about_advanced_card_diagnostics">Device &amp; diagnostics</string>
@@ -159,7 +159,7 @@
     <string name="about_privacy_card_local">Stored on your device</string>
     <string name="about_privacy_card_local_body">Your tabs, history, bookmarks, downloads, and site permissions stay on your device. Private tabs stay in memory only and are cleared when closed.</string>
     <string name="about_privacy_card_telemetry">No telemetry</string>
-    <string name="about_privacy_card_telemetry_body">Etched sends no analytics, crash beacons, usage metrics, or advertising identifiers. It uses GeckoView Lite without Mozilla telemetry.</string>
+    <string name="about_privacy_card_telemetry_body">Etched sends no analytics, crash beacons, usage metrics, or advertising identifiers. It uses GeckoView Lite without engine telemetry.</string>
     <string name="about_privacy_card_network">Network connections</string>
     <string name="about_privacy_card_network_body_updater">Etched connects only to websites you visit and features you choose: anonymous GitHub Releases update checks (at most once every 24 hours, no identifiers), optional search suggestions in normal tabs, filter lists you subscribe to, and optional Yandex web translation only after you give consent.</string>
     <string name="about_privacy_card_network_body_no_updater">Etched connects only to websites you visit and features you choose: optional search suggestions in normal tabs, filter lists you subscribe to, and optional Yandex web translation only after you give consent.</string>

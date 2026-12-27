@@ -1,4 +1,4 @@
-- Install extensions directly from Firefox Add-ons.
+- Install extensions directly from the add-on store.
 - Pull down on a page to reload and auto-hide the bottom bar on scroll.
 - Redesigned cover-flow and grid tab switchers with sharper previews.
 - Unified frosted glass dialogs, menus, and sheets.

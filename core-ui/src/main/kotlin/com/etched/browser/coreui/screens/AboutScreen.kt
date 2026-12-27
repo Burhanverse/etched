@@ -437,7 +437,6 @@ private fun AboutMainPage(
                     val engineText = stringResource(
                         R.string.about_footer_engine_format,
                         shortGecko,
-                        shortCompat,
                     )
                     val copyDebugA11y = stringResource(R.string.about_footer_copy_debug_a11y)
                     Box(

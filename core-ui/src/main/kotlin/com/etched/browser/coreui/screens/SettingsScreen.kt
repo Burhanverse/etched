@@ -1542,8 +1542,8 @@ private fun ExtensionsSettingsPage(
         SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupRow(
                 icon = SolarIcons.GLOBE,
-                title = "Browse Firefox Add-ons",
-                summary = "addons.mozilla.org · Install with Add to Firefox",
+                title = "Browse add-ons",
+                summary = "addons.mozilla.org · Tap Add to install",
                 showChevron = true,
                 onClick = onBrowseAmo,
             )
@@ -1889,7 +1889,7 @@ internal fun DataStoragePage(
             SettingsGroupRow(
                 icon = SolarIcons.BOOKMARK,
                 title = "Import bookmarks",
-                summary = "From a bookmarks.html file (Firefox, Chrome, Safari)",
+                summary = "From a standard bookmarks.html file",
                 showChevron = true,
                 onClick = onImportBookmarks,
             )
