@@ -3750,10 +3750,14 @@ private class GeckoSessionWrapper(
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
                 val promptId = UUID.randomUUID().toString()
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
                 prompt.setDelegate(
                     object : GeckoSession.PromptDelegate.PromptInstanceDelegate {
                         override fun onPromptDismiss(p: GeckoSession.PromptDelegate.BasePrompt) {
                             promptQueue.dismissByEngine(promptId)
+                            if (settled.compareAndSet(false, true)) {
+                                result.complete(if (!p.isComplete) p.dismiss() else null)
+                            }
                         }
                     },
                 )
@@ -3764,8 +3768,8 @@ private class GeckoSessionWrapper(
                         title = prompt.title.orEmpty(),
                         kind = kind,
                     ) { outcome ->
-                        if (!prompt.isComplete) {
-                            result.complete(mapOutcome(outcome))
+                        if (settled.compareAndSet(false, true)) {
+                            result.complete(if (!prompt.isComplete) mapOutcome(outcome) else null)
                         }
                     },
                 )
