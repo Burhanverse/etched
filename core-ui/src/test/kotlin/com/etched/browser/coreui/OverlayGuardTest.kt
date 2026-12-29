@@ -72,8 +72,8 @@ class OverlayGuardTest {
     @Test
     fun `all 25 GeckoSession PromptDelegate callbacks are overridden in GeckoEngine`() {
         val root = repoRoot()
-        val geckoFile = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt")
-        assertTrue("GeckoEngine.kt must exist", geckoFile.exists())
+        val geckoFile = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoPromptDelegate.kt")
+        assertTrue("GeckoPromptDelegate.kt must exist", geckoFile.exists())
         val source = geckoFile.readText()
         val requiredCallbacks = listOf(
             "onAlertPrompt",

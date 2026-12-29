@@ -35,7 +35,7 @@ class GeckoBackdropAndPromptGuardTest {
             if (File(dir, "settings.gradle.kts").exists()) return@repeat
             dir = dir.parentFile ?: return@repeat
         }
-        val geckoEngine = File(dir, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt").readText()
+        val geckoEngine = File(dir, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoPromptDelegate.kt").readText()
         assertTrue(geckoEngine.contains("if (settled.compareAndSet(false, true))"))
         assertTrue(geckoEngine.contains("result.complete(if (!p.isComplete) p.dismiss() else null)"))
     }
