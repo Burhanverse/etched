@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -397,6 +398,9 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
         },
     ) {
         val secondarySlot = navCallbacks.secondaryEngineContentSlot
+        val movablePrimaryContent = remember(engineContentSlot) {
+            movableContentOf { engineContentSlot() }
+        }
         if (tabState.splitViewState.isActive && secondarySlot != null) {
             com.etched.browser.coreui.components.SplitViewLayout(
                 splitState = tabState.splitViewState,
@@ -405,11 +409,11 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                 onRatioSettle = navCallbacks.onSettleSplitRatio,
                 onSwapPanes = navCallbacks.onSwapSplitPanes,
                 onExitSplit = navCallbacks.onExitSplitView,
-                primaryContent = engineContentSlot,
+                primaryContent = movablePrimaryContent,
                 secondaryContent = secondarySlot,
             )
         } else {
-            engineContentSlot()
+            movablePrimaryContent()
         }
     }
 

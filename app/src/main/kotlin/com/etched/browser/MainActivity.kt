@@ -909,7 +909,7 @@ class MainActivity : ComponentActivity() {
                 android.util.Log.d("etched.startup", "engine.started dt=${startedDt}ms")
             }
             applyEngineSettings()
-            tabManager.attachSelectedIfReady()
+            attachActiveTabsIfReady()
             maybeReleaseSplash("engine_started")
             translationViewModel.onRefreshRuntimeSupport()
             settingsViewModel.onAppIdleAfterFirstFrame()
@@ -1038,7 +1038,7 @@ class MainActivity : ComponentActivity() {
             ViewCompat.onApplyWindowInsets(v, insets)
         }
         engine.setOnMainViewReadyListener {
-            tabManager.attachSelectedIfReady()
+            attachActiveTabsIfReady()
         }
         ensureEngineStarted("onCreate_early")
         engine.onBackdropSurfaceChanged = { widthPx, heightPx, surfaceValid ->
@@ -1237,7 +1237,7 @@ class MainActivity : ComponentActivity() {
             if (handleInitialIntent) {
                 handleViewIntent(intent)
             }
-            tabManager.attachSelectedIfReady()
+            attachActiveTabsIfReady()
             val selectedUrlNow = tabManager.currentState()?.url ?: selected?.url
             if (com.etched.browser.engineapi.StartupStateResolver.shouldStartEngineEarlyForSnapshot(
                     tabsLoaded = true,
@@ -1676,12 +1676,22 @@ class MainActivity : ComponentActivity() {
         splitViewController.focus(pane)
     }
 
+    private fun attachActiveTabsIfReady() {
+        tabManager.attachSelectedIfReady()
+        val split = splitViewController.state.value
+        if (split.isActive) {
+            split.secondaryTabId?.let { tabManager.attachSplitSecondary(it) }
+        }
+    }
+
     internal fun swapSplitPanes() {
         splitViewController.swap()
         val st = splitViewController.state.value
         val primaryId = st.primaryTabId
         val secondaryId = st.secondaryTabId
         if (st.isActive && primaryId != null && secondaryId != null) {
+            tabManager.attachSplitSecondary(null)
+            engine.detachSession()
             tabManager.selectTab(primaryId)
             tabManager.attachSplitSecondary(secondaryId)
         }

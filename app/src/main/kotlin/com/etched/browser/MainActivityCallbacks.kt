@@ -31,6 +31,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -126,6 +127,7 @@ internal fun MainActivity.buildNavCallbacks(
     faviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
     privateFaviconStates: Map<String, com.etched.browser.browser.FaviconLoadState>,
     resolvedThemes: Map<String, com.etched.browser.browser.ResolvedTabTheme>,
+    secondaryEngineContentSlot: @Composable () -> Unit,
 ): ShellNavigationCallbacks = ShellNavigationCallbacks(
     thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
     blurredThumbnailProvider = { id ->
@@ -193,13 +195,7 @@ internal fun MainActivity.buildNavCallbacks(
     onSetSplitRatio = { ratio -> splitViewController.setRatio(ratio) },
     onSettleSplitRatio = { splitViewController.settleRatio() },
     onExitSplitView = { exitSplitView() },
-    secondaryEngineContentSlot = {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx -> engine.createSecondaryView(ctx) },
-            onRelease = { view -> engine.releaseSecondaryView(view) },
-            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-        )
-    },
+    secondaryEngineContentSlot = secondaryEngineContentSlot,
     onSelectSpace = { spaceId -> spacesStore.selectSpace(activeProfileIdNow(), spaceId) },
     onCreateSpace = { name -> spacesStore.createSpace(activeProfileIdNow(), name) },
     onDeleteSpace = { spaceId ->

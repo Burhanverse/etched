@@ -73,48 +73,31 @@ fun SplitViewLayout(
         val gapPx = with(density) { dividerGapDp.toPx() }
         val touchTargetPx = with(density) { touchTargetDp.toPx() }
         val ratio = splitState.ratio.coerceIn(0.2f, 0.8f)
+        val usableWidth = (maxWidth - dividerGapDp).coerceAtLeast(2.dp)
+        val usableHeight = (maxHeight - dividerGapDp).coerceAtLeast(2.dp)
+        val primaryWidth = if (isLandscape) (usableWidth * ratio).coerceAtLeast(1.dp) else maxWidth.coerceAtLeast(1.dp)
+        val primaryHeight = if (isLandscape) maxHeight.coerceAtLeast(1.dp) else (usableHeight * ratio).coerceAtLeast(1.dp)
+        val secondaryWidth = if (isLandscape) (usableWidth * (1f - ratio)).coerceAtLeast(1.dp) else maxWidth.coerceAtLeast(1.dp)
+        val secondaryHeight = if (isLandscape) maxHeight.coerceAtLeast(1.dp) else (usableHeight * (1f - ratio)).coerceAtLeast(1.dp)
+        val secondaryOffsetX = if (isLandscape) primaryWidth + dividerGapDp else 0.dp
+        val secondaryOffsetY = if (isLandscape) 0.dp else primaryHeight + dividerGapDp
 
-        if (isLandscape) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                SplitPaneBox(
-                    focused = splitState.focusedPane == SplitPane.PRIMARY,
-                    onFocus = { onFocusPane(SplitPane.PRIMARY) },
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(ratio),
-                    content = primaryContent,
-                )
-                Spacer(modifier = Modifier.width(dividerGapDp))
-                SplitPaneBox(
-                    focused = splitState.focusedPane == SplitPane.SECONDARY,
-                    onFocus = { onFocusPane(SplitPane.SECONDARY) },
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(1f - ratio),
-                    content = secondaryContent,
-                )
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                SplitPaneBox(
-                    focused = splitState.focusedPane == SplitPane.PRIMARY,
-                    onFocus = { onFocusPane(SplitPane.PRIMARY) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(ratio),
-                    content = primaryContent,
-                )
-                Spacer(modifier = Modifier.height(dividerGapDp))
-                SplitPaneBox(
-                    focused = splitState.focusedPane == SplitPane.SECONDARY,
-                    onFocus = { onFocusPane(SplitPane.SECONDARY) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f - ratio),
-                    content = secondaryContent,
-                )
-            }
-        }
+        // Keep both pane slots at fixed positions in the composition tree across orientation
+        // changes so neither AndroidView unmounts or drops its SurfaceView.
+        SplitPaneBox(
+            focused = splitState.focusedPane == SplitPane.PRIMARY,
+            onFocus = { onFocusPane(SplitPane.PRIMARY) },
+            modifier = Modifier.size(width = primaryWidth, height = primaryHeight),
+            content = primaryContent,
+        )
+        SplitPaneBox(
+            focused = splitState.focusedPane == SplitPane.SECONDARY,
+            onFocus = { onFocusPane(SplitPane.SECONDARY) },
+            modifier = Modifier
+                .offset(x = secondaryOffsetX, y = secondaryOffsetY)
+                .size(width = secondaryWidth, height = secondaryHeight),
+            content = secondaryContent,
+        )
 
         // Overlay the divider hit target above both panes so adjacent GeckoViews do not steal drags.
         val seamCenterPx = ratio * totalSpanPx + gapPx / 2f

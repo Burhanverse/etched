@@ -319,6 +319,7 @@ class GeckoEngine(
 
         builtInExtensionBridge.clearPorts()
 
+        mainViewMountCount = 0
         releaseGeckoSessionFromView(geckoView)
         geckoView = null
         releaseGeckoSessionFromView(mainGeckoView)
@@ -420,6 +421,7 @@ class GeckoEngine(
     private var mainViewToken = 0L
     private var activityCallbackToken = 0L
     private var mainGeckoView: EtchedGeckoView? = null
+    private var mainViewMountCount: Int = 0
 
     private val promptQueue = WebPromptQueue()
     override val activeWebPrompt: StateFlow<WebPromptRequest?> = promptQueue.visiblePrompt
@@ -1141,6 +1143,8 @@ class GeckoEngine(
 
     fun releaseMainView(view: android.view.View) {
         if (mainGeckoView === view) {
+            mainViewMountCount = (mainViewMountCount - 1).coerceAtLeast(0)
+            if (mainViewMountCount > 0) return
             watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
             watchedSurfaceView = null
             releaseGeckoSessionFromView(mainGeckoView)
@@ -1170,12 +1174,20 @@ class GeckoEngine(
         if (secondaryGeckoView === view) {
             runCatching { secondaryGeckoView?.releaseSession() }
             secondaryGeckoView = null
+        } else {
+            runCatching { (view as? GeckoView)?.releaseSession() }
         }
     }
 
     fun releaseViewsOwnedBy(context: Context) {
-        mainGeckoView?.takeIf { it.context === context }?.let { releaseMainView(it) }
-        geckoView?.takeIf { it.context === context }?.let { releaseMainView(it) }
+        mainGeckoView?.takeIf { it.context === context }?.let {
+            mainViewMountCount = 0
+            releaseMainView(it)
+        }
+        geckoView?.takeIf { it.context === context }?.let {
+            mainViewMountCount = 0
+            releaseMainView(it)
+        }
         popupGeckoView?.takeIf { it.context === context }?.let { releasePopupView(it) }
         peekGeckoView?.takeIf { it.context === context }?.let { releasePeekView(it) }
         secondaryGeckoView?.takeIf { it.context === context }?.let { releaseSecondaryView(it) }
@@ -1251,6 +1263,7 @@ class GeckoEngine(
     fun createMainView(context: Context): android.view.View {
         val existing = mainGeckoView
         if (existing != null) {
+            mainViewMountCount += 1
             (existing.parent as? ViewGroup)?.let { parent ->
                 parent.removeView(existing)
             }
@@ -1260,6 +1273,7 @@ class GeckoEngine(
         }
         val view = EtchedGeckoView(context)
         mainGeckoView = view
+        mainViewMountCount = 1
         if (mainViewToken == 0L) mainViewToken = 1L
         bindView(view)
         return view
@@ -1302,6 +1316,9 @@ class GeckoEngine(
             setBackgroundColor(surfaceCoverColorArgb)
             coverUntilFirstPaint(surfaceCoverColorArgb)
         }
+        secondaryGeckoView?.let { old ->
+            if (old !== view) runCatching { old.releaseSession() }
+        }
         secondaryGeckoView = view
         val current = secondarySession?.session
         if (current != null && view.session !== current) {
@@ -1314,6 +1331,9 @@ class GeckoEngine(
 
     override fun attachSecondarySession(session: EngineTabSession?) {
         val wrapper = session as? GeckoSessionWrapper
+        if (wrapper != null && activeSession === wrapper) {
+            releaseGeckoSessionFromView(geckoView)
+        }
         secondarySession = wrapper
         val view = secondaryGeckoView ?: return
         val target = wrapper?.session
@@ -1897,6 +1917,10 @@ class GeckoEngine(
 
     override fun attachSession(session: EngineTabSession?) {
         val wrapper = session as? GeckoSessionWrapper
+        if (wrapper != null && secondarySession === wrapper) {
+            runCatching { secondaryGeckoView?.releaseSession() }
+            secondarySession = null
+        }
         activeSession = wrapper
         lastActiveScrollX = 0
         lastActiveScrollY = wrapper?.currentScrollY ?: 0

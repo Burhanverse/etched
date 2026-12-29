@@ -474,6 +474,15 @@ internal fun MainActivity.MainBrowserRoute() {
         val viewportCallbacks = remember { buildViewportCallbacks() }
         val downloadCallbacks = remember { buildDownloadCallbacks() }
         val securityCallbacks = remember { buildSecurityCallbacks() }
+        val secondaryEngineContentSlot = remember<@Composable () -> Unit> {
+            {
+                AndroidView(
+                    factory = { ctx -> engine.createSecondaryView(ctx) },
+                    onRelease = { view -> engine.releaseSecondaryView(view) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
         val navCallbacks = remember(
             currentState,
             isBookmarked,
@@ -483,6 +492,7 @@ internal fun MainActivity.MainBrowserRoute() {
             faviconStates,
             privateFaviconStates,
             resolvedThemes,
+            secondaryEngineContentSlot,
         ) {
             buildNavCallbacks(
                 currentState = currentState,
@@ -493,6 +503,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 faviconStates = faviconStates,
                 privateFaviconStates = privateFaviconStates,
                 resolvedThemes = resolvedThemes,
+                secondaryEngineContentSlot = secondaryEngineContentSlot,
             )
         }
         val mediaAndPromptsCallbacks = remember(currentState.isPrivate, selectedId) {
