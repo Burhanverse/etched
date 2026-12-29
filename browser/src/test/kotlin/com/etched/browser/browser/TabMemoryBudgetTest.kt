@@ -69,13 +69,23 @@ class TabMemoryBudgetTest {
             inlineDrainTabIds = setOf("drain"),
             pendingCloseTabIds = setOf("closing"),
             extraProtectedIds = setOf("extra"),
+            engineProtectedTabIds = setOf("prompt", "perm", "pip"),
+            popupPairTabIds = setOf("oauth_opener", "oauth_child"),
+            formDataTabIds = setOf("form"),
         )
         assertEquals(
-            setOf("sel", "split", "priv", "load", "media", "drain", "closing", "extra"),
+            setOf(
+                "sel", "split", "priv", "load", "media", "drain", "closing", "extra",
+                "prompt", "perm", "pip", "oauth_opener", "oauth_child", "form",
+            ),
             protected,
         )
         val toSuspend = MemoryBudgetPolicy.selectTabsToSuspend(
-            liveTabIds = listOf("sel", "split", "priv", "load", "media", "drain", "closing", "old", "newer"),
+            liveTabIds = listOf(
+                "sel", "split", "priv", "load", "media", "drain", "closing",
+                "prompt", "perm", "pip", "oauth_opener", "oauth_child", "form",
+                "old", "newer",
+            ),
             lastActiveByTabId = mapOf("old" to 1L, "newer" to 2L),
             protectedIds = protected,
             maxLive = 1,

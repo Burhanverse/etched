@@ -38,6 +38,8 @@ interface EngineTabSession {
 
     fun flushSessionState() {}
 
+    fun isLoadingNow(): Boolean = false
+
     /**
      * Applies desktop/mobile identity (UA mode + viewport mode via the
      * single UserAgentPolicy path) and, when [reloadPage] and a page is
@@ -409,6 +411,9 @@ interface BrowserEngine {
 
     /** True while an inline (blob:/data:) response body is being drained for [tabId]; such sessions must not be evicted. */
     fun hasActiveInlineDrain(tabId: String): Boolean = false
+
+    /** Tab IDs with live engine state (prompts, permissions, PiP, active drains) that must not be suspended. */
+    fun protectedSessionTabIds(): Set<String> = emptySet()
 
     /** Releases attached views, sessions, delegates, and executors when the host Activity is destroyed. */
     fun destroy() {}

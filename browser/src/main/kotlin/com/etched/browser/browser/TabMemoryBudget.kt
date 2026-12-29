@@ -93,6 +93,9 @@ internal class MemoryBudgetPolicy(
             inlineDrainTabIds: Set<String>,
             pendingCloseTabIds: Set<String>,
             extraProtectedIds: Set<String> = emptySet(),
+            engineProtectedTabIds: Set<String> = emptySet(),
+            popupPairTabIds: Set<String> = emptySet(),
+            formDataTabIds: Set<String> = emptySet(),
         ): Set<String> = buildSet {
             if (selectedTabId != null) add(selectedTabId)
             if (splitSecondaryTabId != null) add(splitSecondaryTabId)
@@ -102,6 +105,9 @@ internal class MemoryBudgetPolicy(
             addAll(inlineDrainTabIds)
             addAll(pendingCloseTabIds)
             addAll(extraProtectedIds)
+            addAll(engineProtectedTabIds)
+            addAll(popupPairTabIds)
+            addAll(formDataTabIds)
         }
     }
 }

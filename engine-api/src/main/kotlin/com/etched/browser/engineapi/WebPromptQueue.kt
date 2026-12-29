@@ -87,6 +87,10 @@ class WebPromptQueue {
         toDismiss.forEach { it.complete(WebPromptOutcome.Dismissed) }
     }
 
+    fun tabIdsWithPrompts(): Set<String> = synchronized(lock) {
+        byTab.keys.toSet()
+    }
+
     private fun publishLocked() {
         val head = selectedTabId?.let { byTab[it]?.firstOrNull() }
         _visiblePrompt.value = head

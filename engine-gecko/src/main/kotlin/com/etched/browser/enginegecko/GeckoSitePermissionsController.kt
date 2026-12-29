@@ -77,6 +77,10 @@ internal class GeckoSitePermissionsController(
         cancelled.forEach { it.settle(false) }
     }
 
+    fun tabIdsWithPendingPrompts(): Set<String> = synchronized(pendingLock) {
+        pendingByTab.keys.toSet()
+    }
+
     private fun publishPendingLocked() {
         val head = selectedTabId?.let { pendingByTab[it]?.firstOrNull() }
             ?: if (selectedTabId == null) pendingByTab.values.firstOrNull { it.isNotEmpty() }?.firstOrNull() else null

@@ -301,6 +301,13 @@ class GeckoEngine(
 
     override fun hasActiveInlineDrain(tabId: String): Boolean = tabId in activeInlineDrains
 
+    override fun protectedSessionTabIds(): Set<String> = buildSet {
+        addAll(promptQueue.tabIdsWithPrompts())
+        addAll(sitePermissionsController.tabIdsWithPendingPrompts())
+        addAll(pipController.protectedTabIds())
+        addAll(activeInlineDrains)
+    }
+
     /** Attachment PDFs must surface as external responses, not inline renders (javap-verified pref name). */
     override fun destroy() {
         mainHandler.removeCallbacksAndMessages(null)

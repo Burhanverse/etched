@@ -919,6 +919,9 @@ internal class GeckoSessionWrapper(
         runCatching { session.flushSessionState() }
     }
 
+    override fun isLoadingNow(): Boolean =
+        !isClosed && (isPageLoading || isCommittedPageLoading)
+
     override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
         if (isClosed) return false
         if (UrlParser.isExtensionPage(lastUrl)) return false

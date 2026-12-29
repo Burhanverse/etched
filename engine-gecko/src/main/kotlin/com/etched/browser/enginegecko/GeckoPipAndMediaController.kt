@@ -78,6 +78,18 @@ internal class GeckoPipAndMediaController(
         pictureInPicturePlaybackExpected && !explicitUserPaused &&
             (inPictureInPicture || isTransitionWindowActive() || (miniPlayerActive && isMiniPlayerTransitionWindowActive()))
 
+    fun protectedTabIds(): Set<String> = buildSet {
+        if (inPictureInPicture || isTransitionWindowActive()) {
+            pipOwnerTabId?.let { add(it) }
+        }
+        if (miniPlayerActive) {
+            miniPlayerOwnerTabId?.let { add(it) }
+        }
+        mediaStatesByTab.forEach { (tabId, state) ->
+            if (state.isPlaying) add(tabId)
+        }
+    }
+
     fun mediaSessionForCommand(tabId: String? = null): MediaSession? {
         val targetId = tabId ?: _mediaState.value?.tabId ?: pipOwnerTabId ?: activeSessionProvider()?.tabId
         if (targetId != null) {

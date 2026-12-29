@@ -68,5 +68,8 @@ class WebPromptQueueTest {
         assertTrue(outcomes.isEmpty())
         queue.enqueue(WebPromptRequest("overflow", "t1", "A", WebPromptKind.Alert("x")) { outcomes += "overflow" to it })
         assertEquals(listOf("overflow" to WebPromptOutcome.Dismissed), outcomes)
+        assertEquals(setOf("t1"), queue.tabIdsWithPrompts())
+        queue.cancelForTab("t1")
+        assertTrue(queue.tabIdsWithPrompts().isEmpty())
     }
 }

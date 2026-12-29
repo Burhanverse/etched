@@ -116,20 +116,37 @@ class TabManager(
         }
     }
 
-    fun suspendIdleBackgroundTabs(
-        protectedTabIds: Set<String> = emptySet(),
-        maxLiveOverride: Int? = null,
-    ): Int {
-        val maxLive = maxLiveOverride ?: memoryBudgetPolicy.limit
-        if (liveSessions.size <= maxLive) return 0
+    private fun computePopupPairTabIds(openIds: Set<String>): Set<String> = buildSet {
+        for ((child, parent) in popupOpenerParents) {
+            if (child in openIds) {
+                add(child)
+                if (parent in openIds) add(parent)
+            }
+        }
+        for ((child, parent) in uncommittedPopupParents) {
+            if (child in openIds) {
+                add(child)
+                if (parent in openIds) add(parent)
+            }
+        }
+    }
+
+    private fun computeProtectedTabIds(extraProtectedIds: Set<String>): Set<String> {
         val tabsSnapshot = _tabs.value
         val runtimeSnapshot = _runtimeStates.value
-        val lastActiveById = tabsSnapshot.associate { it.id to it.lastActiveEpochMs }
+        val openIds = tabsSnapshot.mapTo(HashSet()) { it.id }
         val privateIds = tabsSnapshot.asSequence().filter { it.isPrivate }.map { it.id }.toSet()
-        val loadingIds = runtimeSnapshot.asSequence().filter { it.value.isLoading }.map { it.key }.toSet()
+        val loadingIds = buildSet {
+            runtimeSnapshot.forEach { (id, rt) ->
+                if (rt.isLoading) add(id)
+            }
+            liveSessions.forEach { (id, session) ->
+                if (session.isLoadingNow()) add(id)
+            }
+        }
         val mediaIds = runtimeSnapshot.asSequence().filter { it.value.isMediaPlaying }.map { it.key }.toSet()
         val drainIds = liveSessions.keys.filter { engine.hasActiveInlineDrain(it) }.toSet()
-        val protected = MemoryBudgetPolicy.protectedForSuspension(
+        return MemoryBudgetPolicy.protectedForSuspension(
             selectedTabId = _selectedTabId.value,
             splitSecondaryTabId = activeSplitSecondaryTabId,
             privateTabIds = privateIds,
@@ -137,8 +154,20 @@ class TabManager(
             mediaPlayingTabIds = mediaIds,
             inlineDrainTabIds = drainIds,
             pendingCloseTabIds = pendingCloses.keys,
-            extraProtectedIds = protectedTabIds,
+            extraProtectedIds = extraProtectedIds,
+            engineProtectedTabIds = engine.protectedSessionTabIds(),
+            popupPairTabIds = computePopupPairTabIds(openIds),
         )
+    }
+
+    fun suspendIdleBackgroundTabs(
+        protectedTabIds: Set<String> = emptySet(),
+        maxLiveOverride: Int? = null,
+    ): Int {
+        val maxLive = maxLiveOverride ?: memoryBudgetPolicy.limit
+        if (liveSessions.size <= maxLive) return 0
+        val lastActiveById = _tabs.value.associate { it.id to it.lastActiveEpochMs }
+        val protected = computeProtectedTabIds(protectedTabIds)
         val toSuspend = MemoryBudgetPolicy.selectTabsToSuspend(
             liveTabIds = liveSessions.keys.toList(),
             lastActiveByTabId = lastActiveById,
@@ -159,9 +188,14 @@ class TabManager(
         val selected = _selectedTabId.value
         val secondary = activeSplitSecondaryTabId
         val runtimeSnapshot = _runtimeStates.value
+        val openIds = _tabs.value.mapTo(HashSet()) { it.id }
+        val engineProtected = engine.protectedSessionTabIds()
+        val popupPairs = computePopupPairTabIds(openIds)
         liveSessions.forEach { (id, session) ->
             val high = id == selected ||
                 id == secondary ||
+                id in engineProtected ||
+                id in popupPairs ||
                 runtimeSnapshot[id]?.isMediaPlaying == true
             session.setPriorityHigh(high)
         }

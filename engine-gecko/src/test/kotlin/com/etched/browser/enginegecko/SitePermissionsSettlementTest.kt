@@ -74,10 +74,12 @@ class SitePermissionsSettlementTest {
         ) { callsB += it }
 
         assertEquals("a.example", controller.pendingPrompt.value?.origin)
+        assertEquals(setOf("tab-a", "tab-b"), controller.tabIdsWithPendingPrompts())
         controller.setSelectedTab("tab-b")
         assertEquals("b.example", controller.pendingPrompt.value?.origin)
 
         controller.cancelForTab("tab-a")
+        assertEquals(setOf("tab-b"), controller.tabIdsWithPendingPrompts())
         assertEquals(listOf(false), callsA)
         assertEquals(0, prefs.data.size)
         assertNotNull(controller.pendingPrompt.value)
