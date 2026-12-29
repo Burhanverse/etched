@@ -61,6 +61,10 @@ class DownloadForegroundService : Service() {
         stopForegroundAndSelf()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        onTimeout(startId)
+    }
+
     override fun onDestroy() {
         synchronized(lock) {
             if (instance === this) {

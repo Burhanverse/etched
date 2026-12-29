@@ -560,6 +560,8 @@ class DownloadManager(
         val current = item(id) ?: return
         controls[id]?.cancel()
         jobs[id]?.cancel()
+        captureStates[id]?.cancel()
+        captureStates.remove(id)
         cleanupPartial(current, deletePart = true)
         deleteCapturedPathAsync(current.sourceTempPath, current.isPrivate)
         current.contentUri?.let { uriStr ->
@@ -667,8 +669,26 @@ class DownloadManager(
         synchronized(itemsMutex) { mutableItems.values.toList() }
             .filter { it.status in DownloadStatus.RUNNING_OR_QUEUED }
             .forEach { item ->
-                captureStates[item.id]?.pause() ?: controls[item.id]?.cancel()
-                val paused = item.copy(status = DownloadStatus.PAUSED, waitReason = DownloadWaitReason.SYSTEM, speedBytesPerSec = 0L)
+                val capture = captureStates[item.id]
+                if (item.capturePending && capture != null && !capture.isFinished) {
+                    capture.cancel()
+                    captureStates.remove(item.id)
+                    failCapture(
+                        item.id,
+                        item,
+                        "Interrupted by system timeout; start the download again.",
+                    )
+                    return@forEach
+                }
+                controls[item.id]?.cancel()
+                jobs[item.id]?.cancel()
+                capture?.pause()
+                val paused = item.copy(
+                    status = DownloadStatus.PAUSED,
+                    waitReason = DownloadWaitReason.SYSTEM,
+                    speedBytesPerSec = 0L,
+                    generation = generations.next(item.id),
+                )
                 update(paused)
                 checkpoint(paused)
             }

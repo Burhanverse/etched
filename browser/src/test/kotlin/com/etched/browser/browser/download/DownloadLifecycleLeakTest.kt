@@ -116,4 +116,87 @@ class DownloadLifecycleLeakTest {
         assertTrue(closed)
         DownloadHub.manager = prev
     }
+
+    @Test
+    fun `delete cancels active capture and pauseAllForTimeout fails unfinished blob capture`() {
+        val store = InMemoryDownloadItemStore()
+        val mgr = DownloadManager(
+            transportProvider = { throw UnsupportedOperationException() },
+            storage = MediaStoreDownloadStorage(android.app.Application()),
+            store = store,
+            settingsProvider = { DownloadManagerSettings() },
+            notificationSink = object : DownloadNotificationSink {
+                override fun onItem(item: DownloadItem) = Unit
+                override fun remove(id: String) = Unit
+                override fun clearStale() = Unit
+            },
+            serviceController = object : DownloadServiceController {
+                override fun update(activeCount: Int, hasSegmented: Boolean) = Unit
+            },
+            networkProvider = { NetworkState() },
+        )
+        try {
+            var deletedCancelCount = 0
+            val deleteCapture = com.etched.browser.engineapi.DownloadResponseCapture(1024L).apply {
+                setCancelAction { deletedCancelCount++ }
+            }
+            val deleteReq = com.etched.browser.engineapi.ExternalDownloadRequest(
+                requestId = "req-del",
+                tabId = "tab-1",
+                url = "blob:https://example.com/1",
+                filename = "export.png",
+                mimeType = "image/png",
+                totalBytes = 1024L,
+                statusCode = 0,
+                isPrivate = true,
+                userAgent = "ua",
+                referer = null,
+                etag = null,
+                lastModified = null,
+                headers = emptyMap(),
+                source = com.etched.browser.engineapi.ExternalDownloadSource.INLINE_DRAIN,
+                captureState = deleteCapture,
+            )
+            mgr.handleExternal(deleteReq)
+            var deleteItemId: String? = null
+            repeat(100) {
+                deleteItemId = mgr.downloads.value.firstOrNull { it.filename == "export.png" }?.id
+                if (deleteItemId != null) return@repeat
+                Thread.sleep(10L)
+            }
+            assertTrue("Expected queued/active capture item", deleteItemId != null)
+            mgr.delete(deleteItemId!!)
+            assertTrue("Expected delete() to cancel active capture", deletedCancelCount >= 1)
+
+            var timeoutCancelCount = 0
+            val timeoutCapture = com.etched.browser.engineapi.DownloadResponseCapture(2048L).apply {
+                setCancelAction { timeoutCancelCount++ }
+            }
+            val timeoutReq = deleteReq.copy(
+                requestId = "req-timeout",
+                url = "blob:https://example.com/2",
+                filename = "export2.png",
+                totalBytes = 2048L,
+                isPrivate = false,
+                captureState = timeoutCapture,
+            )
+            mgr.handleExternal(timeoutReq)
+            var timeoutItemId: String? = null
+            repeat(100) {
+                timeoutItemId = mgr.downloads.value.firstOrNull { it.filename == "export2.png" }?.id
+                if (timeoutItemId != null) return@repeat
+                Thread.sleep(10L)
+            }
+            assertTrue("Expected second capture item", timeoutItemId != null)
+            mgr.pauseAllForTimeout()
+            val afterTimeout = mgr.downloads.value.firstOrNull { it.id == timeoutItemId }
+            assertTrue("Expected timeout to cancel unfinished blob capture", timeoutCancelCount >= 1)
+            assertTrue(
+                "Expected FAILED status for unfinished blob capture on timeout, got ${afterTimeout?.status}",
+                afterTimeout?.status == com.etched.browser.engineapi.DownloadStatus.FAILED,
+            )
+        } finally {
+            mgr.shutdown()
+        }
+    }
 }
