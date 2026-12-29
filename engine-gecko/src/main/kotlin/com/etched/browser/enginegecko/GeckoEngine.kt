@@ -135,7 +135,9 @@ class GeckoEngine(
                     if (pv.session !== session) {
                         pv.releaseSession()
                         pv.setSession(session)
-                        pv.coverUntilFirstPaint(surfaceCoverColorArgb)
+                        if (!session.isOpen) {
+                            pv.coverUntilFirstPaint(surfaceCoverColorArgb)
+                        }
                     }
                 } else {
                     pv.releaseSession()
@@ -806,6 +808,16 @@ class GeckoEngine(
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
+            if (geckoView === this && session == null) {
+                val cur = activeSession?.takeIf { !it.isClosed }
+                if (cur != null) {
+                    cur.ensureOpen()
+                    bindSessionWithAutofill(cur.session, coverIfUnpainted = !cur.hasPaintedFirstFrame)
+                    if (!wasBackgrounded) {
+                        cur.setActive(true)
+                    }
+                }
+            }
             attachSurfaceWatcher(this)
             replaySafeAreaOnView(this)
             post {
@@ -1310,7 +1322,9 @@ class GeckoEngine(
         if (current != null && view.session !== current) {
             view.releaseSession()
             view.setSession(current)
-            view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            if (!current.isOpen) {
+                view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            }
         }
         return view
     }
@@ -1550,7 +1564,9 @@ class GeckoEngine(
             if (pending != null && view.session !== pending) {
                 view.releaseSession()
                 view.setSession(pending)
-                view.coverUntilFirstPaint(surfaceCoverColorArgb)
+                if (!pending.isOpen) {
+                    view.coverUntilFirstPaint(surfaceCoverColorArgb)
+                }
             }
         } else {
             popupGeckoView?.releaseSession()
@@ -2039,6 +2055,7 @@ class GeckoEngine(
         if (pipController.inPictureInPicture) return
         val resumeMedia = backgroundAudioEnabled && pipController._mediaState.value?.let { !it.isPrivate && it.isPlaying } == true
         mainHandler.post {
+            if (wasBackgrounded) return@post
             val view = geckoView
             val wrapper = activeSession?.takeIf { !it.isClosed }
             if (view != null && wrapper != null) {

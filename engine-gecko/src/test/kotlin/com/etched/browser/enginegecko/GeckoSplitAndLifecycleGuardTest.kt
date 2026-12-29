@@ -108,4 +108,28 @@ class GeckoSplitAndLifecycleGuardTest {
         assertTrue(onTabClosedBlock.contains("releaseGeckoSessionFromView(geckoView)"))
         assertTrue(onTabClosedBlock.contains("secondaryGeckoView?.releaseSession()"))
     }
+
+    @Test
+    fun `reattach and resume guard against background race and reopen failures`() {
+        val engineText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
+        ).readText()
+        val resumeBlock = engineText.substringAfter("fun onActivityResume()").substringBefore("companion object")
+        assertTrue(resumeBlock.contains("if (wasBackgrounded) return@post"))
+
+        val attachBlock = engineText.substringAfter("override fun onAttachedToWindow()")
+            .substringBefore("override fun onLayout(")
+        assertTrue(attachBlock.contains("if (geckoView === this && session == null)"))
+        assertTrue(attachBlock.contains("cur.ensureOpen()"))
+
+        val wrapperText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoSessionWrapper.kt",
+        ).readText()
+        val ensureOpenBlock = wrapperText.substringAfter("fun ensureOpen()")
+            .substringBefore("private fun handleCrashOrKill()")
+        assertTrue(ensureOpenBlock.contains("hasPaintedFirstFrame = false"))
+        assertTrue(ensureOpenBlock.contains("runCatching {"))
+    }
 }

@@ -593,26 +593,38 @@ internal class GeckoSessionWrapper(
     fun ensureOpen() {
         if (isClosed) return
         if (!session.isOpen) {
-            session.open(runtime)
-            val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
-            if (saved != null) {
-                isRestoringSession = true
-                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
-                    com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
-                ) {
-                    pendingNonBlankTargetUrl = lastUrl
-                    nonBlankNavigationStarted = false
+            hasPaintedFirstFrame = false
+            runCatching {
+                session.open(runtime)
+                val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
+                if (saved != null) {
+                    isRestoringSession = true
+                    if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
+                        com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
+                    ) {
+                        pendingNonBlankTargetUrl = lastUrl
+                        nonBlankNavigationStarted = false
+                    }
+                    listener.onPageLoadEvent(
+                        tabId,
+                        com.etched.browser.engineapi.PageLoadEvent(
+                            kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                            url = lastUrl,
+                        ),
+                    )
+                    session.restoreState(saved)
+                } else if (lastUrl.isNotBlank() && lastUrl != "about:blank") {
+                    session.loadUri(lastUrl)
                 }
-                listener.onPageLoadEvent(
-                    tabId,
-                    com.etched.browser.engineapi.PageLoadEvent(
-                        kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
-                        url = lastUrl,
-                    ),
-                )
-                session.restoreState(saved)
-            } else if (lastUrl != "about:blank") {
-                session.loadUri(lastUrl)
+            }.onFailure {
+                isRestoringSession = false
+                isPageLoading = false
+                listener.onStateChanged(tabId) {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Unable to restore this tab. Tap reload to try again.",
+                    )
+                }
             }
         }
     }
