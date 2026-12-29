@@ -1992,7 +1992,7 @@ class GeckoEngine(
 internal class GeckoSessionWrapper(
     override val tabId: String,
     val sessionToken: Long,
-    private val viewTokenProvider: () -> Long,
+    internal val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
     val contextId: String? = null,
     existingSession: GeckoSession? = null,
@@ -2003,9 +2003,9 @@ internal class GeckoSessionWrapper(
     internal val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
-    private val isBackgroundAudioEnabled: () -> Boolean = { true },
-    private val shouldKeepPipPlayback: () -> Boolean = { false },
-    private val shouldIgnoreTransientPause: () -> Boolean = { false },
+    internal val isBackgroundAudioEnabled: () -> Boolean = { true },
+    internal val shouldKeepPipPlayback: () -> Boolean = { false },
+    internal val shouldIgnoreTransientPause: () -> Boolean = { false },
     private val runtime: GeckoRuntime,
     internal val listener: EngineSessionListener,
     internal val promptQueue: WebPromptQueue,
@@ -2016,8 +2016,8 @@ internal class GeckoSessionWrapper(
     internal val onExternalUriRequested: (String) -> Unit = {},
     internal val onAppLinkNavigation: (AppLinkNavRequest) -> AppLinkNavOutcome = { AppLinkNavOutcome.LoadInBrowser },
     internal val requestThemeProbeCallback: () -> Unit = {},
-    private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
-    private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
+    internal val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
+    internal val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
     private val onTabClosed: (GeckoSessionWrapper) -> Unit = {},
     private val permissionHandler: (String, List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
     private val downloadCacheDir: File? = null,
@@ -2089,33 +2089,33 @@ internal class GeckoSessionWrapper(
         private set
 
     @Volatile
-    private var hasMediaSignals: Boolean = false
+    internal var hasMediaSignals: Boolean = false
 
     @Volatile
-    private var activeMediaSessionRef: MediaSession? = null
+    internal var activeMediaSessionRef: MediaSession? = null
 
     @Volatile
-    private var deactivatedMediaSessionRef: MediaSession? = null
+    internal var deactivatedMediaSessionRef: MediaSession? = null
 
     fun currentCommandMediaSession(): MediaSession? =
         activeMediaSessionRef?.takeIf { it.isActive } ?: deactivatedMediaSessionRef
 
     @Volatile
-    private var boundMediaGeneration: Long = 0L
+    internal var boundMediaGeneration: Long = 0L
 
     @Volatile
-    private var mediaFeaturesMask: Long = 0L
+    internal var mediaFeaturesMask: Long = 0L
 
     internal val wrapperMainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
-    private var lastPositionMs: Long = -1L
+    internal var lastPositionMs: Long = -1L
 
     @Volatile
-    private var lastDurationMs: Long = -1L
+    internal var lastDurationMs: Long = -1L
 
     @Volatile
-    private var lastPlaybackRate: Float = 1f
+    internal var lastPlaybackRate: Float = 1f
 
     var currentScrollY: Int = 0
         private set
@@ -2138,41 +2138,6 @@ internal class GeckoSessionWrapper(
         setKeepMediaActive(false)
         listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
         onMediaDeactivated(sessionToken, oldGen, prevMs)
-    }
-
-    private fun sanitizeOriginHost(): String {
-        if (isPrivate) return ""
-        return UrlParser.displayHost(lastUrl).lowercase().take(80)
-    }
-
-    private fun ownsMediaSession(geckoSession: GeckoSession, ms: MediaSession): Boolean {
-        if (isClosed || geckoSession !== this.session) return false
-        return activeMediaSessionRef === ms || deactivatedMediaSessionRef === ms
-    }
-
-    private fun acceptMediaCallback(
-        geckoSession: GeckoSession,
-        ms: MediaSession,
-        bindIfUnbound: Boolean = false,
-    ): Long? {
-        if (isClosed || geckoSession !== this.session) return null
-        val gen = navigationGeneration
-        if (activeMediaSessionRef == null && deactivatedMediaSessionRef == null && bindIfUnbound) {
-            activeMediaSessionRef = ms
-            boundMediaGeneration = gen
-        }
-        val currentMs = activeMediaSessionRef ?: deactivatedMediaSessionRef
-        if (currentMs != null && currentMs !== ms) {
-            if (!bindIfUnbound) return null
-            activeMediaSessionRef = ms
-            deactivatedMediaSessionRef = null
-            boundMediaGeneration = gen
-        } else if (deactivatedMediaSessionRef === ms && bindIfUnbound) {
-            activeMediaSessionRef = ms
-            deactivatedMediaSessionRef = null
-        }
-        if (boundMediaGeneration > 0L && boundMediaGeneration != gen) return null
-        return gen
     }
 
     init {
@@ -2473,238 +2438,7 @@ internal class GeckoSessionWrapper(
             }
         }
 
-        session.mediaSessionDelegate = object : MediaSession.Delegate {
-            override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
-                activeMediaSessionRef = mediaSession
-                deactivatedMediaSessionRef = null
-                val gen = navigationGeneration
-                boundMediaGeneration = gen
-                if (isPrivate) {
-                    // Observe private tabs strictly for local cleanup only
-                    setKeepMediaActive(false)
-                    return
-                }
-                val host = sanitizeOriginHost()
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(
-                        tabId = tabId,
-                        profileId = "regular",
-                        sessionToken = sessionToken,
-                        viewToken = viewTokenProvider(),
-                        navigationGeneration = gen,
-                        isPrivate = false,
-                        origin = host,
-                        isActive = true,
-                        title = it.title.ifBlank { host.ifBlank { "Playing media" } },
-                    )
-                }
-            }
-
-            override fun onMetadata(
-                session: GeckoSession,
-                mediaSession: MediaSession,
-                meta: MediaSession.Metadata,
-            ) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = true) ?: return
-                if (isPrivate) return
-                hasMediaSignals = true
-                val host = sanitizeOriginHost()
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(
-                        tabId = tabId,
-                        profileId = "regular",
-                        sessionToken = sessionToken,
-                        viewToken = viewTokenProvider(),
-                        navigationGeneration = gen,
-                        isPrivate = false,
-                        origin = host,
-                        isActive = true,
-                        title = meta.title?.takeIf { t -> t.isNotBlank() }?.take(120) ?: it.title,
-                        artist = meta.artist.orEmpty().take(80),
-                        album = meta.album.orEmpty().take(80),
-                    )
-                }
-            }
-
-            override fun onFeatures(session: GeckoSession, mediaSession: MediaSession, features: Long) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = true) ?: return
-                if (isPrivate) return
-                mediaFeaturesMask = features
-                hasMediaSignals = true
-                val seekSupported = (features and MediaSession.Feature.SEEK_TO) != 0L
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(
-                        navigationGeneration = gen,
-                        canSeek = it.durationMs > 0L && (features == 0L || seekSupported),
-                    )
-                }
-            }
-
-            override fun onPositionState(
-                session: GeckoSession,
-                mediaSession: MediaSession,
-                state: MediaSession.PositionState,
-            ) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = false) ?: return
-                if (isPrivate) return
-                val durMs = if (state.duration.isFinite() && state.duration > 0.0) {
-                    (state.duration * 1000.0).toLong().coerceAtLeast(-1L)
-                } else {
-                    -1L
-                }
-                val posMs = if (state.position.isFinite() && state.position >= 0.0) {
-                    val rawPos = (state.position * 1000.0).toLong()
-                    if (durMs > 0L) rawPos.coerceAtMost(durMs) else rawPos
-                } else {
-                    -1L
-                }
-                val rate = if (state.playbackRate.isFinite() && state.playbackRate > 0.0) {
-                    state.playbackRate.toFloat().coerceIn(0.25f, 4f)
-                } else {
-                    1f
-                }
-                lastDurationMs = durMs
-                lastPositionMs = posMs
-                lastPlaybackRate = rate
-                val seekSupported = durMs > 0L &&
-                    (mediaFeaturesMask == 0L || (mediaFeaturesMask and MediaSession.Feature.SEEK_TO) != 0L)
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(
-                        navigationGeneration = gen,
-                        positionMs = posMs,
-                        durationMs = durMs,
-                        playbackRate = if (it.isPlaying) rate else 0f,
-                        canSeek = seekSupported,
-                    )
-                }
-            }
-
-            override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = true) ?: return
-                if (isPrivate) {
-                    setKeepMediaActive(false)
-                    listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
-                    return
-                }
-                setKeepMediaActive(isBackgroundAudioEnabled() || shouldKeepPipPlayback())
-                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = true) }
-                val host = sanitizeOriginHost()
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(
-                        tabId = tabId,
-                        profileId = "regular",
-                        sessionToken = sessionToken,
-                        viewToken = viewTokenProvider(),
-                        navigationGeneration = gen,
-                        isPrivate = false,
-                        origin = host,
-                        isActive = true,
-                        isPlaying = true,
-                        playbackRate = lastPlaybackRate,
-                        title = it.title.ifBlank { host.ifBlank { "Playing media" } },
-                    )
-                }
-            }
-
-            override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = false) ?: return
-                if (isPrivate) {
-                    setKeepMediaActive(false)
-                    listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
-                    return
-                }
-                if (shouldIgnoreTransientPause()) {
-                    setKeepMediaActive(true)
-                    session.setActive(true)
-                    wrapperMainHandler.post {
-                        if (shouldIgnoreTransientPause() && ownsMediaSession(session, mediaSession)) {
-                            mediaSession.play()
-                        }
-                    }
-                    return
-                }
-                if (shouldKeepPipPlayback()) {
-                    setKeepMediaActive(true)
-                    session.setActive(true)
-                } else {
-                    setKeepMediaActive(false)
-                }
-                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    it.copy(isPlaying = false, playbackRate = 0f)
-                }
-            }
-
-            override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
-                val gen = navigationGeneration
-                if (!ownsMediaSession(session, mediaSession)) return
-                hasMediaSignals = false
-                activeMediaSessionRef = null
-                deactivatedMediaSessionRef = null
-                boundMediaGeneration = 0L
-                setKeepMediaActive(false)
-                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
-                if (!isPrivate) {
-                    onMediaDeactivated(sessionToken, gen, mediaSession)
-                }
-            }
-
-            override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
-                val gen = navigationGeneration
-                if (isClosed || session !== this@GeckoSessionWrapper.session) return
-                if (activeMediaSessionRef !== mediaSession) return
-                // A delegate deactivation is a paused handoff, not proof that media ended.
-                // Retain deactivatedMediaSessionRef so PiP/notification Play still reaches Gecko.
-                activeMediaSessionRef = null
-                deactivatedMediaSessionRef = mediaSession
-                listener.onStateChanged(tabId) { it.copy(isMediaPlaying = false) }
-                if (!isPrivate && gen == boundMediaGeneration) {
-                    onMediaEvent(sessionToken, gen, mediaSession) { cur ->
-                        cur.takeIf { it.isActive }?.copy(isPlaying = false, playbackRate = 0f) ?: cur
-                    }
-                }
-            }
-
-            override fun onFullscreen(
-                session: GeckoSession,
-                mediaSession: MediaSession,
-                enabled: Boolean,
-                meta: MediaSession.ElementMetadata?,
-            ) {
-                val gen = acceptMediaCallback(session, mediaSession, bindIfUnbound = true) ?: return
-                if (isPrivate) {
-                    if (!enabled) setKeepMediaActive(false)
-                    return
-                }
-                val trackCount = (meta?.videoTrackCount ?: 0).coerceAtLeast(0)
-                val w = (meta?.width ?: 0L).toInt().coerceAtLeast(0)
-                val h = (meta?.height ?: 0L).toInt().coerceAtLeast(0)
-                val hasVid = trackCount > 0 || (w > 0 && h > 0)
-                if (hasVid || mediaFeaturesMask != 0L) {
-                    hasMediaSignals = true
-                }
-                val durFromMeta = if (meta != null && meta.duration.isFinite() && meta.duration > 0.0) {
-                    (meta.duration * 1000.0).toLong()
-                } else {
-                    -1L
-                }
-                onMediaEvent(sessionToken, gen, mediaSession) {
-                    val effectiveTracks = if (trackCount > 0) trackCount else it.videoTrackCount
-                    val effectiveHasVideo = it.hasVideo || hasVid
-                    val effectiveDur = if (durFromMeta > 0L) durFromMeta else it.durationMs
-                    it.copy(
-                        navigationGeneration = gen,
-                        hasVideo = effectiveHasVideo,
-                        videoTrackCount = effectiveTracks,
-                        videoWidth = if (w > 0) w else it.videoWidth,
-                        videoHeight = if (h > 0) h else it.videoHeight,
-                        durationMs = effectiveDur,
-                        canSeek = effectiveDur > 0L &&
-                            (mediaFeaturesMask == 0L || (mediaFeaturesMask and MediaSession.Feature.SEEK_TO) != 0L),
-                    )
-                }
-            }
-        }
+        session.mediaSessionDelegate = buildGeckoMediaSessionDelegate(this)
 
         session.permissionDelegate = object : GeckoSession.PermissionDelegate {
             override fun onContentPermissionRequest(
