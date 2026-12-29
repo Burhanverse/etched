@@ -57,4 +57,29 @@ class TabMemoryBudgetTest {
         )
         assertEquals(listOf("c", "b"), toSuspend)
     }
+
+    @Test
+    fun `protectedForSuspension keeps active, split, private, loading, media, drain, and closing tabs`() {
+        val protected = MemoryBudgetPolicy.protectedForSuspension(
+            selectedTabId = "sel",
+            splitSecondaryTabId = "split",
+            privateTabIds = setOf("priv"),
+            loadingTabIds = setOf("load"),
+            mediaPlayingTabIds = setOf("media"),
+            inlineDrainTabIds = setOf("drain"),
+            pendingCloseTabIds = setOf("closing"),
+            extraProtectedIds = setOf("extra"),
+        )
+        assertEquals(
+            setOf("sel", "split", "priv", "load", "media", "drain", "closing", "extra"),
+            protected,
+        )
+        val toSuspend = MemoryBudgetPolicy.selectTabsToSuspend(
+            liveTabIds = listOf("sel", "split", "priv", "load", "media", "drain", "closing", "old", "newer"),
+            lastActiveByTabId = mapOf("old" to 1L, "newer" to 2L),
+            protectedIds = protected,
+            maxLive = 1,
+        )
+        assertEquals(listOf("old", "newer"), toSuspend)
+    }
 }

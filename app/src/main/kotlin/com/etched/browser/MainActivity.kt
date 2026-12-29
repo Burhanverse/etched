@@ -1507,8 +1507,25 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_PIP_NEXT = "${BuildConfig.APPLICATION_ID}.pip.NEXT"
     }
 
+    private var memoryBudgetConfigured = false
+
     override fun onStart() {
         super.onStart()
+        if (!memoryBudgetConfigured) {
+            memoryBudgetConfigured = true
+            runCatching {
+                val am = getSystemService(android.app.ActivityManager::class.java)
+                if (am != null) {
+                    val info = android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+                    tabManager.configureMemoryBudget(
+                        lowRam = am.isLowRamDevice,
+                        totalRamMiB = info.totalMem / (1024L * 1024L),
+                        memoryClass = am.memoryClass,
+                    )
+                }
+            }
+        }
+        tabManager.onAppVisibilityChanged(true, splitViewController.state.value.secondaryTabId)
         toastController.setForeground(true)
         settingsViewModel.onAppForegrounded()
         if (syncManager.isEnabledFast) syncManager.onAppStart()
@@ -1608,6 +1625,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             tabManager.finalizeAllPendingCloses()
             tabManager.archiveIdleTabsNow()
+            tabManager.onAppVisibilityChanged(false, splitViewController.state.value.secondaryTabId)
         }
     }
 
@@ -1729,5 +1747,6 @@ class MainActivity : ComponentActivity() {
             faviconStore.trimMemory(aggressive = false)
             tabManager.finalizeAllPendingCloses()
         }
+        tabManager.onTrimMemory(level, splitViewController.state.value.secondaryTabId)
     }
 }

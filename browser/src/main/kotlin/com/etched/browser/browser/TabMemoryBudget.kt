@@ -83,5 +83,25 @@ internal class MemoryBudgetPolicy(
                 .take(excess)
                 .toList()
         }
+
+        fun protectedForSuspension(
+            selectedTabId: String?,
+            splitSecondaryTabId: String?,
+            privateTabIds: Set<String>,
+            loadingTabIds: Set<String>,
+            mediaPlayingTabIds: Set<String>,
+            inlineDrainTabIds: Set<String>,
+            pendingCloseTabIds: Set<String>,
+            extraProtectedIds: Set<String> = emptySet(),
+        ): Set<String> = buildSet {
+            if (selectedTabId != null) add(selectedTabId)
+            if (splitSecondaryTabId != null) add(splitSecondaryTabId)
+            addAll(privateTabIds)
+            addAll(loadingTabIds)
+            addAll(mediaPlayingTabIds)
+            addAll(inlineDrainTabIds)
+            addAll(pendingCloseTabIds)
+            addAll(extraProtectedIds)
+        }
     }
 }

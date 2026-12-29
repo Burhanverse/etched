@@ -78,7 +78,94 @@ class TabManager(
     private val progressCancelRunnables = HashMap<String, Runnable>()
     private val progressFinishRunnables = HashMap<String, Runnable>()
     private val progressWatchdogRunnables = HashMap<String, Runnable>()
+    private var memoryBudgetPolicy: MemoryBudgetPolicy =
+        MemoryBudgetPolicy(MemoryProfile("balanced", foreground = 4, background = 0)) {
+            android.os.SystemClock.elapsedRealtime()
+        }
+    private var activeSplitSecondaryTabId: String? = null
     private var progressDebugObserver: ((String, PageLoadEvent, Boolean, TabLoadProgress) -> Unit)? = null
+
+    fun configureMemoryBudget(lowRam: Boolean, totalRamMiB: Long, memoryClass: Int) {
+        val profile = MemoryProfile.forDevice(lowRam, totalRamMiB, memoryClass)
+        memoryBudgetPolicy = MemoryBudgetPolicy(profile) {
+            android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    fun onAppVisibilityChanged(visible: Boolean, splitSecondaryTabId: String? = activeSplitSecondaryTabId) {
+        activeSplitSecondaryTabId = splitSecondaryTabId
+        memoryBudgetPolicy.setVisible(visible)
+        updateSessionPriorities()
+        if (!visible) {
+            suspendIdleBackgroundTabs(maxLiveOverride = memoryBudgetPolicy.limit)
+        }
+    }
+
+    fun onTrimMemory(level: Int, splitSecondaryTabId: String? = activeSplitSecondaryTabId): Int {
+        activeSplitSecondaryTabId = splitSecondaryTabId
+        memoryBudgetPolicy.onTrimMemory(level)
+        val critical = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+            level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        return if (critical) {
+            suspendIdleBackgroundTabs(maxLiveOverride = 1)
+        } else if (MemoryBudgetPolicy.shouldClearBrowserMemory(level)) {
+            suspendIdleBackgroundTabs(maxLiveOverride = memoryBudgetPolicy.limit)
+        } else {
+            0
+        }
+    }
+
+    fun suspendIdleBackgroundTabs(
+        protectedTabIds: Set<String> = emptySet(),
+        maxLiveOverride: Int? = null,
+    ): Int {
+        val maxLive = maxLiveOverride ?: memoryBudgetPolicy.limit
+        if (liveSessions.size <= maxLive) return 0
+        val tabsSnapshot = _tabs.value
+        val runtimeSnapshot = _runtimeStates.value
+        val lastActiveById = tabsSnapshot.associate { it.id to it.lastActiveEpochMs }
+        val privateIds = tabsSnapshot.asSequence().filter { it.isPrivate }.map { it.id }.toSet()
+        val loadingIds = runtimeSnapshot.asSequence().filter { it.value.isLoading }.map { it.key }.toSet()
+        val mediaIds = runtimeSnapshot.asSequence().filter { it.value.isMediaPlaying }.map { it.key }.toSet()
+        val drainIds = liveSessions.keys.filter { engine.hasActiveInlineDrain(it) }.toSet()
+        val protected = MemoryBudgetPolicy.protectedForSuspension(
+            selectedTabId = _selectedTabId.value,
+            splitSecondaryTabId = activeSplitSecondaryTabId,
+            privateTabIds = privateIds,
+            loadingTabIds = loadingIds,
+            mediaPlayingTabIds = mediaIds,
+            inlineDrainTabIds = drainIds,
+            pendingCloseTabIds = pendingCloses.keys,
+            extraProtectedIds = protectedTabIds,
+        )
+        val toSuspend = MemoryBudgetPolicy.selectTabsToSuspend(
+            liveTabIds = liveSessions.keys.toList(),
+            lastActiveByTabId = lastActiveById,
+            protectedIds = protected,
+            maxLive = maxLive,
+        )
+        var suspended = 0
+        for (id in toSuspend) {
+            val session = liveSessions.remove(id) ?: continue
+            runCatching { session.flushSessionState() }
+            runCatching { session.close() }
+            suspended++
+        }
+        return suspended
+    }
+
+    private fun updateSessionPriorities() {
+        val selected = _selectedTabId.value
+        val secondary = activeSplitSecondaryTabId
+        val runtimeSnapshot = _runtimeStates.value
+        liveSessions.forEach { (id, session) ->
+            val high = id == selected ||
+                id == secondary ||
+                runtimeSnapshot[id]?.isMediaPlaying == true
+            session.setPriorityHigh(high)
+        }
+    }
 
     private val progressMachine: PageLoadProgressMachine = PageLoadProgressMachine(
         nowMs = { android.os.SystemClock.elapsedRealtime() },
@@ -285,6 +372,10 @@ class TabManager(
                 onSessionAttachedCallback(tabId)
             }
         }
+        updateSessionPriorities()
+        if (liveSessions.size > memoryBudgetPolicy.limit) {
+            suspendIdleBackgroundTabs()
+        }
     }
 
     sealed interface NavigationOutcome {
@@ -439,8 +530,10 @@ class TabManager(
      * Tier 1 close: detaches session and holds it in pendingClose for ~6 s with Undo.
      */
     fun attachSplitSecondary(tabId: String?) {
+        activeSplitSecondaryTabId = tabId
         if (tabId == null) {
             engine.attachSecondarySession(null)
+            updateSessionPriorities()
             return
         }
         val primary = _selectedTabId.value?.let { id -> _tabs.value.firstOrNull { it.id == id } }
@@ -452,6 +545,7 @@ class TabManager(
         val session = liveSessions.getOrPut(tabId) { openLiveSession(secondary) }
         engine.attachSecondarySession(session)
         session.setActive(true)
+        updateSessionPriorities()
     }
 
     fun closeTab(tabId: String) {
@@ -935,6 +1029,9 @@ class TabManager(
             updated
         }
         _runtimeStates.value = currentMap + (tabId to next)
+        if (prev.isMediaPlaying != next.isMediaPlaying) {
+            updateSessionPriorities()
+        }
         if (!prev.hasFirstContentfulPaint && next.hasFirstContentfulPaint && tabId == _selectedTabId.value) {
             onFirstContentPaint()
         }
