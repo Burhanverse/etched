@@ -100,6 +100,8 @@ class GeckoExtensionsManager(
     private val perTabActions = HashMap<String, HashMap<String, WebExtension.Action>>()
     private val privateSyncGuard = ExtensionPrivateSyncGuard()
     private var popupSession: GeckoSession? = null
+    private var pendingPopupTabPrivate: Boolean? = null
+    private var pendingPopupTabContextId: String? = null
 
     private fun persistExtensionPrefs() {
         prefs.edit()
@@ -520,7 +522,11 @@ class GeckoExtensionsManager(
                     if (isPrivate && !isExtensionAllowed(extension)) {
                         return GeckoResult.fromValue(null)
                     }
-                    return openPopupSession(extension)
+                    return openPopupSession(
+                        extension = extension,
+                        isPrivate = isPrivate,
+                        sessionContextId = session.settings.contextId,
+                    )
                 }
 
                 override fun onOpenPopup(
@@ -530,7 +536,11 @@ class GeckoExtensionsManager(
                     if (isPrivate && !isExtensionAllowed(extension)) {
                         return GeckoResult.fromValue(null)
                     }
-                    return openPopupSession(extension)
+                    return openPopupSession(
+                        extension = extension,
+                        isPrivate = isPrivate,
+                        sessionContextId = session.settings.contextId,
+                    )
                 }
             },
         )
@@ -573,8 +583,17 @@ class GeckoExtensionsManager(
     private fun openUrlInPopupSession(title: String, url: String) {
         val rt = runtimeProvider() ?: return
         dismissPopup()
-        val s = GeckoSession()
-        wirePopupDelegates(s, UrlParser.extensionOrigin(url))
+        val spec = resolvePopupSessionSpec(
+            isPrivate = false,
+            sessionContextId = null,
+            activeContextIdProvider = activeSessionContextIdProvider,
+        )
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(spec.usePrivateMode)
+            .apply { spec.contextId?.let(::contextId) }
+            .build()
+        val s = GeckoSession(settings)
+        wirePopupDelegates(s, UrlParser.extensionOrigin(url), spec.usePrivateMode, spec.contextId)
         s.open(rt)
         s.setActive(true)
         s.setFocused(true)
@@ -584,7 +603,12 @@ class GeckoExtensionsManager(
         onAttachPopup(s)
     }
 
-    private fun wirePopupDelegates(session: GeckoSession, extensionOrigin: String?) {
+    private fun wirePopupDelegates(
+        session: GeckoSession,
+        extensionOrigin: String?,
+        isPrivate: Boolean,
+        contextId: String?,
+    ) {
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onCloseRequest(session: GeckoSession) {
                 dismissPopup()
@@ -615,9 +639,15 @@ class GeckoExtensionsManager(
                     if (!allowed) return GeckoResult.fromValue(null)
                 }
                 val builder = GeckoSessionSettings.Builder()
-                activeSessionContextIdProvider(false)?.let { builder.contextId(it) }
+                    .usePrivateMode(isPrivate)
+                val targetContextId = if (isPrivate) {
+                    null
+                } else {
+                    contextId ?: activeSessionContextIdProvider(false)
+                }
+                targetContextId?.let { builder.contextId(it) }
                 val newTab = GeckoSession(builder.build())
-                onCreateTabSession(uri, false, true, false, newTab, extensionOrigin ?: UrlParser.extensionOrigin(uri))
+                onCreateTabSession(uri, isPrivate, true, false, newTab, extensionOrigin ?: UrlParser.extensionOrigin(uri))
                 dismissPopup()
                 return GeckoResult.fromValue(newTab)
             }
@@ -649,11 +679,35 @@ class GeckoExtensionsManager(
         }
     }
 
-    private fun openPopupSession(extension: WebExtension): GeckoResult<GeckoSession> {
+    private fun openPopupSession(
+        extension: WebExtension,
+        isPrivate: Boolean? = null,
+        sessionContextId: String? = null,
+    ): GeckoResult<GeckoSession> {
         val rt = runtimeProvider() ?: return GeckoResult.fromValue(null)
         dismissPopup()
-        val s = GeckoSession()
-        wirePopupDelegates(s, extension.metaData.baseUrl?.let { UrlParser.extensionOrigin(it) })
+        val pendingPrivate = pendingPopupTabPrivate
+        val pendingContextId = pendingPopupTabContextId
+        pendingPopupTabPrivate = null
+        pendingPopupTabContextId = null
+        val effectivePrivate = isPrivate ?: (pendingPrivate == true)
+        val effectiveSessionCtx = sessionContextId ?: pendingContextId
+        val spec = resolvePopupSessionSpec(
+            isPrivate = effectivePrivate,
+            sessionContextId = effectiveSessionCtx,
+            activeContextIdProvider = activeSessionContextIdProvider,
+        )
+        val settings = GeckoSessionSettings.Builder()
+            .usePrivateMode(spec.usePrivateMode)
+            .apply { spec.contextId?.let(::contextId) }
+            .build()
+        val s = GeckoSession(settings)
+        wirePopupDelegates(
+            session = s,
+            extensionOrigin = extension.metaData.baseUrl?.let { UrlParser.extensionOrigin(it) },
+            isPrivate = spec.usePrivateMode,
+            contextId = spec.contextId,
+        )
         s.open(rt)
         s.setActive(true)
         s.setFocused(true)
@@ -881,15 +935,36 @@ class GeckoExtensionsManager(
 
     override fun triggerAction(id: String, tabId: String?) {
         val ext = rawExtensions[id]
-        val isPrivate = tabId != null && liveSessionMeta[tabId]?.second == true
+        val meta = tabId?.let { liveSessionMeta[it] }
+        val isPrivate = meta?.second == true
         if (!isActionAllowedInTab(isPrivate, ext?.let(::isExtensionAllowed) ?: true)) {
             return
         }
+        pendingPopupTabPrivate = isPrivate
+        pendingPopupTabContextId = meta?.first?.settings?.contextId
         val action = (tabId?.let { perTabActions[it]?.get(id) }) ?: latestActions[id] ?: return
         action.click()
     }
 
     internal companion object {
+        internal data class PopupSessionSpec(
+            val usePrivateMode: Boolean,
+            val contextId: String?,
+        )
+
+        internal fun resolvePopupSessionSpec(
+            isPrivate: Boolean,
+            sessionContextId: String?,
+            activeContextIdProvider: (Boolean) -> String?,
+        ): PopupSessionSpec {
+            if (isPrivate) {
+                return PopupSessionSpec(usePrivateMode = true, contextId = null)
+            }
+            val ctx = sessionContextId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: activeContextIdProvider(false)?.trim()?.takeIf { it.isNotEmpty() }
+            return PopupSessionSpec(usePrivateMode = false, contextId = ctx)
+        }
+
         fun isActionAllowedInTab(isPrivateTab: Boolean, allowedInPrivate: Boolean): Boolean =
             !isPrivateTab || allowedInPrivate
     }
