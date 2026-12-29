@@ -93,12 +93,6 @@ import java.util.concurrent.Executors
  * GeckoView-backed {@link BrowserEngine}. This module is the sole boundary permitted
  * to import org.mozilla.* (RULE-02).
  */
-internal data class InlineVideoDimensions(
-    val width: Int,
-    val height: Int,
-    val navGeneration: Long,
-)
-
 class GeckoEngine(
     private val appContext: Context,
     private val isDebug: Boolean,
@@ -308,7 +302,7 @@ class GeckoEngine(
     /** Attachment PDFs must surface as external responses, not inline renders (javap-verified pref name). */
     override fun destroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        pipRestoreTimeoutRunnable = null
+        pipController.pipRestoreTimeoutRunnable = null
         activeListener = null
         onOpenExtensionOptionsPage = null
         onExternalUriRequested = null
@@ -422,29 +416,10 @@ class GeckoEngine(
     private var backgroundAudioEnabled: Boolean = false
     private val liveSessions = CopyOnWriteArrayList<GeckoSessionWrapper>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val pipPlayRetryDelaysMs = longArrayOf(80L, 220L, 500L, 1_000L, 1_800L)
     private var nextSessionToken = 1L
     private var mainViewToken = 0L
     private var activityCallbackToken = 0L
     private var mainGeckoView: EtchedGeckoView? = null
-    private var inPictureInPicture = false
-    private var miniPlayerActive = false
-    private var miniPlayerTransitionAtMs = 0L
-    private var miniPlayerOwnerTabId: String? = null
-    private var pictureInPicturePlaybackExpected = false
-    private var explicitUserPaused = false
-    private var pipTransitionStartedAtMs = 0L
-    private var pipPlayRetryGeneration = 0
-    private var pipOwnerTabId: String? = null
-    private var pipOwnerSessionToken: Long = 0L
-    private var pipOwnerNavGen: Long = 0L
-    private var pipCompositorSession: GeckoSession? = null
-    private val videoLayoutTracker = VideoLayoutProtocolTracker()
-    private var pendingRestoreAckCallback: ((Boolean) -> Unit)? = null
-    private var pipRestoreTimeoutRunnable: Runnable? = null
-
-    private val mediaStatesByTab = ConcurrentHashMap<String, MediaPlaybackState>()
-    private val inlineVideoMetaByTab = ConcurrentHashMap<String, InlineVideoDimensions>()
 
     private val promptQueue = WebPromptQueue()
     override val activeWebPrompt: StateFlow<WebPromptRequest?> = promptQueue.visiblePrompt
@@ -465,133 +440,22 @@ class GeckoEngine(
         promptQueue.cancelAll()
     }
 
-    @Volatile
-    private var activeMediaSession: MediaSession? = null
-    private val _mediaState = MutableStateFlow<MediaPlaybackState?>(null)
-
-    private fun mediaSessionForCommand(tabId: String? = null): MediaSession? {
-        val targetId = tabId ?: _mediaState.value?.tabId ?: pipOwnerTabId ?: activeSession?.tabId
-        if (targetId != null) {
-            liveSessions.firstOrNull { !it.isPrivateTab && it.tabId == targetId }
-                ?.currentCommandMediaSession()
-                ?.let { return it }
-        }
-        return activeMediaSession
+    private val pipController: GeckoPipAndMediaController by lazy {
+        GeckoPipAndMediaController(
+            mainHandler = mainHandler,
+            runtimeProvider = { runtime },
+            liveSessions = liveSessions,
+            activeSessionProvider = { activeSession },
+            geckoViewProvider = { geckoView },
+            bindGeckoSessionToView = { view, next -> bindGeckoSessionToView(view, next) },
+            mediaPortProvider = { builtInExtensionBridge.mediaPort },
+            resumePictureInPicturePlayback = { builtInExtensionBridge.resumePictureInPicturePlayback() },
+            backgroundAudioEnabledProvider = { backgroundAudioEnabled },
+        )
     }
 
-    private fun resolvePublishedMediaState(): MediaPlaybackState? {
-        val pipId = pipOwnerTabId?.takeIf { inPictureInPicture || isTransitionWindowActive() }
-        if (pipId != null) {
-            mediaStatesByTab[pipId]?.takeIf { !it.isPrivate && it.isActive }?.let { return it }
-        }
-        activeSession?.takeUnless { it.isPrivateTab }?.let { active ->
-            mediaStatesByTab[active.tabId]?.takeIf { !it.isPrivate && it.isActive }?.let { return it }
-        }
-        return mediaStatesByTab.values.firstOrNull { !it.isPrivate && it.isActive && it.isPlaying }
-            ?: mediaStatesByTab.values.firstOrNull { !it.isPrivate && it.isActive }
-    }
-
-    private fun publishResolvedMediaState() {
-        _mediaState.value = resolvePublishedMediaState()
-    }
-
-    override val media: MediaPlaybackController = object : MediaPlaybackController {
-        override val state: StateFlow<MediaPlaybackState?> = _mediaState.asStateFlow()
-
-        override fun play() {
-            val cur = _mediaState.value
-            if (cur?.isPrivate == true) return
-            explicitUserPaused = false
-            sendPipControl("play")
-            if (inPictureInPicture || isTransitionWindowActive()) {
-                pictureInPicturePlaybackExpected = true
-                builtInExtensionBridge.resumePictureInPicturePlayback()
-            } else {
-                mediaSessionForCommand(cur?.tabId)?.play()
-            }
-        }
-
-        override fun pause() {
-            val cur = _mediaState.value
-            pictureInPicturePlaybackExpected = false
-            explicitUserPaused = true
-            pipPlayRetryGeneration++
-            sendPipControl("pause")
-            val targetSession = mediaSessionForCommand(cur?.tabId)
-            if (inPictureInPicture) {
-                mainHandler.postDelayed(
-                    { if (!pictureInPicturePlaybackExpected) targetSession?.pause() },
-                    80L,
-                )
-            } else {
-                targetSession?.pause()
-            }
-            if (cur != null) {
-                val updated = cur.copy(isPlaying = false, playbackRate = 0f)
-                mediaStatesByTab[cur.tabId] = updated
-                publishResolvedMediaState()
-            }
-        }
-
-        override fun stop() {
-            val cur = _mediaState.value
-            pictureInPicturePlaybackExpected = false
-            explicitUserPaused = false
-            pipPlayRetryGeneration++
-            sendPipControl("pause")
-            mediaSessionForCommand(cur?.tabId)?.stop()
-            if (cur != null) {
-                mediaStatesByTab.remove(cur.tabId)
-            } else {
-                mediaStatesByTab.clear()
-            }
-            activeMediaSession = null
-            liveSessions.forEach { it.setKeepMediaActive(false) }
-            publishResolvedMediaState()
-        }
-
-        override fun nextTrack() {
-            val cur = _mediaState.value
-            if (cur?.isPrivate == true) return
-            mediaSessionForCommand(cur?.tabId)?.nextTrack()
-        }
-
-        override fun previousTrack() {
-            val cur = _mediaState.value
-            if (cur?.isPrivate == true) return
-            mediaSessionForCommand(cur?.tabId)?.previousTrack()
-        }
-
-        override fun seekTo(positionMs: Long) {
-            val cur = _mediaState.value ?: return
-            if (cur.isPrivate || !cur.canSeek || cur.durationMs <= 0L) return
-            val clamped = positionMs.coerceIn(0L, cur.durationMs)
-            mediaSessionForCommand(cur.tabId)?.seekTo(clamped / 1000.0, true)
-            mediaStatesByTab[cur.tabId] = cur.copy(positionMs = clamped)
-            publishResolvedMediaState()
-        }
-
-        override fun seekBy(deltaMs: Long) {
-            val cur = _mediaState.value ?: return
-            if (cur.isPrivate) return
-            val targetSession = mediaSessionForCommand(cur.tabId)
-            if (cur.durationMs > 0L && cur.canSeek && cur.positionMs >= 0L) {
-                seekTo(cur.positionMs + deltaMs)
-            } else if (deltaMs >= 0L) {
-                targetSession?.seekForward()
-            } else {
-                targetSession?.seekBackward()
-            }
-        }
-
-        override fun toggleMute() {
-            val cur = _mediaState.value ?: return
-            val nextMuted = !cur.isMuted
-            mediaSessionForCommand(cur.tabId)?.muteAudio(nextMuted)
-            mediaStatesByTab[cur.tabId] = cur.copy(isMuted = nextMuted)
-            publishResolvedMediaState()
-        }
-    }
+    override val media: MediaPlaybackController
+        get() = pipController
 
     private val builtInExtensionBridge: GeckoBuiltInExtensionBridge by lazy {
         GeckoBuiltInExtensionBridge(
@@ -601,25 +465,25 @@ class GeckoEngine(
             liveSessions = liveSessions,
             activeSessionProvider = { activeSession },
             activeListenerProvider = { activeListener },
-            mediaStateFlow = _mediaState,
-            mediaStatesByTab = mediaStatesByTab,
-            inlineVideoMetaByTab = inlineVideoMetaByTab,
-            pipOwnerTabIdProvider = { pipOwnerTabId },
-            findPipOwnerWrapper = { findPipOwnerWrapper() },
-            mediaSessionForCommand = { tabId -> mediaSessionForCommand(tabId) },
-            publishResolvedMediaState = { publishResolvedMediaState() },
-            videoLayoutTracker = videoLayoutTracker,
-            currentOwnerNavigationGeneration = { currentOwnerNavigationGeneration() },
-            inPictureInPictureProvider = { inPictureInPicture },
-            isTransitionWindowActive = { isTransitionWindowActive() },
-            miniPlayerActiveProvider = { miniPlayerActive },
-            sendPipVideoIsolation = { isolate -> sendPipVideoIsolation(isolate) },
-            getPipRestoreTimeoutRunnable = { pipRestoreTimeoutRunnable },
-            setPipRestoreTimeoutRunnable = { pipRestoreTimeoutRunnable = it },
-            getPendingRestoreAckCallback = { pendingRestoreAckCallback },
-            setPendingRestoreAckCallback = { pendingRestoreAckCallback = it },
-            isPipPlaybackExpectedForRetry = { pictureInPicturePlaybackExpected && !explicitUserPaused },
-            pipPlayRetryDelaysMs = pipPlayRetryDelaysMs,
+            mediaStateFlow = pipController._mediaState,
+            mediaStatesByTab = pipController.mediaStatesByTab,
+            inlineVideoMetaByTab = pipController.inlineVideoMetaByTab,
+            pipOwnerTabIdProvider = { pipController.pipOwnerTabId },
+            findPipOwnerWrapper = { pipController.findPipOwnerWrapper() },
+            mediaSessionForCommand = { tabId -> pipController.mediaSessionForCommand(tabId) },
+            publishResolvedMediaState = { pipController.publishResolvedMediaState() },
+            videoLayoutTracker = pipController.videoLayoutTracker,
+            currentOwnerNavigationGeneration = { pipController.currentOwnerNavigationGeneration() },
+            inPictureInPictureProvider = { pipController.inPictureInPicture },
+            isTransitionWindowActive = { pipController.isTransitionWindowActive() },
+            miniPlayerActiveProvider = { pipController.miniPlayerActive },
+            sendPipVideoIsolation = { isolate -> pipController.sendPipVideoIsolation(isolate) },
+            getPipRestoreTimeoutRunnable = { pipController.pipRestoreTimeoutRunnable },
+            setPipRestoreTimeoutRunnable = { pipController.pipRestoreTimeoutRunnable = it },
+            getPendingRestoreAckCallback = { pipController.pendingRestoreAckCallback },
+            setPendingRestoreAckCallback = { pipController.pendingRestoreAckCallback = it },
+            isPipPlaybackExpectedForRetry = { pipController.pictureInPicturePlaybackExpected && !pipController.explicitUserPaused },
+            pipPlayRetryDelaysMs = pipController.pipPlayRetryDelaysMs,
             recordBlockedEvent = { tabId, event -> recordBlockedEvent(tabId, event) },
         )
     }
@@ -683,7 +547,7 @@ class GeckoEngine(
             setCosmeticHostResolverState = { builtInExtensionBridge.cosmeticHostResolver = it },
             setScopedCosmeticHostResolverState = { builtInExtensionBridge.scopedCosmeticHostResolver = it },
             setBackgroundAudioState = { backgroundAudioEnabled = it },
-            reconcileKeepMediaActive = { reconcileKeepMediaActive() },
+            reconcileKeepMediaActive = { pipController.reconcileKeepMediaActive() },
         )
     }
 
@@ -1004,7 +868,7 @@ class GeckoEngine(
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_UP) {
                 lastScreenTouchAtMs = SystemClock.elapsedRealtime()
             }
-            return if (miniPlayerActive) true else super.onInterceptTouchEvent(ev)
+            return if (pipController.miniPlayerActive) true else super.onInterceptTouchEvent(ev)
         }
 
         /**
@@ -1141,7 +1005,7 @@ class GeckoEngine(
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (miniPlayerActive) return false
+            if (pipController.miniPlayerActive) return false
             val action = event.actionMasked
             when (action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1715,19 +1579,6 @@ class GeckoEngine(
         }
     }
 
-    private fun isTransitionWindowActive(): Boolean =
-        pictureInPicturePlaybackExpected && !explicitUserPaused &&
-            pipTransitionStartedAtMs > 0L &&
-            (SystemClock.elapsedRealtime() - pipTransitionStartedAtMs) <= 5_000L
-
-    private fun isMiniPlayerTransitionWindowActive(): Boolean =
-        miniPlayerTransitionAtMs > 0L &&
-            (SystemClock.elapsedRealtime() - miniPlayerTransitionAtMs) <= 2_500L
-
-    private fun shouldIgnoreTransientGeckoPause(): Boolean =
-        pictureInPicturePlaybackExpected && !explicitUserPaused &&
-            (inPictureInPicture || isTransitionWindowActive() || (miniPlayerActive && isMiniPlayerTransitionWindowActive()))
-
     override fun createSession(
         tabId: String,
         isPrivate: Boolean,
@@ -1816,9 +1667,13 @@ class GeckoEngine(
             useTrackingProtection = builtInExtensionBridge.currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
             isBackgroundAudioEnabled = { backgroundAudioEnabled && !isPrivate },
             shouldKeepPipPlayback = {
-                !isPrivate && (inPictureInPicture || isTransitionWindowActive() || (miniPlayerActive && !explicitUserPaused))
+                !isPrivate && (
+                    pipController.inPictureInPicture ||
+                        pipController.isTransitionWindowActive() ||
+                        (pipController.miniPlayerActive && !pipController.explicitUserPaused)
+                    )
             },
-            shouldIgnoreTransientPause = { !isPrivate && shouldIgnoreTransientGeckoPause() },
+            shouldIgnoreTransientPause = { !isPrivate && pipController.shouldIgnoreTransientGeckoPause() },
             runtime = rt,
             listener = listener,
             promptQueue = promptQueue,
@@ -1871,8 +1726,8 @@ class GeckoEngine(
             lastTouchAtProvider = { lastScreenTouchAtMs },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
-                activeMediaSession = session
-                val prev = mediaStatesByTab[tabId]
+                pipController.activeMediaSession = session
+                val prev = pipController.mediaStatesByTab[tabId]
                 val matchesOwner = prev != null &&
                     prev.tabId == tabId &&
                     prev.sessionToken == wrapperSessionToken &&
@@ -1890,7 +1745,7 @@ class GeckoEngine(
                     )
                 }
                 val updatedRaw = updater(base)
-                val inlineDim = inlineVideoMetaByTab[tabId]?.takeIf { it.navGeneration == wrapperNavGen }
+                val inlineDim = pipController.inlineVideoMetaByTab[tabId]?.takeIf { it.navGeneration == wrapperNavGen }
                 val updated = if (
                     inlineDim != null &&
                     inlineDim.width > 0 &&
@@ -1907,23 +1762,23 @@ class GeckoEngine(
                     updatedRaw
                 }
                 if (updated.isActive) {
-                    mediaStatesByTab[tabId] = updated
+                    pipController.mediaStatesByTab[tabId] = updated
                 } else {
-                    mediaStatesByTab.remove(tabId)
+                    pipController.mediaStatesByTab.remove(tabId)
                 }
-                publishResolvedMediaState()
+                pipController.publishResolvedMediaState()
             },
             onMediaDeactivated = { wrapperSessionToken, wrapperNavGen, session ->
-                if (activeMediaSession === session) {
-                    activeMediaSession = null
+                if (pipController.activeMediaSession === session) {
+                    pipController.activeMediaSession = null
                 }
-                val cur = mediaStatesByTab[tabId]
+                val cur = pipController.mediaStatesByTab[tabId]
                 if (cur != null &&
                     cur.sessionToken == wrapperSessionToken &&
                     (cur.navigationGeneration == wrapperNavGen || wrapperNavGen < 0L)
                 ) {
-                    mediaStatesByTab.remove(tabId)
-                    publishResolvedMediaState()
+                    pipController.mediaStatesByTab.remove(tabId)
+                    pipController.publishResolvedMediaState()
                 }
             },
             onTabClosed = { wrapper ->
@@ -1933,14 +1788,14 @@ class GeckoEngine(
                 if (wrapper.isPrivateTab && liveSessions.none { it.isPrivateTab }) {
                     sitePermissionsController.clearPrivateSessionPermissions()
                 }
-                mediaStatesByTab.remove(tabId)
-                inlineVideoMetaByTab.remove(tabId)
-                if (pipOwnerTabId == tabId && pipOwnerSessionToken == wrapper.sessionToken) {
-                    pipOwnerTabId = null
-                    pipOwnerSessionToken = 0L
-                    pipOwnerNavGen = 0L
+                pipController.mediaStatesByTab.remove(tabId)
+                pipController.inlineVideoMetaByTab.remove(tabId)
+                if (pipController.pipOwnerTabId == tabId && pipController.pipOwnerSessionToken == wrapper.sessionToken) {
+                    pipController.pipOwnerTabId = null
+                    pipController.pipOwnerSessionToken = 0L
+                    pipController.pipOwnerNavGen = 0L
                 }
-                publishResolvedMediaState()
+                pipController.publishResolvedMediaState()
             },
             permissionHandler = { origin, types, onDecision ->
                 sitePermissionsController.handlePermissionRequest(
@@ -1976,91 +1831,16 @@ class GeckoEngine(
         runCatching { builtInExtensionBridge.shieldPort?.postMessage(JSONObject().put("type", "reader")) }
     }
 
-    private fun findPipOwnerWrapper(): GeckoSessionWrapper? {
-        val targetId = pipOwnerTabId ?: _mediaState.value?.tabId ?: activeSession?.tabId
-        return liveSessions.firstOrNull {
-            !it.isPrivateTab && it.tabId == targetId && (pipOwnerSessionToken == 0L || it.sessionToken == pipOwnerSessionToken)
-        } ?: activeSession?.takeUnless { it.isPrivateTab }
-    }
-
-    private fun reconcileKeepMediaActive() {
-        val media = _mediaState.value
-        val playingTabId = if (backgroundAudioEnabled && media != null && !media.isPrivate && media.isPlaying) {
-            media.tabId
-        } else {
-            null
-        }
-        val pipKeepTabId = if (inPictureInPicture || isTransitionWindowActive() || miniPlayerActive) {
-            pipOwnerTabId ?: miniPlayerOwnerTabId ?: media?.takeUnless { it.isPrivate }?.tabId
-        } else {
-            null
-        }
-        liveSessions.forEach { wrapper ->
-            if (wrapper.isPrivateTab) {
-                wrapper.session.settings.suspendMediaWhenInactive = true
-                wrapper.setKeepMediaActive(false)
-                return@forEach
-            }
-            wrapper.session.settings.suspendMediaWhenInactive = !backgroundAudioEnabled
-            val keep = wrapper.tabId == playingTabId || wrapper.tabId == pipKeepTabId
-            wrapper.setKeepMediaActive(keep)
-        }
-    }
-
     fun prepareForPictureInPicture(mediaTabId: String?, expectPlayback: Boolean) {
-        val targetId = mediaTabId?.takeIf { it.isNotBlank() } ?: _mediaState.value?.tabId ?: activeSession?.tabId
-        val candidate = liveSessions.firstOrNull { it.tabId == targetId } ?: activeSession
-        if (candidate == null || candidate.isPrivateTab) return
-        pipOwnerTabId = candidate.tabId
-        pipOwnerSessionToken = candidate.sessionToken
-        pipOwnerNavGen = candidate.navigationGeneration
-        pictureInPicturePlaybackExpected = expectPlayback
-        explicitUserPaused = !expectPlayback
-        pipTransitionStartedAtMs = SystemClock.elapsedRealtime()
-        setSuspendBackgroundVideoPref(suspendEnabled = false)
-        candidate.setKeepMediaActive(true)
-        candidate.session.setActive(true)
-        sendPipVideoIsolation(true)
-        // Never dispatch CompositorController.onPipModeChanged(false) during preparation
+        pipController.prepareForPictureInPicture(mediaTabId, expectPlayback)
     }
 
     fun onPictureInPictureModeChanged(inPip: Boolean) {
-        inPictureInPicture = inPip
-        val wrapper = findPipOwnerWrapper()
-        if (inPip) {
-            if (wrapper == null || wrapper.isPrivateTab) return
-            if (pipOwnerTabId == null) {
-                pipOwnerTabId = wrapper.tabId
-                pipOwnerSessionToken = wrapper.sessionToken
-                pipOwnerNavGen = wrapper.navigationGeneration
-            }
-            if (!explicitUserPaused && mediaStatesByTab[wrapper.tabId]?.isPlaying == true) {
-                pictureInPicturePlaybackExpected = true
-            }
-            setSuspendBackgroundVideoPref(suspendEnabled = false)
-            wrapper.setKeepMediaActive(true)
-            wrapper.session.setActive(true)
-            val gecko = wrapper.session
-            if (pipCompositorSession !== gecko) {
-                pipCompositorSession?.compositorController?.onPipModeChanged(false)
-                runCatching { gecko.compositorController.onPipModeChanged(true) }
-                pipCompositorSession = gecko
-            }
-            geckoView?.post { geckoView?.requestLayout() }
-            sendPipVideoIsolation(true)
-            if (pictureInPicturePlaybackExpected && !explicitUserPaused) {
-                builtInExtensionBridge.resumePictureInPicturePlayback()
-            }
-        } else {
-            // Defer CompositorController.onPipModeChanged(false) to dispatchCompositorExitPip()
-            // AFTER the restoration cover is active (Requirement 9).
-            geckoView?.post { geckoView?.requestLayout() }
-            pipPlayRetryGeneration++
-        }
+        pipController.onPictureInPictureModeChanged(inPip)
     }
 
     fun requestVideoLayoutRestore(onAck: (Boolean) -> Unit) {
-        sendPipVideoIsolation(expected = false, onRestoreAck = onAck)
+        pipController.requestVideoLayoutRestore(onAck)
     }
 
     /**
@@ -2068,11 +1848,7 @@ class GeckoEngine(
      * only after the restoration cover is already active.
      */
     fun dispatchCompositorExitPip() {
-        val target = pipCompositorSession ?: findPipOwnerWrapper()?.session
-        if (target != null) {
-            runCatching { target.compositorController.onPipModeChanged(false) }
-        }
-        pipCompositorSession = null
+        pipController.dispatchCompositorExitPip()
     }
 
     /**
@@ -2100,147 +1876,18 @@ class GeckoEngine(
      * Waits for the owning session compositor and host view to present a drawn frame.
      * Returns an idempotent cancel handle.
      */
-    fun awaitNextHostFrameDrawn(onDrawn: () -> Unit): () -> Unit {
-        val view = geckoView
-        val compositor = findPipOwnerWrapper()?.session?.compositorController ?: activeSession?.session?.compositorController
-        var completed = false
-        var drawCb: Runnable? = null
-        val finish = {
-            if (!completed) {
-                completed = true
-                drawCb?.let { cb -> runCatching { compositor?.removeDrawCallback(cb) } }
-                onDrawn()
-            }
-        }
-        if (compositor != null) {
-            val cb = Runnable { mainHandler.post { finish() } }
-            drawCb = cb
-            runCatching { compositor.addDrawCallback(cb) }
-        }
-        view?.postOnAnimation {
-            view.post { finish() }
-        } ?: mainHandler.post(finish)
-        return {
-            completed = true
-            drawCb?.let { cb -> runCatching { compositor?.removeDrawCallback(cb) } }
-        }
-    }
+    fun awaitNextHostFrameDrawn(onDrawn: () -> Unit): () -> Unit =
+        pipController.awaitNextHostFrameDrawn(onDrawn)
 
     fun completePictureInPictureReturn(resumeIfExpected: Boolean = !wasBackgrounded) {
-        pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-        pipRestoreTimeoutRunnable = null
-        pendingRestoreAckCallback = null
-        setSuspendBackgroundVideoPref(suspendEnabled = null)
-        if (pictureInPicturePlaybackExpected && !explicitUserPaused && resumeIfExpected) {
-            mediaSessionForCommand(pipOwnerTabId)?.play()
-        }
-        miniPlayerActive = false
-        miniPlayerOwnerTabId = null
-        pictureInPicturePlaybackExpected = false
-        explicitUserPaused = false
-        pipTransitionStartedAtMs = 0L
-        pipOwnerTabId = null
-        pipOwnerSessionToken = 0L
-        pipOwnerNavGen = 0L
-        pipPlayRetryGeneration++
-        reconcileKeepMediaActive()
-        publishResolvedMediaState()
+        pipController.completePictureInPictureReturn(resumeIfExpected)
     }
 
-    fun isPipPlaybackExpected(): Boolean = pictureInPicturePlaybackExpected && !explicitUserPaused
+    fun isPipPlaybackExpected(): Boolean = pipController.isPipPlaybackExpected()
 
     fun cancelPictureInPictureTransition() {
-        pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-        pipRestoreTimeoutRunnable = null
-        pendingRestoreAckCallback = null
-        sendPipVideoIsolation(false)
-        setSuspendBackgroundVideoPref(suspendEnabled = null)
-        inPictureInPicture = false
-        pictureInPicturePlaybackExpected = false
-        explicitUserPaused = false
-        pipTransitionStartedAtMs = 0L
-        pipOwnerTabId = null
-        pipOwnerSessionToken = 0L
-        pipOwnerNavGen = 0L
-        pipPlayRetryGeneration++
-        dispatchCompositorExitPip()
-        reconcileKeepMediaActive()
-        publishResolvedMediaState()
+        pipController.cancelPictureInPictureTransition()
     }
-
-    private fun setSuspendBackgroundVideoPref(suspendEnabled: Boolean?) {
-        if (runtime == null) return
-        runCatching {
-            if (suspendEnabled == null) {
-                GeckoPreferenceController.clearGeckoUserPref(PREF_SUSPEND_BACKGROUND_VIDEO)
-            } else {
-                GeckoPreferenceController.setGeckoPref(
-                    PREF_SUSPEND_BACKGROUND_VIDEO,
-                    suspendEnabled,
-                    GeckoPreferenceController.PREF_BRANCH_USER,
-                )
-            }
-        }
-    }
-
-    private fun currentOwnerNavigationGeneration(): Long =
-        findPipOwnerWrapper()?.navigationGeneration ?: _mediaState.value?.navigationGeneration ?: 1L
-
-    private fun sendPipVideoIsolation(
-        expected: Boolean,
-        onRestoreAck: ((Boolean) -> Unit)? = null,
-    ) {
-        val navGen = currentOwnerNavigationGeneration()
-        val req = videoLayoutTracker.issueRequest(navigationGeneration = navGen, expected = expected)
-        pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-        pipRestoreTimeoutRunnable = null
-        pendingRestoreAckCallback = if (!expected) onRestoreAck else null
-        val port = builtInExtensionBridge.mediaPort
-        if (port == null) {
-            if (!expected) {
-                pendingRestoreAckCallback = null
-                onRestoreAck?.invoke(true)
-            }
-            return
-        }
-        if (!expected && onRestoreAck != null) {
-            val timeout = Runnable {
-                if (pendingRestoreAckCallback === onRestoreAck) {
-                    pendingRestoreAckCallback = null
-                    pipRestoreTimeoutRunnable = null
-                    onRestoreAck.invoke(false)
-                }
-            }
-            pipRestoreTimeoutRunnable = timeout
-            mainHandler.postDelayed(timeout, 1_200L)
-        }
-        runCatching {
-            port.postMessage(
-                JSONObject()
-                    .put("type", "pip_video")
-                    .put("requestId", req.requestId)
-                    .put("nonce", req.nonce)
-                    .put("navigationGeneration", req.navigationGeneration)
-                    .put("expected", req.expected),
-            )
-        }.onFailure {
-            if (!expected) {
-                pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-                pipRestoreTimeoutRunnable = null
-                pendingRestoreAckCallback = null
-                onRestoreAck?.invoke(false)
-            }
-        }
-    }
-
-    private fun sendPipControl(action: String) {
-        runCatching {
-            builtInExtensionBridge.mediaPort?.postMessage(
-                JSONObject().put("type", "pip_control").put("action", action),
-            )
-        }
-    }
-
 
     override fun requestThemeProbe() {
         builtInExtensionBridge.requestThemeProbe()
@@ -2254,13 +1901,13 @@ class GeckoEngine(
         lastActiveScrollX = 0
         lastActiveScrollY = wrapper?.currentScrollY ?: 0
         lastActiveScrollAtMs = 0L
-        publishResolvedMediaState()
+        pipController.publishResolvedMediaState()
         val view = geckoView ?: return
-        if (miniPlayerActive) {
-            val miniOwner = miniPlayerOwnerTabId?.let { id ->
+        if (pipController.miniPlayerActive) {
+            val miniOwner = pipController.miniPlayerOwnerTabId?.let { id ->
                 liveSessions.firstOrNull { !it.isPrivateTab && it.tabId == id }
             }
-            if (miniOwner != null && !inPictureInPicture && wrapper?.tabId != miniOwner.tabId) {
+            if (miniOwner != null && !pipController.inPictureInPicture && wrapper?.tabId != miniOwner.tabId) {
                 bindGeckoSessionToView(view, miniOwner.session)
                 return
             }
@@ -2277,54 +1924,7 @@ class GeckoEngine(
     }
 
     fun setMiniPlayerMode(enabled: Boolean, mediaTabId: String?) {
-        if (miniPlayerActive == enabled && (!enabled || miniPlayerOwnerTabId == mediaTabId)) return
-        miniPlayerActive = enabled
-        if (enabled) {
-            val targetId = mediaTabId?.takeIf { it.isNotBlank() } ?: _mediaState.value?.tabId ?: activeSession?.tabId
-            val wrapper = liveSessions.firstOrNull { !it.isPrivateTab && it.tabId == targetId }
-                ?: activeSession?.takeUnless { it.isPrivateTab }
-            if (wrapper == null) {
-                miniPlayerActive = false
-                miniPlayerOwnerTabId = null
-                return
-            }
-            miniPlayerOwnerTabId = wrapper.tabId
-            miniPlayerTransitionAtMs = SystemClock.elapsedRealtime()
-            if (pipOwnerTabId == null) {
-                pipOwnerTabId = wrapper.tabId
-                pipOwnerSessionToken = wrapper.sessionToken
-                pipOwnerNavGen = wrapper.navigationGeneration
-            }
-            val wasPlaying = mediaStatesByTab[wrapper.tabId]?.isPlaying == true || _mediaState.value?.isPlaying == true
-            pictureInPicturePlaybackExpected = wasPlaying
-            explicitUserPaused = !wasPlaying
-            setSuspendBackgroundVideoPref(suspendEnabled = false)
-            wrapper.setKeepMediaActive(true)
-            wrapper.session.setActive(true)
-            geckoView?.let { view ->
-                bindGeckoSessionToView(view, wrapper.session)
-            }
-            sendPipVideoIsolation(true)
-            reconcileKeepMediaActive()
-        } else {
-            miniPlayerOwnerTabId = null
-            if (!inPictureInPicture && !isTransitionWindowActive()) {
-                miniPlayerTransitionAtMs = SystemClock.elapsedRealtime()
-                if (pendingRestoreAckCallback == null) {
-                    sendPipVideoIsolation(false)
-                }
-                if (!pictureInPicturePlaybackExpected) {
-                    setSuspendBackgroundVideoPref(suspendEnabled = null)
-                }
-                pipOwnerTabId = null
-                pipOwnerSessionToken = 0L
-                pipOwnerNavGen = 0L
-                reconcileKeepMediaActive()
-                geckoView?.let { view ->
-                    bindGeckoSessionToView(view, activeSession?.session)
-                }
-            }
-        }
+        pipController.setMiniPlayerMode(enabled, mediaTabId)
     }
 
     override fun detachSession(): EngineTabSession? {
@@ -2342,11 +1942,11 @@ class GeckoEngine(
 
     fun onActivityStop() {
         wasBackgrounded = true
-        if (inPictureInPicture || isTransitionWindowActive() || miniPlayerActive) {
+        if (pipController.inPictureInPicture || pipController.isTransitionWindowActive() || pipController.miniPlayerActive) {
             // Keep activeSession active across PiP stops (even while paused) so the SurfaceView never blanks
             return
         }
-        val cur = _mediaState.value
+        val cur = pipController._mediaState.value
         val nonPrivateMediaPlaying = cur != null && !cur.isPrivate && cur.isPlaying
         if (backgroundAudioEnabled && nonPrivateMediaPlaying) {
             // Keep activeSession active so Gecko does not fire visibilitychange and pause background audio
@@ -2354,17 +1954,17 @@ class GeckoEngine(
         }
         activeSession?.setActive(false)
         if ((!backgroundAudioEnabled || cur?.isPrivate == true) && cur?.isPlaying == true) {
-            mediaSessionForCommand(cur.tabId)?.pause()
+            pipController.mediaSessionForCommand(cur.tabId)?.pause()
         }
     }
 
     fun onActivityResume() {
         if (!wasBackgrounded) return
         wasBackgrounded = false
-        if (inPictureInPicture) return
+        if (pipController.inPictureInPicture) return
         val view = geckoView ?: return
         val wrapper = activeSession ?: return
-        val resumeMedia = backgroundAudioEnabled && _mediaState.value?.let { !it.isPrivate && it.isPlaying } == true
+        val resumeMedia = backgroundAudioEnabled && pipController._mediaState.value?.let { !it.isPrivate && it.isPlaying } == true
         view.post {
             wrapper.ensureOpen()
             if (resumeMedia) wrapper.setKeepMediaActive(true)
@@ -2377,15 +1977,13 @@ class GeckoEngine(
             attachSurfaceWatcher(view)
             val valid = watchedSurfaceView?.holder?.surface?.isValid == true && view.width > 0 && view.height > 0
             onBackdropSurfaceChanged?.invoke(view.width, view.height, valid)
-            if (resumeMedia && _mediaState.value?.isPlaying != true) {
-                mediaSessionForCommand(wrapper.tabId)?.play()
+            if (resumeMedia && pipController._mediaState.value?.isPlaying != true) {
+                pipController.mediaSessionForCommand(wrapper.tabId)?.play()
             }
         }
     }
 
     companion object {
-        private const val PREF_SUSPEND_BACKGROUND_VIDEO = "media.suspend-background-video.enabled"
-
         @Volatile
         private var sharedRuntime: GeckoRuntime? = null
     }
