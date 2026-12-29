@@ -472,6 +472,10 @@ internal class GeckoSessionWrapper(
                 handleCrashOrKill()
             }
 
+            override fun onPaintStatusReset(session: GeckoSession) {
+                hasPaintedFirstFrame = false
+            }
+
             override fun onContextMenu(
                 session: GeckoSession,
                 screenX: Int,
@@ -922,6 +926,34 @@ internal class GeckoSessionWrapper(
     override fun isLoadingNow(): Boolean =
         !isClosed && (isPageLoading || isCommittedPageLoading)
 
+    override fun checkContainsFormData(onResult: (Boolean) -> Unit) {
+        if (isClosed || !session.isOpen) {
+            onResult(false)
+            return
+        }
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        lateinit var timeoutRunnable: Runnable
+        val finish: (Boolean) -> Unit = { hasForm ->
+            if (settled.compareAndSet(false, true)) {
+                wrapperMainHandler.removeCallbacks(timeoutRunnable)
+                onResult(hasForm)
+            }
+        }
+        timeoutRunnable = Runnable {
+            // Fail safe: protect tab if form-data IPC stalls.
+            finish(true)
+        }
+        wrapperMainHandler.postDelayed(timeoutRunnable, FORM_DATA_CHECK_TIMEOUT_MS)
+        runCatching {
+            session.containsFormData().accept(
+                { hasForm -> finish(hasForm == true) },
+                { finish(true) },
+            )
+        }.onFailure {
+            finish(true)
+        }
+    }
+
     override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
         if (isClosed) return false
         if (UrlParser.isExtensionPage(lastUrl)) return false
@@ -1168,5 +1200,9 @@ internal class GeckoSessionWrapper(
         }
         onTabClosed(this)
         session.close()
+    }
+
+    private companion object {
+        const val FORM_DATA_CHECK_TIMEOUT_MS = 1_500L
     }
 }

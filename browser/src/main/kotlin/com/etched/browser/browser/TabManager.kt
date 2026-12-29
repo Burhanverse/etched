@@ -82,8 +82,22 @@ class TabManager(
         MemoryBudgetPolicy(MemoryProfile("balanced", foreground = 4, background = 0)) {
             android.os.SystemClock.elapsedRealtime()
         }
+    private data class PendingSuspend(
+        val session: EngineTabSession,
+        val timeoutRunnable: Runnable,
+    )
+
     private var activeSplitSecondaryTabId: String? = null
+    private val formDataProtectedTabs = HashSet<String>()
+    private val formCheckInFlight = HashMap<String, EngineTabSession>()
+    private val pendingSuspendFlushes = HashMap<String, PendingSuspend>()
+    private val lastCommittedUrls = HashMap<String, String>()
     private var progressDebugObserver: ((String, PageLoadEvent, Boolean, TabLoadProgress) -> Unit)? = null
+
+    private fun cancelPendingSuspend(tabId: String) {
+        formCheckInFlight.remove(tabId)
+        pendingSuspendFlushes.remove(tabId)?.let { mainHandler.removeCallbacks(it.timeoutRunnable) }
+    }
 
     fun configureMemoryBudget(lowRam: Boolean, totalRamMiB: Long, memoryClass: Int) {
         val profile = MemoryProfile.forDevice(lowRam, totalRamMiB, memoryClass)
@@ -157,6 +171,7 @@ class TabManager(
             extraProtectedIds = extraProtectedIds,
             engineProtectedTabIds = engine.protectedSessionTabIds(),
             popupPairTabIds = computePopupPairTabIds(openIds),
+            formDataTabIds = formDataProtectedTabs,
         )
     }
 
@@ -167,21 +182,63 @@ class TabManager(
         val maxLive = maxLiveOverride ?: memoryBudgetPolicy.limit
         if (liveSessions.size <= maxLive) return 0
         val lastActiveById = _tabs.value.associate { it.id to it.lastActiveEpochMs }
-        val protected = computeProtectedTabIds(protectedTabIds)
+        val inFlight = HashSet<String>(formCheckInFlight.size + pendingSuspendFlushes.size).apply {
+            addAll(formCheckInFlight.keys)
+            addAll(pendingSuspendFlushes.keys)
+        }
+        val protected = computeProtectedTabIds(protectedTabIds + inFlight)
         val toSuspend = MemoryBudgetPolicy.selectTabsToSuspend(
             liveTabIds = liveSessions.keys.toList(),
             lastActiveByTabId = lastActiveById,
             protectedIds = protected,
             maxLive = maxLive,
         )
-        var suspended = 0
+        var started = 0
         for (id in toSuspend) {
-            val session = liveSessions.remove(id) ?: continue
-            runCatching { session.flushSessionState() }
-            runCatching { session.close() }
-            suspended++
+            val session = liveSessions[id] ?: continue
+            formCheckInFlight[id] = session
+            started++
+            session.checkContainsFormData { hasFormData ->
+                runOnMain {
+                    if (formCheckInFlight[id] !== session) return@runOnMain
+                    formCheckInFlight.remove(id)
+                    if (liveSessions[id] !== session) return@runOnMain
+                    if (id in computeProtectedTabIds(protectedTabIds)) return@runOnMain
+                    if (hasFormData) {
+                        formDataProtectedTabs.add(id)
+                        session.setPriorityHigh(true)
+                        return@runOnMain
+                    }
+                    val timeoutRunnable = Runnable {
+                        finalizePendingSuspend(id, session, fromFlushCallback = false)
+                    }
+                    pendingSuspendFlushes[id] = PendingSuspend(session, timeoutRunnable)
+                    mainHandler.postDelayed(timeoutRunnable, SUSPEND_FLUSH_TIMEOUT_MS)
+                    runCatching { session.flushSessionState() }
+                }
+            }
         }
-        return suspended
+        return started
+    }
+
+    private fun finalizePendingSuspend(
+        tabId: String,
+        expectedSession: EngineTabSession,
+        fromFlushCallback: Boolean,
+    ) {
+        val pending = pendingSuspendFlushes[tabId] ?: return
+        if (pending.session !== expectedSession) return
+        pendingSuspendFlushes.remove(tabId)
+        mainHandler.removeCallbacks(pending.timeoutRunnable)
+        if (liveSessions[tabId] !== expectedSession) return
+        if (tabId in computeProtectedTabIds(emptySet())) return
+        val tabUrl = _tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+        val isBlank = tabUrl.isBlank() || tabUrl == "about:blank" || tabUrl == "about:empty"
+        if (!fromFlushCallback && latestStates[tabId].isNullOrEmpty() && !isBlank) {
+            return
+        }
+        liveSessions.remove(tabId)
+        runCatching { expectedSession.close() }
     }
 
     private fun updateSessionPriorities() {
@@ -196,6 +253,7 @@ class TabManager(
                 id == secondary ||
                 id in engineProtected ||
                 id in popupPairs ||
+                id in formDataProtectedTabs ||
                 runtimeSnapshot[id]?.isMediaPlaying == true
             session.setPriorityHigh(high)
         }
@@ -372,6 +430,7 @@ class TabManager(
     }
 
     fun selectTab(tabId: String) {
+        cancelPendingSuspend(tabId)
         val prevId = _selectedTabId.value
         _selectedTabId.value = tabId
         engine.setSelectedTabForPrompts(tabId)
@@ -564,6 +623,7 @@ class TabManager(
      * Tier 1 close: detaches session and holds it in pendingClose for ~6 s with Undo.
      */
     fun attachSplitSecondary(tabId: String?) {
+        if (tabId != null) cancelPendingSuspend(tabId)
         activeSplitSecondaryTabId = tabId
         if (tabId == null) {
             engine.attachSecondarySession(null)
@@ -583,6 +643,7 @@ class TabManager(
     }
 
     fun closeTab(tabId: String) {
+        cancelPendingSuspend(tabId)
         onSplitTabInvalidated(tabId)
         onTabClosedForDownloads(tabId)
         uncommittedPopupParents.remove(tabId)
@@ -806,6 +867,10 @@ class TabManager(
     }
 
     override fun onPageNavigationCommitted(tabId: String, url: String) {
+        val prevCommitted = lastCommittedUrls.put(tabId, url)
+        if (prevCommitted != null && prevCommitted.substringBefore('#') != url.substringBefore('#')) {
+            formDataProtectedTabs.remove(tabId)
+        }
         if (url != "about:blank" && url != "about:empty") {
             uncommittedPopupParents.remove(tabId)
         }
@@ -941,6 +1006,9 @@ class TabManager(
         progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressMachine.onTabClosed(tabId)
+        cancelPendingSuspend(tabId)
+        formDataProtectedTabs.remove(tabId)
+        lastCommittedUrls.remove(tabId)
         uncommittedPopupParents.remove(tabId)
         popupOpenerParents.remove(tabId)
         if (deleteDiskState) {
@@ -955,6 +1023,10 @@ class TabManager(
         pendingCloses.clear()
         liveSessions.values.forEach { runCatching { it.close() } }
         liveSessions.clear()
+        formCheckInFlight.clear()
+        pendingSuspendFlushes.clear()
+        formDataProtectedTabs.clear()
+        lastCommittedUrls.clear()
         uncommittedPopupParents.clear()
         popupOpenerParents.clear()
     }
@@ -1087,6 +1159,10 @@ class TabManager(
         if (rec?.isPrivate == true) return
         latestStates[tabId] = serializedState
         BgExecutors.io.execute { store.writeState(tabId, serializedState) }
+        val pending = pendingSuspendFlushes[tabId]
+        if (pending != null) {
+            finalizePendingSuspend(tabId, pending.session, fromFlushCallback = true)
+        }
     }
 
     override fun onFirstContentfulPaint(tabId: String) {
@@ -1154,6 +1230,7 @@ class TabManager(
 
     fun closeTransientPopupTab(tabId: String) {
         if (!uncommittedPopupParents.containsKey(tabId)) return
+        cancelPendingSuspend(tabId)
         val list = _tabs.value
         if (list.size <= 1) return
         val rec = list.firstOrNull { it.id == tabId } ?: return
@@ -1177,6 +1254,7 @@ class TabManager(
 
     override fun onTabCloseRequested(tabId: String) {
         val parentId = popupOpenerParents.remove(tabId) ?: return
+        cancelPendingSuspend(tabId)
         uncommittedPopupParents.remove(tabId)
         val list = _tabs.value
         if (list.size <= 1) return
@@ -1613,5 +1691,6 @@ class TabManager(
 
     companion object {
         private const val UNDO_WINDOW_MS = 6000L
+        private const val SUSPEND_FLUSH_TIMEOUT_MS = 1_500L
     }
 }

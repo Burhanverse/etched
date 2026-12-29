@@ -40,6 +40,10 @@ interface EngineTabSession {
 
     fun isLoadingNow(): Boolean = false
 
+    fun checkContainsFormData(onResult: (Boolean) -> Unit) {
+        onResult(false)
+    }
+
     /**
      * Applies desktop/mobile identity (UA mode + viewport mode via the
      * single UserAgentPolicy path) and, when [reloadPage] and a page is
