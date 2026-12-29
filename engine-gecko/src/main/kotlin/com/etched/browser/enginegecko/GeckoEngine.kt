@@ -745,7 +745,7 @@ class GeckoEngine(
             releaseSession()
         }
 
-        fun bindSessionWithAutofill(next: GeckoSession?) {
+        fun bindSessionWithAutofill(next: GeckoSession?, coverIfUnpainted: Boolean = true) {
             val prev = lastBoundSession
             if (GeckoAutofillPolicy.shouldCancelAutofillOnSwitch(prev, next)) {
                 applyAutofillBoundary(false)
@@ -774,7 +774,9 @@ class GeckoEngine(
                 }
                 releaseSessionWithAutofillCleanup()
                 setSession(next)
-                coverUntilFirstPaint(surfaceCoverColorArgb)
+                if (coverIfUnpainted) {
+                    coverUntilFirstPaint(surfaceCoverColorArgb)
+                }
                 if (allow) {
                     val geckoDelegate = next.autofillDelegate
                     if (geckoDelegate != null && geckoDelegate !is ForwardingAutofillDelegate) {
@@ -1239,7 +1241,9 @@ class GeckoEngine(
         val target = (session as? GeckoSessionWrapper)?.session
         if (target != null) {
             view.setSession(target)
-            view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            if (!(session is GeckoSessionWrapper && session.hasPaintedFirstFrame)) {
+                view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            }
         }
         return view
     }
@@ -1252,7 +1256,9 @@ class GeckoEngine(
         } else if (gv.session !== target) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(target)
-            gv.coverUntilFirstPaint(surfaceCoverColorArgb)
+            if (!(session is GeckoSessionWrapper && session.hasPaintedFirstFrame)) {
+                gv.coverUntilFirstPaint(surfaceCoverColorArgb)
+            }
         }
     }
 
@@ -1320,32 +1326,42 @@ class GeckoEngine(
             if (old !== view) runCatching { old.releaseSession() }
         }
         secondaryGeckoView = view
-        val current = secondarySession?.session
-        if (current != null && view.session !== current) {
-            view.releaseSession()
-            view.setSession(current)
-            view.coverUntilFirstPaint(surfaceCoverColorArgb)
+        val current = secondarySession?.takeIf { !it.isClosed }
+        if (current != null) {
+            current.ensureOpen()
+            if (view.session !== current.session) {
+                view.releaseSession()
+                view.setSession(current.session)
+                if (!current.hasPaintedFirstFrame) {
+                    view.coverUntilFirstPaint(surfaceCoverColorArgb)
+                }
+            }
+            current.setActive(true)
         }
         return view
     }
 
     override fun attachSecondarySession(session: EngineTabSession?) {
-        val wrapper = session as? GeckoSessionWrapper
+        val wrapper = (session as? GeckoSessionWrapper)?.takeIf { !it.isClosed }
         if (wrapper != null && activeSession === wrapper) {
             releaseGeckoSessionFromView(geckoView)
         }
         secondarySession = wrapper
         val view = secondaryGeckoView ?: return
-        val target = wrapper?.session
-        if (target == null) {
+        if (wrapper == null) {
             view.releaseSession()
             return
         }
+        wrapper.ensureOpen()
+        val target = wrapper.session
         if (view.session !== target) {
             view.releaseSession()
             view.setSession(target)
-            view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            if (!wrapper.hasPaintedFirstFrame) {
+                view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            }
         }
+        wrapper.setActive(true)
     }
 
     override fun destroySecondaryView() {
@@ -1472,9 +1488,13 @@ class GeckoEngine(
         _peekState.value = TabRuntimeState(tabId = "peek")
     }
 
-    private fun bindGeckoSessionToView(view: GeckoView, next: GeckoSession?) {
+    private fun bindGeckoSessionToView(
+        view: GeckoView,
+        next: GeckoSession?,
+        coverIfUnpainted: Boolean = true,
+    ) {
         if (view is EtchedGeckoView) {
-            view.bindSessionWithAutofill(next)
+            view.bindSessionWithAutofill(next, coverIfUnpainted = coverIfUnpainted)
             return
         }
         if (next == null) {
@@ -1484,6 +1504,9 @@ class GeckoEngine(
         if (view.session !== next) {
             view.releaseSession()
             view.setSession(next)
+            if (coverIfUnpainted) {
+                view.coverUntilFirstPaint(surfaceCoverColorArgb)
+            }
         }
     }
 
@@ -1504,7 +1527,16 @@ class GeckoEngine(
         // SurfaceViewWrapper.useSurfaceView() creates a new MagnifiableSurfaceView without
         // re-adding mListenerWrapper to its SurfaceHolder, leaving the SurfaceView black.
         geckoView = view
-        bindGeckoSessionToView(view, activeSession?.session)
+        val current = activeSession?.takeIf { !it.isClosed }
+        if (current != null) {
+            current.ensureOpen()
+            bindGeckoSessionToView(view, current.session, coverIfUnpainted = !current.hasPaintedFirstFrame)
+            if (!wasBackgrounded) {
+                current.setActive(true)
+            }
+        } else {
+            bindGeckoSessionToView(view, null)
+        }
         lastAppliedReservationPx = -1
         lastAppliedClippingPx = -1
         replaySafeAreaOnView(view)
@@ -1941,7 +1973,7 @@ class GeckoEngine(
             releaseGeckoSessionFromView(view)
             return
         }
-        bindGeckoSessionToView(view, gecko)
+        bindGeckoSessionToView(view, gecko, coverIfUnpainted = !(wrapper?.hasPaintedFirstFrame == true))
         replaySafeAreaOnView(view)
         view.post { replaySafeAreaOnView(view) }
         onActiveScrollChanged?.invoke(0, wrapper.currentScrollY)
@@ -1977,32 +2009,62 @@ class GeckoEngine(
             return
         }
         activeSession?.setActive(false)
+        val sec = secondarySession
+        if (sec != null && !sec.isClosed && sec !== activeSession) {
+            val secPlaying = nonPrivateMediaPlaying && cur?.tabId == sec.tabId
+            if (!secPlaying) {
+                sec.setActive(false)
+            }
+        }
         if ((!backgroundAudioEnabled || cur?.isPrivate == true) && cur?.isPlaying == true) {
             pipController.mediaSessionForCommand(cur.tabId)?.pause()
         }
     }
 
     fun onActivityResume() {
-        if (!wasBackgrounded) return
+        val primaryNeedsOpen = activeSession?.let { !it.isClosed && !it.session.isOpen } == true
+        val secondaryNeedsOpen = secondarySession?.let { !it.isClosed && !it.session.isOpen } == true
+        if (!wasBackgrounded && !primaryNeedsOpen && !secondaryNeedsOpen) return
         wasBackgrounded = false
         if (pipController.inPictureInPicture) return
-        val view = geckoView ?: return
-        val wrapper = activeSession ?: return
         val resumeMedia = backgroundAudioEnabled && pipController._mediaState.value?.let { !it.isPrivate && it.isPlaying } == true
-        view.post {
-            wrapper.ensureOpen()
-            if (resumeMedia) wrapper.setKeepMediaActive(true)
-            bindGeckoSessionToView(view, wrapper.session)
-            wrapper.setActive(true)
-            wrapper.session.setFocused(true)
-            replaySafeAreaOnView(view)
-            view.invalidate()
-            view.requestLayout()
-            attachSurfaceWatcher(view)
-            val valid = watchedSurfaceView?.holder?.surface?.isValid == true && view.width > 0 && view.height > 0
-            onBackdropSurfaceChanged?.invoke(view.width, view.height, valid)
-            if (resumeMedia && pipController._mediaState.value?.isPlaying != true) {
-                pipController.mediaSessionForCommand(wrapper.tabId)?.play()
+        mainHandler.post {
+            val view = geckoView
+            val wrapper = activeSession?.takeIf { !it.isClosed }
+            if (view != null && wrapper != null) {
+                wrapper.ensureOpen()
+                if (resumeMedia) wrapper.setKeepMediaActive(true)
+                bindGeckoSessionToView(
+                    view,
+                    wrapper.session,
+                    coverIfUnpainted = !wrapper.hasPaintedFirstFrame,
+                )
+                wrapper.setActive(true)
+                wrapper.session.setFocused(true)
+                replaySafeAreaOnView(view)
+                view.invalidate()
+                view.requestLayout()
+                attachSurfaceWatcher(view)
+                val valid = watchedSurfaceView?.holder?.surface?.isValid == true && view.width > 0 && view.height > 0
+                onBackdropSurfaceChanged?.invoke(view.width, view.height, valid)
+                if (resumeMedia && pipController._mediaState.value?.isPlaying != true) {
+                    pipController.mediaSessionForCommand(wrapper.tabId)?.play()
+                }
+            }
+            val secView = secondaryGeckoView
+            val secWrapper = secondarySession?.takeIf { !it.isClosed && it !== wrapper }
+            if (secView != null && secWrapper != null) {
+                secWrapper.ensureOpen()
+                if (secView.session !== secWrapper.session) {
+                    secView.releaseSession()
+                    secView.setSession(secWrapper.session)
+                    if (!secWrapper.hasPaintedFirstFrame) {
+                        secView.coverUntilFirstPaint(surfaceCoverColorArgb)
+                    }
+                }
+                secWrapper.setActive(true)
+                secView.invalidate()
+                secView.requestLayout()
             }
         }
     }

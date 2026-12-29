@@ -173,6 +173,7 @@ internal class GeckoSessionWrapper(
     private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
     internal var isClosed = false
+    internal var hasPaintedFirstFrame = false
     internal var isPageLoading = false
     private var isRestoringSession = false
     internal var lastDispatchedLoadUrl: String? = null
@@ -321,6 +322,7 @@ internal class GeckoSessionWrapper(
                 isCommittedPageLoading = false
                 isRestoringSession = false
                 lastDispatchedLoadUrl = null
+                if (success) hasPaintedFirstFrame = true
                 val stoppedAtMs = SystemClock.elapsedRealtime()
                 pageFinishedAtMs = stoppedAtMs
                 if (committedUrl.isNotBlank() && committedUrl != "about:blank" && committedUrl != "about:empty") {
@@ -390,6 +392,7 @@ internal class GeckoSessionWrapper(
                 if (com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) && isPendingNonBlank) {
                     return
                 }
+                hasPaintedFirstFrame = true
                 listener.onFirstContentfulPaint(tabId)
             }
 
@@ -447,6 +450,7 @@ internal class GeckoSessionWrapper(
             }
 
             override fun onCrash(session: GeckoSession) {
+                hasPaintedFirstFrame = false
                 promptQueue.cancelForTab(tabId)
                 invalidateMediaForNavigationOrReset()
                 listener.onPageLoadEvent(
@@ -461,6 +465,7 @@ internal class GeckoSessionWrapper(
             }
 
             override fun onKill(session: GeckoSession) {
+                hasPaintedFirstFrame = false
                 promptQueue.cancelForTab(tabId)
                 invalidateMediaForNavigationOrReset()
                 listener.onPageLoadEvent(
@@ -1018,6 +1023,7 @@ internal class GeckoSessionWrapper(
 
     override fun close() {
         isClosed = true
+        hasPaintedFirstFrame = false
         wrapperMainHandler.removeCallbacksAndMessages(null)
         promptQueue.cancelForTab(tabId)
         invalidateMediaForNavigationOrReset()

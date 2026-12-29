@@ -69,4 +69,25 @@ class GeckoSplitAndLifecycleGuardTest {
         assertTrue(detachSecondaryIdx in 0 until selectIdx)
         assertTrue(detachPrimaryIdx in 0 until selectIdx)
     }
+
+    @Test
+    fun `resume and secondary split attach restore sessions safely`() {
+        val engineText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
+        ).readText()
+        val resumeBlock = engineText.substringAfter("fun onActivityResume()").substringBefore("companion object")
+        assertTrue(resumeBlock.contains("val secView = secondaryGeckoView"))
+        assertTrue(resumeBlock.contains("secWrapper.ensureOpen()"))
+        assertTrue(resumeBlock.contains("val view = geckoView"))
+        assertTrue(resumeBlock.contains("activeSession?.takeIf { !it.isClosed }"))
+
+        val stopBlock = engineText.substringAfter("fun onActivityStop()").substringBefore("fun onActivityResume()")
+        assertTrue(stopBlock.contains("val sec = secondarySession"))
+
+        val attachSecBlock = engineText.substringAfter("override fun attachSecondarySession(")
+            .substringBefore("override fun destroySecondaryView()")
+        assertTrue(attachSecBlock.contains("wrapper.ensureOpen()"))
+        assertTrue(attachSecBlock.contains("!wrapper.hasPaintedFirstFrame"))
+    }
 }
