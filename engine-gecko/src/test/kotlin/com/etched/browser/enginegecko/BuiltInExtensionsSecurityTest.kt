@@ -40,8 +40,8 @@ class BuiltInExtensionsSecurityTest {
     fun `gecko engine strictly isolates private extension messages from normal active session`() {
         val geckoSrc = File(
             repoRoot(),
-            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoBuiltInExtensionBridge.kt",
         ).readText()
-        assertTrue(geckoSrc.contains("activeSession?.takeIf { it.isPrivateTab == incognito }"))
+        assertTrue(geckoSrc.contains("active?.takeIf { it.isPrivateTab == incognito }"))
     }
 }

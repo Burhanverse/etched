@@ -93,6 +93,12 @@ import java.util.concurrent.Executors
  * GeckoView-backed {@link BrowserEngine}. This module is the sole boundary permitted
  * to import org.mozilla.* (RULE-02).
  */
+internal data class InlineVideoDimensions(
+    val width: Int,
+    val height: Int,
+    val navGeneration: Long,
+)
+
 class GeckoEngine(
     private val appContext: Context,
     private val isDebug: Boolean,
@@ -144,9 +150,9 @@ class GeckoEngine(
         },
         onExtensionWired = { ext ->
             when (ext.id) {
-                BuiltInExtensions.ETCHED_SHIELD.id -> attachShieldMessageDelegate(ext)
-                BuiltInExtensions.ETCHED_MEDIA.id -> attachMediaMessageDelegate(ext)
-                BuiltInExtensions.ETCHED_THEME.id -> attachThemeMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_SHIELD.id -> builtInExtensionBridge.attachShieldMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_MEDIA.id -> builtInExtensionBridge.attachMediaMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_THEME.id -> builtInExtensionBridge.attachThemeMessageDelegate(ext)
             }
         },
         onCreateTabSession = { url, isPrivate, active, pinned, geckoSession, extensionOrigin ->
@@ -317,15 +323,7 @@ class GeckoEngine(
         watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
         watchedSurfaceView = null
 
-        runCatching { shieldPort?.setDelegate(null) }
-        runCatching { shieldPort?.disconnect() }
-        shieldPort = null
-        runCatching { mediaPort?.setDelegate(null) }
-        runCatching { mediaPort?.disconnect() }
-        mediaPort = null
-        runCatching { themePort?.setDelegate(null) }
-        runCatching { themePort?.disconnect() }
-        themePort = null
+        builtInExtensionBridge.clearPorts()
 
         releaseGeckoSessionFromView(geckoView)
         geckoView = null
@@ -444,11 +442,6 @@ class GeckoEngine(
     private val videoLayoutTracker = VideoLayoutProtocolTracker()
     private var pendingRestoreAckCallback: ((Boolean) -> Unit)? = null
     private var pipRestoreTimeoutRunnable: Runnable? = null
-    private data class InlineVideoDimensions(
-        val width: Int,
-        val height: Int,
-        val navGeneration: Long,
-    )
 
     private val mediaStatesByTab = ConcurrentHashMap<String, MediaPlaybackState>()
     private val inlineVideoMetaByTab = ConcurrentHashMap<String, InlineVideoDimensions>()
@@ -512,7 +505,7 @@ class GeckoEngine(
             sendPipControl("play")
             if (inPictureInPicture || isTransitionWindowActive()) {
                 pictureInPicturePlaybackExpected = true
-                resumePictureInPicturePlayback()
+                builtInExtensionBridge.resumePictureInPicturePlayback()
             } else {
                 mediaSessionForCommand(cur?.tabId)?.play()
             }
@@ -600,84 +593,40 @@ class GeckoEngine(
         }
     }
 
-    @Volatile
-    private var shieldPort: WebExtension.Port? = null
-
-    @Volatile
-    private var mediaPort: WebExtension.Port? = null
-
-    @Volatile
-    private var themePort: WebExtension.Port? = null
-
-    @Volatile private var bottomBarProbeEnabled: Boolean = true
+    private val builtInExtensionBridge: GeckoBuiltInExtensionBridge by lazy {
+        GeckoBuiltInExtensionBridge(
+            isDebug = isDebug,
+            mainHandler = mainHandler,
+            extensionsManager = extensionsManager,
+            liveSessions = liveSessions,
+            activeSessionProvider = { activeSession },
+            activeListenerProvider = { activeListener },
+            mediaStateFlow = _mediaState,
+            mediaStatesByTab = mediaStatesByTab,
+            inlineVideoMetaByTab = inlineVideoMetaByTab,
+            pipOwnerTabIdProvider = { pipOwnerTabId },
+            findPipOwnerWrapper = { findPipOwnerWrapper() },
+            mediaSessionForCommand = { tabId -> mediaSessionForCommand(tabId) },
+            publishResolvedMediaState = { publishResolvedMediaState() },
+            videoLayoutTracker = videoLayoutTracker,
+            currentOwnerNavigationGeneration = { currentOwnerNavigationGeneration() },
+            inPictureInPictureProvider = { inPictureInPicture },
+            isTransitionWindowActive = { isTransitionWindowActive() },
+            miniPlayerActiveProvider = { miniPlayerActive },
+            sendPipVideoIsolation = { isolate -> sendPipVideoIsolation(isolate) },
+            getPipRestoreTimeoutRunnable = { pipRestoreTimeoutRunnable },
+            setPipRestoreTimeoutRunnable = { pipRestoreTimeoutRunnable = it },
+            getPendingRestoreAckCallback = { pendingRestoreAckCallback },
+            setPendingRestoreAckCallback = { pendingRestoreAckCallback = it },
+            isPipPlaybackExpectedForRetry = { pictureInPicturePlaybackExpected && !explicitUserPaused },
+            pipPlayRetryDelaysMs = pipPlayRetryDelaysMs,
+            recordBlockedEvent = { tabId, event -> recordBlockedEvent(tabId, event) },
+        )
+    }
 
     override fun setBottomBarProbeEnabled(enabled: Boolean) {
-        if (bottomBarProbeEnabled == enabled) return
-        bottomBarProbeEnabled = enabled
-        runCatching {
-            themePort?.postMessage(
-                JSONObject().apply {
-                    put("type", "bottom_probe_config")
-                    put("enabled", enabled)
-                },
-            )
-        }
+        builtInExtensionBridge.setBottomBarProbeEnabled(enabled)
     }
-
-    @Volatile
-    private var wiredShieldExtension: WebExtension? = null
-
-    @Volatile
-    private var wiredMediaExtension: WebExtension? = null
-
-    @Volatile
-    private var wiredThemeExtension: WebExtension? = null
-
-    @Volatile
-    private var pendingFilterPayloads: List<JSONObject> = emptyList()
-
-    private fun buildFilterPayloads(
-        blockedDomains: Set<String>,
-        blockedPatterns: List<String>,
-        allowlistedHosts: Set<String>,
-        profileAllowlist: Set<String> = emptySet(),
-        privateAllowlist: Set<String> = emptySet(),
-    ): List<JSONObject> {
-        val list = ArrayList<JSONObject>()
-        list.add(
-            JSONObject().apply {
-                put("type", "rules_begin")
-                put("patterns", JSONArray(blockedPatterns))
-                put("allowlist", JSONArray(allowlistedHosts.toList()))
-                put("profileAllowlist", JSONArray(profileAllowlist.toList()))
-                put("privateAllowlist", JSONArray(privateAllowlist.toList()))
-            },
-        )
-        blockedDomains.asSequence().chunked(15_000).forEach { chunk ->
-            list.add(
-                JSONObject().apply {
-                    put("type", "rules_chunk")
-                    put("domains", chunk.joinToString("\n"))
-                },
-            )
-        }
-        return list
-    }
-
-    @Volatile
-    private var currentTrackingProtectionLevel: TrackingProtectionLevel = TrackingProtectionLevel.STANDARD
-
-    @Volatile
-    private var globalAllowlistedHosts: Set<String> = emptySet()
-
-    @Volatile
-    private var profileAllowlistedHosts: Map<String, Set<String>> = emptyMap()
-
-    @Volatile
-    private var privateAllowlistedHosts: Set<String> = emptySet()
-
-    @Volatile
-    private var activeAllowlistContextId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 
     @Volatile
     private var linkCleaningEnabled: Boolean = true
@@ -686,117 +635,7 @@ class GeckoEngine(
     private var popupBlockingEnabled: Boolean = true
 
     @Volatile
-    private var autoconsentEnabled: Boolean = true
-
-    @Volatile
-    private var cosmeticFiltersEnabled: Boolean = true
-
-    @Volatile
-    private var cosmeticHostResolver: (String) -> com.etched.browser.engineapi.CosmeticHostPayload =
-        { com.etched.browser.engineapi.CosmeticHostPayload() }
-
-    @Volatile
-    private var scopedCosmeticHostResolver: ((String, String, Boolean) -> com.etched.browser.engineapi.CosmeticHostPayload)? =
-        null
-
-    @Volatile
     private var lastScreenTouchAtMs: Long = 0L
-
-    private fun hostMatchesSet(clean: String, set: Set<String>): Boolean {
-        if (set.isEmpty()) return false
-        if (clean in set) return true
-        var cur = stripPort(clean)
-        while (cur.isNotEmpty()) {
-            if (cur in set) return true
-            val dot = cur.indexOf('.')
-            if (dot < 0) break
-            cur = cur.substring(dot + 1)
-        }
-        return false
-    }
-
-    private fun isHostAllowlisted(
-        host: String,
-        contextId: String? = activeAllowlistContextId,
-        isPrivate: Boolean = false,
-    ): Boolean {
-        val clean = host.trim().lowercase().removePrefix("www.")
-        if (clean.isEmpty()) return false
-        if (hostMatchesSet(clean, globalAllowlistedHosts)) return true
-        if (isPrivate) return hostMatchesSet(clean, privateAllowlistedHosts)
-        val ctx = contextId?.trim()?.ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
-            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-        val scoped = profileAllowlistedHosts[ctx] ?: return false
-        return hostMatchesSet(clean, scoped)
-    }
-
-    private fun postProfileAllowlistToShield() {
-        val activeList = profileAllowlistedHosts[activeAllowlistContextId].orEmpty()
-        val port = shieldPort ?: return
-        runCatching {
-            port.postMessage(
-                JSONObject().apply {
-                    put("type", "profile_allowlist")
-                    put("allowlist", JSONArray(activeList.toList()))
-                },
-            )
-        }
-    }
-
-    private fun postPrivateAllowlistToShield() {
-        val port = shieldPort ?: return
-        runCatching {
-            port.postMessage(
-                JSONObject().apply {
-                    put("type", "private_allowlist")
-                    put("allowlist", JSONArray(privateAllowlistedHosts.toList()))
-                },
-            )
-        }
-    }
-
-    private fun findSessionForShieldEvent(pageUrl: String, incognito: Boolean): GeckoSessionWrapper? {
-        val active = activeSession
-        if (active != null && active.isPrivateTab == incognito &&
-            (pageUrl.isEmpty() || active.matchesThemeUrl(pageUrl))
-        ) {
-            return active
-        }
-        if (pageUrl.isEmpty()) return null
-        return liveSessions.firstOrNull { wrapper ->
-            wrapper.isPrivateTab == incognito && wrapper.matchesThemeUrl(pageUrl)
-        }
-    }
-
-    private fun stripPort(host: String): String {
-        if (host.startsWith("[")) {
-            val close = host.indexOf(']')
-            return if (close > 0) host.substring(0, close + 1) else host
-        }
-        val colon = host.lastIndexOf(':')
-        if (colon <= 0) return host
-        val port = host.substring(colon + 1)
-        return if (port.isNotEmpty() && port.all { it in '0'..'9' }) {
-            host.substring(0, colon)
-        } else {
-            host
-        }
-    }
-
-    private fun shouldEnableTrackingProtection(
-        host: String,
-        contextId: String? = activeAllowlistContextId,
-        isPrivate: Boolean = false,
-    ): Boolean =
-        currentTrackingProtectionLevel != TrackingProtectionLevel.OFF &&
-            (host.isBlank() || !isHostAllowlisted(host, contextId, isPrivate))
-
-    private fun reconcileSessionTrackingProtection() {
-        liveSessions.forEach { wrapper ->
-            wrapper.session.settings.useTrackingProtection =
-                shouldEnableTrackingProtection(wrapper.currentHost, wrapper.contextId, wrapper.isPrivateTab)
-        }
-    }
 
     override val sitePermissions: SitePermissionsController
         get() = sitePermissionsController
@@ -815,19 +654,19 @@ class GeckoEngine(
     override val settings: EngineSettingsController by lazy {
         GeckoEngineSettingsController(
             runtimeProvider = { runtime },
-            setTrackingProtectionLevelState = { currentTrackingProtectionLevel = it },
-            reconcileSessionTrackingProtection = { reconcileSessionTrackingProtection() },
+            setTrackingProtectionLevelState = { builtInExtensionBridge.currentTrackingProtectionLevel = it },
+            reconcileSessionTrackingProtection = { builtInExtensionBridge.reconcileSessionTrackingProtection() },
             setLinkCleaningState = { linkCleaningEnabled = it },
             setPopupBlockingState = { popupBlockingEnabled = it },
-            setGlobalAllowlistedHostsState = { globalAllowlistedHosts = it },
-            getProfileAllowlistedHosts = { profileAllowlistedHosts },
-            setProfileAllowlistedHostsState = { profileAllowlistedHosts = it },
-            getActiveAllowlistContextId = { activeAllowlistContextId },
-            setActiveAllowlistContextIdState = { activeAllowlistContextId = it },
-            getPrivateAllowlistedHosts = { privateAllowlistedHosts },
-            setPrivateAllowlistedHostsState = { privateAllowlistedHosts = it },
+            setGlobalAllowlistedHostsState = { builtInExtensionBridge.globalAllowlistedHosts = it },
+            getProfileAllowlistedHosts = { builtInExtensionBridge.profileAllowlistedHosts },
+            setProfileAllowlistedHostsState = { builtInExtensionBridge.profileAllowlistedHosts = it },
+            getActiveAllowlistContextId = { builtInExtensionBridge.activeAllowlistContextId },
+            setActiveAllowlistContextIdState = { builtInExtensionBridge.activeAllowlistContextId = it },
+            getPrivateAllowlistedHosts = { builtInExtensionBridge.privateAllowlistedHosts },
+            setPrivateAllowlistedHostsState = { builtInExtensionBridge.privateAllowlistedHosts = it },
             buildFilterPayloads = { blockedDomains, blockedPatterns, allowlistedHosts, profileAllowlist, privateAllowlist ->
-                buildFilterPayloads(
+                builtInExtensionBridge.buildFilterPayloads(
                     blockedDomains = blockedDomains,
                     blockedPatterns = blockedPatterns,
                     allowlistedHosts = allowlistedHosts,
@@ -835,14 +674,14 @@ class GeckoEngine(
                     privateAllowlist = privateAllowlist,
                 )
             },
-            setPendingFilterPayloads = { pendingFilterPayloads = it },
-            shieldPortProvider = { shieldPort },
-            postProfileAllowlistToShield = { postProfileAllowlistToShield() },
-            postPrivateAllowlistToShield = { postPrivateAllowlistToShield() },
-            setAutoconsentState = { autoconsentEnabled = it },
-            setCosmeticFiltersState = { cosmeticFiltersEnabled = it },
-            setCosmeticHostResolverState = { cosmeticHostResolver = it },
-            setScopedCosmeticHostResolverState = { scopedCosmeticHostResolver = it },
+            setPendingFilterPayloads = { builtInExtensionBridge.pendingFilterPayloads = it },
+            shieldPortProvider = { builtInExtensionBridge.shieldPort },
+            postProfileAllowlistToShield = { builtInExtensionBridge.postProfileAllowlistToShield() },
+            postPrivateAllowlistToShield = { builtInExtensionBridge.postPrivateAllowlistToShield() },
+            setAutoconsentState = { builtInExtensionBridge.autoconsentEnabled = it },
+            setCosmeticFiltersState = { builtInExtensionBridge.cosmeticFiltersEnabled = it },
+            setCosmeticHostResolverState = { builtInExtensionBridge.cosmeticHostResolver = it },
+            setScopedCosmeticHostResolverState = { builtInExtensionBridge.scopedCosmeticHostResolver = it },
             setBackgroundAudioState = { backgroundAudioEnabled = it },
             reconcileKeepMediaActive = { reconcileKeepMediaActive() },
         )
@@ -1861,7 +1700,7 @@ class GeckoEngine(
             val triggerLazyBuiltIns = {
                 if (installedBuiltIns.compareAndSet(false, true)) {
                     translationEngine.applyLazyRuntimePrefs()
-                    installBuiltInExtensionsLazy(created)
+                    builtInExtensionBridge.installBuiltInExtensionsLazy(created)
                 }
             }
             runCatching {
@@ -1945,7 +1784,7 @@ class GeckoEngine(
                     val builder = GeckoSessionSettings.Builder()
                         .usePrivateMode(childIsPrivate)
                         .suspendMediaWhenInactive(!backgroundAudioEnabled)
-                        .useTrackingProtection(shouldEnableTrackingProtection(UrlParser.displayHost(childUri)))
+                        .useTrackingProtection(builtInExtensionBridge.shouldEnableTrackingProtection(UrlParser.displayHost(childUri)))
                     val geckoCtx = com.etched.browser.engineapi.SessionContextPolicy
                         .geckoSessionContextId(childContextId, childIsPrivate)
                     if (geckoCtx != null) {
@@ -1974,7 +1813,7 @@ class GeckoEngine(
             },
             isDebug = isDebug,
             suspendMediaWhenInactive = !backgroundAudioEnabled,
-            useTrackingProtection = currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
+            useTrackingProtection = builtInExtensionBridge.currentTrackingProtectionLevel != TrackingProtectionLevel.OFF,
             isBackgroundAudioEnabled = { backgroundAudioEnabled && !isPrivate },
             shouldKeepPipPlayback = {
                 !isPrivate && (inPictureInPicture || isTransitionWindowActive() || (miniPlayerActive && !explicitUserPaused))
@@ -1989,7 +1828,8 @@ class GeckoEngine(
             onPageHostChanged = { changedTabId, newHost ->
                 _blockedRequests.value = _blockedRequests.value - changedTabId
                 liveSessions.firstOrNull { it.tabId == changedTabId }?.let { wrapper ->
-                    wrapper.session.settings.useTrackingProtection = shouldEnableTrackingProtection(newHost)
+                    wrapper.session.settings.useTrackingProtection =
+                        builtInExtensionBridge.shouldEnableTrackingProtection(newHost)
                 }
             },
             onScrollChangedCallback = { scrollTabId, sx, sy ->
@@ -2023,10 +1863,10 @@ class GeckoEngine(
             onInlineDrainStarted = { drainsTabId -> activeInlineDrains.add(drainsTabId) },
             onInlineDrainFinished = { drainsTabId -> activeInlineDrains.remove(drainsTabId) },
             isLinkCleaningAllowed = { host ->
-                linkCleaningEnabled && (host == null || !isHostAllowlisted(host, resolvedContextId, isPrivate))
+                linkCleaningEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             isPopupBlockingAllowed = { host ->
-                popupBlockingEnabled && (host == null || !isHostAllowlisted(host, resolvedContextId, isPrivate))
+                popupBlockingEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             lastTouchAtProvider = { lastScreenTouchAtMs },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
@@ -2133,7 +1973,7 @@ class GeckoEngine(
     override fun toggleReaderMode() {
         val currentUrl = activeSession?.currentUrl.orEmpty()
         if (UrlParser.isExtensionPage(currentUrl)) return
-        runCatching { shieldPort?.postMessage(JSONObject().put("type", "reader")) }
+        runCatching { builtInExtensionBridge.shieldPort?.postMessage(JSONObject().put("type", "reader")) }
     }
 
     private fun findPipOwnerWrapper(): GeckoSessionWrapper? {
@@ -2209,7 +2049,7 @@ class GeckoEngine(
             geckoView?.post { geckoView?.requestLayout() }
             sendPipVideoIsolation(true)
             if (pictureInPicturePlaybackExpected && !explicitUserPaused) {
-                resumePictureInPicturePlayback()
+                builtInExtensionBridge.resumePictureInPicturePlayback()
             }
         } else {
             // Defer CompositorController.onPipModeChanged(false) to dispatchCompositorExitPip()
@@ -2355,7 +2195,7 @@ class GeckoEngine(
         pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
         pipRestoreTimeoutRunnable = null
         pendingRestoreAckCallback = if (!expected) onRestoreAck else null
-        val port = mediaPort
+        val port = builtInExtensionBridge.mediaPort
         if (port == null) {
             if (!expected) {
                 pendingRestoreAckCallback = null
@@ -2395,414 +2235,15 @@ class GeckoEngine(
 
     private fun sendPipControl(action: String) {
         runCatching {
-            mediaPort?.postMessage(
+            builtInExtensionBridge.mediaPort?.postMessage(
                 JSONObject().put("type", "pip_control").put("action", action),
             )
         }
     }
 
 
-    private fun installBuiltInExtensionsLazy(rt: GeckoRuntime) {
-        BuiltInExtensions.ALL.forEach { spec ->
-            val call = runCatching {
-                rt.webExtensionController.ensureBuiltIn(spec.assetUri, spec.id)
-            }
-            val result = call.getOrNull()
-            if (result == null) {
-                val err = call.exceptionOrNull()?.message ?: "Unable to schedule built-in extension"
-                extensionsManager.onBuiltInError(spec.id, err)
-                return@forEach
-            }
-            result.accept(
-                { ext ->
-                    if (ext == null) {
-                        extensionsManager.onBuiltInError(spec.id, "Extension returned null")
-                        return@accept
-                    }
-                    extensionsManager.onBuiltInInstalled(spec, ext)
-                },
-                { err ->
-                    extensionsManager.onBuiltInError(spec.id, err?.message ?: "Install failed")
-                },
-            )
-        }
-    }
-
-    private fun attachMediaMessageDelegate(ext: WebExtension) {
-        if (wiredMediaExtension === ext) return
-        wiredMediaExtension = ext
-        ext.setMessageDelegate(
-            object : WebExtension.MessageDelegate {
-                override fun onConnect(port: WebExtension.Port) {
-                    mediaPort = port
-                    videoLayoutTracker.rotateSessionNonce()
-                    port.setDelegate(object : WebExtension.PortDelegate {
-                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
-                            val obj = message as? JSONObject ?: return
-                            val type = obj.optString("type")
-                            if (type == "pip_video_ack") {
-                                val ack = VideoLayoutAck(
-                                    requestId = obj.optLong("requestId", 0L),
-                                    nonce = obj.optString("nonce", ""),
-                                    navigationGeneration = obj.optLong("navigationGeneration", 0L),
-                                    expected = obj.optBoolean("expected", false),
-                                    prepared = obj.optBoolean("prepared", false),
-                                    videoWidth = obj.optInt("videoWidth", 0),
-                                    videoHeight = obj.optInt("videoHeight", 0),
-                                )
-                                val currentNavGen = currentOwnerNavigationGeneration()
-                                if (!videoLayoutTracker.acceptAck(ack, currentNavGen)) {
-                                    return
-                                }
-                                if (ack.expected && ack.videoWidth > 0 && ack.videoHeight > 0) {
-                                    val targetId = pipOwnerTabId ?: activeSession?.tabId
-                                    val cur = targetId?.let { mediaStatesByTab[it] } ?: _mediaState.value
-                                    if (cur != null && !cur.isPrivate) {
-                                        mediaStatesByTab[cur.tabId] = cur.copy(
-                                            hasVideo = true,
-                                            videoTrackCount = cur.videoTrackCount.coerceAtLeast(1),
-                                            videoWidth = ack.videoWidth,
-                                            videoHeight = ack.videoHeight,
-                                        )
-                                        publishResolvedMediaState()
-                                    }
-                                }
-                                if (!ack.expected) {
-                                    pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-                                    pipRestoreTimeoutRunnable = null
-                                    val cb = pendingRestoreAckCallback
-                                    pendingRestoreAckCallback = null
-                                    cb?.invoke(true)
-                                }
-                            } else if (type == "pip_video_meta") {
-                                val w = obj.optInt("videoWidth", 0)
-                                val h = obj.optInt("videoHeight", 0)
-                                if (w > 0 && h > 0) {
-                                    val targetWrapper = activeSession?.takeIf { !it.isPrivate }
-                                        ?: findPipOwnerWrapper()?.takeIf { !it.isPrivate }
-                                    if (targetWrapper != null) {
-                                        inlineVideoMetaByTab[targetWrapper.tabId] = InlineVideoDimensions(
-                                            width = w,
-                                            height = h,
-                                            navGeneration = targetWrapper.navigationGeneration,
-                                        )
-                                        val cur = mediaStatesByTab[targetWrapper.tabId]
-                                        if (cur != null && !cur.isPrivate) {
-                                            mediaStatesByTab[targetWrapper.tabId] = cur.copy(
-                                                hasVideo = true,
-                                                videoTrackCount = cur.videoTrackCount.coerceAtLeast(1),
-                                                videoWidth = w,
-                                                videoHeight = h,
-                                            )
-                                            publishResolvedMediaState()
-                                        }
-                                    } else {
-                                        val cur = _mediaState.value
-                                        if (cur != null && !cur.isPrivate) {
-                                            mediaStatesByTab[cur.tabId] = cur.copy(
-                                                hasVideo = true,
-                                                videoTrackCount = cur.videoTrackCount.coerceAtLeast(1),
-                                                videoWidth = w,
-                                                videoHeight = h,
-                                            )
-                                            publishResolvedMediaState()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        override fun onDisconnect(p: WebExtension.Port) {
-                            if (mediaPort === p) {
-                                mediaPort = null
-                                pipRestoreTimeoutRunnable?.let(mainHandler::removeCallbacks)
-                                pipRestoreTimeoutRunnable = null
-                                val cb = pendingRestoreAckCallback
-                                pendingRestoreAckCallback = null
-                                cb?.invoke(false)
-                            }
-                        }
-                    })
-                    if (inPictureInPicture || isTransitionWindowActive() || miniPlayerActive) {
-                        sendPipVideoIsolation(true)
-                    }
-                }
-            },
-            "etched_media",
-        )
-    }
-
-    private fun resumePictureInPicturePlayback() {
-        if (!pictureInPicturePlaybackExpected || explicitUserPaused) return
-        mediaSessionForCommand(pipOwnerTabId)?.play()
-        val gen = ++pipPlayRetryGeneration
-        val startedAt = SystemClock.elapsedRealtime()
-        pipPlayRetryDelaysMs.forEach { delayMs ->
-            mainHandler.postDelayed(
-                {
-                    if (
-                        gen == pipPlayRetryGeneration &&
-                        (inPictureInPicture || isTransitionWindowActive()) &&
-                        pictureInPicturePlaybackExpected &&
-                        !explicitUserPaused &&
-                        (SystemClock.elapsedRealtime() - startedAt) <= 2_100L
-                    ) {
-                        findPipOwnerWrapper()?.let {
-                            it.setKeepMediaActive(true)
-                            it.session.setActive(true)
-                        }
-                        if (_mediaState.value?.isPlaying != true) {
-                            mediaSessionForCommand(pipOwnerTabId)?.play()
-                        }
-                    }
-                },
-                delayMs,
-            )
-        }
-    }
-
     override fun requestThemeProbe() {
-        runCatching {
-            themePort?.postMessage(JSONObject().put("type", "probe_now"))
-        }
-    }
-
-    private fun attachThemeMessageDelegate(ext: WebExtension) {
-        if (wiredThemeExtension === ext) return
-        wiredThemeExtension = ext
-        ext.setMessageDelegate(
-            object : WebExtension.MessageDelegate {
-                override fun onConnect(port: WebExtension.Port) {
-                    themePort = port
-                    port.setDelegate(object : WebExtension.PortDelegate {
-                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
-                            val obj = message as? JSONObject ?: return
-                            if (obj.optString("type") == "bottom_bar_probe") {
-                                if (!bottomBarProbeEnabled) return
-                                val probeUrl = obj.optString("url")
-                                val incognito = obj.optBoolean("incognito", false)
-                                val tabActive = obj.optBoolean("tabActive", false)
-                                val target = liveSessions.firstOrNull { wrapper ->
-                                    wrapper.isPrivateTab == incognito &&
-                                        (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
-                                val report = com.etched.browser.engineapi.BottomBarReport(
-                                    url = probeUrl.ifBlank { target.currentThemeUrl() },
-                                    conflict = obj.optBoolean("conflict", false),
-                                    widthRatio = obj.optDouble("widthRatio", 0.0).toFloat(),
-                                    heightCssPx = obj.optDouble("heightCssPx", 0.0).toFloat(),
-                                    bottomGapCssPx = obj.optDouble(
-                                        "bottomGapCssPx",
-                                        Double.MAX_VALUE,
-                                    ).toFloat(),
-                                    viewportWidthCssPx = obj.optDouble("viewportWidthCssPx", 0.0).toFloat(),
-                                    viewportHeightCssPx = obj.optDouble("viewportHeightCssPx", 0.0).toFloat(),
-                                    positionKind = obj.optString("positionKind", ""),
-                                    isFullscreen = obj.optBoolean("isFullscreen", false),
-                                    reason = obj.optString("reason", "probe"),
-                                    interactiveChildren = obj.optInt("interactiveChildren", 0),
-                                    opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                                    role = obj.optString("role", ""),
-                                    tagName = obj.optString("tagName", ""),
-                                    candidateId = obj.optString("candidateId", ""),
-                                    candidateKind = obj.optString("candidateKind", ""),
-                                    isAnimating = obj.optBoolean("isAnimating", false),
-                                    inIframe = obj.optBoolean("inIframe", false),
-                                    debugLog = obj.optString("debugLog", ""),
-                                )
-                                activeListener?.onBottomBarProbe(target.tabId, report)
-                                return
-                            }
-                            if (obj.optString("type") == "favicon_candidates") {
-                                val pageUrl = obj.optString("url")
-                                val incognito = obj.optBoolean("incognito", false)
-                                val tabActive = obj.optBoolean("tabActive", false)
-                                val target = liveSessions.firstOrNull { wrapper ->
-                                    wrapper.isPrivateTab == incognito &&
-                                        (wrapper.matchesThemeUrl(pageUrl) || (tabActive && wrapper === activeSession))
-                                } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
-                                val arr = obj.optJSONArray("candidates") ?: return
-                                val candidates = ArrayList<com.etched.browser.engineapi.FaviconCandidate>(arr.length())
-                                for (i in 0 until arr.length()) {
-                                    val item = arr.optJSONObject(i) ?: continue
-                                    val u = item.optString("url").takeIf { it.isNotBlank() } ?: continue
-                                    candidates += com.etched.browser.engineapi.FaviconCandidate(
-                                        url = u,
-                                        rel = item.optString("rel", "icon"),
-                                        sizes = item.optString("sizes").takeIf { it.isNotBlank() && it != "null" },
-                                        type = item.optString("type").takeIf { it.isNotBlank() && it != "null" },
-                                        source = com.etched.browser.engineapi.FaviconCandidateSource.LINK_TAG,
-                                    )
-                                }
-                                activeListener?.onFaviconCandidates(
-                                    target.tabId,
-                                    pageUrl.ifBlank { target.currentUrl },
-                                    target.isPrivateTab,
-                                    candidates,
-                                )
-                                return
-                            }
-                            if (obj.optString("type") != "theme_probe") return
-                            val probeUrl = obj.optString("url")
-                            val incognito = obj.optBoolean("incognito", false)
-                            val tabActive = obj.optBoolean("tabActive", false)
-                            val target = liveSessions.firstOrNull { wrapper ->
-                                wrapper.isPrivateTab == incognito &&
-                                    (wrapper.matchesThemeUrl(probeUrl) || (tabActive && wrapper === activeSession))
-                            } ?: activeSession?.takeIf { it.isPrivateTab == incognito } ?: return
-                            val report = com.etched.browser.engineapi.DomThemeReport(
-                                url = probeUrl.ifBlank { target.currentThemeUrl() },
-                                metaThemeColor = com.etched.browser.engineapi.CssColorNames.parse(
-                                    obj.optString("metaColor").takeIf { it.isNotBlank() && it != "null" },
-                                ),
-                                hasMetaThemeTag = obj.optBoolean("hasMeta", false),
-                                headerBgColor = com.etched.browser.engineapi.CssColorNames.parse(
-                                    obj.optString("headerBgColor").takeIf { it.isNotBlank() && it != "null" },
-                                ),
-                                rootBgColor = com.etched.browser.engineapi.CssColorNames.parse(
-                                    obj.optString("rootBgColor").takeIf { it.isNotBlank() && it != "null" },
-                                ),
-                                chromaticHeaderColor = com.etched.browser.engineapi.CssColorNames.parse(
-                                    obj.optString("chromaticHeaderColor").takeIf { it.isNotBlank() && it != "null" },
-                                ),
-                                prefersDark = obj.optBoolean("prefersDark", false),
-                                reason = obj.optString("reason", "probe"),
-                            )
-                            activeListener?.onDomThemeExtracted(target.tabId, report)
-                        }
-
-                        override fun onDisconnect(p: WebExtension.Port) {
-                            if (themePort === p) themePort = null
-                        }
-                    })
-                    runCatching {
-                        port.postMessage(
-                            JSONObject().apply {
-                                put("type", "bottom_probe_config")
-                                put("enabled", bottomBarProbeEnabled)
-                            },
-                        )
-                    }
-                }
-            },
-            "etched_theme",
-        )
-    }
-
-    private fun attachShieldMessageDelegate(ext: WebExtension) {
-        if (wiredShieldExtension === ext) return
-        wiredShieldExtension = ext
-        ext.setMessageDelegate(
-            object : WebExtension.MessageDelegate {
-                override fun onConnect(port: WebExtension.Port) {
-                    shieldPort = port
-                    port.setDelegate(object : WebExtension.PortDelegate {
-                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
-                            val obj = message as? JSONObject ?: return
-                            val msgType = obj.optString("type")
-                            if (msgType == "cosmetic_query") {
-                                val requestId = obj.optLong("requestId", 0L)
-                                val tabId = obj.optInt("tabId", -1)
-                                val frameId = obj.optInt("frameId", 0)
-                                val incognito = obj.optBoolean("incognito", false)
-                                val pageUrl = obj.optString("pageUrl").trim()
-                                val host = obj.optString("host").trim()
-                                val hostPort = obj.optString("hostPort").trim().ifEmpty { host }
-                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito)
-                                val effectiveContext = matchedWrapper?.contextId
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: if (incognito) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeAllowlistContextId
-                                val payload = if (!cosmeticFiltersEnabled || host.isEmpty() ||
-                                    isHostAllowlisted(hostPort, effectiveContext, incognito) ||
-                                    isHostAllowlisted(host, effectiveContext, incognito)
-                                ) {
-                                    com.etched.browser.engineapi.CosmeticHostPayload()
-                                } else {
-                                    scopedCosmeticHostResolver?.invoke(host, effectiveContext, incognito)
-                                        ?: cosmeticHostResolver(host)
-                                }
-                                runCatching {
-                                    p.postMessage(
-                                        JSONObject().apply {
-                                            put("type", "cosmetic_rules")
-                                            put("requestId", requestId)
-                                            put("tabId", tabId)
-                                            put("frameId", frameId)
-                                            put("css", payload.css)
-                                            put("procedural", payload.proceduralJson)
-                                        },
-                                    )
-                                }
-                                return
-                            }
-                            if (msgType == "autoconsent_acted") {
-                                if (isDebug) {
-                                    val method = obj.optString("method")
-                                    val cmp = obj.optString("cmp")
-                                    android.util.Log.d("EtchedAutoconsent", "acted method=$method cmp=$cmp")
-                                }
-                                return
-                            }
-                            if (msgType == "blocked") {
-                                val url = obj.optString("url")
-                                val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
-                                val pageUrl = obj.optString("pageUrl").trim()
-                                val incognito = obj.optBoolean("incognito", false)
-                                val rule = obj.optString("rule")
-                                val cat = when (obj.optString("category")) {
-                                    "AD" -> BlockedRequestCategory.AD
-                                    "CUSTOM" -> BlockedRequestCategory.CUSTOM_RULE
-                                    else -> BlockedRequestCategory.TRACKER
-                                }
-                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito) ?: return
-                                recordBlockedEvent(
-                                    matchedWrapper.tabId,
-                                    BlockedRequestEvent(url, host, cat, rule, System.currentTimeMillis()),
-                                )
-                            }
-                        }
-
-                        override fun onDisconnect(p: WebExtension.Port) {
-                            if (shieldPort === p) shieldPort = null
-                        }
-                    })
-                    pendingFilterPayloads.forEach { payload ->
-                        runCatching { port.postMessage(payload) }
-                    }
-                    runCatching {
-                        port.postMessage(
-                            JSONObject().apply {
-                                put("type", "profile_allowlist")
-                                put("allowlist", JSONArray(profileAllowlistedHosts[activeAllowlistContextId].orEmpty().toList()))
-                            },
-                        )
-                        port.postMessage(
-                            JSONObject().apply {
-                                put("type", "private_allowlist")
-                                put("allowlist", JSONArray(privateAllowlistedHosts.toList()))
-                            },
-                        )
-                    }
-                    runCatching {
-                        port.postMessage(
-                            JSONObject().apply {
-                                put("type", "autoconsent_config")
-                                put("enabled", autoconsentEnabled)
-                            },
-                        )
-                    }
-                    runCatching {
-                        port.postMessage(
-                            JSONObject().apply {
-                                put("type", "cosmetic_config")
-                                put("enabled", cosmeticFiltersEnabled)
-                            },
-                        )
-                    }
-                }
-            },
-            "etched_shield",
-        )
+        builtInExtensionBridge.requestThemeProbe()
     }
 
     override fun currentActiveScrollY(): Int = activeSession?.currentScrollY ?: 0
@@ -2950,7 +2391,7 @@ class GeckoEngine(
     }
 }
 
-private class GeckoSessionWrapper(
+internal class GeckoSessionWrapper(
     override val tabId: String,
     val sessionToken: Long,
     private val viewTokenProvider: () -> Long,
