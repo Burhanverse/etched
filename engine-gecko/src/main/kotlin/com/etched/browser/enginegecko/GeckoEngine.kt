@@ -354,6 +354,7 @@ class GeckoEngine(
         activeSession = null
 
         extensionsManager.detachRuntime(runtime)
+        faviconFetcher.clear()
         runCatching { downloadDrainExecutor.shutdownNow() }
     }
 
@@ -412,145 +413,24 @@ class GeckoEngine(
         runCatching { rt.settings.locales = systemLocaleTags() }
     }
 
-    @Volatile
-    private var faviconExecutor: org.mozilla.geckoview.GeckoWebExecutor? = null
+    private val faviconFetcher by lazy {
+        GeckoFaviconFetcher(
+            runtimeProvider = { runtime },
+            isDesktopModeProvider = {
+                activeSession?.session?.settings?.userAgentMode ==
+                    GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            },
+            mainHandler = mainHandler,
+            downloadDrainExecutor = downloadDrainExecutor,
+        )
+    }
 
     override fun fetchFavicon(
         url: String,
         originUrl: String,
         isPrivate: Boolean,
-    ): com.etched.browser.engineapi.FaviconFetchResult? {
-        val rt = runtime ?: return null
-        val exec = faviconExecutor ?: org.mozilla.geckoview.GeckoWebExecutor(rt).also {
-            faviconExecutor = it
-        }
-        val isDesktop = activeSession?.session?.settings?.userAgentMode ==
-            GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
-        val userAgent = UserAgentPolicy.wireUserAgent(isDesktop, GeckoSession.getDefaultUserAgent())
-            ?.takeIf { UserAgentPolicy.isGenuineFirefoxUserAgent(it) }
-            ?: return null
-
-        var currentUrl = url
-        var redirects = 0
-        while (true) {
-            if (!com.etched.browser.engineapi.FaviconUrlPolicy.isSameSiteRedirect(originUrl, currentUrl)) {
-                return null
-            }
-            if (com.etched.browser.engineapi.PublicNetworkPolicy.resolvePublicAddress(currentUrl, requireHttps = false) == null) {
-                return null
-            }
-            val stepResult = fetchSingleFaviconHop(exec, currentUrl, userAgent, isPrivate) ?: return null
-            if (stepResult.redirectLocation != null) {
-                if (redirects >= 2) return null
-                val nextUrl = com.etched.browser.engineapi.FaviconUrlPolicy.resolveCandidateUrl(
-                    stepResult.redirectLocation,
-                    currentUrl,
-                ) ?: return null
-                currentUrl = nextUrl
-                redirects++
-                continue
-            }
-            val bytes = stepResult.bytes ?: return null
-            return com.etched.browser.engineapi.FaviconFetchResult(
-                bytes = bytes,
-                contentType = stepResult.contentType,
-                finalUrl = currentUrl,
-            )
-        }
-    }
-
-    private data class FaviconHopResult(
-        val bytes: ByteArray? = null,
-        val contentType: String? = null,
-        val redirectLocation: String? = null,
-    )
-
-    private fun fetchSingleFaviconHop(
-        exec: org.mozilla.geckoview.GeckoWebExecutor,
-        url: String,
-        userAgent: String,
-        isPrivate: Boolean,
-    ): FaviconHopResult? {
-        val future = java.util.concurrent.CompletableFuture<FaviconHopResult?>()
-        val geckoResultRef = java.util.concurrent.atomic.AtomicReference<org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.WebResponse>?>(null)
-        mainHandler.post {
-            runCatching {
-                val req = org.mozilla.geckoview.WebRequest.Builder(url)
-                    .method("GET")
-                    .referrer(null)
-                    .header("Accept", "image/png,image/webp,image/jpeg,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.5")
-                    .header("User-Agent", userAgent)
-                    .cacheMode(
-                        if (isPrivate) org.mozilla.geckoview.WebRequest.CACHE_MODE_NO_STORE
-                        else org.mozilla.geckoview.WebRequest.CACHE_MODE_DEFAULT,
-                    )
-                    .build()
-                val flags = org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS or
-                    org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NO_REDIRECTS or
-                    (if (isPrivate) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else 0)
-                val res = exec.fetch(req, flags)
-                geckoResultRef.set(res)
-                res.withHandler(mainHandler)
-                    .accept(
-                        { resp ->
-                            if (resp == null) {
-                                future.complete(null)
-                                return@accept
-                            }
-                            if (resp.statusCode in 300..399) {
-                                val loc = resp.headers.entries.firstOrNull {
-                                    it.key.equals("Location", ignoreCase = true)
-                                }?.value?.trim()
-                                runCatching { resp.body?.close() }
-                                future.complete(if (!loc.isNullOrBlank()) FaviconHopResult(redirectLocation = loc) else null)
-                                return@accept
-                            }
-                            if (resp.statusCode !in 200..299 || resp.body == null) {
-                                runCatching { resp.body?.close() }
-                                future.complete(null)
-                                return@accept
-                            }
-                            val contentType = resp.headers.entries.firstOrNull {
-                                it.key.equals("Content-Type", ignoreCase = true)
-                            }?.value
-                            if (!com.etched.browser.engineapi.FaviconCandidateSelector.isAllowedContentType(contentType, url)) {
-                                runCatching { resp.body?.close() }
-                                future.complete(null)
-                                return@accept
-                            }
-                            downloadDrainExecutor.execute {
-                                val bytes = runCatching {
-                                    resp.setReadTimeoutMillis(5_000L)
-                                    resp.body?.use { stream ->
-                                        val buf = ByteArray(8 * 1024)
-                                        val out = java.io.ByteArrayOutputStream()
-                                        var total = 0
-                                        while (true) {
-                                            val n = stream.read(buf)
-                                            if (n < 0) break
-                                            total += n
-                                            if (total > com.etched.browser.engineapi.FaviconCandidateSelector.MAX_ICON_BYTES) {
-                                                return@runCatching null
-                                            }
-                                            out.write(buf, 0, n)
-                                        }
-                                        out.toByteArray()
-                                    }
-                                }.getOrNull()
-                                future.complete(
-                                    if (bytes != null) FaviconHopResult(bytes = bytes, contentType = contentType)
-                                    else null,
-                                )
-                            }
-                        },
-                        { future.complete(null) },
-                    )
-            }.onFailure { future.complete(null) }
-        }
-        return runCatching { future.get(5_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
-            .onFailure { runCatching { geckoResultRef.get()?.cancel() } }
-            .getOrNull()
-    }
+    ): com.etched.browser.engineapi.FaviconFetchResult? =
+        faviconFetcher.fetchFavicon(url, originUrl, isPrivate)
 
     private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
     private val privateSessionPermissions = ConcurrentHashMap<String, Boolean>()
