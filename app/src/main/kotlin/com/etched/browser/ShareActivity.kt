@@ -43,13 +43,13 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.decorView.filterTouchesWhenObscured = true
 
-        if (intent?.action != Intent.ACTION_SEND) {
+        if (SafeIntentAccess.action(intent) != Intent.ACTION_SEND) {
             finish()
             return
         }
 
-        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-        val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val sharedText = SafeIntentAccess.getStringExtra(intent, Intent.EXTRA_TEXT)
+        val sharedSubject = SafeIntentAccess.getStringExtra(intent, Intent.EXTRA_SUBJECT)
         val parsed = ShareIntentParser.parse(sharedText, sharedSubject)
         if (parsed is ParsedSharePayload.Unsupported) {
             finish()

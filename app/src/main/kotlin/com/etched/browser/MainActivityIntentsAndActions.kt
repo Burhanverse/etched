@@ -168,7 +168,11 @@ internal fun MainActivity.importBookmarksFrom(uri: Uri) {
 
 internal fun MainActivity.dispatchDebugSyncIntent(intent: Intent) {
     if (!BuildConfig.DEBUG) return
-    if (!intent.hasExtra("debug_sync_cmd") && !intent.hasExtra("debug_sync_ui")) return
+    if (!SafeIntentAccess.hasExtra(intent, "debug_sync_cmd") &&
+        !SafeIntentAccess.hasExtra(intent, "debug_sync_ui")
+    ) {
+        return
+    }
     runCatching {
         val cls = Class.forName("com.etched.browser.sync.SyncDebugHarness")
         val instance = cls.getField("INSTANCE").get(null)
@@ -406,40 +410,41 @@ internal fun MainActivity.launchExternalUri(rawUri: String) {
 }
 
 internal fun MainActivity.handleViewIntent(intent: Intent?) {
-    if (intent?.action == "$packageName.ACTION_QUICK_SEARCH") {
+    val action = SafeIntentAccess.action(intent)
+    if (action == "$packageName.ACTION_QUICK_SEARCH") {
         quickSearchTrigger++
         return
     }
-    if (intent?.action == "$packageName.ACTION_NEW_PRIVATE_TAB") {
+    if (action == "$packageName.ACTION_NEW_PRIVATE_TAB") {
         tabManager.openNewTab(tabManager.defaultNewTabUrl(), isPrivate = true)
         quickSearchTrigger++
         return
     }
-    if (intent?.action == "$packageName.ACTION_OPEN_SHARED") {
-        val url = intent.getStringExtra(ShareActivity.EXTRA_SHARED_URL)?.trim().orEmpty()
-        val priv = intent.getBooleanExtra(ShareActivity.EXTRA_SHARED_PRIVATE, false)
+    if (action == "$packageName.ACTION_OPEN_SHARED") {
+        val url = SafeIntentAccess.getStringExtra(intent, ShareActivity.EXTRA_SHARED_URL)?.trim().orEmpty()
+        val priv = SafeIntentAccess.getBooleanExtra(intent, ShareActivity.EXTRA_SHARED_PRIVATE, false)
         if (url.isNotEmpty()) {
             tabManager.openNewTab(url, isPrivate = priv, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
         }
         return
     }
-    if (intent?.action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
-        val appId = intent.getStringExtra(com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
+    if (action == "$packageName.${com.etched.browser.browser.WebAppShortcuts.ACTION_LAUNCH_WEB_APP}") {
+        val appId = SafeIntentAccess.getStringExtra(intent, com.etched.browser.browser.WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim()
         if (!appId.isNullOrEmpty()) {
             launchWebAppById(appId)
         }
         return
     }
     if (updaterEffectiveEnabled &&
-        intent?.action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
+        action == com.etched.browser.browser.updater.UpdateNotifications.actionOpenUpdate(packageName)
     ) {
         settingsViewModel.onOpenUpdateSheet()
         return
     }
     // Security: external VIEW / SEND intents must never open internal moz-extension:// or file:// pages.
-    when (intent?.action) {
+    when (action) {
         Intent.ACTION_VIEW -> {
-            val raw = intent.dataString ?: return
+            val raw = SafeIntentAccess.dataString(intent) ?: return
             when (
                 val classified = com.etched.browser.engineapi.UrlParser.classify(
                     raw,
@@ -449,7 +454,7 @@ internal fun MainActivity.handleViewIntent(intent: Intent?) {
                 is com.etched.browser.engineapi.UrlClassification.Url -> {
                     if (com.etched.browser.browser.ExternalLinkPreviewPolicy.shouldOpenInPreview(
                             settingEnabled = settingsStore.state.value.externalLinkPreviewEnabled,
-                            intentAction = intent.action,
+                            intentAction = action,
                             classified = classified,
                         )
                     ) {
@@ -483,17 +488,33 @@ internal fun MainActivity.handleViewIntent(intent: Intent?) {
             }
         }
         Intent.ACTION_SEND -> {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            val shared = SafeIntentAccess.getStringExtra(intent, Intent.EXTRA_TEXT)
+            val subject = SafeIntentAccess.getStringExtra(intent, Intent.EXTRA_SUBJECT)
+            when (val parsed = com.etched.browser.browser.ShareIntentParser.parse(shared, subject)) {
+                is com.etched.browser.browser.ParsedSharePayload.WebUrl ->
+                    tabManager.openNewTab(parsed.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                is com.etched.browser.browser.ParsedSharePayload.SearchQuery ->
+                    tabManager.openNewTab(parsed.query, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                com.etched.browser.browser.ParsedSharePayload.Unsupported -> toastController.show(
+                    message = "Can't open this address",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            }
+        }
+        Intent.ACTION_SEARCH, Intent.ACTION_WEB_SEARCH -> {
+            val query = SafeIntentAccess.getStringExtra(intent, android.app.SearchManager.QUERY)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return
             when (
                 val classified = com.etched.browser.engineapi.UrlParser.classify(
-                    shared,
-                    source = com.etched.browser.engineapi.InputSource.SHARE_IN,
+                    query,
+                    source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
                 )
             ) {
                 is com.etched.browser.engineapi.UrlClassification.Url ->
-                    tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                    tabManager.openNewTab(classified.url, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
                 is com.etched.browser.engineapi.UrlClassification.Search ->
-                    tabManager.openNewTab(shared, isPrivate = false, source = com.etched.browser.engineapi.InputSource.SHARE_IN)
+                    tabManager.openNewTab(query, isPrivate = false, source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT)
                 is com.etched.browser.engineapi.UrlClassification.ExternalIntent ->
                     shellNavigationViewModel.setPendingExternalUri(classified.uri)
                 is com.etched.browser.engineapi.UrlClassification.Blocked,
