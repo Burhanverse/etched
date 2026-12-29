@@ -149,6 +149,7 @@ internal class GeckoSessionWrapper(
     internal var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
     private var userStopped = false
     internal val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
+    internal val promptAbuserDetector = com.etched.browser.engineapi.PromptAbuserDetector { SystemClock.elapsedRealtime() }
     private var pageFinishedAtMs: Long = 0L
     internal var committedUrl: String = ""
     internal var committedPageFinishedAtMs: Long = 0L
@@ -505,6 +506,7 @@ internal class GeckoSessionWrapper(
             listener = listener,
             effectivePageUrl = { effectivePageUrl() },
             isPopupBlockingAllowed = isPopupBlockingAllowed,
+            abuserDetector = promptAbuserDetector,
         )
 
         session.navigationDelegate = buildGeckoNavigationDelegate(this)

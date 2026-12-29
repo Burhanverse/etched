@@ -21,10 +21,18 @@ class WebPromptQueue {
     val visiblePrompt: StateFlow<WebPromptRequest?> = _visiblePrompt.asStateFlow()
 
     fun enqueue(request: WebPromptRequest) {
-        synchronized(lock) {
+        val overflow = synchronized(lock) {
             val q = byTab.getOrPut(request.tabId) { ArrayDeque() }
-            q.addLast(request)
-            publishLocked()
+            if (q.size >= MAX_PENDING_PER_TAB) {
+                true
+            } else {
+                q.addLast(request)
+                publishLocked()
+                false
+            }
+        }
+        if (overflow) {
+            request.complete(WebPromptOutcome.Dismissed)
         }
     }
 
@@ -82,5 +90,9 @@ class WebPromptQueue {
     private fun publishLocked() {
         val head = selectedTabId?.let { byTab[it]?.firstOrNull() }
         _visiblePrompt.value = head
+    }
+
+    companion object {
+        const val MAX_PENDING_PER_TAB: Int = 10
     }
 }

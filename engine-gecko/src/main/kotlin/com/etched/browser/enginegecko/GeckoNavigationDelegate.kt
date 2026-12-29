@@ -51,6 +51,7 @@ internal fun buildGeckoNavigationDelegate(
         if (changed) {
             host.promptQueue.cancelForTab(host.tabId)
             host.onCancelTabPermissions(host.tabId)
+            host.promptAbuserDetector.reset()
             host.invalidateMediaForNavigationOrReset()
             host.translationController.reset()
         }

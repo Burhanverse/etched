@@ -8,6 +8,7 @@ import com.etched.browser.engineapi.BlockedNavigationEvent
 import com.etched.browser.engineapi.BlockedNavigationKind
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.PopupBlockingPolicy
+import com.etched.browser.engineapi.PromptAbuserDetector
 import com.etched.browser.engineapi.UrlParser
 import com.etched.browser.engineapi.WebChoiceItem
 import com.etched.browser.engineapi.WebChoiceMode
@@ -29,6 +30,7 @@ internal fun buildGeckoPromptDelegate(
     listener: EngineSessionListener,
     effectivePageUrl: () -> String?,
     isPopupBlockingAllowed: (host: String?) -> Boolean,
+    abuserDetector: PromptAbuserDetector = PromptAbuserDetector(),
 ): GeckoSession.PromptDelegate = object : GeckoSession.PromptDelegate {
     private fun enqueuePrompt(
         prompt: GeckoSession.PromptDelegate.BasePrompt,
@@ -96,21 +98,29 @@ internal fun buildGeckoPromptDelegate(
         session: GeckoSession,
         prompt: GeckoSession.PromptDelegate.AlertPrompt,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> =
-        enqueuePrompt(prompt, WebPromptKind.Alert(prompt.message.orEmpty())) {
-            prompt.dismiss()
+        if (abuserDetector.shouldSuppressNext()) {
+            safeDefaultDismiss("onAlertPrompt(flood)", prompt)
+        } else {
+            enqueuePrompt(prompt, WebPromptKind.Alert(prompt.message.orEmpty())) {
+                prompt.dismiss()
+            }
         }
 
     override fun onButtonPrompt(
         session: GeckoSession,
         prompt: GeckoSession.PromptDelegate.ButtonPrompt,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> =
-        enqueuePrompt(prompt, WebPromptKind.Confirm(prompt.message.orEmpty())) { outcome ->
-            when (outcome) {
-                is WebPromptOutcome.Button -> prompt.confirm(
-                    if (outcome.positive) GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE
-                    else GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE,
-                )
-                else -> prompt.dismiss()
+        if (abuserDetector.shouldSuppressNext()) {
+            safeDefaultDismiss("onButtonPrompt(flood)", prompt)
+        } else {
+            enqueuePrompt(prompt, WebPromptKind.Confirm(prompt.message.orEmpty())) { outcome ->
+                when (outcome) {
+                    is WebPromptOutcome.Button -> prompt.confirm(
+                        if (outcome.positive) GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE
+                        else GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE,
+                    )
+                    else -> prompt.dismiss()
+                }
             }
         }
 
@@ -118,13 +128,17 @@ internal fun buildGeckoPromptDelegate(
         session: GeckoSession,
         prompt: GeckoSession.PromptDelegate.TextPrompt,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> =
-        enqueuePrompt(
-            prompt,
-            WebPromptKind.Text(prompt.message.orEmpty(), prompt.defaultValue.orEmpty()),
-        ) { outcome ->
-            when (outcome) {
-                is WebPromptOutcome.TextValue -> prompt.confirm(outcome.value)
-                else -> prompt.dismiss()
+        if (abuserDetector.shouldSuppressNext()) {
+            safeDefaultDismiss("onTextPrompt(flood)", prompt)
+        } else {
+            enqueuePrompt(
+                prompt,
+                WebPromptKind.Text(prompt.message.orEmpty(), prompt.defaultValue.orEmpty()),
+            ) { outcome ->
+                when (outcome) {
+                    is WebPromptOutcome.TextValue -> prompt.confirm(outcome.value)
+                    else -> prompt.dismiss()
+                }
             }
         }
 

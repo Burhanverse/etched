@@ -56,4 +56,17 @@ class WebPromptQueueTest {
         assertNull(queue.visiblePrompt.value)
         assertEquals("p3" to WebPromptOutcome.TextValue("hello"), outcomes.last())
     }
+
+    @Test
+    fun capsQueuedPromptsPerTabAndDismissesOverflow() {
+        val queue = WebPromptQueue()
+        val outcomes = mutableListOf<Pair<String, WebPromptOutcome>>()
+        queue.setSelectedTab("t1")
+        repeat(WebPromptQueue.MAX_PENDING_PER_TAB) { i ->
+            queue.enqueue(WebPromptRequest("p$i", "t1", "A", WebPromptKind.Alert("$i")) { outcomes += "p$i" to it })
+        }
+        assertTrue(outcomes.isEmpty())
+        queue.enqueue(WebPromptRequest("overflow", "t1", "A", WebPromptKind.Alert("x")) { outcomes += "overflow" to it })
+        assertEquals(listOf("overflow" to WebPromptOutcome.Dismissed), outcomes)
+    }
 }
