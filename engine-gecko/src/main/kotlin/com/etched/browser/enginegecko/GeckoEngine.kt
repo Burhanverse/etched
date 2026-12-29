@@ -186,7 +186,10 @@ class GeckoEngine(
             onClearExtensionDownloads?.invoke(sinceMs)
         },
         activeSessionContextIdProvider = { isPrivate ->
-            com.etched.browser.engineapi.SessionContextPolicy.geckoSessionContextId(activeContextId, isPrivate)
+            com.etched.browser.engineapi.SessionContextPolicy.geckoSessionContextId(
+                sitePermissionsController.activeContextId,
+                isPrivate,
+            )
         },
     )
 
@@ -432,10 +435,14 @@ class GeckoEngine(
     ): com.etched.browser.engineapi.FaviconFetchResult? =
         faviconFetcher.fetchFavicon(url, originUrl, isPrivate)
 
-    private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
-    private val privateSessionPermissions = ConcurrentHashMap<String, Boolean>()
-    private val _pendingPermPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
-    private val _sitePermissions = MutableStateFlow<List<SitePermissionRecord>>(readSavedPermissions())
+    private val sitePermissionsController by lazy {
+        GeckoSitePermissionsController(
+            appContext = appContext,
+            recordPermissionRadar = { origin, types, granted ->
+                recordPermissionRadar(origin, types, granted)
+            },
+        )
+    }
     private val _blockedRequests = MutableStateFlow<Map<String, List<BlockedRequestEvent>>>(emptyMap())
     override val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>> = _blockedRequests.asStateFlow()
     private val _permissionRadarLog = MutableStateFlow<List<PermissionRadarEvent>>(emptyList())
@@ -819,109 +826,8 @@ class GeckoEngine(
         }
     }
 
-    @Volatile private var activeContextId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-
-    private fun permKey(origin: String, type: SitePermissionType, contextId: String? = activeContextId): String {
-        val host = UrlParser.displayHost(origin).ifBlank { origin }
-        val ctx = contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-        return if (ctx == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
-            "${host}|${type.name}"
-        } else {
-            "${ctx}|${host}|${type.name}"
-        }
-    }
-
-    override val sitePermissions: SitePermissionsController = object : SitePermissionsController {
-        override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
-        override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
-
-        override fun refresh() {
-            _sitePermissions.value = readSavedPermissions(activeContextId)
-        }
-
-        override fun setPermission(origin: String, type: SitePermissionType, allowed: Boolean) {
-            permPrefs.edit().putBoolean(permKey(origin, type, activeContextId), allowed).apply()
-            _sitePermissions.value = readSavedPermissions(activeContextId)
-        }
-
-        override fun setActiveContext(contextId: String?) {
-            activeContextId = contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-            _sitePermissions.value = readSavedPermissions(activeContextId)
-        }
-
-        override fun clearContext(contextId: String) {
-            val clean = contextId.trim()
-            if (clean.isEmpty() || clean == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
-            val prefix = "$clean|"
-            val edit = permPrefs.edit()
-            permPrefs.all.keys.filter { it.startsWith(prefix) }.forEach { edit.remove(it) }
-            edit.apply()
-            if (activeContextId == clean) {
-                activeContextId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-            }
-            _sitePermissions.value = readSavedPermissions(activeContextId)
-        }
-
-        override fun exportAllPermissions(): Map<String, List<SitePermissionRecord>> {
-            val grouped = LinkedHashMap<String, MutableList<SitePermissionRecord>>()
-            for ((key, value) in permPrefs.all) {
-                if (value !is Boolean) continue
-                val parts = key.split('|')
-                val (ctx, origin, typeName) = when (parts.size) {
-                    3 -> Triple(parts[0], parts[1], parts[2])
-                    2 -> Triple(com.etched.browser.engineapi.DEFAULT_PROFILE_ID, parts[0], parts[1])
-                    else -> continue
-                }
-                val type = runCatching { SitePermissionType.valueOf(typeName) }.getOrNull() ?: continue
-                grouped.getOrPut(ctx) { ArrayList() }.add(
-                    SitePermissionRecord(origin = origin, type = type, allowed = value),
-                )
-            }
-            return grouped
-        }
-
-        override fun importPermissions(entries: Map<String, List<SitePermissionRecord>>): Int {
-            if (entries.isEmpty()) return 0
-            val edit = permPrefs.edit()
-            var count = 0
-            for ((ctx, records) in entries) {
-                val cleanCtx = ctx.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
-                for (rec in records) {
-                    if (rec.origin.isBlank()) continue
-                    edit.putBoolean(permKey(rec.origin, rec.type, cleanCtx), rec.allowed)
-                    count++
-                }
-            }
-            edit.apply()
-            _sitePermissions.value = readSavedPermissions(activeContextId)
-            return count
-        }
-    }
-
-    private fun readSavedPermissions(contextId: String = activeContextId): List<SitePermissionRecord> {
-        val isDefault = contextId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
-        val prefix = "$contextId|"
-        return permPrefs.all.mapNotNull { (key, value) ->
-            if (value !is Boolean) return@mapNotNull null
-            val parts = key.split('|')
-            val (origin, typeStr) = when {
-                isDefault && parts.size == 2 -> parts[0] to parts[1]
-                !isDefault && parts.size == 3 && key.startsWith(prefix) -> parts[1] to parts[2]
-                else -> return@mapNotNull null
-            }
-            val type = runCatching { SitePermissionType.valueOf(typeStr) }.getOrNull() ?: return@mapNotNull null
-            SitePermissionRecord(origin, type, value)
-        }.sortedBy { it.origin }
-    }
-
-    private fun lookupSavedPermission(
-        origin: String,
-        type: SitePermissionType,
-        contextId: String? = activeContextId,
-    ): Boolean? {
-        val key = permKey(origin, type, contextId)
-        return if (permPrefs.contains(key)) permPrefs.getBoolean(key, false) else null
-    }
+    override val sitePermissions: SitePermissionsController
+        get() = sitePermissionsController
 
     override val extensions: ExtensionsController
         get() = extensionsManager
@@ -2178,7 +2084,7 @@ class GeckoEngine(
         isPrivate = isPrivate,
         listener = listener,
         existingSession = null,
-        contextId = if (isPrivate) null else activeContextId,
+        contextId = if (isPrivate) null else sitePermissionsController.activeContextId,
     )
 
     override fun createSession(
@@ -2191,7 +2097,7 @@ class GeckoEngine(
         isPrivate = isPrivate,
         listener = listener,
         existingSession = null,
-        contextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: activeContextId),
+        contextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: sitePermissionsController.activeContextId),
     )
 
     private fun createSessionInternal(
@@ -2206,7 +2112,7 @@ class GeckoEngine(
     ): EngineTabSession {
         activeListener = listener
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
-        val resolvedContextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: activeContextId)
+        val resolvedContextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: sitePermissionsController.activeContextId)
         val token = nextSessionToken++
         return GeckoSessionWrapper(
             tabId = tabId,
@@ -2371,7 +2277,7 @@ class GeckoEngine(
                 extensionsManager.onSessionClosed(wrapper.tabId)
                 _blockedRequests.value = _blockedRequests.value - wrapper.tabId
                 if (wrapper.isPrivateTab && liveSessions.none { it.isPrivateTab }) {
-                    privateSessionPermissions.clear()
+                    sitePermissionsController.clearPrivateSessionPermissions()
                 }
                 mediaStatesByTab.remove(tabId)
                 inlineVideoMetaByTab.remove(tabId)
@@ -2383,46 +2289,13 @@ class GeckoEngine(
                 publishResolvedMediaState()
             },
             permissionHandler = { origin, types, onDecision ->
-                val originKey = com.etched.browser.engineapi.SitePermissionPolicy.originKey(origin)
-                if (originKey == null ||
-                    !com.etched.browser.engineapi.SitePermissionPolicy.isSecureOriginForSensitivePermission(originKey)
-                ) {
-                    onDecision(false)
-                } else {
-                    val displayOrigin = UrlParser.displayHost(originKey).ifBlank { originKey }
-                    val cached = types.mapNotNull { t ->
-                        val v = if (isPrivate) {
-                            privateSessionPermissions["$originKey|${t.name}"]
-                        } else {
-                            lookupSavedPermission(originKey, t, resolvedContextId)
-                        }
-                        v?.let { t to it }
-                    }
-                    if (cached.size == types.size) {
-                        val granted = cached.all { it.second }
-                        if (!isPrivate) recordPermissionRadar(displayOrigin, types, granted)
-                        onDecision(granted)
-                    } else {
-                        val prevPrompt = _pendingPermPrompt.value
-                        val prompt = SitePermissionPrompt(displayOrigin, types) { allow ->
-                            _pendingPermPrompt.value = null
-                            if (isPrivate) {
-                                types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
-                            } else {
-                                types.forEach { t ->
-                                    permPrefs.edit().putBoolean(permKey(originKey, t, resolvedContextId), allow).apply()
-                                }
-                                if (resolvedContextId == activeContextId) {
-                                    _sitePermissions.value = readSavedPermissions(activeContextId)
-                                }
-                                recordPermissionRadar(displayOrigin, types, allow)
-                            }
-                            onDecision(allow)
-                        }
-                        _pendingPermPrompt.value = prompt
-                        prevPrompt?.onResult?.invoke(false)
-                    }
-                }
+                sitePermissionsController.handlePermissionRequest(
+                    origin = origin,
+                    types = types,
+                    isPrivate = isPrivate,
+                    resolvedContextId = resolvedContextId,
+                    onDecision = onDecision,
+                )
             },
         ).also {
             liveSessions.add(it)
