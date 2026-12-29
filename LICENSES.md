@@ -72,3 +72,7 @@
 - **Copyright:** (c) 2026 Kjell Behrends
 - **License:** GPL-3.0
 - **Source:** https://github.com/Kjell6/Tara-Browser
+
+## Midori Android (adapted)
+- **License:** MPL-2.0
+- **Source:** https://github.com/goastian/midori-android

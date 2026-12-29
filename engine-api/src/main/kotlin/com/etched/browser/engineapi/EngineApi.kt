@@ -34,6 +34,10 @@ interface EngineTabSession {
 
     fun setActive(active: Boolean)
 
+    fun setPriorityHigh(high: Boolean) {}
+
+    fun flushSessionState() {}
+
     /**
      * Applies desktop/mobile identity (UA mode + viewport mode via the
      * single UserAgentPolicy path) and, when [reloadPage] and a page is

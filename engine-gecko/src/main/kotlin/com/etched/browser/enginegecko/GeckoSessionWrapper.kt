@@ -882,6 +882,20 @@ internal class GeckoSessionWrapper(
         session.setActive(active)
     }
 
+    override fun setPriorityHigh(high: Boolean) {
+        if (isClosed || !session.isOpen) return
+        runCatching {
+            session.setPriorityHint(
+                if (high) GeckoSession.PRIORITY_HIGH else GeckoSession.PRIORITY_DEFAULT,
+            )
+        }
+    }
+
+    override fun flushSessionState() {
+        if (isClosed || !session.isOpen) return
+        runCatching { session.flushSessionState() }
+    }
+
     override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
         if (isClosed) return false
         if (UrlParser.isExtensionPage(lastUrl)) return false
