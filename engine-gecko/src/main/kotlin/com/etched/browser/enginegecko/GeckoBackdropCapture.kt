@@ -33,6 +33,8 @@ class GeckoBackdropCapture(
     private val viewProvider: () -> GeckoView?,
 ) : BackdropCapture {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override suspend fun captureRegion(region: BackdropRegion, maxDimensionPx: Int): ByteArray? {
         val bmp = captureRegionBitmap(region, maxDimensionPx) ?: return null
         return encode(bmp)
@@ -198,7 +200,7 @@ class GeckoBackdropCapture(
                             if (cont.isActive) cont.resume(null)
                         }
                     },
-                    Handler(Looper.getMainLooper()),
+                    mainHandler,
                 )
             }.onFailure {
                 if (!dest.isRecycled) dest.recycle()
