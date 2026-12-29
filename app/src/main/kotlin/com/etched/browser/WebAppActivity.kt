@@ -104,7 +104,7 @@ class WebAppActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
 
         val appId = savedInstanceState?.getString(WebAppShortcuts.EXTRA_WEB_APP_ID)
-            ?: intent?.getStringExtra(WebAppShortcuts.EXTRA_WEB_APP_ID)
+            ?: SafeIntentAccess.getStringExtra(intent, WebAppShortcuts.EXTRA_WEB_APP_ID)
         val cleanId = appId?.trim().orEmpty()
         val record = if (cleanId.isNotEmpty()) placesDb.getWebAppById(cleanId) else null
         val profile = record?.let { placesDb.getProfile(it.profileId) }
@@ -193,7 +193,7 @@ class WebAppActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val requestedId = intent.getStringExtra(WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim().orEmpty()
+        val requestedId = SafeIntentAccess.getStringExtra(intent, WebAppShortcuts.EXTRA_WEB_APP_ID)?.trim().orEmpty()
         val current = appRecord ?: return
         if (requestedId == current.id) {
             BgExecutors.io.execute { placesDb.touchWebAppLaunched(current.id) }

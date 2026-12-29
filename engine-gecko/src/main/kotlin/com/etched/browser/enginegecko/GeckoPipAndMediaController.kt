@@ -123,14 +123,18 @@ internal class GeckoPipAndMediaController(
         explicitUserPaused = true
         pipPlayRetryGeneration++
         sendPipControl("pause")
-        val targetSession = mediaSessionForCommand(cur?.tabId)
+        val targetTabId = cur?.tabId
         if (inPictureInPicture) {
             mainHandler.postDelayed(
-                { if (!pictureInPicturePlaybackExpected) targetSession?.pause() },
+                {
+                    if (!pictureInPicturePlaybackExpected) {
+                        runCatching { mediaSessionForCommand(targetTabId)?.pause() }
+                    }
+                },
                 80L,
             )
         } else {
-            targetSession?.pause()
+            runCatching { mediaSessionForCommand(targetTabId)?.pause() }
         }
         if (cur != null) {
             val updated = cur.copy(isPlaying = false, playbackRate = 0f)
