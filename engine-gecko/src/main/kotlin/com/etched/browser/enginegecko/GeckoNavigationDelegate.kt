@@ -13,6 +13,7 @@ import com.etched.browser.engineapi.BlockedNavigationKind
 import com.etched.browser.engineapi.ErrorPageHtml
 import com.etched.browser.engineapi.LinkCleaner
 import com.etched.browser.engineapi.LoadErrorKind
+import com.etched.browser.engineapi.LoadErrorReason
 import com.etched.browser.engineapi.PageLoadEvent
 import com.etched.browser.engineapi.PageLoadEventKind
 import com.etched.browser.engineapi.PopupBlockingPolicy
@@ -375,7 +376,37 @@ internal fun buildGeckoNavigationDelegate(
                 LoadErrorKind.SAFE_BROWSING
             else -> LoadErrorKind.GENERAL
         }
-        val msg = ErrorPageHtml.buildMessage(targetLabel, error.code, kind)
+        val reason = when (error.code) {
+            WebRequestError.ERROR_OFFLINE -> LoadErrorReason.OFFLINE
+            WebRequestError.ERROR_UNKNOWN_HOST -> LoadErrorReason.UNKNOWN_HOST
+            WebRequestError.ERROR_NET_TIMEOUT -> LoadErrorReason.TIMEOUT
+            WebRequestError.ERROR_CONNECTION_REFUSED -> LoadErrorReason.CONNECTION_REFUSED
+            WebRequestError.ERROR_NET_RESET,
+            WebRequestError.ERROR_NET_INTERRUPT,
+            -> LoadErrorReason.CONNECTION_RESET
+            WebRequestError.ERROR_REDIRECT_LOOP -> LoadErrorReason.REDIRECT_LOOP
+            WebRequestError.ERROR_HTTPS_ONLY -> LoadErrorReason.HTTPS_ONLY
+            WebRequestError.ERROR_SECURITY_SSL,
+            WebRequestError.ERROR_SECURITY_BAD_CERT,
+            WebRequestError.ERROR_BAD_HSTS_CERT,
+            -> LoadErrorReason.BAD_CERT
+            WebRequestError.ERROR_MALFORMED_URI -> LoadErrorReason.MALFORMED_URI
+            WebRequestError.ERROR_UNKNOWN_PROTOCOL -> LoadErrorReason.UNKNOWN_PROTOCOL
+            WebRequestError.ERROR_PORT_BLOCKED -> LoadErrorReason.PORT_BLOCKED
+            WebRequestError.ERROR_PROXY_CONNECTION_REFUSED,
+            WebRequestError.ERROR_UNKNOWN_PROXY_HOST,
+            -> LoadErrorReason.PROXY
+            WebRequestError.ERROR_CONTENT_CRASHED -> LoadErrorReason.CONTENT_CRASHED
+            WebRequestError.ERROR_CORRUPTED_CONTENT,
+            WebRequestError.ERROR_INVALID_CONTENT_ENCODING,
+            -> LoadErrorReason.CORRUPTED_CONTENT
+            else -> when (kind) {
+                LoadErrorKind.SECURITY -> LoadErrorReason.BAD_CERT
+                LoadErrorKind.SAFE_BROWSING -> LoadErrorReason.SAFE_BROWSING
+                LoadErrorKind.GENERAL -> LoadErrorReason.GENERAL
+            }
+        }
+        val msg = ErrorPageHtml.buildMessage(targetLabel, error.code, kind, reason)
         host.listener.onPageLoadEvent(
             host.tabId,
             PageLoadEvent(
@@ -385,7 +416,7 @@ internal fun buildGeckoNavigationDelegate(
             ),
         )
         host.listener.onStateChanged(host.tabId) { it.copy(errorMessage = msg, isSecure = false) }
-        val html = ErrorPageHtml.render(targetLabel, error.code, kind)
+        val html = ErrorPageHtml.render(targetLabel, error.code, kind, reason)
         val dataUri = "data:text/html;base64," +
             Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         return GeckoResult.fromValue(dataUri)

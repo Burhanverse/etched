@@ -26,5 +26,27 @@ class ErrorPageHtmlTest {
         val sbHtml = ErrorPageHtml.render("phish.example", -1, LoadErrorKind.SAFE_BROWSING)
         assertTrue(sbHtml.contains("Deceptive or unsafe site"))
         assertFalse(sbHtml.contains("location.reload()"))
+        assertTrue(sbHtml.contains("history.back()"))
+    }
+
+    @Test
+    fun `classifies offline, dns, timeout, redirect loop, https-only, and light theme`() {
+        val offline = ErrorPageHtml.render("example.com", -1, LoadErrorKind.GENERAL, LoadErrorReason.OFFLINE)
+        assertTrue(offline.contains("You&#39;re offline"))
+        assertTrue(offline.contains("location.reload()"))
+        assertTrue(offline.contains("prefers-color-scheme:light"))
+
+        val dns = ErrorPageHtml.render("missing.example", -2, LoadErrorKind.GENERAL, LoadErrorReason.UNKNOWN_HOST)
+        assertTrue(dns.contains("Server not found"))
+
+        val timeout = ErrorPageHtml.render("slow.example", -3, LoadErrorKind.GENERAL, LoadErrorReason.TIMEOUT)
+        assertTrue(timeout.contains("Connection timed out"))
+
+        val loop = ErrorPageHtml.render("loop.example", -4, LoadErrorKind.GENERAL, LoadErrorReason.REDIRECT_LOOP)
+        assertTrue(loop.contains("Too many redirects"))
+
+        val httpsOnly = ErrorPageHtml.render("http.example", -5, LoadErrorKind.SECURITY, LoadErrorReason.HTTPS_ONLY)
+        assertTrue(httpsOnly.contains("Secure connection unavailable"))
+        assertFalse(httpsOnly.contains("location.reload()"))
     }
 }
