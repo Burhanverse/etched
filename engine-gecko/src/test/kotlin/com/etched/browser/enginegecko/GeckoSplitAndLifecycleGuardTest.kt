@@ -90,4 +90,22 @@ class GeckoSplitAndLifecycleGuardTest {
         assertTrue(attachSecBlock.contains("wrapper.ensureOpen()"))
         assertTrue(attachSecBlock.contains("!wrapper.hasPaintedFirstFrame"))
     }
+
+    @Test
+    fun `closed sessions and async disk restores are guarded`() {
+        val tabManagerText = File(
+            repoRoot(),
+            "browser/src/main/kotlin/com/etched/browser/browser/TabManager.kt",
+        ).readText()
+        assertTrue(tabManagerText.contains("liveSessions[rec.id] !== session"))
+
+        val engineText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
+        ).readText()
+        val onTabClosedBlock = engineText.substringAfter("onTabClosed = { wrapper ->")
+            .substringBefore("permissionHandler =")
+        assertTrue(onTabClosedBlock.contains("releaseGeckoSessionFromView(geckoView)"))
+        assertTrue(onTabClosedBlock.contains("secondaryGeckoView?.releaseSession()"))
+    }
 }

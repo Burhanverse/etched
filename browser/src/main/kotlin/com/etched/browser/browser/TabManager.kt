@@ -890,7 +890,7 @@ class TabManager(
             BgExecutors.io.execute {
                 val diskState = store.readState(rec.id)
                 mainHandler.post {
-                    if (loadGenerations[rec.id] != expectedGen) return@post
+                    if (loadGenerations[rec.id] != expectedGen || liveSessions[rec.id] !== session) return@post
                     if (diskState != null) {
                         latestStates[rec.id] = diskState
                         session.restoreState(diskState)

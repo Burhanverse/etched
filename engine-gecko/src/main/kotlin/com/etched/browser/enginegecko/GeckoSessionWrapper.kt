@@ -128,6 +128,7 @@ internal class GeckoSessionWrapper(
     internal val isLinkCleaningAllowed: (String?) -> Boolean = { true },
     internal val isPopupBlockingAllowed: (String?) -> Boolean = { true },
     internal val lastTouchAtProvider: () -> Long = { 0L },
+    private val isForegroundSession: () -> Boolean = { true },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -209,6 +210,13 @@ internal class GeckoSessionWrapper(
     internal var mediaFeaturesMask: Long = 0L
 
     internal val wrapperMainHandler = Handler(Looper.getMainLooper())
+    private val crashRecoveryPolicy = CrashRecoveryPolicy()
+    private var pendingRecoveryRunnable: Runnable? = null
+
+    private fun cancelPendingRecovery() {
+        pendingRecoveryRunnable?.let { wrapperMainHandler.removeCallbacks(it) }
+        pendingRecoveryRunnable = null
+    }
 
     @Volatile
     internal var lastPositionMs: Long = -1L
@@ -322,7 +330,10 @@ internal class GeckoSessionWrapper(
                 isCommittedPageLoading = false
                 isRestoringSession = false
                 lastDispatchedLoadUrl = null
-                if (success) hasPaintedFirstFrame = true
+                if (success) {
+                    hasPaintedFirstFrame = true
+                    crashRecoveryPolicy.onHealthyLoad()
+                }
                 val stoppedAtMs = SystemClock.elapsedRealtime()
                 pageFinishedAtMs = stoppedAtMs
                 if (committedUrl.isNotBlank() && committedUrl != "about:blank" && committedUrl != "about:empty") {
@@ -393,6 +404,7 @@ internal class GeckoSessionWrapper(
                     return
                 }
                 hasPaintedFirstFrame = true
+                crashRecoveryPolicy.onHealthyLoad()
                 listener.onFirstContentfulPaint(tabId)
             }
 
@@ -450,33 +462,11 @@ internal class GeckoSessionWrapper(
             }
 
             override fun onCrash(session: GeckoSession) {
-                hasPaintedFirstFrame = false
-                promptQueue.cancelForTab(tabId)
-                invalidateMediaForNavigationOrReset()
-                listener.onPageLoadEvent(
-                    tabId,
-                    com.etched.browser.engineapi.PageLoadEvent(
-                        kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
-                        url = lastUrl,
-                        success = false,
-                    ),
-                )
-                recoverFromKillOrCrash()
+                handleCrashOrKill()
             }
 
             override fun onKill(session: GeckoSession) {
-                hasPaintedFirstFrame = false
-                promptQueue.cancelForTab(tabId)
-                invalidateMediaForNavigationOrReset()
-                listener.onPageLoadEvent(
-                    tabId,
-                    com.etched.browser.engineapi.PageLoadEvent(
-                        kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
-                        url = lastUrl,
-                        success = false,
-                    ),
-                )
-                recoverFromKillOrCrash()
+                handleCrashOrKill()
             }
 
             override fun onContextMenu(
@@ -627,28 +617,83 @@ internal class GeckoSessionWrapper(
         }
     }
 
+    private fun handleCrashOrKill() {
+        hasPaintedFirstFrame = false
+        isPageLoading = false
+        isRestoringSession = false
+        lastDispatchedLoadUrl = null
+        pendingRedirectStart = false
+        promptQueue.cancelForTab(tabId)
+        invalidateMediaForNavigationOrReset()
+        listener.onPageLoadEvent(
+            tabId,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
+                url = lastUrl,
+                success = false,
+            ),
+        )
+        when (val decision = crashRecoveryPolicy.onCrashOrKill(SystemClock.elapsedRealtime(), isForegroundSession())) {
+            RecoveryDecision.DeferUntilForeground -> Unit
+            is RecoveryDecision.Recover -> {
+                cancelPendingRecovery()
+                if (decision.delayMs <= 0L) {
+                    recoverFromKillOrCrash()
+                } else {
+                    val runnable = Runnable {
+                        pendingRecoveryRunnable = null
+                        if (!isClosed && isForegroundSession()) {
+                            recoverFromKillOrCrash()
+                        }
+                    }
+                    pendingRecoveryRunnable = runnable
+                    wrapperMainHandler.postDelayed(runnable, decision.delayMs)
+                }
+            }
+            RecoveryDecision.GiveUp -> {
+                listener.onStateChanged(tabId) {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "This page crashed. Tap reload to try again.",
+                    )
+                }
+            }
+        }
+    }
+
     private fun recoverFromKillOrCrash() {
         if (isClosed) return
-        if (!session.isOpen) session.open(runtime)
-        val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
-        if (saved != null) {
-            isRestoringSession = true
-            if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
-                com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
-            ) {
-                pendingNonBlankTargetUrl = lastUrl
-                nonBlankNavigationStarted = false
+        runCatching {
+            if (!session.isOpen) session.open(runtime)
+            val saved = lastSerializedState?.let { GeckoSession.SessionState.fromString(it) }
+            if (saved != null) {
+                isRestoringSession = true
+                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(lastUrl) &&
+                    com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(committedUrl)
+                ) {
+                    pendingNonBlankTargetUrl = lastUrl
+                    nonBlankNavigationStarted = false
+                }
+                listener.onPageLoadEvent(
+                    tabId,
+                    com.etched.browser.engineapi.PageLoadEvent(
+                        kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                        url = lastUrl,
+                    ),
+                )
+                session.restoreState(saved)
+            } else if (lastUrl.isNotBlank() && lastUrl != "about:blank") {
+                session.loadUri(lastUrl)
             }
-            listener.onPageLoadEvent(
-                tabId,
-                com.etched.browser.engineapi.PageLoadEvent(
-                    kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
-                    url = lastUrl,
-                ),
-            )
-            session.restoreState(saved)
-        } else {
-            session.loadUri(lastUrl)
+        }.onFailure {
+            isRestoringSession = false
+            isPageLoading = false
+            listener.onStateChanged(tabId) {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = "This page crashed. Tap reload to try again.",
+                )
+            }
         }
     }
 
@@ -666,6 +711,8 @@ internal class GeckoSessionWrapper(
     }
 
     override fun load(url: String, allowDataUri: Boolean) {
+        if (isClosed) return
+        cancelPendingRecovery()
         val now = SystemClock.elapsedRealtime()
         if (com.etched.browser.engineapi.EngineIdentityRules.shouldSkipDuplicateLoad(
                 lastLoadedUrl = lastDispatchedLoadUrl,
@@ -712,6 +759,8 @@ internal class GeckoSessionWrapper(
     }
 
     override fun loadReplacingHistory(url: String) {
+        if (isClosed) return
+        cancelPendingRecovery()
         val now = SystemClock.elapsedRealtime()
         lastDispatchedLoadUrl = url
         lastDispatchedLoadAtMs = now
@@ -738,6 +787,8 @@ internal class GeckoSessionWrapper(
     }
 
     override fun restoreState(serializedState: String) {
+        if (isClosed) return
+        cancelPendingRecovery()
         lastSerializedState = serializedState
         val state = GeckoSession.SessionState.fromString(serializedState)
         if (state != null) {
@@ -762,18 +813,31 @@ internal class GeckoSessionWrapper(
         }
     }
 
-    override fun goBack() = session.goBack()
+    override fun goBack() {
+        if (isClosed || !session.isOpen) return
+        session.goBack()
+    }
 
-    override fun goForward() = session.goForward()
+    override fun goForward() {
+        if (isClosed || !session.isOpen) return
+        session.goForward()
+    }
 
     override fun reload() {
+        if (isClosed) return
+        cancelPendingRecovery()
         userStopped = false
         pendingRedirectStart = false
         lastDispatchedLoadUrl = null
+        if (!session.isOpen) {
+            ensureOpen()
+            return
+        }
         session.reload()
     }
 
     override fun stop() {
+        if (isClosed || !session.isOpen) return
         userStopped = true
         pendingNonBlankTargetUrl = null
         nonBlankNavigationStarted = false
@@ -796,13 +860,18 @@ internal class GeckoSessionWrapper(
         return prevBase == nextBase
     }
 
-    override fun exitFullScreen() = session.exitFullScreen()
+    override fun exitFullScreen() {
+        if (isClosed || !session.isOpen) return
+        session.exitFullScreen()
+    }
 
     override fun setActive(active: Boolean) {
+        if (isClosed || !session.isOpen) return
         session.setActive(active)
     }
 
     override fun setDesktopMode(enabled: Boolean, reloadPage: Boolean): Boolean {
+        if (isClosed) return false
         if (UrlParser.isExtensionPage(lastUrl)) return false
         // Identity goes through UserAgentPolicy: no manual UA string is ever
         // set; desktop mode is GeckoView's own UA + viewport mode pair
@@ -838,6 +907,7 @@ internal class GeckoSessionWrapper(
     }
 
     override fun findInPage(query: String, forward: Boolean) {
+        if (isClosed || !session.isOpen) return
         if (query.isBlank()) {
             clearFind()
             return
@@ -1010,13 +1080,15 @@ internal class GeckoSessionWrapper(
     }
 
     override fun clearFind() {
+        if (isClosed || !session.isOpen) return
         session.finder.clear()
         listener.onStateChanged(tabId) { it.copy(findCurrent = 0, findTotal = 0, findWrapped = false) }
     }
 
     fun setKeepMediaActive(keep: Boolean) {
+        if (isClosed) return
         val deferred = runCatching { session.sessionPictureInPicture.setKeepActive(keep) }.getOrDefault(false)
-        if (!keep && deferred) {
+        if (!keep && deferred && !isForegroundSession()) {
             session.setActive(false)
         }
     }
@@ -1024,6 +1096,7 @@ internal class GeckoSessionWrapper(
     override fun close() {
         isClosed = true
         hasPaintedFirstFrame = false
+        cancelPendingRecovery()
         wrapperMainHandler.removeCallbacksAndMessages(null)
         promptQueue.cancelForTab(tabId)
         invalidateMediaForNavigationOrReset()

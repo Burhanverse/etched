@@ -1776,6 +1776,9 @@ class GeckoEngine(
                 popupBlockingEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             lastTouchAtProvider = { lastScreenTouchAtMs },
+            isForegroundSession = {
+                activeSession?.tabId == tabId || secondarySession?.tabId == tabId
+            },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
                 pipController.activeMediaSession = session
@@ -1834,6 +1837,13 @@ class GeckoEngine(
                 }
             },
             onTabClosed = { wrapper ->
+                if (activeSession === wrapper) activeSession = null
+                if (geckoView?.session === wrapper.session) releaseGeckoSessionFromView(geckoView)
+                if (mainGeckoView?.session === wrapper.session) releaseGeckoSessionFromView(mainGeckoView)
+                if (secondarySession === wrapper) secondarySession = null
+                if (secondaryGeckoView?.session === wrapper.session) {
+                    runCatching { secondaryGeckoView?.releaseSession() }
+                }
                 liveSessions.remove(wrapper)
                 extensionsManager.onSessionClosed(wrapper.tabId)
                 _blockedRequests.value = _blockedRequests.value - wrapper.tabId
