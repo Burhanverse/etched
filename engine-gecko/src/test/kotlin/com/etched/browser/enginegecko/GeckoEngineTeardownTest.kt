@@ -23,6 +23,10 @@ class GeckoEngineTeardownTest {
             repoRoot(),
             "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt",
         ).readText()
+        val wrapperText = File(
+            repoRoot(),
+            "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoSessionWrapper.kt",
+        ).readText()
         assertTrue(engineText.contains("override fun destroy()"))
         assertTrue(engineText.contains("watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)"))
         assertTrue(engineText.contains("extensionsManager.detachRuntime(runtime)"))
@@ -39,7 +43,7 @@ class GeckoEngineTeardownTest {
             "session.permissionDelegate = null",
             "session.translationsSessionDelegate = null",
         )) {
-            assertTrue("GeckoSessionWrapper.close() must null $delegate", engineText.contains(delegate))
+            assertTrue("GeckoSessionWrapper.close() must null $delegate", wrapperText.contains(delegate))
         }
         for (method in listOf(
             "fun claimActivityCallbacks(): Long",
