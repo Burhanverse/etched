@@ -1999,23 +1999,23 @@ internal class GeckoSessionWrapper(
     initialUrl: String = "about:blank",
     initialExtensionOrigin: String? = null,
     openerPageUrl: String? = null,
-    private val onCreateChildSession: ((parentTabId: String, parentUrl: String?, isPrivate: Boolean, contextId: String?, extensionOrigin: String?, uri: String) -> GeckoSession?)? = null,
-    private val isDebug: Boolean = false,
+    internal val onCreateChildSession: ((parentTabId: String, parentUrl: String?, isPrivate: Boolean, contextId: String?, extensionOrigin: String?, uri: String) -> GeckoSession?)? = null,
+    internal val isDebug: Boolean = false,
     suspendMediaWhenInactive: Boolean = false,
     useTrackingProtection: Boolean = true,
     private val isBackgroundAudioEnabled: () -> Boolean = { true },
     private val shouldKeepPipPlayback: () -> Boolean = { false },
     private val shouldIgnoreTransientPause: () -> Boolean = { false },
     private val runtime: GeckoRuntime,
-    private val listener: EngineSessionListener,
-    private val promptQueue: WebPromptQueue,
+    internal val listener: EngineSessionListener,
+    internal val promptQueue: WebPromptQueue,
     private val onContentBlockedCallback: (String, BlockedRequestEvent) -> Unit = { _, _ -> },
     private val onPageHostChanged: (String, String) -> Unit = { _, _ -> },
     private val onScrollChangedCallback: (String, Int, Int) -> Unit = { _, _, _ -> },
-    private val onAmoXpiRequested: (String) -> Unit = {},
-    private val onExternalUriRequested: (String) -> Unit = {},
-    private val onAppLinkNavigation: (AppLinkNavRequest) -> AppLinkNavOutcome = { AppLinkNavOutcome.LoadInBrowser },
-    private val requestThemeProbeCallback: () -> Unit = {},
+    internal val onAmoXpiRequested: (String) -> Unit = {},
+    internal val onExternalUriRequested: (String) -> Unit = {},
+    internal val onAppLinkNavigation: (AppLinkNavRequest) -> AppLinkNavOutcome = { AppLinkNavOutcome.LoadInBrowser },
+    internal val requestThemeProbeCallback: () -> Unit = {},
     private val onMediaEvent: (Long, Long, MediaSession, (MediaPlaybackState) -> MediaPlaybackState) -> Unit = { _, _, _, _ -> },
     private val onMediaDeactivated: (Long, Long, MediaSession?) -> Unit = { _, _, _ -> },
     private val onTabClosed: (GeckoSessionWrapper) -> Unit = {},
@@ -2024,15 +2024,15 @@ internal class GeckoSessionWrapper(
     private val downloadDrainExecutor: java.util.concurrent.Executor? = null,
     private val onInlineDrainStarted: (String) -> Unit = {},
     private val onInlineDrainFinished: (String) -> Unit = {},
-    private val isLinkCleaningAllowed: (String?) -> Boolean = { true },
-    private val isPopupBlockingAllowed: (String?) -> Boolean = { true },
-    private val lastTouchAtProvider: () -> Long = { 0L },
+    internal val isLinkCleaningAllowed: (String?) -> Boolean = { true },
+    internal val isPopupBlockingAllowed: (String?) -> Boolean = { true },
+    internal val lastTouchAtProvider: () -> Long = { 0L },
 ) : EngineTabSession {
 
     val session: GeckoSession
     val isPrivateTab: Boolean get() = isPrivate
 
-    private val translationController = GeckoSessionPageTranslationController(
+    internal val translationController = GeckoSessionPageTranslationController(
         tabId = tabId,
         isPrivate = isPrivate,
         sessionProvider = { session },
@@ -2040,21 +2040,21 @@ internal class GeckoSessionWrapper(
     )
     override val pageTranslation: com.etched.browser.engineapi.PageTranslationController
         get() = translationController
-    private var lastUrl: String = initialUrl.ifBlank { "about:blank" }
-    private var pendingOpenerUrl: String? = openerPageUrl?.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" }
-    private var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
+    internal var lastUrl: String = initialUrl.ifBlank { "about:blank" }
+    internal var pendingOpenerUrl: String? = openerPageUrl?.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" }
+    internal var extensionSessionOrigin: String? = initialExtensionOrigin ?: UrlParser.extensionOrigin(lastUrl)
     private var userStopped = false
-    private val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
+    internal val linkCleaner = com.etched.browser.engineapi.LinkCleaner { SystemClock.elapsedRealtime() }
     private var pageFinishedAtMs: Long = 0L
-    private var committedUrl: String = ""
-    private var committedPageFinishedAtMs: Long = 0L
-    private var isCommittedPageLoading: Boolean = false
-    private var appLoadAtMs: Long = 0L
-    private var lastGestureAtMs: Long = 0L
-    private var oneShotAllowedRedirectUrl: String? = null
+    internal var committedUrl: String = ""
+    internal var committedPageFinishedAtMs: Long = 0L
+    internal var isCommittedPageLoading: Boolean = false
+    internal var appLoadAtMs: Long = 0L
+    internal var lastGestureAtMs: Long = 0L
+    internal var oneShotAllowedRedirectUrl: String? = null
     val currentUrl: String get() = lastUrl
 
-    private fun effectivePageUrl(): String? =
+    internal fun effectivePageUrl(): String? =
         lastUrl.takeUnless { it.isBlank() || it == "about:blank" || it == "about:empty" } ?: pendingOpenerUrl
 
     fun themeHost(): String = UrlParser.displayHost(lastUrl)
@@ -2071,18 +2071,18 @@ internal class GeckoSessionWrapper(
     }
     private var lastReportedHost: String = ""
     private var lastSerializedState: String? = null
-    private var isClosed = false
-    private var isPageLoading = false
+    internal var isClosed = false
+    internal var isPageLoading = false
     private var isRestoringSession = false
-    private var lastDispatchedLoadUrl: String? = null
-    private var pendingNonBlankTargetUrl: String? = null
-    private var nonBlankNavigationStarted: Boolean = false
-    private var pendingRedirectStart: Boolean = false
+    internal var lastDispatchedLoadUrl: String? = null
+    internal var pendingNonBlankTargetUrl: String? = null
+    internal var nonBlankNavigationStarted: Boolean = false
+    internal var pendingRedirectStart: Boolean = false
     private var lastDispatchedLoadAtMs = 0L
-    private var typedNavActive = false
-    private var typedNavSiteKey: String = ""
-    private var linkChainActive = false
-    private var linkChainStartedAtMs = 0L
+    internal var typedNavActive = false
+    internal var typedNavSiteKey: String = ""
+    internal var linkChainActive = false
+    internal var linkChainStartedAtMs = 0L
 
     @Volatile
     var navigationGeneration: Long = 1L
@@ -2106,7 +2106,7 @@ internal class GeckoSessionWrapper(
     @Volatile
     private var mediaFeaturesMask: Long = 0L
 
-    private val wrapperMainHandler = Handler(Looper.getMainLooper())
+    internal val wrapperMainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var lastPositionMs: Long = -1L
@@ -2123,7 +2123,7 @@ internal class GeckoSessionWrapper(
     val currentHost: String
         get() = UrlParser.displayHost(lastUrl).lowercase().removePrefix("www.")
 
-    private fun invalidateMediaForNavigationOrReset() {
+    internal fun invalidateMediaForNavigationOrReset() {
         val oldGen = navigationGeneration
         navigationGeneration = oldGen + 1L
         hasMediaSignals = false
@@ -2444,369 +2444,7 @@ internal class GeckoSessionWrapper(
             isPopupBlockingAllowed = isPopupBlockingAllowed,
         )
 
-        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
-            override fun onLocationChange(
-                session: GeckoSession,
-                url: String?,
-                perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
-                hasUserGesture: Boolean,
-            ) {
-                val cleanUrl = url ?: return
-                if (com.etched.browser.engineapi.StartupStateResolver.shouldIgnoreInitialBlankCallback(
-                        cleanUrl,
-                        pendingNonBlankTargetUrl,
-                    )
-                ) {
-                    return
-                }
-                if (!com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(cleanUrl)) {
-                    pendingNonBlankTargetUrl = null
-                    nonBlankNavigationStarted = false
-                }
-                val previousUrl = lastUrl
-                val changed = cleanUrl != previousUrl
-                val sameDoc = isSameDocumentNavigation(previousUrl, cleanUrl)
-                if (changed) {
-                    promptQueue.cancelForTab(tabId)
-                    invalidateMediaForNavigationOrReset()
-                    translationController.reset()
-                }
-                if (cleanUrl != committedUrl) {
-                    val committedChangedDoc = !isSameDocumentNavigation(committedUrl, cleanUrl)
-                    committedUrl = cleanUrl
-                    if (committedChangedDoc) {
-                        isCommittedPageLoading = isPageLoading
-                        if (isPageLoading) committedPageFinishedAtMs = 0L
-                    }
-                }
-                lastUrl = cleanUrl
-                linkCleaner.pageCommitted(cleanUrl)
-                if (cleanUrl != "about:blank" && cleanUrl != "about:empty") {
-                    pendingOpenerUrl = null
-                }
-                if (!UrlParser.isExtensionPage(cleanUrl)) {
-                    extensionSessionOrigin = null
-                }
-                listener.onStateChanged(tabId) { it.copy(url = cleanUrl, errorMessage = null) }
-                listener.onPageLoadEvent(
-                    tabId,
-                    com.etched.browser.engineapi.PageLoadEvent(
-                        kind = com.etched.browser.engineapi.PageLoadEventKind.LOCATION_CHANGE,
-                        url = cleanUrl,
-                        isSameDocument = sameDoc,
-                    ),
-                )
-                listener.onPageNavigationCommitted(tabId, cleanUrl)
-                if (changed) {
-                    requestThemeProbeCallback()
-                }
-                if (changed && !sameDoc &&
-                    (cleanUrl.startsWith("http://", ignoreCase = true) ||
-                        cleanUrl.startsWith("https://", ignoreCase = true))
-                ) {
-                    val inLinkChain = linkChainActive &&
-                        (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
-                    val siteKey = com.etched.browser.engineapi.AppLinkPolicy.canonicalSiteKey(cleanUrl)
-                    val isTyped = typedNavActive && siteKey.isNotEmpty() && siteKey == typedNavSiteKey
-                    if (!isTyped && (hasUserGesture || inLinkChain)) {
-                        val outcome = onAppLinkNavigation(
-                            AppLinkNavRequest(
-                                tabId = tabId,
-                                url = cleanUrl,
-                                currentPageUrl = previousUrl,
-                                isPrivate = isPrivate,
-                                hasUserGesture = hasUserGesture,
-                                isDirectNavigation = false,
-                                isTypedNavigation = false,
-                                isRedirect = false,
-                                userInitiatedChain = inLinkChain || hasUserGesture,
-                                isExternalScheme = false,
-                                isPageArrival = true,
-                            ),
-                        )
-                        if (outcome is AppLinkNavOutcome.LoadFallback) {
-                            wrapperMainHandler.post {
-                                if (!isClosed && session.isOpen) {
-                                    lastDispatchedLoadUrl = outcome.url
-                                    session.loadUri(outcome.url)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-                listener.onStateChanged(tabId) { it.copy(canGoBack = canGoBack) }
-            }
-
-            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
-                listener.onStateChanged(tabId) { it.copy(canGoForward = canGoForward) }
-            }
-
-            override fun onLoadRequest(
-                session: GeckoSession,
-                request: GeckoSession.NavigationDelegate.LoadRequest,
-            ): GeckoResult<AllowOrDeny> {
-                val trigger = request.triggerUri
-                if (AmoOriginPolicy.isAmoXpiUrl(request.uri) &&
-                    (trigger == null || AmoOriginPolicy.isAmoOrigin(trigger))
-                ) {
-                    onAmoXpiRequested(request.uri)
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                val classifiedUri = UrlParser.classify(request.uri)
-                val isCustomAppScheme = classifiedUri is com.etched.browser.engineapi.UrlClassification.UnknownScheme &&
-                    com.etched.browser.engineapi.AppLinkPolicy.isAllowedCustomAppScheme(classifiedUri.scheme)
-                val inLinkChainNow = linkChainActive &&
-                    (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
-                if (classifiedUri is com.etched.browser.engineapi.UrlClassification.ExternalIntent || isCustomAppScheme) {
-                    if (request.hasUserGesture || inLinkChainNow) {
-                        val callback = onAppLinkNavigation
-                        val outcome = callback(
-                            AppLinkNavRequest(
-                                tabId = tabId,
-                                url = request.uri,
-                                currentPageUrl = effectivePageUrl(),
-                                isPrivate = isPrivate,
-                                hasUserGesture = request.hasUserGesture,
-                                isDirectNavigation = request.isDirectNavigation,
-                                isTypedNavigation = false,
-                                isRedirect = request.isRedirect,
-                                userInitiatedChain = inLinkChainNow,
-                                isExternalScheme = true,
-                                isPageArrival = false,
-                            ),
-                        )
-                        when (outcome) {
-                            AppLinkNavOutcome.LoadInBrowser -> onExternalUriRequested(request.uri)
-                            AppLinkNavOutcome.HandledExternally -> Unit
-                            is AppLinkNavOutcome.LoadFallback -> {
-                                wrapperMainHandler.post {
-                                    if (!isClosed && session.isOpen) {
-                                        lastDispatchedLoadUrl = outcome.url
-                                        session.loadUri(outcome.url)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                val allowed = UrlParser.isSafeNavigationUrl(
-                    url = request.uri,
-                    fromUserGesture = request.hasUserGesture,
-                    isDirectNavigation = request.isDirectNavigation,
-                    triggerUri = request.triggerUri,
-                    currentPageUrl = effectivePageUrl(),
-                    extensionSessionOrigin = extensionSessionOrigin,
-                )
-                if (isDebug && !allowed) {
-                    val scheme = request.uri.substringBefore(':').lowercase().take(24)
-                    val triggerScheme = request.triggerUri?.substringBefore(':')?.lowercase()?.take(24) ?: "null"
-                    android.util.Log.d(
-                        "EtchedNav",
-                        "DENY scheme=$scheme trigger=$triggerScheme direct=${request.isDirectNavigation} gesture=${request.hasUserGesture} target=${request.target}",
-                    )
-                }
-                if (!allowed) return GeckoResult.fromValue(AllowOrDeny.DENY)
-                if (!listener.shouldAllowTopLevelNavigation(tabId, request.uri, request.isRedirect)) {
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                val isHttp = request.uri.startsWith("http://", ignoreCase = true) ||
-                    request.uri.startsWith("https://", ignoreCase = true)
-                if (isHttp && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
-                    val cleanedUrl = linkCleaner.cleaned(request.uri, isLinkCleaningAllowed)
-                    if (cleanedUrl != null && cleanedUrl != request.uri) {
-                        val wasLoading = isPageLoading
-                        wrapperMainHandler.post {
-                            if (!isClosed && session.isOpen) {
-                                pendingRedirectStart = wasLoading
-                                lastDispatchedLoadUrl = cleanedUrl
-                                session.loadUri(cleanedUrl)
-                            }
-                        }
-                        return GeckoResult.fromValue(AllowOrDeny.DENY)
-                    }
-                }
-                if (isHttp && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
-                    if (request.hasUserGesture) {
-                        lastGestureAtMs = SystemClock.elapsedRealtime()
-                    }
-                    val allowedOnce = oneShotAllowedRedirectUrl
-                    if (allowedOnce != null && com.etched.browser.engineapi.LinkCleaner.sameAddress(allowedOnce, request.uri)) {
-                        oneShotAllowedRedirectUrl = null
-                    } else if (!request.isDirectNavigation && !request.hasUserGesture) {
-                        // Use committed state because GeckoView may fire onPageStart (overwriting
-                        // lastUrl, isPageLoading, and pageFinishedAtMs) before onLoadRequest.
-                        val pageUrl = committedUrl.takeUnless {
-                            it.isBlank() || it == "about:blank" || it == "about:empty"
-                        } ?: effectivePageUrl().orEmpty()
-                        val pageHost = UrlParser.displayHost(pageUrl).ifBlank { null }
-                        if (!UrlParser.isExtensionPage(pageUrl) && isPopupBlockingAllowed(pageHost)) {
-                            val effectiveTouchAt = maxOf(lastTouchAtProvider(), lastGestureAtMs)
-                            if (com.etched.browser.engineapi.PopupBlockingPolicy.blocksRedirect(
-                                    fromUrl = pageUrl,
-                                    toUrl = request.uri,
-                                    navigationInFlight = isCommittedPageLoading,
-                                    pageFinishedAt = committedPageFinishedAtMs,
-                                    lastTouchAt = effectiveTouchAt,
-                                    appLoadAt = appLoadAtMs,
-                                    now = SystemClock.elapsedRealtime(),
-                                )
-                            ) {
-                                if (isDebug) {
-                                    android.util.Log.d(
-                                        "EtchedPopup",
-                                        "onLoadRequest blocked redirect targetHost=${UrlParser.displayHost(request.uri)}",
-                                    )
-                                }
-                                if (committedUrl.isNotBlank()) {
-                                    lastUrl = committedUrl
-                                    listener.onStateChanged(tabId) { it.copy(url = committedUrl) }
-                                }
-                                listener.onNavigationBlocked(
-                                    tabId,
-                                    com.etched.browser.engineapi.BlockedNavigationEvent(
-                                        url = request.uri,
-                                        kind = com.etched.browser.engineapi.BlockedNavigationKind.REDIRECT,
-                                        message = com.etched.browser.engineapi.PopupBlockingPolicy.redirectBlockedMessage(request.uri),
-                                    ),
-                                )
-                                return GeckoResult.fromValue(AllowOrDeny.DENY)
-                            }
-                        }
-                    }
-                }
-                val isTopLevel = request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT ||
-                    request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW
-                if (isHttp && isTopLevel) {
-                    val reqSiteKey = com.etched.browser.engineapi.AppLinkPolicy.canonicalSiteKey(request.uri)
-                    if (request.isDirectNavigation) {
-                        typedNavActive = true
-                        typedNavSiteKey = reqSiteKey
-                        linkChainActive = false
-                    } else if (request.hasUserGesture && !request.isRedirect) {
-                        typedNavActive = false
-                        typedNavSiteKey = ""
-                        linkChainActive = true
-                        linkChainStartedAtMs = SystemClock.elapsedRealtime()
-                    }
-                    val inLinkChain = linkChainActive &&
-                        (SystemClock.elapsedRealtime() - linkChainStartedAtMs) <= 15_000L
-                    val isTyped = request.isDirectNavigation ||
-                        (typedNavActive && reqSiteKey.isNotEmpty() && reqSiteKey == typedNavSiteKey)
-                    if (!isTyped && (request.hasUserGesture || inLinkChain)) {
-                        val outcome = onAppLinkNavigation(
-                            AppLinkNavRequest(
-                                tabId = tabId,
-                                url = request.uri,
-                                currentPageUrl = effectivePageUrl(),
-                                isPrivate = isPrivate,
-                                hasUserGesture = request.hasUserGesture,
-                                isDirectNavigation = request.isDirectNavigation,
-                                isTypedNavigation = isTyped,
-                                isRedirect = request.isRedirect,
-                                userInitiatedChain = inLinkChain,
-                                isExternalScheme = false,
-                                isPageArrival = false,
-                            ),
-                        )
-                        when (outcome) {
-                            AppLinkNavOutcome.LoadInBrowser -> Unit
-                            AppLinkNavOutcome.HandledExternally -> return GeckoResult.fromValue(AllowOrDeny.DENY)
-                            is AppLinkNavOutcome.LoadFallback -> {
-                                wrapperMainHandler.post {
-                                    if (!isClosed && session.isOpen) {
-                                        lastDispatchedLoadUrl = outcome.url
-                                        session.loadUri(outcome.url)
-                                    }
-                                }
-                                return GeckoResult.fromValue(AllowOrDeny.DENY)
-                            }
-                        }
-                    }
-                }
-                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
-                    pendingRedirectStart = request.isRedirect
-                }
-                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
-            }
-
-            override fun onNewSession(
-                session: GeckoSession,
-                uri: String,
-            ): GeckoResult<GeckoSession> {
-                val clean = uri.trim()
-                if (clean.isNotEmpty() && !clean.equals("about:blank", true) && !clean.equals("about:empty", true)) {
-                    if (UrlParser.classify(clean) is com.etched.browser.engineapi.UrlClassification.ExternalIntent) {
-                        return GeckoResult.fromValue(null)
-                    }
-                    val allowed = UrlParser.isSafeNavigationUrl(
-                        url = clean,
-                        fromUserGesture = false,
-                        isDirectNavigation = false,
-                        triggerUri = effectivePageUrl(),
-                        currentPageUrl = effectivePageUrl(),
-                        extensionSessionOrigin = extensionSessionOrigin,
-                    )
-                    if (!allowed) return GeckoResult.fromValue(null)
-                }
-                val child = onCreateChildSession?.invoke(
-                    tabId,
-                    effectivePageUrl(),
-                    isPrivate,
-                    contextId,
-                    if (UrlParser.isExtensionPage(lastUrl)) extensionSessionOrigin else null,
-                    uri,
-                )
-                if (child != null) {
-                    return GeckoResult.fromValue(child)
-                }
-                if (UrlParser.isExtensionPage(lastUrl)) {
-                    listener.onOpenExtensionTab(uri, isPrivate)
-                } else {
-                    listener.onOpenNewTab(uri, isPrivate)
-                }
-                return GeckoResult.fromValue(null)
-            }
-
-            override fun onLoadError(
-                session: GeckoSession,
-                uri: String?,
-                error: WebRequestError,
-            ): GeckoResult<String> {
-                pendingNonBlankTargetUrl = null
-                nonBlankNavigationStarted = false
-                pendingRedirectStart = false
-                val targetLabel = if (UrlParser.isExtensionPage(uri ?: "")) {
-                    "extension page"
-                } else {
-                    UrlParser.displayHost(uri ?: "")
-                }
-                val kind = when (error.category) {
-                    WebRequestError.ERROR_CATEGORY_SECURITY ->
-                        com.etched.browser.engineapi.LoadErrorKind.SECURITY
-                    WebRequestError.ERROR_CATEGORY_SAFEBROWSING ->
-                        com.etched.browser.engineapi.LoadErrorKind.SAFE_BROWSING
-                    else -> com.etched.browser.engineapi.LoadErrorKind.GENERAL
-                }
-                val msg = com.etched.browser.engineapi.ErrorPageHtml.buildMessage(targetLabel, error.code, kind)
-                listener.onPageLoadEvent(
-                    tabId,
-                    com.etched.browser.engineapi.PageLoadEvent(
-                        kind = com.etched.browser.engineapi.PageLoadEventKind.LOAD_ERROR,
-                        url = uri ?: lastUrl,
-                        success = false,
-                    ),
-                )
-                listener.onStateChanged(tabId) { it.copy(errorMessage = msg, isSecure = false) }
-                val html = com.etched.browser.engineapi.ErrorPageHtml.render(targetLabel, error.code, kind)
-                val dataUri = "data:text/html;base64," +
-                    Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                return GeckoResult.fromValue(dataUri)
-            }
-        }
+        session.navigationDelegate = buildGeckoNavigationDelegate(this)
 
         session.contentBlockingDelegate = object : ContentBlocking.Delegate {
             override fun onContentBlocked(
@@ -3311,7 +2949,7 @@ internal class GeckoSessionWrapper(
         session.stop()
     }
 
-    private fun isSameDocumentNavigation(previousUrl: String, nextUrl: String): Boolean {
+    internal fun isSameDocumentNavigation(previousUrl: String, nextUrl: String): Boolean {
         if (previousUrl.isBlank() || nextUrl.isBlank()) return false
         val prevBase = previousUrl.substringBefore('#')
         val nextBase = nextUrl.substringBefore('#')
