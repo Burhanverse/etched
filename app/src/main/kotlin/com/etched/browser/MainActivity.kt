@@ -1437,7 +1437,9 @@ class MainActivity : ComponentActivity() {
         privateTabLockController.onCancelUnlockPrompt = null
         privateTabBiometricBridge.cancelPagePrompt()
         if (backdropSourceCreated) backdropSource.destroy()
-        engine.cancelAllPrompts()
+        if (!isChangingConfigurations) {
+            engine.cancelAllPrompts()
+        }
         mainHandler.removeCallbacksAndMessages(null)
         mediaScope.cancel()
         mediaCommandGateway.clearOnTeardown()

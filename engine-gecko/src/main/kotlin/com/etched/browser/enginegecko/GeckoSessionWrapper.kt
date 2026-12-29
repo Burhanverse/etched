@@ -129,6 +129,8 @@ internal class GeckoSessionWrapper(
     internal val isPopupBlockingAllowed: (String?) -> Boolean = { true },
     internal val lastTouchAtProvider: () -> Long = { 0L },
     private val isForegroundSession: () -> Boolean = { true },
+    internal val onCancelTabPermissions: (String) -> Unit = {},
+    private val androidPermissionChecker: (String) -> Boolean = { false },
 ) : EngineTabSession {
 
     val session: GeckoSession
@@ -537,6 +539,18 @@ internal class GeckoSessionWrapper(
         session.mediaSessionDelegate = buildGeckoMediaSessionDelegate(this)
 
         session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(
+                session: GeckoSession,
+                permissions: Array<out String>?,
+                callback: GeckoSession.PermissionDelegate.Callback,
+            ) {
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+                val allGranted = permissions?.all { androidPermissionChecker(it) } ?: false
+                if (settled.compareAndSet(false, true)) {
+                    if (allGranted) callback.grant() else callback.reject()
+                }
+            }
+
             override fun onContentPermissionRequest(
                 session: GeckoSession,
                 perm: GeckoSession.PermissionDelegate.ContentPermission,
@@ -557,13 +571,16 @@ internal class GeckoSessionWrapper(
                         SitePermissionType.NOTIFICATIONS
                 }
                 val result = GeckoResult<Int>()
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
                 permissionHandler(perm.uri, listOf(type)) { allow ->
-                    val valInt = if (allow) {
-                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
-                    } else {
-                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    if (settled.compareAndSet(false, true)) {
+                        val valInt = if (allow) {
+                            GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                        } else {
+                            GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                        }
+                        result.complete(valInt)
                     }
-                    result.complete(valInt)
                 }
                 return result
             }
@@ -582,9 +599,12 @@ internal class GeckoSessionWrapper(
                     callback.reject()
                     return
                 }
+                val settled = java.util.concurrent.atomic.AtomicBoolean(false)
                 permissionHandler(uri, types) { allow ->
-                    if (allow) callback.grant(video?.firstOrNull(), audio?.firstOrNull())
-                    else callback.reject()
+                    if (settled.compareAndSet(false, true)) {
+                        if (allow) callback.grant(video?.firstOrNull(), audio?.firstOrNull())
+                        else callback.reject()
+                    }
                 }
             }
         }
@@ -636,6 +656,7 @@ internal class GeckoSessionWrapper(
         lastDispatchedLoadUrl = null
         pendingRedirectStart = false
         promptQueue.cancelForTab(tabId)
+        onCancelTabPermissions(tabId)
         invalidateMediaForNavigationOrReset()
         listener.onPageLoadEvent(
             tabId,
@@ -1125,6 +1146,7 @@ internal class GeckoSessionWrapper(
         cancelPendingRecovery()
         wrapperMainHandler.removeCallbacksAndMessages(null)
         promptQueue.cancelForTab(tabId)
+        onCancelTabPermissions(tabId)
         invalidateMediaForNavigationOrReset()
         runCatching { session.sessionPictureInPicture.setKeepActive(false) }
         runCatching {

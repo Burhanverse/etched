@@ -352,6 +352,7 @@ class GeckoEngine(
         activeSession = null
 
         extensionsManager.detachRuntime(runtime)
+        sitePermissionsController.cancelAll()
         faviconFetcher.clear()
         runCatching { downloadDrainExecutor.shutdownNow() }
     }
@@ -430,10 +431,12 @@ class GeckoEngine(
 
     override fun setSelectedTabForPrompts(tabId: String) {
         promptQueue.setSelectedTab(tabId)
+        sitePermissionsController.setSelectedTab(tabId)
     }
 
     override fun cancelPromptsForTab(tabId: String) {
         promptQueue.cancelForTab(tabId)
+        sitePermissionsController.cancelForTab(tabId)
     }
 
     fun completeWebPrompt(promptId: String, outcome: WebPromptOutcome) {
@@ -442,6 +445,7 @@ class GeckoEngine(
 
     fun cancelAllPrompts() {
         promptQueue.cancelAll()
+        sitePermissionsController.cancelAll()
     }
 
     private val pipController: GeckoPipAndMediaController by lazy {
@@ -1795,6 +1799,15 @@ class GeckoEngine(
             isForegroundSession = {
                 activeSession?.tabId == tabId || secondarySession?.tabId == tabId
             },
+            onCancelTabPermissions = { cancelledTabId ->
+                sitePermissionsController.cancelForTab(cancelledTabId)
+            },
+            androidPermissionChecker = { perm ->
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    appContext,
+                    perm,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            },
             onMediaEvent = { wrapperSessionToken, wrapperNavGen, session, updater ->
                 if (isPrivate) return@GeckoSessionWrapper
                 pipController.activeMediaSession = session
@@ -1881,6 +1894,7 @@ class GeckoEngine(
                     types = types,
                     isPrivate = isPrivate,
                     resolvedContextId = resolvedContextId,
+                    tabId = tabId,
                     onDecision = onDecision,
                 )
             },

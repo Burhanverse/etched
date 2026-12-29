@@ -15,13 +15,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class GeckoSitePermissionsController(
-    appContext: Context,
+    private val permPrefs: android.content.SharedPreferences,
     private val recordPermissionRadar: (origin: String, types: List<SitePermissionType>, granted: Boolean) -> Unit,
 ) : SitePermissionsController {
-    private val permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE)
+    constructor(
+        appContext: Context,
+        recordPermissionRadar: (origin: String, types: List<SitePermissionType>, granted: Boolean) -> Unit,
+    ) : this(
+        permPrefs = appContext.getSharedPreferences("etched_site_perms", Context.MODE_PRIVATE),
+        recordPermissionRadar = recordPermissionRadar,
+    )
+
+    private data class PendingEntry(
+        val tabId: String,
+        val prompt: SitePermissionPrompt,
+        val settle: (Boolean) -> Unit,
+    )
+
     private val privateSessionPermissions = ConcurrentHashMap<String, Boolean>()
+    private val pendingLock = Any()
+    private val pendingByTab = LinkedHashMap<String, ArrayDeque<PendingEntry>>()
+    private var selectedTabId: String? = null
 
     @Volatile
     var activeContextId: String = DEFAULT_PROFILE_ID
@@ -32,6 +49,50 @@ internal class GeckoSitePermissionsController(
 
     override val pendingPrompt: StateFlow<SitePermissionPrompt?> = _pendingPermPrompt.asStateFlow()
     override val permissions: StateFlow<List<SitePermissionRecord>> = _sitePermissions.asStateFlow()
+
+    fun setSelectedTab(tabId: String?) {
+        synchronized(pendingLock) {
+            selectedTabId = tabId
+            publishPendingLocked()
+        }
+    }
+
+    fun cancelForTab(tabId: String) {
+        val cancelled: List<PendingEntry> = synchronized(pendingLock) {
+            val q = pendingByTab.remove(tabId)
+            val list = q?.toList().orEmpty()
+            publishPendingLocked()
+            list
+        }
+        cancelled.forEach { it.settle(false) }
+    }
+
+    fun cancelAll() {
+        val cancelled: List<PendingEntry> = synchronized(pendingLock) {
+            val list = pendingByTab.values.flatMap { it.toList() }
+            pendingByTab.clear()
+            publishPendingLocked()
+            list
+        }
+        cancelled.forEach { it.settle(false) }
+    }
+
+    private fun publishPendingLocked() {
+        val head = selectedTabId?.let { pendingByTab[it]?.firstOrNull() }
+            ?: if (selectedTabId == null) pendingByTab.values.firstOrNull { it.isNotEmpty() }?.firstOrNull() else null
+        _pendingPermPrompt.value = head?.prompt
+    }
+
+    private fun removePending(entry: PendingEntry) {
+        synchronized(pendingLock) {
+            val q = pendingByTab[entry.tabId]
+            if (q != null) {
+                q.remove(entry)
+                if (q.isEmpty()) pendingByTab.remove(entry.tabId)
+            }
+            publishPendingLocked()
+        }
+    }
 
     override fun refresh() {
         _sitePermissions.value = readSavedPermissions(activeContextId)
@@ -104,13 +165,20 @@ internal class GeckoSitePermissionsController(
         types: List<SitePermissionType>,
         isPrivate: Boolean,
         resolvedContextId: String?,
+        tabId: String = DEFAULT_TAB_KEY,
         onDecision: (Boolean) -> Unit,
     ) {
+        val settled = AtomicBoolean(false)
+        val settleOnce: (Boolean) -> Unit = { allow ->
+            if (settled.compareAndSet(false, true)) {
+                onDecision(allow)
+            }
+        }
         val originKey = SitePermissionPolicy.originKey(origin)
         if (originKey == null ||
             !SitePermissionPolicy.isSecureOriginForSensitivePermission(originKey)
         ) {
-            onDecision(false)
+            settleOnce(false)
         } else {
             val displayOrigin = UrlParser.displayHost(originKey).ifBlank { originKey }
             val cached = types.mapNotNull { t ->
@@ -124,28 +192,37 @@ internal class GeckoSitePermissionsController(
             if (cached.size == types.size) {
                 val granted = cached.all { it.second }
                 if (!isPrivate) recordPermissionRadar(displayOrigin, types, granted)
-                onDecision(granted)
+                settleOnce(granted)
             } else {
-                val prevPrompt = _pendingPermPrompt.value
+                lateinit var entry: PendingEntry
                 val prompt = SitePermissionPrompt(displayOrigin, types) { allow ->
-                    _pendingPermPrompt.value = null
-                    if (isPrivate) {
-                        types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
-                    } else {
-                        types.forEach { t ->
-                            permPrefs.edit().putBoolean(permKey(originKey, t, resolvedContextId), allow).apply()
+                    if (!settled.get()) {
+                        removePending(entry)
+                        if (isPrivate) {
+                            types.forEach { t -> privateSessionPermissions["$originKey|${t.name}"] = allow }
+                        } else {
+                            types.forEach { t ->
+                                permPrefs.edit().putBoolean(permKey(originKey, t, resolvedContextId), allow).apply()
+                            }
+                            if (resolvedContextId == activeContextId) {
+                                _sitePermissions.value = readSavedPermissions(activeContextId)
+                            }
+                            recordPermissionRadar(displayOrigin, types, allow)
                         }
-                        if (resolvedContextId == activeContextId) {
-                            _sitePermissions.value = readSavedPermissions(activeContextId)
-                        }
-                        recordPermissionRadar(displayOrigin, types, allow)
+                        settleOnce(allow)
                     }
-                    onDecision(allow)
                 }
-                _pendingPermPrompt.value = prompt
-                prevPrompt?.onResult?.invoke(false)
+                entry = PendingEntry(tabId = tabId, prompt = prompt, settle = settleOnce)
+                synchronized(pendingLock) {
+                    pendingByTab.getOrPut(tabId) { ArrayDeque() }.addLast(entry)
+                    publishPendingLocked()
+                }
             }
         }
+    }
+
+    private companion object {
+        const val DEFAULT_TAB_KEY = "__default__"
     }
 
     private fun permKey(origin: String, type: SitePermissionType, contextId: String? = activeContextId): String {

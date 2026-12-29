@@ -50,6 +50,7 @@ internal fun buildGeckoNavigationDelegate(
         val sameDoc = host.isSameDocumentNavigation(previousUrl, cleanUrl)
         if (changed) {
             host.promptQueue.cancelForTab(host.tabId)
+            host.onCancelTabPermissions(host.tabId)
             host.invalidateMediaForNavigationOrReset()
             host.translationController.reset()
         }
