@@ -151,11 +151,18 @@ class ProfileIsolationGuardTest {
             extSlice.contains("profileId = if (isPrivate)"),
         )
 
-        val geckoSrc = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt").readText()
-        assertFalse(
-            "ClearDataOption.HISTORY must never map to StorageController.ClearFlags.ALL",
-            Regex("""ClearDataOption\.HISTORY\s+in\s+options[^\n]*ClearFlags\.ALL""").containsMatchIn(geckoSrc),
-        )
+        val engineGeckoFiles = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko")
+            .walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .toList()
+        assertTrue("Expected engine-gecko Kotlin sources", engineGeckoFiles.isNotEmpty())
+        for (file in engineGeckoFiles) {
+            val geckoSrc = file.readText()
+            assertFalse(
+                "ClearDataOption.HISTORY must never map to StorageController.ClearFlags.ALL (${file.name})",
+                Regex("""ClearDataOption\.HISTORY\s+in\s+options[^\n]*ClearFlags\.ALL""").containsMatchIn(geckoSrc),
+            )
+        }
 
         val mainSrc = File(root, "app/src/main/kotlin/com/etched/browser/MainActivity.kt").readText()
         val containerSrc = File(root, "app/src/main/kotlin/com/etched/browser/EtchedAppContainer.kt").readText()

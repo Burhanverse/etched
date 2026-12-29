@@ -362,39 +362,11 @@ class GeckoEngine(
     }
 
     private fun applyDownloadPrefs() {
-        runCatching {
-            GeckoPreferenceController.setGeckoPref(
-                "browser.download.open_pdf_attachments_inline",
-                false,
-                GeckoPreferenceController.PREF_BRANCH_USER,
-            )
-        }
+        GeckoRuntimePrefsHelper.applyDownloadPrefs()
     }
 
-    /**
-     * Stock Firefox identity & network hygiene prefs (javap-verified against GV 162):
-     * keeps resistFingerprinting OFF by default and disables speculative link prefetch storms.
-     */
     private fun applyIdentityPrefs(rt: GeckoRuntime) {
-        runCatching {
-            rt.settings.setFingerprintingProtection(false)
-            rt.settings.setFingerprintingProtectionPrivateBrowsing(false)
-            rt.settings.locales = systemLocaleTags()
-        }
-        com.etched.browser.engineapi.EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS.forEach { (pref, value) ->
-            runCatching {
-                GeckoPreferenceController.setGeckoPref(
-                    pref,
-                    value,
-                    GeckoPreferenceController.PREF_BRANCH_USER,
-                )
-            }
-        }
-        // Clear any persisted UA override prefs from the profile so an
-        // update can never keep a stale or foreign identity (UserAgentPolicy).
-        UserAgentPolicy.USER_PREFS_TO_CLEAR.forEach { pref ->
-            runCatching { GeckoPreferenceController.clearGeckoUserPref(pref) }
-        }
+        GeckoRuntimePrefsHelper.applyIdentityPrefs(rt, systemLocaleTags())
     }
 
     override fun currentUserAgent(desktopMode: Boolean): String? =
@@ -836,202 +808,44 @@ class GeckoEngine(
     override val translations: com.etched.browser.engineapi.TranslationEngine
         get() = translationEngine
 
-    override val storage: StorageClearController = object : StorageClearController {
-        override fun clear(options: Set<ClearDataOption>, onComplete: () -> Unit) {
-            val rt = runtime
-            if (rt == null) {
-                onComplete()
-                return
-            }
-            var flags = 0L
-            if (ClearDataOption.COOKIES in options) flags = flags or StorageController.ClearFlags.COOKIES
-            if (ClearDataOption.CACHE in options) flags = flags or StorageController.ClearFlags.ALL_CACHES
-            if (ClearDataOption.SITE_DATA in options) flags = flags or StorageController.ClearFlags.SITE_DATA
-            if (ClearDataOption.SITE_SETTINGS in options) flags = flags or StorageController.ClearFlags.SITE_SETTINGS
-            // ClearDataOption.HISTORY is stored per profile in HistoryBookmarkDb; GeckoView
-            // has no history-only clear flag, so do not map it to ClearFlags.ALL (which wipes
-            // cookies, DOM storage, caches, and permissions across all profiles).
-            if (flags == 0L) {
-                onComplete()
-                return
-            }
-            rt.storageController.clearData(flags).accept({ onComplete() }, { onComplete() })
-        }
-
-        override fun clearForContext(contextId: String, onComplete: () -> Unit) {
-            val rt = runtime
-            val clean = contextId.trim()
-            if (rt == null || clean.isEmpty()) {
-                onComplete()
-                return
-            }
-            runCatching { rt.storageController.clearDataForSessionContext(clean) }
-            onComplete()
-        }
+    override val storage: StorageClearController by lazy {
+        GeckoStorageClearController(runtimeProvider = { runtime })
     }
 
-    override val settings: EngineSettingsController = object : EngineSettingsController {
-        override fun setTrackingProtection(level: TrackingProtectionLevel) {
-            currentTrackingProtectionLevel = level
-            val rt = runtime ?: return
-            val etp = when (level) {
-                TrackingProtectionLevel.OFF -> ContentBlocking.EtpLevel.NONE
-                TrackingProtectionLevel.STANDARD -> ContentBlocking.EtpLevel.DEFAULT
-                TrackingProtectionLevel.STRICT -> ContentBlocking.EtpLevel.STRICT
-            }
-            rt.settings.contentBlocking.setEnhancedTrackingProtectionLevel(etp)
-            rt.settings.contentBlocking.setQueryParameterStrippingEnabled(
-                level == TrackingProtectionLevel.STRICT,
-            )
-            reconcileSessionTrackingProtection()
-        }
-
-        override fun setHttpsOnly(enabled: Boolean) {
-            val rt = runtime ?: return
-            rt.settings.allowInsecureConnections =
-                if (enabled) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
-        }
-
-        override fun setGlobalPrivacyControl(enabled: Boolean) {
-            val rt = runtime ?: return
-            rt.settings.setGlobalPrivacyControl(enabled)
-        }
-
-        override fun setLinkCleaningEnabled(enabled: Boolean) {
-            linkCleaningEnabled = enabled
-        }
-
-        override fun setPopupBlockingEnabled(enabled: Boolean) {
-            popupBlockingEnabled = enabled
-        }
-
-        override fun setDarkThemePreference(dark: Boolean?) {
-            val rt = runtime ?: return
-            rt.settings.preferredColorScheme = when (dark) {
-                true -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
-                false -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
-                null -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
-            }
-        }
-
-        override fun setTextZoomPercent(percent: Int) {
-            val rt = runtime ?: return
-            if (percent == 100) {
-                rt.settings.setAutomaticFontSizeAdjustment(true)
-            } else {
-                rt.settings.setAutomaticFontSizeAdjustment(false)
-                rt.settings.setFontSizeFactor(percent.coerceIn(75, 200) / 100f)
-            }
-        }
-
-        override fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {
-            val rt = runtime ?: return
-            val behavior = when (policy) {
-                CookieBlockingPolicy.ALLOW_ALL -> ContentBlocking.CookieBehavior.ACCEPT_ALL
-                CookieBlockingPolicy.BLOCK_THIRD_PARTY_TRACKERS -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
-                CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
-                CookieBlockingPolicy.ISOLATE_CROSS_SITE -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
-                CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
-            }
-            rt.settings.contentBlocking.setCookieBehavior(behavior)
-            rt.settings.contentBlocking.setCookieBehaviorPrivateMode(behavior)
-        }
-
-        override fun updateFilterRules(
-            blockedDomains: Set<String>,
-            blockedPatterns: List<String>,
-            allowlistedHosts: Set<String>,
-        ) {
-            globalAllowlistedHosts = allowlistedHosts
-            reconcileSessionTrackingProtection()
-            val payloads = buildFilterPayloads(
-                blockedDomains = blockedDomains,
-                blockedPatterns = blockedPatterns,
-                allowlistedHosts = allowlistedHosts,
-                profileAllowlist = profileAllowlistedHosts[activeAllowlistContextId].orEmpty(),
-                privateAllowlist = privateAllowlistedHosts,
-            )
-            pendingFilterPayloads = payloads
-            val port = shieldPort ?: return
-            payloads.forEach { payload ->
-                runCatching { port.postMessage(payload) }
-            }
-        }
-
-        override fun setProfileAllowlists(byContextId: Map<String, Set<String>>, activeContextId: String) {
-            profileAllowlistedHosts = byContextId
-            activeAllowlistContextId = activeContextId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
-            reconcileSessionTrackingProtection()
-            postProfileAllowlistToShield()
-        }
-
-        override fun setPrivateAllowlist(hosts: Set<String>) {
-            privateAllowlistedHosts = hosts
-            reconcileSessionTrackingProtection()
-            postPrivateAllowlistToShield()
-        }
-
-        override fun setActiveAllowlistContext(contextId: String) {
-            val next = contextId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
-            if (activeAllowlistContextId == next) return
-            activeAllowlistContextId = next
-            postProfileAllowlistToShield()
-        }
-
-        override fun setAutoconsentEnabled(enabled: Boolean) {
-            autoconsentEnabled = enabled
-            val port = shieldPort ?: return
-            runCatching {
-                port.postMessage(
-                    JSONObject().apply {
-                        put("type", "autoconsent_config")
-                        put("enabled", enabled)
-                    },
+    override val settings: EngineSettingsController by lazy {
+        GeckoEngineSettingsController(
+            runtimeProvider = { runtime },
+            setTrackingProtectionLevelState = { currentTrackingProtectionLevel = it },
+            reconcileSessionTrackingProtection = { reconcileSessionTrackingProtection() },
+            setLinkCleaningState = { linkCleaningEnabled = it },
+            setPopupBlockingState = { popupBlockingEnabled = it },
+            setGlobalAllowlistedHostsState = { globalAllowlistedHosts = it },
+            getProfileAllowlistedHosts = { profileAllowlistedHosts },
+            setProfileAllowlistedHostsState = { profileAllowlistedHosts = it },
+            getActiveAllowlistContextId = { activeAllowlistContextId },
+            setActiveAllowlistContextIdState = { activeAllowlistContextId = it },
+            getPrivateAllowlistedHosts = { privateAllowlistedHosts },
+            setPrivateAllowlistedHostsState = { privateAllowlistedHosts = it },
+            buildFilterPayloads = { blockedDomains, blockedPatterns, allowlistedHosts, profileAllowlist, privateAllowlist ->
+                buildFilterPayloads(
+                    blockedDomains = blockedDomains,
+                    blockedPatterns = blockedPatterns,
+                    allowlistedHosts = allowlistedHosts,
+                    profileAllowlist = profileAllowlist,
+                    privateAllowlist = privateAllowlist,
                 )
-            }
-        }
-
-        override fun setCosmeticFiltersEnabled(enabled: Boolean) {
-            cosmeticFiltersEnabled = enabled
-            val port = shieldPort ?: return
-            runCatching {
-                port.postMessage(
-                    JSONObject().apply {
-                        put("type", "cosmetic_config")
-                        put("enabled", enabled)
-                    },
-                )
-            }
-        }
-
-        override fun setCosmeticHostResolver(resolver: (host: String) -> com.etched.browser.engineapi.CosmeticHostPayload) {
-            cosmeticHostResolver = resolver
-        }
-
-        override fun setScopedCosmeticHostResolver(
-            resolver: (host: String, contextId: String, isPrivate: Boolean) -> com.etched.browser.engineapi.CosmeticHostPayload,
-        ) {
-            scopedCosmeticHostResolver = resolver
-        }
-
-        override fun setBackgroundAudioEnabled(enabled: Boolean) {
-            backgroundAudioEnabled = enabled
-            reconcileKeepMediaActive()
-        }
-
-        override fun setDnsOverHttps(mode: DohMode, resolverUri: String) {
-            val rt = runtime ?: return
-            val trrMode = when (mode) {
-                DohMode.OFF -> GeckoRuntimeSettings.TRR_MODE_OFF
-                DohMode.AUTOMATIC -> GeckoRuntimeSettings.TRR_MODE_FIRST
-                DohMode.STRICT -> GeckoRuntimeSettings.TRR_MODE_ONLY
-            }
-            if (mode != DohMode.OFF && resolverUri.isNotBlank()) {
-                rt.settings.setTrustedRecursiveResolverUri(resolverUri)
-                rt.settings.setDefaultRecursiveResolverUri(resolverUri)
-            }
-            rt.settings.setTrustedRecursiveResolverMode(trrMode)
-        }
+            },
+            setPendingFilterPayloads = { pendingFilterPayloads = it },
+            shieldPortProvider = { shieldPort },
+            postProfileAllowlistToShield = { postProfileAllowlistToShield() },
+            postPrivateAllowlistToShield = { postPrivateAllowlistToShield() },
+            setAutoconsentState = { autoconsentEnabled = it },
+            setCosmeticFiltersState = { cosmeticFiltersEnabled = it },
+            setCosmeticHostResolverState = { cosmeticHostResolver = it },
+            setScopedCosmeticHostResolverState = { scopedCosmeticHostResolver = it },
+            setBackgroundAudioState = { backgroundAudioEnabled = it },
+            reconcileKeepMediaActive = { reconcileKeepMediaActive() },
+        )
     }
 
     // Dynamic-toolbar reservation + explicit safe-area / IME forwarding via GeckoSafeAreaBridge.
