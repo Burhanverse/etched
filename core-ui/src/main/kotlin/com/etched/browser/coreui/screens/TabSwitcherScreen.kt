@@ -283,14 +283,17 @@ fun TabSwitcherScreen(
     var newSpaceDraft by remember { mutableStateOf("") }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFolderDraft by remember { mutableStateOf("") }
+    var pendingDeleteSpace by remember { mutableStateOf<SpaceRecord?>(null) }
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
         enabled = actionMenuTab != null || essentialMenuTarget != null ||
+            pendingDeleteSpace != null ||
             showCreateSpaceDialog || showCreateFolderDialog ||
             showProfileSheet || showSpaceMenu || showRecentlyClosed || showArchive || searchExpanded,
     ) {
         when {
+            pendingDeleteSpace != null -> pendingDeleteSpace = null
             showCreateSpaceDialog -> showCreateSpaceDialog = false
             showCreateFolderDialog -> showCreateFolderDialog = false
             actionMenuTab != null -> actionMenuTab = null
@@ -1469,7 +1472,9 @@ fun TabSwitcherScreen(
                     newFolderDraft = ""
                     showCreateFolderDialog = true
                 },
-                onDeleteSpace = onDeleteSpace,
+                onDeleteSpace = { spaceId ->
+                    pendingDeleteSpace = spacesState.spaces.firstOrNull { it.id == spaceId && !it.isDefault }
+                },
                 anchorFocusRequester = spaceChipFocusRequester,
                 onDismiss = { showSpaceMenu = false },
             )
@@ -1563,6 +1568,21 @@ fun TabSwitcherScreen(
             alignment = Alignment.Center,
             onDismiss = { actionMenuTab = null },
         )
+        pendingDeleteSpace?.let { targetSpace ->
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "Delete \"${targetSpace.name}\"?",
+                message = "Tabs in this space move to Main and its folders are removed.",
+                icon = SolarIcons.OUTLINE_TRASH,
+                confirmLabel = "Delete",
+                dismissLabel = "Cancel",
+                isDestructive = true,
+                onConfirm = {
+                    onDeleteSpace(targetSpace.id)
+                    pendingDeleteSpace = null
+                },
+                onDismiss = { pendingDeleteSpace = null },
+            )
+        }
         if (showCreateSpaceDialog) {
             com.etched.browser.coreui.overlays.EtchedDialog(
                 title = "New space",

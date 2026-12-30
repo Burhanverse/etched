@@ -146,4 +146,20 @@ class TabStoreTest {
         assertEquals("sp_1", reloaded.spaceId)
         assertEquals("fld_1", reloaded.folderId)
     }
+
+    @Test
+    fun corruptTabsJsonRecoversFromBackupFile() {
+        val store = TabStore(tempFolder.root)
+        val t1 = TabRecord("t1", "https://example.org", "Ex", 100L, spaceId = "sp_zen", folderId = "fld_1")
+        store.writeTabs(listOf(t1), selectedTabId = "t1")
+        // Second write rotates the previous valid snapshot into tabs.json.bak.
+        store.writeTabs(listOf(t1, TabRecord("t2", "https://two.example", "Two", 200L)), selectedTabId = "t1")
+
+        File(tempFolder.root, "tabs.json").writeText("{corrupt", Charsets.UTF_8)
+
+        val recovered = TabStore(tempFolder.root).readSnapshot()
+        assertEquals(listOf("t1"), recovered.tabs.map { it.id })
+        assertEquals("sp_zen", recovered.tabs.single().spaceId)
+        assertEquals("fld_1", recovered.tabs.single().folderId)
+    }
 }

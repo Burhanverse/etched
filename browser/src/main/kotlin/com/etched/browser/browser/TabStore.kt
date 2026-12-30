@@ -10,10 +10,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * Flat-file tab persistence:
@@ -129,9 +125,15 @@ class TabStore(private val filesDir: File) {
     }
 
     private fun readTabsFile(): Pair<List<TabRecord>, String?> {
-        if (!tabsFile.isFile) return emptyList<TabRecord>() to null
+        readTabsFrom(tabsFile)?.let { return it }
+        val backup = File(filesDir, "${tabsFile.name}.bak")
+        return readTabsFrom(backup) ?: (emptyList<TabRecord>() to null)
+    }
+
+    private fun readTabsFrom(source: File): Pair<List<TabRecord>, String?>? {
+        if (!source.isFile) return null
         return try {
-            val root = JSONObject(tabsFile.readText(Charsets.UTF_8))
+            val root = JSONObject(source.readText(Charsets.UTF_8))
             val selectedId = root.optString("selectedId").takeIf { it.isNotEmpty() && it != "null" }
             val arr = root.optJSONArray("tabs") ?: JSONArray()
             val list = ArrayList<TabRecord>(arr.length())
@@ -160,14 +162,20 @@ class TabStore(private val filesDir: File) {
             }
             list to selectedId?.takeIf { id -> list.any { it.id == id } }
         } catch (_: Exception) {
-            emptyList<TabRecord>() to null
+            null
         }
     }
 
     private fun readClosedFile(): List<ClosedTabRecord> {
-        if (!closedFile.isFile) return emptyList()
+        readClosedFrom(closedFile)?.let { return it }
+        val backup = File(filesDir, "${closedFile.name}.bak")
+        return readClosedFrom(backup) ?: emptyList()
+    }
+
+    private fun readClosedFrom(source: File): List<ClosedTabRecord>? {
+        if (!source.isFile) return null
         return try {
-            val arr = JSONArray(closedFile.readText(Charsets.UTF_8))
+            val arr = JSONArray(source.readText(Charsets.UTF_8))
             val list = ArrayList<ClosedTabRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -194,14 +202,20 @@ class TabStore(private val filesDir: File) {
             }
             list.takeLast(MAX_CLOSED)
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
     private fun readArchiveFile(): List<ArchivedTabRecord> {
-        if (!archiveFile.isFile) return emptyList()
+        readArchiveFrom(archiveFile)?.let { return it }
+        val backup = File(filesDir, "${archiveFile.name}.bak")
+        return readArchiveFrom(backup) ?: emptyList()
+    }
+
+    private fun readArchiveFrom(source: File): List<ArchivedTabRecord>? {
+        if (!source.isFile) return null
         return try {
-            val arr = JSONArray(archiveFile.readText(Charsets.UTF_8))
+            val arr = JSONArray(source.readText(Charsets.UTF_8))
             val list = ArrayList<ArchivedTabRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -222,31 +236,15 @@ class TabStore(private val filesDir: File) {
             }
             list
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
     private fun writeAtomic(target: File, content: String) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        try {
-            FileOutputStream(tmp).use { output ->
-                output.write(content.toByteArray(Charsets.UTF_8))
-                output.fd.sync()
-            }
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (e: IOException) {
-            try {
-                Files.deleteIfExists(tmp.toPath())
-            } catch (cleanupError: IOException) {
-                e.addSuppressed(cleanupError)
-            }
-            throw e
+        if (target == tabsFile || target == closedFile || target == archiveFile) {
+            AtomicFiles.writeUtf8WithBackup(target, content)
+        } else {
+            AtomicFiles.writeUtf8(target, content)
         }
     }
 
