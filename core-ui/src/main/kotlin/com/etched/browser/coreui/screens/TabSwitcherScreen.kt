@@ -248,7 +248,11 @@ fun TabSwitcherScreen(
         layerId = "screen_TAB_SWITCHER",
         kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
     )
-    var privateFilter by remember { mutableStateOf(false) }
+    var privateFilter by remember {
+        mutableStateOf(
+            com.etched.browser.browser.ProfileTabRules.initialPrivateFilter(tabs, selectedTabId),
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -817,6 +821,7 @@ fun TabSwitcherScreen(
                             }
                             val hitPose = remember { CoverCarouselLayout.MutablePose() }
                             val velocityTracker = remember { VelocityTracker() }
+                            val currentFiltered by rememberUpdatedState(filtered)
 
                             fun hitIndexAt(
                                 xPx: Float,
@@ -825,7 +830,7 @@ fun TabSwitcherScreen(
                                 centerXPx: Float,
                                 centerYPx: Float,
                             ): Int? {
-                                val count = filtered.size
+                                val count = currentFiltered.size
                                 if (count <= 0) return null
                                 val center = CoverCarouselLayout.nearestIndex(pos, count)
                                 val minIdx = (center - 3).coerceAtLeast(0)
@@ -866,12 +871,12 @@ fun TabSwitcherScreen(
                                         if (keyEvent.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) {
                                             return@onPreviewKeyEvent false
                                         }
-                                        val nearest = CoverCarouselLayout.nearestIndex(controller.position, filtered.size)
+                                        val nearest = CoverCarouselLayout.nearestIndex(controller.position, currentFiltered.size)
                                         when (keyEvent.nativeKeyEvent.keyCode) {
                                             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
                                                 controller.animateToIndex(
                                                     nearest + if (coverRtl) 1 else -1,
-                                                    filtered.size,
+                                                    currentFiltered.size,
                                                     reduceMotion,
                                                 )
                                                 launchSpringLoop()
@@ -879,23 +884,23 @@ fun TabSwitcherScreen(
                                             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
                                                 controller.animateToIndex(
                                                     nearest + if (coverRtl) -1 else 1,
-                                                    filtered.size,
+                                                    currentFiltered.size,
                                                     reduceMotion,
                                                 )
                                                 launchSpringLoop()
                                             }
                                             android.view.KeyEvent.KEYCODE_ENTER,
                                             android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                                                filtered.getOrNull(nearest)?.let { onSelectTab(it.id) }
+                                                currentFiltered.getOrNull(nearest)?.let { onSelectTab(it.id) }
                                             android.view.KeyEvent.KEYCODE_DEL,
                                             android.view.KeyEvent.KEYCODE_FORWARD_DEL ->
-                                                filtered.getOrNull(nearest)?.let { onCloseTab(it.id) }
+                                                currentFiltered.getOrNull(nearest)?.let { onCloseTab(it.id) }
                                             else -> return@onPreviewKeyEvent false
                                         }
                                         true
                                     }
                                     .pointerInput(
-                                        filtered.size,
+                                        currentIds,
                                         coverRtl,
                                         reduceMotion,
                                         cardPitchPx,
@@ -913,7 +918,7 @@ fun TabSwitcherScreen(
                                                 // Synchronously cancel any running animator and grab at exact p.
                                                 animJob?.cancel()
                                                 animJob = null
-                                                controller.onTouchDown(filtered.size)
+                                                controller.onTouchDown(currentFiltered.size)
                                                 scrollPosState = controller.position
                                                 down.consume()
 
@@ -1017,8 +1022,8 @@ fun TabSwitcherScreen(
                                                                             size.width / 2f,
                                                                             size.height / 2f,
                                                                         )
-                                                                        if (hit != null) {
-                                                                            val tab = filtered[hit]
+                                                                        if (hit != null && hit in currentFiltered.indices) {
+                                                                            val tab = currentFiltered[hit]
                                                                             when {
                                                                                 heldMs >= 400L -> {
                                                                                     coverHaptic.performHapticFeedback(
@@ -1028,12 +1033,12 @@ fun TabSwitcherScreen(
                                                                                 }
                                                                                 hit == CoverCarouselLayout.nearestIndex(
                                                                                     posNow,
-                                                                                    filtered.size,
+                                                                                    currentFiltered.size,
                                                                                 ) -> onSelectTab(tab.id)
                                                                                 else -> {
                                                                                     controller.animateToIndex(
                                                                                         hit,
-                                                                                        filtered.size,
+                                                                                        currentFiltered.size,
                                                                                         reduceMotion,
                                                                                     )
                                                                                     launchSpringLoop()
@@ -1065,7 +1070,7 @@ fun TabSwitcherScreen(
                                                                 size.width / 2f,
                                                                 size.height / 2f,
                                                             )
-                                                            dismissTabId = hit?.let { filtered.getOrNull(it)?.id }
+                                                            dismissTabId = hit?.let { currentFiltered.getOrNull(it)?.id }
                                                             -1
                                                         }
                                                     }
@@ -1078,7 +1083,7 @@ fun TabSwitcherScreen(
                                                                 rtl = coverRtl,
                                                             )
                                                             scrollPosState = controller.position
-                                                            focusedTabId = filtered.getOrNull(controller.focusedIndex)?.id
+                                                            focusedTabId = currentFiltered.getOrNull(controller.focusedIndex)?.id
                                                             change.consume()
                                                         }
                                                         -1 -> {
@@ -1305,16 +1310,18 @@ fun TabSwitcherScreen(
         EtchedAnchoredMenu(
             expanded = showOverflow,
             items = buildList {
-                add(
-                    EtchedMenuOption("recently_closed", "Recently Closed (${closedTabs.size})", SolarIcons.HISTORY) {
-                        showRecentlyClosed = true
-                    },
-                )
-                add(
-                    EtchedMenuOption("archive", "Archive (${archivedTabs.size})", SolarIcons.ARCHIVE) {
-                        showArchive = true
-                    },
-                )
+                if (!privateFilter) {
+                    add(
+                        EtchedMenuOption("recently_closed", "Recently Closed (${closedTabs.size})", SolarIcons.HISTORY) {
+                            showRecentlyClosed = true
+                        },
+                    )
+                    add(
+                        EtchedMenuOption("archive", "Archive (${archivedTabs.size})", SolarIcons.ARCHIVE) {
+                            showArchive = true
+                        },
+                    )
+                }
                 add(
                     EtchedMenuOption("new_private_tab", "New Private Tab", SolarIcons.PRIVATE) {
                         onNewTab(true)

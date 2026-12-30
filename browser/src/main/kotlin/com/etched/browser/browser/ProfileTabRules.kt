@@ -13,6 +13,12 @@ import com.etched.browser.engineapi.TabRecord
  * profile boundaries.
  */
 object ProfileTabRules {
+    /** Whether TabSwitcher should open showing private tabs based on the active tab. */
+    fun initialPrivateFilter(
+        tabs: List<TabRecord>,
+        selectedTabId: String?,
+    ): Boolean = selectedTabId != null && tabs.firstOrNull { it.id == selectedTabId }?.isPrivate == true
+
     /** Tabs visible for the given [activeProfileId] and [isPrivate] filter. */
     fun visibleTabs(
         tabs: List<TabRecord>,
