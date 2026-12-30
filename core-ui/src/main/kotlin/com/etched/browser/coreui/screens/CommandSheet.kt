@@ -54,11 +54,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedBadgeRole
 import com.etched.browser.coreui.components.EtchedControlRow
@@ -997,7 +1000,7 @@ fun CommandSheet(
                     com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(state.url)
                 val compactDisplay = UrlParser.formatCompactDisplay(state.url, extensions)
                 val host = if (isBlankOrStart) {
-                    state.title.ifBlank { "Start page" }
+                    "Etched"
                 } else if (compactDisplay.isExtensionPage) {
                     compactDisplay.primaryText
                 } else {
@@ -1050,7 +1053,14 @@ fun CommandSheet(
                                 .background(scheme.primaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (compactDisplay.isExtensionPage) {
+                            if (isBlankOrStart) {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_etched_logo),
+                                    contentDescription = "Etched",
+                                    colorFilter = ColorFilter.tint(scheme.onPrimaryContainer),
+                                    modifier = Modifier.size(EtchedUiTokens.PillInnerBadgeSize),
+                                )
+                            } else if (compactDisplay.isExtensionPage) {
                                 val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
                                 if (extIcon != null && !extIcon.isRecycled) {
                                     Image(
