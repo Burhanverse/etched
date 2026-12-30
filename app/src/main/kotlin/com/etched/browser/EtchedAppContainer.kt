@@ -922,6 +922,8 @@ class EtchedAppContainer(private val app: Application) {
                             desktopMode = tab.desktopMode,
                             isActive = tab.id == selectedId,
                             lastActiveMs = tab.lastActiveEpochMs,
+                            spaceId = tab.spaceId,
+                            folderId = tab.folderId,
                         )
                     }
                 }
@@ -965,6 +967,7 @@ class EtchedAppContainer(private val app: Application) {
                             }
                         }
                 }.getOrDefault(emptyList())
+                val spacesBackup = spacesStore.exportAllForBackup()
                 DeviceBackupSnapshot(
                     vaultId = vaultId,
                     deviceId = deviceId,
@@ -980,6 +983,10 @@ class EtchedAppContainer(private val app: Application) {
                     webApps = webApps,
                     extensions = allowedExts,
                     syncToggles = toggles,
+                    spaces = spacesBackup.spaces,
+                    spaceFolders = spacesBackup.folders,
+                    essentials = spacesBackup.essentials,
+                    activeSpaceByProfile = spacesBackup.activeSpaceByProfile,
                 )
             },
             onApplyFullBackup = { backup ->
@@ -1038,6 +1045,18 @@ class EtchedAppContainer(private val app: Application) {
                     skipped.add("Web app icons & home-screen shortcuts (re-pin from each app)")
                 }
 
+                if (backup.spaces.isNotEmpty() || backup.spaceFolders.isNotEmpty() || backup.essentials.isNotEmpty()) {
+                    val spacesRestored = spacesStore.mergeRestoredSpaces(
+                        spaces = backup.spaces,
+                        folders = backup.spaceFolders,
+                        essentials = backup.essentials,
+                        activeByProfile = backup.activeSpaceByProfile,
+                        knownProfileIds = knownProfileIds,
+                    )
+                    if (spacesRestored > 0) {
+                        restored.add("$spacesRestored space items")
+                    }
+                }
                 val b = placesDb.listBookmarksForProfile(targetActiveProfile)
                 val h = placesDb.listHistory(targetActiveProfile, 50)
                 val s = placesDb.listShortcuts(targetActiveProfile)
@@ -1112,6 +1131,9 @@ class EtchedAppContainer(private val app: Application) {
                 mgr.onUserSettingsChanged(keys)
             }
             settingsStore.onAnySettingsChanged = {
+                if (mgr.isEnabledFast) mgr.onBackupStateChanged()
+            }
+            spacesStore.onSpacesChanged = {
                 if (mgr.isEnabledFast) mgr.onBackupStateChanged()
             }
         }

@@ -310,6 +310,68 @@ class SpacesStore(
         onSpacesChanged?.invoke()
     }
 
+    data class SpacesBackupData(
+        val spaces: List<SpaceRecord>,
+        val folders: List<TabFolderRecord>,
+        val essentials: List<EssentialRecord>,
+        val activeSpaceByProfile: Map<String, String>,
+    )
+
+    fun exportAllForBackup(): SpacesBackupData = synchronized(lock) {
+        ensureLoadedLocked()
+        SpacesBackupData(
+            spaces = allSpaces.toList(),
+            folders = allFolders.toList(),
+            essentials = allEssentials.toList(),
+            activeSpaceByProfile = activeSpaceByProfile.toMap(),
+        )
+    }
+
+    /** Non-destructively merges spaces, folders, and essentials from a device backup snapshot. */
+    fun mergeRestoredSpaces(
+        spaces: List<SpaceRecord>,
+        folders: List<TabFolderRecord>,
+        essentials: List<EssentialRecord>,
+        activeByProfile: Map<String, String>,
+        knownProfileIds: Set<String>,
+    ): Int {
+        var added = 0
+        synchronized(lock) {
+            ensureLoadedLocked()
+            for (sp in spaces) {
+                if (sp.profileId !in knownProfileIds) continue
+                if (allSpaces.none { it.profileId == sp.profileId && it.id == sp.id }) {
+                    allSpaces.add(sp)
+                    added++
+                }
+            }
+            for (f in folders) {
+                if (f.profileId !in knownProfileIds) continue
+                if (allFolders.none { it.profileId == f.profileId && it.id == f.id }) {
+                    allFolders.add(f)
+                    added++
+                }
+            }
+            for (e in essentials) {
+                if (e.profileId !in knownProfileIds) continue
+                if (allEssentials.none { it.profileId == e.profileId && (it.id == e.id || it.url == e.url) }) {
+                    allEssentials.add(e)
+                    added++
+                }
+            }
+            for ((pid, sid) in activeByProfile) {
+                if (pid in knownProfileIds && allSpaces.any { it.profileId == pid && it.id == sid }) {
+                    activeSpaceByProfile[pid] = sid
+                }
+            }
+            if (added > 0 || activeByProfile.isNotEmpty()) {
+                writeToDiskLocked(userMutation = true)
+                publishLocked(_state.value.profileId)
+            }
+        }
+        return added
+    }
+
     /** Ensures any queued async write is flushed to disk (call from onStop before process kill). */
     fun flush(timeoutMs: Long = 1_500L) {
         val targetSeq: Long

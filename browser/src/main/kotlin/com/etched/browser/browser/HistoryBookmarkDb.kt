@@ -624,12 +624,15 @@ class HistoryBookmarkDb(
                     arrayOf(profileId, b.url),
                 ).use { it.moveToFirst() }
                 if (existsActive) return@forEach
+                val cleanFolder = b.folder.trim()
+                val folderId = ensureFolderPathLocked(db, profileId, cleanFolder, hlc)
                 val cv = ContentValues().apply {
                     put("profile_id", profileId)
                     put("url", b.url)
                     put("title", b.title.ifBlank { b.url })
                     put("created_at", if (b.createdAtEpochMs > 0) b.createdAtEpochMs else System.currentTimeMillis())
-                    put("folder", b.folder.trim())
+                    put("folder", cleanFolder)
+                    if (folderId != null) put("folder_id", folderId) else putNull("folder_id")
                     put("hlc", hlc)
                     put("deleted", 0)
                 }

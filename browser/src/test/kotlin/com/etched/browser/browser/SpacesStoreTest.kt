@@ -125,4 +125,49 @@ class SpacesStoreTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun exportAndMergeRestoredSpacesPreservesExistingAndRestoresMissing() {
+        val dir = tempFolder.newFolder("spaces-merge-restore")
+        val store = SpacesStore(dir, writeExecutor = { it.run() })
+        store.loadForProfile("default")
+        val localSpace = store.createSpace("default", "Local")
+
+        val restoredZen = com.etched.browser.engineapi.SpaceRecord(
+            id = "sp_zen",
+            profileId = "default",
+            name = "Zen",
+            icon = "globe",
+            sortOrder = 1,
+            isDefault = false,
+        )
+        val restoredFolder = com.etched.browser.engineapi.TabFolderRecord(
+            id = "fld_1",
+            profileId = "default",
+            spaceId = "sp_zen",
+            name = "Work",
+            sortOrder = 0,
+        )
+        val restoredEss = com.etched.browser.engineapi.EssentialRecord(
+            id = "ess_1",
+            profileId = "default",
+            url = "https://example.com",
+            title = "Example",
+            sortOrder = 0,
+        )
+
+        val added = store.mergeRestoredSpaces(
+            spaces = listOf(restoredZen),
+            folders = listOf(restoredFolder),
+            essentials = listOf(restoredEss),
+            activeByProfile = mapOf("default" to "sp_zen"),
+            knownProfileIds = setOf("default"),
+        )
+        assertTrue(added >= 3)
+        val exported = store.exportAllForBackup()
+        assertTrue(exported.spaces.any { it.id == localSpace.id })
+        assertTrue(exported.spaces.any { it.id == "sp_zen" && it.name == "Zen" })
+        assertTrue(exported.folders.any { it.id == "fld_1" })
+        assertTrue(exported.essentials.any { it.url == "https://example.com" })
+    }
 }

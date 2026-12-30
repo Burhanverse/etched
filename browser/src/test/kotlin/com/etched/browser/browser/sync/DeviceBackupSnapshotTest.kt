@@ -136,6 +136,70 @@ class DeviceBackupSnapshotTest {
     }
 
     @Test
+    fun spacesAndTabSpaceMetadataRoundTripAndLegacyBackupsDecodeCleanly() {
+        val snap = DeviceBackupSnapshot(
+            vaultId = "v1",
+            deviceId = "d1",
+            backedUpAtMs = 100L,
+            openTabs = listOf(
+                BackupTabEntry(
+                    url = "https://zen.example/",
+                    title = "Zen",
+                    profileId = DEFAULT_PROFILE_ID,
+                    order = 0,
+                    spaceId = "sp_zen",
+                    folderId = "fld_read",
+                ),
+            ),
+            spaces = listOf(
+                com.etched.browser.engineapi.SpaceRecord(
+                    id = "sp_zen",
+                    profileId = DEFAULT_PROFILE_ID,
+                    name = "Zen",
+                    icon = "globe",
+                    sortOrder = 1,
+                    isDefault = false,
+                ),
+            ),
+            spaceFolders = listOf(
+                com.etched.browser.engineapi.TabFolderRecord(
+                    id = "fld_read",
+                    profileId = DEFAULT_PROFILE_ID,
+                    spaceId = "sp_zen",
+                    name = "Reading",
+                    sortOrder = 0,
+                ),
+            ),
+            essentials = listOf(
+                com.etched.browser.engineapi.EssentialRecord(
+                    id = "ess_1",
+                    profileId = DEFAULT_PROFILE_ID,
+                    url = "https://github.com",
+                    title = "GitHub",
+                    sortOrder = 0,
+                ),
+            ),
+            activeSpaceByProfile = mapOf(DEFAULT_PROFILE_ID to "sp_zen"),
+        )
+        assertTrue(snap.hasMeaningfulData())
+
+        val decoded = DeviceBackupCodec.decode(DeviceBackupCodec.encode(snap))!!
+        assertEquals("sp_zen", decoded.openTabs.single().spaceId)
+        assertEquals("fld_read", decoded.openTabs.single().folderId)
+        assertEquals(listOf("Zen"), decoded.spaces.map { it.name })
+        assertEquals(listOf("Reading"), decoded.spaceFolders.map { it.name })
+        assertEquals(listOf("https://github.com"), decoded.essentials.map { it.url })
+        assertEquals(mapOf(DEFAULT_PROFILE_ID to "sp_zen"), decoded.activeSpaceByProfile)
+
+        val legacyJson = """{"schemaVersion":1,"vaultId":"v1","deviceId":"d1","backedUpAtMs":50}"""
+        val legacyDecoded = DeviceBackupCodec.decode(legacyJson.toByteArray())!!
+        assertTrue(legacyDecoded.spaces.isEmpty())
+        assertTrue(legacyDecoded.spaceFolders.isEmpty())
+        assertTrue(legacyDecoded.essentials.isEmpty())
+        assertTrue(legacyDecoded.activeSpaceByProfile.isEmpty())
+    }
+
+    @Test
     fun emptyFreshLocalNeverClobbersRemoteBackup() {
         val remote = DeviceBackupSnapshot(
             vaultId = "v",

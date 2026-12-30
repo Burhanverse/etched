@@ -4,9 +4,12 @@
 package com.etched.browser.browser.sync
 
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+import com.etched.browser.engineapi.EssentialRecord
 import com.etched.browser.engineapi.ProfileInfo
 import com.etched.browser.engineapi.SitePermissionRecord
 import com.etched.browser.engineapi.SitePermissionType
+import com.etched.browser.engineapi.SpaceRecord
+import com.etched.browser.engineapi.TabFolderRecord
 import com.etched.browser.engineapi.WebAppDisplayMode
 import com.etched.browser.engineapi.WebAppOrientation
 import com.etched.browser.engineapi.WebAppRecord
@@ -31,6 +34,8 @@ data class BackupTabEntry(
     val desktopMode: Boolean = false,
     val isActive: Boolean = false,
     val lastActiveMs: Long = 0L,
+    val spaceId: String? = null,
+    val folderId: String? = null,
 )
 
 data class BackupClosedTabEntry(
@@ -124,6 +129,10 @@ data class DeviceBackupSnapshot(
     val webApps: List<BackupWebAppEntry> = emptyList(),
     val extensions: List<SyncExtensionEntry> = emptyList(),
     val syncToggles: SyncToggles = SyncToggles(),
+    val spaces: List<SpaceRecord> = emptyList(),
+    val spaceFolders: List<TabFolderRecord> = emptyList(),
+    val essentials: List<EssentialRecord> = emptyList(),
+    val activeSpaceByProfile: Map<String, String> = emptyMap(),
 ) {
     fun hasMeaningfulData(): Boolean =
         profiles.count { !it.isDefault } > 0 ||
@@ -133,7 +142,10 @@ data class DeviceBackupSnapshot(
             sitePermissions.isNotEmpty() ||
             translationLanguageSettings.isNotEmpty() ||
             translationNeverSites.isNotEmpty() ||
-            webApps.isNotEmpty()
+            webApps.isNotEmpty() ||
+            spaces.any { !it.isDefault } ||
+            spaceFolders.isNotEmpty() ||
+            essentials.isNotEmpty()
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -217,6 +229,8 @@ object DeviceBackupCodec {
                                     put("desktopMode", t.desktopMode)
                                     put("isActive", t.isActive)
                                     put("lastActiveMs", t.lastActiveMs)
+                                    if (!t.spaceId.isNullOrBlank()) put("spaceId", t.spaceId.take(64))
+                                    if (!t.folderId.isNullOrBlank()) put("folderId", t.folderId.take(64))
                                 },
                             )
                         }
@@ -354,6 +368,80 @@ object DeviceBackupCodec {
                     put("autoSync", snapshot.syncToggles.autoSync)
                 },
             )
+
+            put(
+                "spaces",
+                JSONArray().apply {
+                    snapshot.spaces.take(DeviceBackupSnapshot.MAX_PROFILES * 16).forEach { sp ->
+                        put(
+                            JSONObject().apply {
+                                put("id", sp.id.take(64))
+                                put("profileId", sp.profileId.take(64).ifBlank { DEFAULT_PROFILE_ID })
+                                put("name", sp.name.take(64))
+                                put("icon", sp.icon.take(32))
+                                sp.colorHex?.let { put("colorHex", it.take(16)) }
+                                put("sortOrder", sp.sortOrder)
+                                put("isDefault", sp.isDefault)
+                                sp.zenUuid?.let { put("zenUuid", it.take(96)) }
+                            },
+                        )
+                    }
+                },
+            )
+
+            put(
+                "spaceFolders",
+                JSONArray().apply {
+                    snapshot.spaceFolders.take(DeviceBackupSnapshot.MAX_TABS).forEach { f ->
+                        put(
+                            JSONObject().apply {
+                                put("id", f.id.take(64))
+                                put("profileId", f.profileId.take(64).ifBlank { DEFAULT_PROFILE_ID })
+                                put("spaceId", f.spaceId.take(64))
+                                f.parentFolderId?.let { put("parentFolderId", it.take(64)) }
+                                put("name", f.name.take(64))
+                                f.icon?.let { put("icon", it.take(32)) }
+                                put("isExpanded", f.isExpanded)
+                                put("sortOrder", f.sortOrder)
+                                f.zenFolderId?.let { put("zenFolderId", it.take(96)) }
+                            },
+                        )
+                    }
+                },
+            )
+
+            put(
+                "essentials",
+                JSONArray().apply {
+                    snapshot.essentials
+                        .filter { SyncIds.isAllowedSyncUrl(it.url) }
+                        .take(DeviceBackupSnapshot.MAX_WEB_APPS)
+                        .forEach { e ->
+                            put(
+                                JSONObject().apply {
+                                    put("id", e.id.take(64))
+                                    put("profileId", e.profileId.take(64).ifBlank { DEFAULT_PROFILE_ID })
+                                    put("url", e.url.take(2048))
+                                    put("title", e.title.take(128))
+                                    e.icon?.let { put("icon", it.take(64)) }
+                                    put("sortOrder", e.sortOrder)
+                                    e.zenTabId?.let { put("zenTabId", it.take(96)) }
+                                },
+                            )
+                        }
+                },
+            )
+
+            put(
+                "activeSpaceByProfile",
+                JSONObject().apply {
+                    snapshot.activeSpaceByProfile.entries
+                        .take(DeviceBackupSnapshot.MAX_PROFILES)
+                        .forEach { (pid, sid) ->
+                            if (pid.isNotBlank() && sid.isNotBlank()) put(pid.take(64), sid.take(64))
+                        }
+                },
+            )
         }
         return root.toString().toByteArray(Charsets.UTF_8)
     }
@@ -406,6 +494,8 @@ object DeviceBackupCodec {
                         desktopMode = t.optBoolean("desktopMode", false),
                         isActive = t.optBoolean("isActive", false),
                         lastActiveMs = t.optLong("lastActiveMs", 0L).coerceAtLeast(0L),
+                        spaceId = t.optString("spaceId", "").take(64).ifBlank { null },
+                        folderId = t.optString("folderId", "").take(64).ifBlank { null },
                     ),
                 )
             }
@@ -548,6 +638,85 @@ object DeviceBackupCodec {
             SyncToggles()
         }
 
+        val spaces = ArrayList<SpaceRecord>()
+        o.optJSONArray("spaces")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), DeviceBackupSnapshot.MAX_PROFILES * 16)) {
+                val sp = arr.optJSONObject(i) ?: continue
+                val id = sp.optString("id", "").take(64).ifBlank { continue }
+                val name = sp.optString("name", "").take(64).ifBlank { continue }
+                spaces.add(
+                    SpaceRecord(
+                        id = id,
+                        profileId = sp.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        name = name,
+                        icon = sp.optString("icon", "globe").take(32).ifBlank { "globe" },
+                        colorHex = sp.optString("colorHex", "").take(16).ifBlank { null },
+                        sortOrder = sp.optInt("sortOrder", i),
+                        isDefault = sp.optBoolean("isDefault", false),
+                        zenUuid = sp.optString("zenUuid", "").take(96).ifBlank { null },
+                    ),
+                )
+            }
+        }
+
+        val spaceFolders = ArrayList<TabFolderRecord>()
+        o.optJSONArray("spaceFolders")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), DeviceBackupSnapshot.MAX_TABS)) {
+                val f = arr.optJSONObject(i) ?: continue
+                val id = f.optString("id", "").take(64).ifBlank { continue }
+                val sid = f.optString("spaceId", "").take(64).ifBlank { continue }
+                val name = f.optString("name", "").take(64).ifBlank { continue }
+                spaceFolders.add(
+                    TabFolderRecord(
+                        id = id,
+                        profileId = f.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        spaceId = sid,
+                        parentFolderId = f.optString("parentFolderId", "").take(64).ifBlank { null },
+                        name = name,
+                        icon = f.optString("icon", "").take(32).ifBlank { null },
+                        isExpanded = f.optBoolean("isExpanded", true),
+                        sortOrder = f.optInt("sortOrder", i),
+                        zenFolderId = f.optString("zenFolderId", "").take(96).ifBlank { null },
+                    ),
+                )
+            }
+        }
+
+        val essentials = ArrayList<EssentialRecord>()
+        o.optJSONArray("essentials")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), DeviceBackupSnapshot.MAX_WEB_APPS)) {
+                val e = arr.optJSONObject(i) ?: continue
+                val id = e.optString("id", "").take(64).ifBlank { continue }
+                val url = e.optString("url", "").take(2048)
+                if (!SyncIds.isAllowedSyncUrl(url)) continue
+                essentials.add(
+                    EssentialRecord(
+                        id = id,
+                        profileId = e.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        url = url,
+                        title = e.optString("title", url).take(128).ifBlank { url },
+                        icon = e.optString("icon", "").take(64).ifBlank { null },
+                        sortOrder = e.optInt("sortOrder", i),
+                        zenTabId = e.optString("zenTabId", "").take(96).ifBlank { null },
+                    ),
+                )
+            }
+        }
+
+        val activeSpaceByProfile = LinkedHashMap<String, String>()
+        o.optJSONObject("activeSpaceByProfile")?.let { ao ->
+            val keys = ao.keys()
+            var count = 0
+            while (keys.hasNext() && count < DeviceBackupSnapshot.MAX_PROFILES) {
+                val pid = keys.next()
+                val sid = ao.optString(pid, "").take(64)
+                if (pid.isNotBlank() && sid.isNotBlank() && !ao.isNull(pid)) {
+                    activeSpaceByProfile[pid.take(64)] = sid
+                    count++
+                }
+            }
+        }
+
         return DeviceBackupSnapshot(
             schemaVersion = version,
             vaultId = vaultId,
@@ -564,6 +733,10 @@ object DeviceBackupCodec {
             webApps = webApps,
             extensions = extensions,
             syncToggles = syncToggles,
+            spaces = spaces,
+            spaceFolders = spaceFolders,
+            essentials = essentials,
+            activeSpaceByProfile = activeSpaceByProfile,
         )
     }
 

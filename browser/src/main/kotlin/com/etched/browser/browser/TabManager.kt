@@ -1584,6 +1584,8 @@ class TabManager(
                 isPrivate = false,
                 desktopMode = item.desktopMode,
                 profileId = pid,
+                spaceId = item.spaceId,
+                folderId = item.folderId,
             )
             newRecords.add(rec)
             newRuntime[rec.id] = TabRuntimeState(
