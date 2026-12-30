@@ -334,4 +334,50 @@ class BrowserSettingsStoreTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun upgradeCheckIsDeferredUntilOnboardingDoneWithoutMarker() {
+        val tmpDir = kotlin.io.path.createTempDirectory("etched_lazy_upgrade_test").toFile()
+        try {
+            var providerCalls = 0
+            // 1. Fresh install (onboarding_done=false): provider must NOT be called.
+            BrowserSettingsStore(
+                prefs = FakeSharedPreferences(),
+                installMarkerFile = java.io.File(tmpDir, "missing_marker"),
+                isUpgradeInstallProvider = {
+                    providerCalls++
+                    false
+                },
+            )
+            assertEquals(0, providerCalls)
+
+            // 2. Existing install with marker present: provider must NOT be called.
+            val presentMarker = java.io.File(tmpDir, "present_marker").apply { writeText("1") }
+            val donePrefs = FakeSharedPreferences().apply {
+                edit().putBoolean("onboarding_done", true).apply()
+            }
+            BrowserSettingsStore(
+                prefs = donePrefs,
+                installMarkerFile = presentMarker,
+                isUpgradeInstallProvider = {
+                    providerCalls++
+                    false
+                },
+            )
+            assertEquals(0, providerCalls)
+
+            // 3. Upgrade case (onboarding_done=true, marker missing): provider IS called once.
+            BrowserSettingsStore(
+                prefs = donePrefs,
+                installMarkerFile = java.io.File(tmpDir, "upgrade_marker"),
+                isUpgradeInstallProvider = {
+                    providerCalls++
+                    true
+                },
+            )
+            assertEquals(1, providerCalls)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

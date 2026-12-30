@@ -33,6 +33,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -211,6 +212,20 @@ fun Modifier.etchedCachedSoftShadow(
     val dyPx = with(density) { yOffset.toPx() }
     val cacheHolder = remember { arrayOfNulls<Pair<CachedShadowKey, androidx.compose.ui.graphics.ImageBitmap>>(1) }
     val shadowRecycleHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    DisposableEffect(Unit) {
+        onDispose {
+            val bmp = cacheHolder[0]?.second?.asAndroidBitmap()
+            cacheHolder[0] = null
+            if (bmp != null && !bmp.isRecycled) {
+                runCatching {
+                    shadowRecycleHandler.postDelayed(
+                        { if (!bmp.isRecycled) bmp.recycle() },
+                        250L,
+                    )
+                }.onFailure { if (!bmp.isRecycled) bmp.recycle() }
+            }
+        }
+    }
 
     this.drawWithCache {
         val w = size.width
@@ -573,6 +588,15 @@ fun GlassSurface(
                     )
                     val layerWDp = with(density) { geom.widthPx.toDp() }
                     val layerHDp = with(density) { geom.heightPx.toDp() }
+                    val snapshotBlurEffect = remember(blurPx) {
+                        if (blurPx > 0.5f) {
+                            RenderEffect
+                                .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                                .asComposeRenderEffect()
+                        } else {
+                            null
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -593,13 +617,7 @@ fun GlassSurface(
                                     alpha = snapshotFadeAlpha
                                     translationX = geom.translationXPx
                                     translationY = geom.translationYPx
-                                    renderEffect = if (blurPx > 0.5f) {
-                                        RenderEffect
-                                            .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                                            .asComposeRenderEffect()
-                                    } else {
-                                        null
-                                    }
+                                    renderEffect = snapshotBlurEffect
                                 },
                         )
                     }
@@ -954,6 +972,15 @@ fun SnapshotBlurBackdrop(
             EtchedAmbientBackdrop(hazeState = null)
         }
         if (blurFullScreen && fullScreenImage != null) {
+            val fullBlurEffect = remember(useGpuRenderEffect, fullBlurRadiusPx) {
+                if (useGpuRenderEffect && fullBlurRadiusPx > 0.5f) {
+                    RenderEffect
+                        .createBlurEffect(fullBlurRadiusPx, fullBlurRadiusPx, Shader.TileMode.CLAMP)
+                        .asComposeRenderEffect()
+                } else {
+                    null
+                }
+            }
             Image(
                 bitmap = fullScreenImage,
                 contentDescription = null,
@@ -964,11 +991,7 @@ fun SnapshotBlurBackdrop(
                     .graphicsLayer {
                         alpha = backdropAlphaState.value
                         clip = true
-                        if (useGpuRenderEffect && fullBlurRadiusPx > 0.5f) {
-                            renderEffect = RenderEffect
-                                .createBlurEffect(fullBlurRadiusPx, fullBlurRadiusPx, Shader.TileMode.CLAMP)
-                                .asComposeRenderEffect()
-                        }
+                        renderEffect = fullBlurEffect
                     },
             )
             if (shouldRenderBackdropGrain(

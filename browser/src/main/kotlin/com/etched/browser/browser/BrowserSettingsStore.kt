@@ -176,8 +176,14 @@ fun normalizeSiteHost(host: String): String =
 class BrowserSettingsStore internal constructor(
     private val prefs: SharedPreferences,
     private val installMarkerFile: java.io.File? = null,
-    private val isUpgradeInstall: Boolean = false,
+    private val isUpgradeInstallProvider: () -> Boolean = { false },
 ) {
+    internal constructor(
+        prefs: SharedPreferences,
+        installMarkerFile: java.io.File?,
+        isUpgradeInstall: Boolean,
+    ) : this(prefs, installMarkerFile, { isUpgradeInstall })
+
     constructor(context: Context, prefsName: String = "etched_settings") : this(
         prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
         installMarkerFile = runCatching {
@@ -185,13 +191,15 @@ class BrowserSettingsStore internal constructor(
             if (prefsName == "etched_settings") java.io.File(base, "etched_install_marker")
             else java.io.File(base, "etched_install_marker_$prefsName")
         }.getOrNull(),
-        isUpgradeInstall = runCatching {
-            val info = context.applicationContext.packageManager.getPackageInfo(
-                context.applicationContext.packageName,
-                0,
-            )
-            (info.lastUpdateTime - info.firstInstallTime) > 10_000L
-        }.getOrDefault(false),
+        isUpgradeInstallProvider = {
+            runCatching {
+                val info = context.applicationContext.packageManager.getPackageInfo(
+                    context.applicationContext.packageName,
+                    0,
+                )
+                (info.lastUpdateTime - info.firstInstallTime) > 10_000L
+            }.getOrDefault(false)
+        },
     )
 
     private val _state = MutableStateFlow(readInitial())
@@ -217,10 +225,10 @@ class BrowserSettingsStore internal constructor(
      */
     internal fun reconcileInstallMarker() {
         val marker = installMarkerFile ?: return
-        if (marker.exists()) return
         val doneInPrefs = prefs.getBoolean("onboarding_done", false)
         if (!doneInPrefs) return
-        if (isUpgradeInstall) {
+        if (marker.exists()) return
+        if (isUpgradeInstallProvider()) {
             BgExecutors.io.execute {
                 runCatching {
                     marker.parentFile?.mkdirs()

@@ -1595,12 +1595,16 @@ class MainActivity : ComponentActivity() {
 
     /** Records exit/back diagnostics (no URLs) so unexpected closes are visible without a PC. */
     internal fun recordDiag(event: String) {
-        runCatching {
-            val prefs = getSharedPreferences("etched_diag", MODE_PRIVATE)
-            prefs.edit()
-                .putString("last_event", event)
-                .putLong("last_event_ms", System.currentTimeMillis())
-                .apply()
+        val appCtx = applicationContext
+        val now = System.currentTimeMillis()
+        BgExecutors.io.execute {
+            runCatching {
+                val prefs = appCtx.getSharedPreferences("etched_diag", MODE_PRIVATE)
+                prefs.edit()
+                    .putString("last_event", event)
+                    .putLong("last_event_ms", now)
+                    .apply()
+            }
         }
     }
 
