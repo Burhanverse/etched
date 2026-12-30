@@ -716,6 +716,115 @@ internal fun MainActivity.MainBrowserRoute() {
                 glassDebugLines = glassDebugLines,
             )
         }
+        val extReqForOverlay = shellNavUi.pendingExternalRequest
+            ?: shellNavUi.pendingExternalUri?.let { raw ->
+                com.etched.browser.coreui.viewmodel.PendingExternalAppRequest(
+                    uri = raw,
+                    host = "",
+                    appLabel = null,
+                    tabId = null,
+                    isPrivate = false,
+                )
+            }
+        val hasRootDialog = (!isActiveProfileLocked && settings.legacyPrivateLockRemovedNoticePending) ||
+            (!isActiveProfileLocked && downloadsUi.pendingApkOpen != null) ||
+            (!isActiveProfileLocked && extReqForOverlay != null)
+        LaunchedEffect(hasRootDialog, currentState.url) {
+            if (hasRootDialog && backdropSourceCreated && currentState.url != "about:blank") {
+                backdropSource.requestFull(fullRegionPx(), fullBackdropKey(), force = true)
+            }
+        }
+        val rootExtraOverlaySlot: (@Composable () -> Unit)? = if (!hasRootDialog) {
+            null
+        } else {
+            {
+                if (!isActiveProfileLocked && settings.legacyPrivateLockRemovedNoticePending) {
+                    com.etched.browser.coreui.overlays.EtchedDialog(
+                        title = "Private tab lock removed",
+                        message = "Private tab lock has been replaced with per-profile lock. You can lock any profile (including Default) in Settings → Profiles.",
+                        confirmLabel = "OK",
+                        dismissLabel = null,
+                        onConfirm = {
+                            settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+                        },
+                        onDismiss = {
+                            settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+                        },
+                    )
+                }
+
+                if (!isActiveProfileLocked) downloadsUi.pendingApkOpen?.let { pending ->
+                    val apkItem = pending.item
+                    val apkUri = Uri.parse(pending.contentUri)
+                    com.etched.browser.coreui.overlays.EtchedDialog(
+                        title = "Install app from download?",
+                        message = "\"${apkItem.filename}\" is an Android package (APK). Only install apps from sources you trust.",
+                        confirmLabel = "Continue",
+                        dismissLabel = "Cancel",
+                        onConfirm = {
+                            downloadsViewModel.dismissApkOpen()
+                            launchDownloadOpenIntent(apkUri, "application/vnd.android.package-archive")
+                        },
+                        onDismiss = { downloadsViewModel.dismissApkOpen() },
+                    )
+                }
+                if (!isActiveProfileLocked && extReqForOverlay != null) {
+                    val hostSubtitle = extReqForOverlay.host.takeIf { it.isNotBlank() }
+                        ?: extReqForOverlay.fallbackUrl?.let { com.etched.browser.engineapi.UrlParser.displayHost(it) }
+                            ?.takeIf { it.isNotBlank() }
+                    com.etched.browser.coreui.overlays.AppLinkPromptSheet(
+                        appName = extReqForOverlay.appLabel,
+                        appIcon = extReqForOverlay.appIcon,
+                        hostSubtitle = hostSubtitle,
+                        rememberHost = extReqForOverlay.host.takeIf { !extReqForOverlay.isPrivate && it.isNotBlank() },
+                        isPrivate = extReqForOverlay.isPrivate,
+                        onConfirm = { rememberChoice ->
+                            shellNavigationViewModel.dismissPendingExternalUri()
+                            if (rememberChoice && !extReqForOverlay.isPrivate && extReqForOverlay.host.isNotBlank()) {
+                                appLinkHandler.rememberChoice(
+                                    tabId = extReqForOverlay.tabId,
+                                    isPrivate = extReqForOverlay.isPrivate,
+                                    host = extReqForOverlay.host,
+                                    choice = com.etched.browser.engineapi.AppLinkSiteChoice.ALWAYS_OPEN,
+                                )
+                            }
+                            val launched = appLinkHandler.launchRequest(extReqForOverlay)
+                            if (!launched) {
+                                val fb = extReqForOverlay.fallbackUrl
+                                val tabId = extReqForOverlay.tabId
+                                if (fb != null && !tabId.isNullOrBlank()) {
+                                    appLinkHandler.allowOnceInBrowser(tabId, fb)
+                                    tabManager.loadInTab(tabId, fb)
+                                } else if (!extReqForOverlay.isHttpAppLink) {
+                                    toastController.show(
+                                        message = "No app available to open this link",
+                                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                                        isError = true,
+                                    )
+                                }
+                            }
+                        },
+                        onDismiss = { rememberChoice ->
+                            shellNavigationViewModel.dismissPendingExternalUri()
+                            if (rememberChoice && !extReqForOverlay.isPrivate && extReqForOverlay.host.isNotBlank()) {
+                                appLinkHandler.rememberChoice(
+                                    tabId = extReqForOverlay.tabId,
+                                    isPrivate = extReqForOverlay.isPrivate,
+                                    host = extReqForOverlay.host,
+                                    choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
+                                )
+                            }
+                            val fb = extReqForOverlay.fallbackUrl
+                            val tabId = extReqForOverlay.tabId
+                            if (fb != null && !tabId.isNullOrBlank()) {
+                                appLinkHandler.allowOnceInBrowser(tabId, fb)
+                                tabManager.loadInTab(tabId, fb)
+                            }
+                        },
+                    )
+                }
+            }
+        }
         val shellMediaAndPromptsState = remember(
             mediaState,
             shellNavUi.castRoutes,
@@ -729,6 +838,10 @@ internal fun MainActivity.MainBrowserRoute() {
             downloadsUi.openDownloadsNonce,
             shellNavUi.openFindNonce,
             activeWebPrompt,
+            hasRootDialog,
+            extReqForOverlay,
+            downloadsUi.pendingApkOpen,
+            settings.legacyPrivateLockRemovedNoticePending,
         ) {
             ShellMediaAndPromptsState(
                 mediaState = mediaState,
@@ -743,6 +856,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 openDownloadsNonce = downloadsUi.openDownloadsNonce,
                 openFindNonce = shellNavUi.openFindNonce,
                 activeWebPrompt = activeWebPrompt,
+                extraOverlaySlot = rootExtraOverlaySlot,
             )
         }
         EtchedBrowserShell(
@@ -906,100 +1020,4 @@ internal fun MainActivity.MainBrowserRoute() {
                 com.etched.browser.coreui.screens.SettingsDestination.MAIN
             },
         )
-
-        if (!isActiveProfileLocked && settings.legacyPrivateLockRemovedNoticePending) {
-            com.etched.browser.coreui.overlays.EtchedDialog(
-                title = "Private tab lock removed",
-                message = "Private tab lock has been replaced with per-profile lock. You can lock any profile (including Default) in Settings → Profiles.",
-                confirmLabel = "OK",
-                dismissLabel = null,
-                onConfirm = {
-                    settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
-                },
-                onDismiss = {
-                    settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
-                },
-            )
-        }
-
-        if (!isActiveProfileLocked) downloadsUi.pendingApkOpen?.let { pending ->
-            val apkItem = pending.item
-            val apkUri = Uri.parse(pending.contentUri)
-            com.etched.browser.coreui.overlays.EtchedDialog(
-                title = "Install app from download?",
-                message = "\"${apkItem.filename}\" is an Android package (APK). Only install apps from sources you trust.",
-                confirmLabel = "Continue",
-                dismissLabel = "Cancel",
-                onConfirm = {
-                    downloadsViewModel.dismissApkOpen()
-                    launchDownloadOpenIntent(apkUri, "application/vnd.android.package-archive")
-                },
-                onDismiss = { downloadsViewModel.dismissApkOpen() },
-            )
-        }
-        val extReq = shellNavUi.pendingExternalRequest
-            ?: shellNavUi.pendingExternalUri?.let { raw ->
-                com.etched.browser.coreui.viewmodel.PendingExternalAppRequest(
-                    uri = raw,
-                    host = "",
-                    appLabel = null,
-                    tabId = null,
-                    isPrivate = false,
-                )
-            }
-        if (!isActiveProfileLocked && extReq != null) {
-            val hostSubtitle = extReq.host.takeIf { it.isNotBlank() }
-                ?: extReq.fallbackUrl?.let { com.etched.browser.engineapi.UrlParser.displayHost(it) }
-                    ?.takeIf { it.isNotBlank() }
-            com.etched.browser.coreui.overlays.AppLinkPromptSheet(
-                appName = extReq.appLabel,
-                appIcon = extReq.appIcon,
-                hostSubtitle = hostSubtitle,
-                rememberHost = extReq.host.takeIf { !extReq.isPrivate && it.isNotBlank() },
-                isPrivate = extReq.isPrivate,
-                onConfirm = { rememberChoice ->
-                    shellNavigationViewModel.dismissPendingExternalUri()
-                    if (rememberChoice && !extReq.isPrivate && extReq.host.isNotBlank()) {
-                        appLinkHandler.rememberChoice(
-                            tabId = extReq.tabId,
-                            isPrivate = extReq.isPrivate,
-                            host = extReq.host,
-                            choice = com.etched.browser.engineapi.AppLinkSiteChoice.ALWAYS_OPEN,
-                        )
-                    }
-                    val launched = appLinkHandler.launchRequest(extReq)
-                    if (!launched) {
-                        val fb = extReq.fallbackUrl
-                        val tabId = extReq.tabId
-                        if (fb != null && !tabId.isNullOrBlank()) {
-                            appLinkHandler.allowOnceInBrowser(tabId, fb)
-                            tabManager.loadInTab(tabId, fb)
-                        } else if (!extReq.isHttpAppLink) {
-                            toastController.show(
-                                message = "No app available to open this link",
-                                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                                isError = true,
-                            )
-                        }
-                    }
-                },
-                onDismiss = { rememberChoice ->
-                    shellNavigationViewModel.dismissPendingExternalUri()
-                    if (rememberChoice && !extReq.isPrivate && extReq.host.isNotBlank()) {
-                        appLinkHandler.rememberChoice(
-                            tabId = extReq.tabId,
-                            isPrivate = extReq.isPrivate,
-                            host = extReq.host,
-                            choice = com.etched.browser.engineapi.AppLinkSiteChoice.STAY_IN_BROWSER,
-                        )
-                    }
-                    val fb = extReq.fallbackUrl
-                    val tabId = extReq.tabId
-                    if (fb != null && !tabId.isNullOrBlank()) {
-                        appLinkHandler.allowOnceInBrowser(tabId, fb)
-                        tabManager.loadInTab(tabId, fb)
-                    }
-                },
-            )
-        }
 }

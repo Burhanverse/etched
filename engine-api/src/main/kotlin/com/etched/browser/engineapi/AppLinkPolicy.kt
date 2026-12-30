@@ -214,6 +214,20 @@ object AppLinkPolicy {
     }
 
     /**
+     * Returns true when an `http(s)` URL points to the Google Play Store web listing.
+     */
+    fun isPlayStoreWebUrl(url: String?): Boolean {
+        val raw = url?.trim().orEmpty()
+        if (raw.isEmpty()) return false
+        val parsed = runCatching { URI(raw) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if (scheme != "http" && scheme != "https") return false
+        val host = parsed.host?.lowercase().orEmpty()
+        val path = parsed.path?.lowercase().orEmpty()
+        return host == "play.google.com" && (path == "/store" || path.startsWith("/store/"))
+    }
+
+    /**
      * Returns true when an external URI redirects to Google Play Store (`market:` scheme or
      * `intent:` targeting `scheme=market` / `package=com.android.vending`).
      */

@@ -859,6 +859,7 @@ fun EtchedBrowserShell(
                             downloadCallbacks = downloadCallbacks,
                             mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
                         )
+                        mediaAndPromptsState.extraOverlaySlot?.invoke()
                     }
                 },
             )

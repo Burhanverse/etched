@@ -278,6 +278,12 @@ class AppLinkPolicyTest {
                 "intent://www.reddit.com/r/android/#Intent;scheme=https;package=com.android.vending;end",
             ),
         )
+        assertTrue(
+            AppLinkPolicy.isPlayStoreWebUrl(
+                "https://play.google.com/store/apps/details?id=com.instagram.android",
+            ),
+        )
+        assertFalse(AppLinkPolicy.isPlayStoreWebUrl("https://www.instagram.com/reel/abc/"))
         assertFalse(
             AppLinkPolicy.isMarketFallbackIntent(
                 "intent://www.reddit.com/r/android/#Intent;scheme=https;package=com.reddit.frontpage;end",

@@ -74,14 +74,22 @@ internal class AppLinkHandler(
 
     fun handleNavigation(req: AppLinkNavRequest): AppLinkNavOutcome {
         val now = SystemClock.elapsedRealtime()
-        val extFallback = if (req.isExternalScheme) {
+        val rawExtFallback = if (req.isExternalScheme) {
             AppLinkPolicy.parseSafeIntentFallbackUrl(req.url)
         } else {
             null
         }
+        // Ignore Play Store web listings as browser fallbacks and attribute the prompt to the
+        // originating site (e.g. instagram.com instead of play.google.com).
+        val extFallback = rawExtFallback?.takeUnless { AppLinkPolicy.isPlayStoreWebUrl(it) }
+        val currentWebUrl = req.currentPageUrl?.takeIf {
+            (it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)) &&
+                !AppLinkPolicy.isPlayStoreWebUrl(it)
+        }
         val siteKey = when {
             !req.isExternalScheme -> AppLinkPolicy.canonicalSiteKey(req.url)
             extFallback != null -> AppLinkPolicy.canonicalSiteKey(extFallback)
+            currentWebUrl != null -> AppLinkPolicy.canonicalSiteKey(currentWebUrl)
             else -> ""
         }
         val recentSame = (now - lastLaunchedAtMs) <= 10_000L && (
@@ -98,6 +106,7 @@ internal class AppLinkHandler(
         val host = when {
             !req.isExternalScheme -> UrlParser.displayHost(req.url)
             extFallback != null -> UrlParser.displayHost(extFallback)
+            currentWebUrl != null -> UrlParser.displayHost(currentWebUrl)
             else -> ""
         }
         val rememberedKey = siteKey.ifBlank { host }
@@ -193,6 +202,7 @@ internal class AppLinkHandler(
         val resolvedTarget = sanitizedIntent?.let { resolveExternalIntentTarget(it) }
         val scheme = req.url.substringBefore(':').lowercase()
         val displayHost = fallback?.let { UrlParser.displayHost(it) }?.takeIf { it.isNotBlank() }
+            ?: currentWebUrl?.let { UrlParser.displayHost(it) }?.takeIf { it.isNotBlank() }
             ?: runCatching { Uri.parse(req.url).host?.lowercase().orEmpty() }.getOrDefault("")
                 .takeIf { it.isNotBlank() && !req.url.startsWith("intent:", ignoreCase = true) }
             ?: ""

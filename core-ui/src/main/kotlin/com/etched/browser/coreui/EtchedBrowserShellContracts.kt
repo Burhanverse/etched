@@ -139,6 +139,7 @@ data class ShellMediaAndPromptsState(
     val openDownloadsNonce: Int = 0,
     val openFindNonce: Int = 0,
     val activeWebPrompt: WebPromptRequest? = null,
+    val extraOverlaySlot: (@Composable () -> Unit)? = null,
 )
 
 /** Tab, navigation, history, bookmark, shortcut, find, settings, and back-navigation callbacks. */
