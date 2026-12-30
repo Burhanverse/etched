@@ -1491,6 +1491,44 @@ class TabManager(
     }
 
     /**
+     * Imports non-private lazy tabs (e.g. from Zen Sync) preserving [TabRecord.spaceId],
+     * [TabRecord.folderId], [TabRecord.pinned], and [TabRecord.profileId].
+     */
+    fun importLazyTabs(records: List<TabRecord>): Int {
+        if (records.isEmpty()) return 0
+        val existingKeys = _tabs.value
+            .filter { !it.isPrivate }
+            .mapTo(HashSet()) { Triple(it.profileId, it.spaceId, it.url) }
+        val newRecords = ArrayList<TabRecord>()
+        val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
+        for (item in records.take(com.etched.browser.browser.sync.SyncConstants.MAX_OPEN_TABS)) {
+            if (item.isPrivate) continue
+            if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
+            val key = Triple(item.profileId, item.spaceId, item.url)
+            if (!existingKeys.add(key)) continue
+            val rec = item.copy(
+                id = item.id.ifBlank { UUID.randomUUID().toString() },
+                title = item.title.ifBlank { UrlParser.displayHost(item.url) },
+                lastActiveEpochMs = item.lastActiveEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                isPrivate = false,
+            )
+            newRecords.add(rec)
+            newRuntime[rec.id] = TabRuntimeState(
+                tabId = rec.id,
+                url = rec.url,
+                title = rec.title,
+                isPrivate = false,
+            )
+        }
+        if (newRecords.isEmpty()) return 0
+        _tabs.value = _tabs.value + newRecords
+        _runtimeStates.value = newRuntime
+        lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
+        schedulePersistTabs()
+        return newRecords.size
+    }
+
+    /**
      * Restores a complete per-device open-tab snapshot across all profiles in exact order,
      * preserving pinned, desktopMode, and active tab flags. All non-active tabs remain lazy
      * (no live GeckoSession created until selected). Replaces an initial lone blank tab.

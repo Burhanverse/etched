@@ -217,4 +217,44 @@ class TabManagerIdentityTest {
         mgr.toggleKeepTabOpen(keepId)
         assertEquals(false, mgr.tabs.value.first { it.id == keepId }.keepOpenFromArchive)
     }
+
+    @Test
+    fun importLazyTabsPreservesSpaceFolderAndPinnedMetadata() {
+        val dir = tempFolder.newFolder("tabs-import-lazy")
+        val store = TabStore(dir)
+        val engine = RecordingEngine()
+        val settings = BrowserSettingsStore(memoryPrefs())
+        val mgr = TabManager(engine, store, ThumbnailStore(dir), settings)
+
+        val incoming = listOf(
+            TabRecord(
+                id = "zen_1",
+                url = "https://pinned.example",
+                title = "Pinned",
+                lastActiveEpochMs = 100L,
+                pinned = true,
+                isPrivate = false,
+                profileId = "default",
+                spaceId = "sp_work",
+                folderId = "fld_docs",
+            ),
+            TabRecord(
+                id = "zen_priv",
+                url = "https://secret.example",
+                title = "Secret",
+                lastActiveEpochMs = 101L,
+                pinned = false,
+                isPrivate = true,
+                profileId = "default",
+                spaceId = "sp_work",
+            ),
+        )
+        val added = mgr.importLazyTabs(incoming)
+        assertEquals(1, added)
+        val imported = mgr.tabs.value.first { it.url == "https://pinned.example" }
+        assertEquals("sp_work", imported.spaceId)
+        assertEquals("fld_docs", imported.folderId)
+        assertEquals(true, imported.pinned)
+        assertTrue(mgr.tabs.value.none { it.url == "https://secret.example" })
+    }
 }

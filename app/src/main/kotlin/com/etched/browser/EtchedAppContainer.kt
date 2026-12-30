@@ -1142,14 +1142,7 @@ class EtchedAppContainer(private val app: Application) {
                 placesDb.listBookmarksForProfile(DEFAULT_PROFILE_ID)
             },
             onImportTabs = { records ->
-                val toRestore = records.map {
-                    SyncOpenTab(
-                        url = it.url,
-                        title = it.title,
-                        lastActiveMs = it.lastActiveEpochMs,
-                    )
-                }
-                runOnMain { tabManager.restoreTabsLazily(toRestore) }
+                runOnMain { tabManager.importLazyTabs(records) }
             },
             webDavFlagsProvider = {
                 val st = syncManager.uiState.value

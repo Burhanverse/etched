@@ -36,7 +36,6 @@ object ZenEtchedMapper {
         existingTabs: List<TabRecord>,
         profileId: String = DEFAULT_PROFILE_ID,
     ): ZenMergeSummary {
-        spacesStore.loadForProfile(profileId)
         val existingNonPrivateUrls = existingTabs
             .filter { !it.isPrivate && it.profileId == profileId }
             .mapTo(mutableSetOf()) { it.url }
@@ -48,9 +47,9 @@ object ZenEtchedMapper {
         var liveFoldersPreserved = 0
         val tabsToOpen = mutableListOf<ZenImportTabPlan>()
 
-        // Merge spaces by zenUuid; existing local spaces are never deleted.
+        // Merge spaces by zenUuid; existing local spaces and active space/profile are never changed.
         for (zSpace in snapshot.spaces) {
-            val currentSpaces = spacesStore.state.value.spaces
+            val currentSpaces = spacesStore.spacesForProfile(profileId)
             val matchedSpace = currentSpaces.firstOrNull { it.zenUuid == zSpace.id }
                 ?: spacesStore.createSpace(
                     profileId = profileId,
@@ -58,26 +57,25 @@ object ZenEtchedMapper {
                     icon = zSpace.icon ?: "globe",
                     colorHex = zSpace.theme?.primaryHex,
                     zenUuid = zSpace.id,
+                    selectAfterCreate = false,
                 ).also { spacesAdded++ }
-
-            spacesStore.selectSpace(profileId, matchedSpace.id)
 
             // Essentials resolved per SPEC §7.4
             for (ess in snapshot.essentialsFor(zSpace)) {
                 if (ZenSpaces.isLocalUrl(ess.url)) continue
-                val beforeCount = spacesStore.state.value.essentials.size
+                val beforeCount = spacesStore.essentialsForProfile(profileId).size
                 spacesStore.addEssential(
                     profileId = profileId,
                     url = ess.url,
                     title = ess.displayTitle,
                     zenTabId = ess.id,
                 )
-                if (spacesStore.state.value.essentials.size > beforeCount) essentialsAdded++
+                if (spacesStore.essentialsForProfile(profileId).size > beforeCount) essentialsAdded++
             }
 
             fun mergeFolder(folder: ZenSpaces.ZenFolder, parentEtchedFolderId: String?) {
                 if (folder.live != null) liveFoldersPreserved++
-                val existingFolders = spacesStore.state.value.folders
+                val existingFolders = spacesStore.foldersForSpace(profileId, matchedSpace.id)
                 val etchedFolder = existingFolders.firstOrNull { it.zenFolderId == folder.id }
                     ?: spacesStore.createFolder(
                         profileId = profileId,

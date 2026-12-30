@@ -119,4 +119,44 @@ class ZenBackupAndMapperTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun mergeNonDestructivePreservesActiveSpaceAndSecondaryProfile() {
+        val dir = Files.createTempDirectory("zen-mapper-active-test").toFile()
+        try {
+            val spacesStore = SpacesStore(dir, writeExecutor = { it.run() })
+            spacesStore.loadForProfile(DEFAULT_PROFILE_ID)
+            val localZen = spacesStore.createSpace(DEFAULT_PROFILE_ID, "Zen")
+            // Switch UI to a secondary profile while Default has "Zen" active.
+            spacesStore.loadForProfile("prof_2")
+
+            val zSpace = ZenSpaces.ZenSpace(
+                id = "z-remote-1",
+                name = "Remote Work",
+                icon = "briefcase",
+                containerGuid = null,
+                theme = null,
+                pinned = emptyList(),
+                tabs = listOf(ZenSpaces.ZenItem.Tab(ZenSpaces.ZenTab("t1", "https://work.example", "Work"))),
+            )
+            val snapshot = ZenSpaces.ZenSnapshot(
+                spaces = listOf(zSpace),
+                essentials = emptyMap(),
+                fetchedAtMillis = 1234L,
+                separateEssentialsPref = false,
+            )
+
+            ZenEtchedMapper.mergeNonDestructive(snapshot, spacesStore, emptyList(), DEFAULT_PROFILE_ID)
+
+            // Secondary profile state must not be hijacked.
+            assertEquals("prof_2", spacesStore.state.value.profileId)
+            // Default profile's active space must remain "Zen", not switched to "Remote Work".
+            spacesStore.loadForProfile(DEFAULT_PROFILE_ID)
+            assertEquals(localZen.id, spacesStore.state.value.activeSpaceId)
+            assertTrue(spacesStore.state.value.spaces.any { it.id == localZen.id && it.name == "Zen" })
+            assertTrue(spacesStore.state.value.spaces.any { it.zenUuid == "z-remote-1" })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
