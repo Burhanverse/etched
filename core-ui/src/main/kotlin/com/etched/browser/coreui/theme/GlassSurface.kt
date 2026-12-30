@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.IntSize
 import com.etched.browser.browser.BgExecutors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -263,6 +264,8 @@ fun Modifier.etchedCachedSoftShadow(
 
 internal object GlassFilmGrainGenerator {
     const val TILE_SIZE = 128
+    const val CELL_PX = 2
+    const val GRID_SIZE = TILE_SIZE / CELL_PX
 
     // Decimal SplitMix64 constants (kept hex-free for UI color guardrails).
     private const val GRAIN_SEED = 6840219234768384318L
@@ -271,10 +274,11 @@ internal object GlassFilmGrainGenerator {
     private const val SPLITMIX_M2 = -7723592293110705685L
 
     fun generateMonochromeTileArgb(size: Int = TILE_SIZE, seed: Long = GRAIN_SEED): IntArray {
-        val count = size * size
-        val white = FloatArray(count)
+        val grid = (size / CELL_PX).coerceAtLeast(16)
+        val gridCount = grid * grid
+        val white = FloatArray(gridCount)
         var state = seed
-        for (i in 0 until count) {
+        for (i in 0 until gridCount) {
             state += SPLITMIX_INC
             var z = state
             z = (z xor (z ushr 30)) * SPLITMIX_M1
@@ -284,32 +288,36 @@ internal object GlassFilmGrainGenerator {
             white[i] = unit * 2f - 1f
         }
 
-        // Periodic wrap-around 3x3 high-pass removes low-frequency clumps (banding/moiré)
-        // while keeping every tile edge mathematically seamless.
-        val hp = FloatArray(count)
-        var maxAbs = 0.001f
-        for (y in 0 until size) {
-            val ym = (y - 1 + size) % size
-            val yp = (y + 1) % size
-            for (x in 0 until size) {
-                val xm = (x - 1 + size) % size
-                val xp = (x + 1) % size
-                val sum = white[ym * size + xm] + white[ym * size + x] + white[ym * size + xp] +
-                    white[y * size + xm] + white[y * size + x] + white[y * size + xp] +
-                    white[yp * size + xm] + white[yp * size + x] + white[yp * size + xp]
-                val v = white[y * size + x] - (sum / 9f)
-                hp[y * size + x] = v
-                val av = abs(v)
-                if (av > maxAbs) maxAbs = av
+        // Periodic wrap-around 3x3 high-pass on the 2px grain grid removes
+        // low-frequency clumps (banding/shimmer) while keeping edges seamless.
+        val hp = FloatArray(gridCount)
+        var sumSq = 0.0
+        for (y in 0 until grid) {
+            val ym = (y - 1 + grid) % grid
+            val yp = (y + 1) % grid
+            for (x in 0 until grid) {
+                val xm = (x - 1 + grid) % grid
+                val xp = (x + 1) % grid
+                val sum = white[ym * grid + xm] + white[ym * grid + x] + white[ym * grid + xp] +
+                    white[y * grid + xm] + white[y * grid + x] + white[y * grid + xp] +
+                    white[yp * grid + xm] + white[yp * grid + x] + white[yp * grid + xp]
+                val v = white[y * grid + x] - (sum / 9f)
+                hp[y * grid + x] = v
+                sumSq += (v * v).toDouble()
             }
         }
 
-        val pixels = IntArray(count)
-        for (i in 0 until count) {
-            val norm = (hp[i] / maxAbs).coerceIn(-1f, 1f)
-            val v = if (norm >= 0f) 255 else 0
-            val a = (abs(norm) * 255f).roundToInt().coerceIn(0, 255)
-            pixels[i] = (a shl 24) or (v shl 16) or (v shl 8) or v
+        val scale = (2.2f * sqrt((sumSq / gridCount).toFloat())).coerceAtLeast(0.001f)
+        val pixels = IntArray(size * size)
+        for (y in 0 until size) {
+            val gy = (y / CELL_PX).coerceIn(0, grid - 1)
+            for (x in 0 until size) {
+                val gx = (x / CELL_PX).coerceIn(0, grid - 1)
+                val norm = (hp[gy * grid + gx] / scale).coerceIn(-1f, 1f)
+                val v = if (norm >= 0f) 255 else 0
+                val a = (abs(norm) * 255f).roundToInt().coerceIn(0, 255)
+                pixels[y * size + x] = (a shl 24) or (v shl 16) or (v shl 8) or v
+            }
         }
         return pixels
     }

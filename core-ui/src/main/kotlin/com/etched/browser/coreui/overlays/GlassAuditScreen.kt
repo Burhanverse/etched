@@ -126,9 +126,9 @@ fun GlassAuditScreen(
                         )
                     }
 
-                    EtchedSection(title = "Film grain (2% · 4% · 7%)", glassEnabled = settings.glassEnabled) {
+                    EtchedSection(title = "Film grain (6% · 8% · 11%)", glassEnabled = settings.glassEnabled) {
                         val auditScheme = MaterialTheme.colorScheme
-                        val strengths = listOf(0.02f to "2%", 0.04f to "4%", 0.07f to "7%")
+                        val strengths = listOf(0.06f to "6%", 0.08f to "8%", 0.11f to "11%")
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -17,13 +17,25 @@ import org.junit.Test
 
 class GlassFilmGrainTest {
     @Test
-    fun tileIsSeamlessDeterministicMonochromeAndZeroMean() {
-        val a = GlassFilmGrainGenerator.generateMonochromeTileArgb()
-        val b = GlassFilmGrainGenerator.generateMonochromeTileArgb()
-        assertEquals(GlassFilmGrainGenerator.TILE_SIZE * GlassFilmGrainGenerator.TILE_SIZE, a.size)
+    fun tileIsSeamlessDeterministicMonochrome2pxAndZeroMean() {
+        val size = GlassFilmGrainGenerator.TILE_SIZE
+        val a = GlassFilmGrainGenerator.generateMonochromeTileArgb(size)
+        val b = GlassFilmGrainGenerator.generateMonochromeTileArgb(size)
+        assertEquals(size * size, a.size)
         assertArrayEquals(a, b)
 
+        // Verify 2x2 device-pixel grain cells.
+        for (y in 0 until size step 2) {
+            for (x in 0 until size step 2) {
+                val p00 = a[y * size + x]
+                assertEquals(p00, a[y * size + (x + 1)])
+                assertEquals(p00, a[(y + 1) * size + x])
+                assertEquals(p00, a[(y + 1) * size + (x + 1)])
+            }
+        }
+
         var sum = 0.0
+        var absAlphaSum = 0.0
         var brightCount = 0
         var darkCount = 0
         for (px in a) {
@@ -36,11 +48,14 @@ class GlassFilmGrainTest {
             assertTrue("Expected pure black or white grain speck, got $r", r == 0 || r == 255)
             val signed = if (r == 255) alpha / 255.0 else -alpha / 255.0
             sum += signed
+            absAlphaSum += alpha / 255.0
             if (r == 255 && alpha > 0) brightCount++
             if (r == 0 && alpha > 0) darkCount++
         }
         val mean = sum / a.size
+        val avgAbsAlpha = absAlphaSum / a.size
         assertTrue("Expected zero-mean high-pass grain, got $mean", kotlin.math.abs(mean) < 0.02)
+        assertTrue("Expected non-crushed grain energy, got $avgAbsAlpha", avgAbsAlpha >= 0.25)
         assertTrue(brightCount > 1000 && darkCount > 1000)
     }
 
@@ -52,6 +67,9 @@ class GlassFilmGrainTest {
             .toAmoledBlack()
             .toEtchedColors(amoledBlack = true)
 
+        assertEquals(0.06f, GLASS_GRAIN_LIGHT, 0.0001f)
+        assertEquals(0.08f, GLASS_GRAIN_DARK, 0.0001f)
+        assertEquals(0.06f, GLASS_GRAIN_AMOLED, 0.0001f)
         assertEquals(GLASS_GRAIN_LIGHT, light.glassGrainAlpha, 0.0001f)
         assertEquals(GLASS_GRAIN_DARK, dark.glassGrainAlpha, 0.0001f)
         assertEquals(GLASS_GRAIN_AMOLED, amoled.glassGrainAlpha, 0.0001f)
