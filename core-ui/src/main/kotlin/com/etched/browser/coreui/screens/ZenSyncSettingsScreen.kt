@@ -36,6 +36,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal const val MOZILLA_SYNC_UNOFFICIAL_NOTICE =
+    "Mozilla sync in Etched is unofficial, unaffiliated with Mozilla or Zen, and may stop working if Mozilla or Zen changes their services. Sign-in runs inside an isolated page on accounts.firefox.com; Etched never reads or stores your password."
+
 @Composable
 fun ZenSyncSettingsScreen(
     state: ZenSyncUiState,
@@ -51,19 +54,19 @@ fun ZenSyncSettingsScreen(
     var expandedBookmarkIds by remember { mutableStateOf(setOf<String>()) }
 
     SettingsPageScaffold(
-        title = "Zen & Mozilla Sync",
+        title = "Mozilla sync",
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
         SettingsGlassCard(glassEnabled = glassEnabled) {
             Text(
-                text = "Experimental · Independent client",
+                text = "Unofficial · May stop working",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.primary,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Connect your Mozilla account to preview Zen spaces, tabs, bookmarks, and Send Tab. Sign-in runs inside an isolated page on accounts.firefox.com; Etched never reads or stores your password.",
+                text = MOZILLA_SYNC_UNOFFICIAL_NOTICE,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -176,23 +179,36 @@ fun ZenSyncSettingsScreen(
             }
         }
 
-        if (state.webDavBookmarkConflict || state.webDavTabConflict) {
+        if (state.writesPausedAfterRestore) {
             SettingsGlassCard(glassEnabled = glassEnabled) {
                 Text(
-                    text = "WebDAV write guard active",
+                    text = "Writes paused after restore",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.primary,
                 )
                 Spacer(Modifier.height(4.dp))
-                val parts = buildList {
-                    if (state.webDavBookmarkConflict) add("bookmarks")
-                    if (state.webDavTabConflict) add("open tabs")
-                }.joinToString(" and ")
                 Text(
-                    text = "Etched WebDAV sync already writes $parts. Overlapping Zen writes are blocked so both services never modify the same data.",
+                    text = "A backup was restored on this device. Mozilla sync writes were paused so older data or deletions are not pushed to your account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ZenActionPill(
+                        label = "Re-enable writes",
+                        onClick = { showEnableWritesConfirm = true },
+                        primary = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ZenActionPill(
+                        label = "Keep read-only",
+                        onClick = callbacks.onAcknowledgeWritesPaused,
+                        primary = false,
+                    )
+                }
             }
         }
 
@@ -351,7 +367,7 @@ fun ZenSyncSettingsScreen(
                     }
                     if (expanded) {
                         Spacer(Modifier.height(8.dp))
-                        if (state.writesEnabled && !state.webDavTabConflict && !state.currentTabIsPrivate &&
+                        if (state.writesEnabled && !state.writesPausedAfterRestore && !state.currentTabIsPrivate &&
                             state.currentTabUrl?.startsWith("http") == true
                         ) {
                             ZenActionPill(
@@ -365,23 +381,23 @@ fun ZenSyncSettingsScreen(
                         if (space.essentials.isNotEmpty()) {
                             PreviewSectionLabel("Essentials")
                             space.essentials.forEach { t ->
-                                PreviewTabRow(t, state.writesEnabled && !state.webDavTabConflict, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
+                                PreviewTabRow(t, state.writesEnabled && !state.writesPausedAfterRestore, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
                             }
                         }
                         if (space.pinnedTabs.isNotEmpty()) {
                             PreviewSectionLabel("Pinned")
                             space.pinnedTabs.forEach { t ->
-                                PreviewTabRow(t, state.writesEnabled && !state.webDavTabConflict, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
+                                PreviewTabRow(t, state.writesEnabled && !state.writesPausedAfterRestore, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
                             }
                         }
                         if (space.normalTabs.isNotEmpty()) {
                             PreviewSectionLabel("Open tabs")
                             space.normalTabs.forEach { t ->
-                                PreviewTabRow(t, state.writesEnabled && !state.webDavTabConflict, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
+                                PreviewTabRow(t, state.writesEnabled && !state.writesPausedAfterRestore, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
                             }
                         }
                         space.folders.forEach { folder ->
-                            PreviewFolderSection(folder, state.writesEnabled && !state.webDavTabConflict, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
+                            PreviewFolderSection(folder, state.writesEnabled && !state.writesPausedAfterRestore, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
                         }
                         space.splits.forEach { split ->
                             Row(
@@ -414,7 +430,7 @@ fun ZenSyncSettingsScreen(
         if (state.syncBookmarks) {
             SettingsCategoryLabel("Bookmarks preview")
             SettingsGlassCard(glassEnabled = glassEnabled) {
-                if (state.writesEnabled && state.bookmarksWritable && !state.webDavBookmarkConflict &&
+                if (state.writesEnabled && state.bookmarksWritable && !state.writesPausedAfterRestore &&
                     !state.currentTabIsPrivate && state.currentTabUrl?.startsWith("http") == true
                 ) {
                     ZenActionPill(
@@ -436,7 +452,7 @@ fun ZenSyncSettingsScreen(
                         BookmarkPreviewRow(
                             node = node,
                             expandedIds = expandedBookmarkIds,
-                            canDelete = state.writesEnabled && state.bookmarksWritable && !state.webDavBookmarkConflict,
+                            canDelete = state.writesEnabled && state.bookmarksWritable && !state.writesPausedAfterRestore,
                             onToggleExpand = { id ->
                                 expandedBookmarkIds = if (id in expandedBookmarkIds) expandedBookmarkIds - id else expandedBookmarkIds + id
                             },
@@ -466,9 +482,14 @@ fun ZenSyncSettingsScreen(
     }
 
     if (showEnableWritesConfirm) {
+        val msg = if (state.writesPausedAfterRestore) {
+            "A backup was recently restored on this device. Re-enabling writes allows Mozilla sync to upload future edits. Existing local or remote data is never deleted automatically."
+        } else {
+            "Edits you trigger in Mozilla sync will be uploaded with strict version and conflict checks. Existing local or remote data is never deleted automatically."
+        }
         EtchedDialog(
             title = "Enable remote writes?",
-            message = "Edits you trigger in Zen & Mozilla Sync will be uploaded with strict version and conflict checks. Existing local or remote data is never deleted automatically.",
+            message = msg,
             confirmLabel = "Enable writes",
             dismissLabel = "Keep read-only",
             onConfirm = {

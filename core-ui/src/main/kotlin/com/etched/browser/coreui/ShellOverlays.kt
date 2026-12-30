@@ -691,8 +691,18 @@ internal fun ShellMenuOverlay(
         onReloadOrStop = navCallbacks.onReloadOrStop,
         onCopyLink = navCallbacks.onCopyLink,
         onShare = navCallbacks.onShare,
-        syncDevices = if (syncState.enabled) syncState.devices else emptyList(),
-        onSendToDevice = syncCallbacks.onSendTabToDevice,
+        syncDevices = if (syncCallbacks.zenSyncState.signedIn) {
+            syncCallbacks.zenSyncState.sendTabDevices.map {
+                com.etched.browser.browser.sync.SyncRemoteDevice(
+                    deviceId = it.id,
+                    name = it.name,
+                    lastSeenMs = 0L,
+                )
+            }
+        } else {
+            emptyList()
+        },
+        onSendToDevice = syncCallbacks.zenSyncCallbacks.onSendCurrentTab,
         onToggleBookmark = navCallbacks.onToggleBookmark,
         isShortcut = com.etched.browser.engineapi.ShortcutRules.containsUrl(tabState.shortcuts, currentState.url),
         onToggleShortcut = { navCallbacks.onToggleShortcutForCurrent(currentState.title, currentState.url) },

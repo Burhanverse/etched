@@ -669,6 +669,26 @@ class EtchedAppContainer(private val app: Application) {
             override fun changePassphrase(oldPassphrase: String, newPassphrase: String, onDone: (Result<Unit>) -> Unit) =
                 syncManager.changePassphrase(oldPassphrase, newPassphrase, onDone)
             override fun turnOff(deleteRemote: Boolean, onDone: (Result<Unit>) -> Unit) = syncManager.turnOff(deleteRemote, onDone)
+            override fun backupNow(onDone: ((Result<List<com.etched.browser.browser.sync.AvailableBackupItem>>) -> Unit)?) =
+                syncManager.backupNow(onlyKind = null, onDone = onDone)
+            override fun backupBackendNow(
+                kind: com.etched.browser.browser.sync.SyncBackendKind,
+                onDone: ((Result<List<com.etched.browser.browser.sync.AvailableBackupItem>>) -> Unit)?,
+            ) = syncManager.backupNow(onlyKind = kind, onDone = onDone)
+            override fun refreshAvailableBackups() = syncManager.refreshAvailableBackups()
+            override fun setBackupSchedule(schedule: com.etched.browser.browser.sync.BackupSchedule) =
+                syncManager.setBackupSchedule(schedule)
+            override fun setKeepLastN(count: Int) = syncManager.setKeepLastN(count)
+            override fun validateBackupForPreview(
+                item: com.etched.browser.browser.sync.AvailableBackupItem,
+                onDone: (Result<com.etched.browser.browser.sync.ValidatedBackupPreview>) -> Unit,
+            ) = syncManager.validateBackupForPreview(item, onDone)
+            override fun confirmApplyValidatedRestore(
+                mode: com.etched.browser.browser.sync.RestoreMode,
+                linkDestinationIfUnconfigured: Boolean,
+                onDone: (Result<com.etched.browser.browser.sync.RestoreSummary>) -> Unit,
+            ) = syncManager.confirmApplyValidatedRestore(mode, linkDestinationIfUnconfigured, onDone)
+            override fun cancelValidatedRestore() = syncManager.cancelValidatedRestore()
         }
     }
 

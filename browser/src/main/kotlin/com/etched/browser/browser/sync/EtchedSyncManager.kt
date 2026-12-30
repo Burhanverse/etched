@@ -197,7 +197,7 @@ class EtchedSyncManager(
     @Volatile private var pendingValidatedRestore: PendingValidatedRestore? = null
     @Volatile private var pendingRestoreBackendMeta: Triple<SyncBackendKind, Uri?, Pair<VaultMeta, ByteArray>>? = null
     private val preRestoreStore by lazy {
-        LocalPreRestoreSnapshotStore(preRestoreSnapshotDir ?: File(appContext.filesDir, "pre_restore_snapshots").parentFile!!)
+        LocalPreRestoreSnapshotStore(preRestoreSnapshotDir ?: appContext.filesDir)
     }
 
     private val _uiState = MutableStateFlow(readInitialState())
@@ -1290,7 +1290,6 @@ class EtchedSyncManager(
                     }
                 } else {
                     val currentVaultId = loadedKey.vaultId
-                        ?: throw IllegalStateException("Sync vault is not unlocked.")
                     val currentKey = loadedKey.masterKey
                     val existingMeta = storage.readVaultMeta()
                     if (existingMeta == null) {
@@ -1346,8 +1345,8 @@ class EtchedSyncManager(
                     refreshVaultId = currentVaultId
                 }
             }
-            if (refreshVaultId != null) {
-                refreshAvailableBackupsInternal(refreshVaultId!!)
+            refreshVaultId?.let { vid ->
+                refreshAvailableBackupsInternal(vid)
             }
             onResult(Result.success(Unit))
         } catch (e: CancellationException) {
@@ -1621,6 +1620,7 @@ class EtchedSyncManager(
                     }
                 }
                 pendingTabsToRestore = emptyList()
+                onBackupRestoredPauseZen?.invoke()
                 val summary = if (candidate != null) {
                     RestoreSummary(
                         usedFullSnapshot = usedFullSnapshot,

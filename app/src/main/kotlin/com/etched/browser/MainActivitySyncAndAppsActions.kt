@@ -350,6 +350,54 @@ internal fun MainActivity.buildSyncCallbacks(
             }
         }
     },
+    onBackupNow = { cb ->
+        syncViewModel.backupNow { res ->
+            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+        }
+    },
+    onBackupBackendNow = { kind, cb ->
+        syncViewModel.backupBackendNow(kind) { res ->
+            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+        }
+    },
+    onRefreshBackups = { syncViewModel.refreshAvailableBackups() },
+    onSetBackupSchedule = { schedule -> syncViewModel.setBackupSchedule(schedule) },
+    onSetKeepLastN = { count -> syncViewModel.setKeepLastN(count) },
+    onInspectBackupsForRestore = { kind, passphrase, cb ->
+        val uri = if (kind == SyncBackendKind.FOLDER) {
+            syncViewModel.pendingFolder.value.uriString?.let(Uri::parse)
+        } else {
+            null
+        }
+        syncManager.inspectBackupsForRestore(kind, uri, passphrase) { res ->
+            runOnUiThread { cb(res) }
+        }
+    },
+    onValidateBackupForPreview = { item, cb ->
+        syncViewModel.validateBackupForPreview(item) { res ->
+            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+        }
+    },
+    onConfirmApplyValidatedRestore = { mode, linkDestination, cb ->
+        syncViewModel.confirmApplyValidatedRestore(mode, linkDestination) { res ->
+            runOnUiThread {
+                if (res.isSuccess && linkDestination) {
+                    pendingWebDavConfig?.let { cfg ->
+                        if (syncViewModel.uiState.value.backendState(SyncBackendKind.WEBDAV).enabled) {
+                            webDavCredentialStore.save(cfg)
+                            pendingWebDavConfig = null
+                        }
+                    }
+                    syncViewModel.clearPendingFolder()
+                }
+                cb(res.exceptionOrNull()?.message)
+            }
+        }
+    },
+    onCancelValidatedRestore = {
+        pendingWebDavConfig = null
+        syncViewModel.cancelValidatedRestore()
+    },
     pendingFolderInspect = pendingFolderInspect,
     onClearPendingFolder = { syncViewModel.clearPendingFolder() },
     zenSyncState = zenSyncState,
@@ -368,6 +416,7 @@ internal fun ZenSyncState.toZenSyncUiState(
     lastSyncMs = lastSyncMs,
     lastBackupMs = lastBackupMs,
     writesEnabled = writesEnabled,
+    writesPausedAfterRestore = writesPausedAfterRestore,
     syncBookmarks = syncBookmarks,
     autoSync = autoSync,
     webDavBookmarkConflict = webDavBookmarkConflict,
@@ -440,6 +489,7 @@ internal fun MainActivity.buildZenSyncCallbacks(
     onSyncNow = { appContainer.zenSyncManager.syncNow(manual = true) },
     onImportIntoEtched = { appContainer.zenSyncManager.applySnapshotToEtched() },
     onSetWritesEnabled = { enabled -> appContainer.zenSyncManager.setWritesEnabled(enabled) },
+    onAcknowledgeWritesPaused = { appContainer.zenSyncManager.acknowledgeWritesPausedKeepReadOnly() },
     onSetSyncBookmarks = { enabled -> appContainer.zenSyncManager.setSyncBookmarks(enabled) },
     onSetAutoSync = { enabled -> appContainer.zenSyncManager.setAutoSync(enabled) },
     onAddCurrentTabToSpace = { spaceId ->

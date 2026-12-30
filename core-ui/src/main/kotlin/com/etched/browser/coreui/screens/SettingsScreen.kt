@@ -206,7 +206,7 @@ fun SettingsScreen(
             downloadsCount = downloads.size,
             hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
             syncState = syncState,
-            zenSyncSignedIn = zenSyncState.signedIn,
+            zenSyncState = zenSyncState,
             profilesState = profilesState,
             webAppsCount = webAppsState.installedApps.size,
             onNavigate = navigateTo,
@@ -410,7 +410,7 @@ private fun SettingsMainPage(
     downloadsCount: Int,
     hasPendingUpdate: Boolean = false,
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
-    zenSyncSignedIn: Boolean = false,
+    zenSyncState: ZenSyncUiState = ZenSyncUiState(),
     profilesState: ShellProfilesState = ShellProfilesState(),
     webAppsCount: Int = 0,
     onNavigate: (SettingsDestination) -> Unit,
@@ -525,7 +525,7 @@ private fun SettingsMainPage(
             )
         }
 
-        SettingsCategoryLabel("Privacy & data")
+        SettingsCategoryLabel("Privacy")
         SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
@@ -534,10 +534,34 @@ private fun SettingsMainPage(
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.PRIVACY) },
             )
+        }
+
+        SettingsCategoryLabel("Sync & backup")
+        SettingsGroupedCard(glassEnabled = glass) {
+            val zenSummary = when {
+                zenSyncState.signedIn && zenSyncState.writesPausedAfterRestore -> "Signed in · Writes paused"
+                zenSyncState.signedIn -> "Signed in"
+                else -> "Off"
+            }
+            val folderOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.FOLDER).enabled
+            val webDavOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.WEBDAV).enabled
+            val backupSummary = when {
+                folderOn && webDavOn -> "Local & WebDAV"
+                folderOn -> "Local folder"
+                webDavOn -> "WebDAV"
+                else -> "Local & WebDAV"
+            }
             SettingsGroupRow(
                 icon = SolarIcons.RELOAD,
-                title = "Sync",
-                summary = if (syncState.enabled || zenSyncSignedIn) "On" else "Off",
+                title = "Mozilla sync",
+                summary = zenSummary,
+                showChevron = true,
+                onClick = { onNavigate(SettingsDestination.ZEN_SYNC) },
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.LOCK,
+                title = "Backup & restore",
+                summary = backupSummary,
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.SYNC) },
             )

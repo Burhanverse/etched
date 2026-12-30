@@ -4,10 +4,15 @@
 package com.etched.browser.coreui.viewmodel
 
 import androidx.lifecycle.ViewModel
+import com.etched.browser.browser.sync.AvailableBackupItem
+import com.etched.browser.browser.sync.BackupSchedule
+import com.etched.browser.browser.sync.RestoreMode
+import com.etched.browser.browser.sync.RestoreSummary
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncFolderInspectResult
 import com.etched.browser.browser.sync.SyncSentTab
 import com.etched.browser.browser.sync.SyncUiState
+import com.etched.browser.browser.sync.ValidatedBackupPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +40,18 @@ interface SyncManagerPort {
     fun disconnectBackend(kind: SyncBackendKind, deleteRemote: Boolean, onDone: (Result<Unit>) -> Unit)
     fun changePassphrase(oldPassphrase: String, newPassphrase: String, onDone: (Result<Unit>) -> Unit)
     fun turnOff(deleteRemote: Boolean, onDone: (Result<Unit>) -> Unit)
+    fun backupNow(onDone: ((Result<List<AvailableBackupItem>>) -> Unit)? = null) {}
+    fun backupBackendNow(kind: SyncBackendKind, onDone: ((Result<List<AvailableBackupItem>>) -> Unit)? = null) {}
+    fun refreshAvailableBackups() {}
+    fun setBackupSchedule(schedule: BackupSchedule) {}
+    fun setKeepLastN(count: Int) {}
+    fun validateBackupForPreview(item: AvailableBackupItem, onDone: (Result<ValidatedBackupPreview>) -> Unit) {}
+    fun confirmApplyValidatedRestore(
+        mode: RestoreMode,
+        linkDestinationIfUnconfigured: Boolean = false,
+        onDone: (Result<RestoreSummary>) -> Unit,
+    ) {}
+    fun cancelValidatedRestore() {}
 }
 
 data class SyncPendingFolderState(
@@ -133,4 +150,27 @@ class SyncViewModel(
             onDone(res)
         }
     }
+
+    fun backupNow(onDone: ((Result<List<AvailableBackupItem>>) -> Unit)? = null) =
+        syncPort.backupNow(onDone)
+
+    fun backupBackendNow(kind: SyncBackendKind, onDone: ((Result<List<AvailableBackupItem>>) -> Unit)? = null) =
+        syncPort.backupBackendNow(kind, onDone)
+
+    fun refreshAvailableBackups() = syncPort.refreshAvailableBackups()
+
+    fun setBackupSchedule(schedule: BackupSchedule) = syncPort.setBackupSchedule(schedule)
+
+    fun setKeepLastN(count: Int) = syncPort.setKeepLastN(count)
+
+    fun validateBackupForPreview(item: AvailableBackupItem, onDone: (Result<ValidatedBackupPreview>) -> Unit) =
+        syncPort.validateBackupForPreview(item, onDone)
+
+    fun confirmApplyValidatedRestore(
+        mode: RestoreMode,
+        linkDestinationIfUnconfigured: Boolean = false,
+        onDone: (Result<RestoreSummary>) -> Unit,
+    ) = syncPort.confirmApplyValidatedRestore(mode, linkDestinationIfUnconfigured, onDone)
+
+    fun cancelValidatedRestore() = syncPort.cancelValidatedRestore()
 }

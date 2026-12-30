@@ -625,20 +625,20 @@ fun EtchedBrowserShell(
                 }
             }
 
-            val nextIncoming = syncState.incomingTabs.firstOrNull()
-            LaunchedEffect(nextIncoming?.id) {
+            val nextIncoming = syncCallbacks.zenSyncState.incomingTabs.firstOrNull()
+            LaunchedEffect(nextIncoming?.index) {
                 if (nextIncoming != null && settings.onboardingCompleted) {
+                    val sender = nextIncoming.fromDeviceName ?: "another device"
                     toastController.show(
-                        message = "Tab from ${nextIncoming.fromDeviceName}: ${nextIncoming.title}",
+                        message = "Tab from $sender: ${nextIncoming.title.ifBlank { nextIncoming.url }}",
                         actionLabel = "Open",
                         kind = GlassToastKind.ACTION,
                         durationMs = 8000L,
                         onAction = {
-                            syncCallbacks.onConsumeIncomingTab(nextIncoming.id)
-                            navCallbacks.onOpenUrlInNewTab(nextIncoming.url)
+                            syncCallbacks.zenSyncCallbacks.onOpenIncomingTab(nextIncoming.index)
                         },
                         onDismiss = {
-                            syncCallbacks.onDismissIncomingTab(nextIncoming.id)
+                            syncCallbacks.zenSyncCallbacks.onDismissIncomingTab(nextIncoming.index)
                         },
                     )
                 }
