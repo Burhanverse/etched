@@ -6,6 +6,7 @@ core-ui/
 engine-api/
 engine-gecko/
 sync-online/
+sync-mozilla/
 LICENSES.md
 PRIVACY.md
 TERMS.md

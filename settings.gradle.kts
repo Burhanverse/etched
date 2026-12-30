@@ -30,6 +30,7 @@ include(":engine-api")
 include(":engine-gecko")
 include(":browser")
 include(":sync-online")
+include(":sync-mozilla")
 include(":core-ui")
 include(":app")
 if (file("harness").exists()) {

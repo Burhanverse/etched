@@ -11,7 +11,7 @@ class EtchedBoundaryTest {
     @Test
     fun nonEngineModulesNeverImportGeckoView() {
         val repoRoot = listOf(File(".."), File(".")).first { File(it, "settings.gradle.kts").exists() }
-        val guardedDirs = listOf("engine-api", "browser", "core-ui", "app")
+        val guardedDirs = listOf("engine-api", "browser", "sync-online", "sync-mozilla", "core-ui", "app")
 
         for (mod in guardedDirs) {
             val srcRoot = File(repoRoot, "$mod/src/main")
