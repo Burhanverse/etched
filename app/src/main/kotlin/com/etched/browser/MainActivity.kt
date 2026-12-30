@@ -1635,6 +1635,9 @@ class MainActivity : ComponentActivity() {
             tabManager.finalizeAllPendingCloses()
             tabManager.archiveIdleTabsNow()
             tabManager.onAppVisibilityChanged(false, splitViewController.state.value.secondaryTabId)
+            if (appContainer.isSpacesStoreInitialized) {
+                BgExecutors.io.execute { spacesStore.flush() }
+            }
         }
     }
 

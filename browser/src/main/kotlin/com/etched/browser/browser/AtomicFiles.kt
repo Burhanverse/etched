@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -21,6 +22,27 @@ object AtomicFiles {
         }
     }
 
+    /**
+     * Preserves the previous [target] as `<name>.bak` before atomically replacing [target].
+     */
+    fun writeUtf8WithBackup(target: File, content: String) {
+        if (target.isFile && target.length() > 0L) {
+            val backup = File(target.parentFile, "${target.name}.bak")
+            val backupTmp = File(target.parentFile, "${target.name}.bak.tmp")
+            runCatching {
+                Files.copy(
+                    target.toPath(),
+                    backupTmp.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+                moveReplacing(backupTmp, backup)
+            }.onFailure {
+                runCatching { Files.deleteIfExists(backupTmp.toPath()) }
+            }
+        }
+        writeUtf8(target, content)
+    }
+
     fun writeBytes(target: File, writer: (OutputStream) -> Unit) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.tmp")
@@ -30,12 +52,7 @@ object AtomicFiles {
                 output.flush()
                 output.fd.sync()
             }
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            moveReplacing(tmp, target)
         } catch (e: IOException) {
             try {
                 Files.deleteIfExists(tmp.toPath())
@@ -43,6 +60,23 @@ object AtomicFiles {
                 e.addSuppressed(cleanupError)
             }
             throw e
+        }
+    }
+
+    private fun moveReplacing(source: File, target: File) {
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
         }
     }
 }

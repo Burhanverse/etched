@@ -31,12 +31,25 @@ data class SpacesUiState(
 class SpacesStore(
     filesDir: File,
     private val writeExecutor: java.util.concurrent.Executor = defaultWriteExecutor(),
+    loadSynchronously: Boolean = true,
 ) {
     private val file = File(filesDir, "spaces.json")
+    private val backupFile = File(filesDir, "spaces.json.bak")
     private val lock = Any()
     private val diskLock = Any()
     @Volatile
     private var writeSeq = 0L
+    @Volatile
+    private var writtenSeq = 0L
+    @Volatile
+    private var latestPayload: String? = null
+    @Volatile
+    private var loadedFromDisk = false
+    @Volatile
+    private var diskLoadFailed = false
+
+    @Volatile
+    var onSpacesChanged: (() -> Unit)? = null
 
     private var allSpaces = ArrayList<SpaceRecord>()
     private var allFolders = ArrayList<TabFolderRecord>()
@@ -47,11 +60,31 @@ class SpacesStore(
     val state: StateFlow<SpacesUiState> = _state.asStateFlow()
 
     init {
-        readFromDisk()
+        if (loadSynchronously) {
+            synchronized(lock) {
+                ensureLoadedLocked()
+            }
+        }
+    }
+
+    fun spacesForProfile(profileId: String): List<SpaceRecord> = synchronized(lock) {
+        ensureLoadedLocked()
+        allSpaces.filter { it.profileId == profileId }.sortedBy { it.sortOrder }
+    }
+
+    fun foldersForSpace(profileId: String, spaceId: String): List<TabFolderRecord> = synchronized(lock) {
+        ensureLoadedLocked()
+        allFolders.filter { it.profileId == profileId && it.spaceId == spaceId }.sortedBy { it.sortOrder }
+    }
+
+    fun essentialsForProfile(profileId: String): List<EssentialRecord> = synchronized(lock) {
+        ensureLoadedLocked()
+        allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder }
     }
 
     fun loadForProfile(profileId: String) {
         synchronized(lock) {
+            ensureLoadedLocked()
             ensureDefaultSpaceLocked(profileId)
             publishLocked(profileId)
         }
@@ -59,9 +92,10 @@ class SpacesStore(
 
     fun selectSpace(profileId: String, spaceId: String) {
         synchronized(lock) {
+            ensureLoadedLocked()
             if (allSpaces.none { it.profileId == profileId && it.id == spaceId }) return
             activeSpaceByProfile[profileId] = spaceId
-            writeToDiskLocked()
+            writeToDiskLocked(userMutation = true)
             publishLocked(profileId)
         }
     }
@@ -72,12 +106,14 @@ class SpacesStore(
         icon: String = "globe",
         colorHex: String? = null,
         zenUuid: String? = null,
+        selectAfterCreate: Boolean = true,
     ): SpaceRecord {
         val cleanName = name.trim().ifBlank { "Space" }.take(40)
-        synchronized(lock) {
+        val created = synchronized(lock) {
+            ensureLoadedLocked()
             ensureDefaultSpaceLocked(profileId)
             val nextOrder = (allSpaces.filter { it.profileId == profileId }.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            val created = SpaceRecord(
+            val space = SpaceRecord(
                 id = "sp_" + UUID.randomUUID().toString().replace("-", "").take(12),
                 profileId = profileId,
                 name = cleanName,
@@ -87,39 +123,56 @@ class SpacesStore(
                 isDefault = false,
                 zenUuid = zenUuid,
             )
-            allSpaces.add(created)
-            activeSpaceByProfile[profileId] = created.id
-            writeToDiskLocked()
-            publishLocked(profileId)
-            return created
+            allSpaces.add(space)
+            if (selectAfterCreate) {
+                activeSpaceByProfile[profileId] = space.id
+            }
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId || selectAfterCreate) {
+                publishLocked(profileId)
+            }
+            space
         }
+        onSpacesChanged?.invoke()
+        return created
     }
 
     fun renameSpace(profileId: String, spaceId: String, name: String) {
         val cleanName = name.trim().ifBlank { return }.take(40)
-        synchronized(lock) {
+        val changed = synchronized(lock) {
+            ensureLoadedLocked()
             val idx = allSpaces.indexOfFirst { it.profileId == profileId && it.id == spaceId }
-            if (idx < 0) return
+            if (idx < 0) return@synchronized false
             allSpaces[idx] = allSpaces[idx].copy(name = cleanName)
-            writeToDiskLocked()
-            publishLocked(profileId)
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
         }
+        if (changed) onSpacesChanged?.invoke()
     }
 
     fun deleteSpace(profileId: String, spaceId: String): Boolean {
-        synchronized(lock) {
-            val target = allSpaces.firstOrNull { it.profileId == profileId && it.id == spaceId } ?: return false
-            if (target.isDefault) return false
+        val removed = synchronized(lock) {
+            ensureLoadedLocked()
+            val target = allSpaces.firstOrNull { it.profileId == profileId && it.id == spaceId }
+                ?: return@synchronized false
+            if (target.isDefault) return@synchronized false
             allSpaces.removeAll { it.profileId == profileId && it.id == spaceId }
             allFolders.removeAll { it.profileId == profileId && it.spaceId == spaceId }
             val fallback = ensureDefaultSpaceLocked(profileId)
             if (activeSpaceByProfile[profileId] == spaceId) {
                 activeSpaceByProfile[profileId] = fallback.id
             }
-            writeToDiskLocked()
-            publishLocked(profileId)
-            return true
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
         }
+        if (removed) onSpacesChanged?.invoke()
+        return removed
     }
 
     fun createFolder(
@@ -130,7 +183,8 @@ class SpacesStore(
         zenFolderId: String? = null,
     ): TabFolderRecord {
         val cleanName = name.trim().ifBlank { "Folder" }.take(40)
-        synchronized(lock) {
+        val created = synchronized(lock) {
+            ensureLoadedLocked()
             val resolvedSpaceId = spaceId.ifBlank { ensureDefaultSpaceLocked(profileId).id }
             val nextOrder = (allFolders.filter { it.profileId == profileId && it.spaceId == resolvedSpaceId }
                 .maxOfOrNull { it.sortOrder } ?: -1) + 1
@@ -144,25 +198,34 @@ class SpacesStore(
                 zenFolderId = zenFolderId,
             )
             allFolders.add(folder)
-            writeToDiskLocked()
-            publishLocked(profileId)
-            return folder
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            folder
         }
+        onSpacesChanged?.invoke()
+        return created
     }
 
     fun toggleFolderExpanded(profileId: String, folderId: String) {
         synchronized(lock) {
+            ensureLoadedLocked()
             val idx = allFolders.indexOfFirst { it.profileId == profileId && it.id == folderId }
             if (idx < 0) return
             allFolders[idx] = allFolders[idx].copy(isExpanded = !allFolders[idx].isExpanded)
-            writeToDiskLocked()
-            publishLocked(profileId)
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
         }
     }
 
     fun deleteFolder(profileId: String, folderId: String) {
-        synchronized(lock) {
-            val target = allFolders.firstOrNull { it.profileId == profileId && it.id == folderId } ?: return
+        val deleted = synchronized(lock) {
+            ensureLoadedLocked()
+            val target = allFolders.firstOrNull { it.profileId == profileId && it.id == folderId }
+                ?: return@synchronized false
             for (i in allFolders.indices) {
                 val f = allFolders[i]
                 if (f.profileId == profileId && f.parentFolderId == folderId) {
@@ -170,9 +233,13 @@ class SpacesStore(
                 }
             }
             allFolders.removeAll { it.profileId == profileId && it.id == folderId }
-            writeToDiskLocked()
-            publishLocked(profileId)
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
         }
+        if (deleted) onSpacesChanged?.invoke()
     }
 
     fun addEssential(
@@ -188,11 +255,13 @@ class SpacesStore(
             return null
         }
         val cleanTitle = title.trim().ifBlank { cleanUrl }.take(64)
-        synchronized(lock) {
+        var added = false
+        val rec = synchronized(lock) {
+            ensureLoadedLocked()
             val existing = allEssentials.firstOrNull { it.profileId == profileId && it.url == cleanUrl }
-            if (existing != null) return existing
+            if (existing != null) return@synchronized existing
             val nextOrder = (allEssentials.filter { it.profileId == profileId }.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            val rec = EssentialRecord(
+            val created = EssentialRecord(
                 id = "ess_" + UUID.randomUUID().toString().replace("-", "").take(12),
                 profileId = profileId,
                 url = cleanUrl,
@@ -200,33 +269,74 @@ class SpacesStore(
                 sortOrder = nextOrder,
                 zenTabId = zenTabId,
             )
-            allEssentials.add(rec)
-            writeToDiskLocked()
-            publishLocked(profileId)
-            return rec
+            allEssentials.add(created)
+            added = true
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            created
         }
+        if (added) onSpacesChanged?.invoke()
+        return rec
     }
 
     fun removeEssential(profileId: String, essentialId: String) {
-        synchronized(lock) {
-            val removed = allEssentials.removeAll { it.profileId == profileId && it.id == essentialId }
-            if (!removed) return
-            writeToDiskLocked()
-            publishLocked(profileId)
+        val removed = synchronized(lock) {
+            ensureLoadedLocked()
+            val ok = allEssentials.removeAll { it.profileId == profileId && it.id == essentialId }
+            if (!ok) return@synchronized false
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
         }
+        if (removed) onSpacesChanged?.invoke()
     }
 
     fun deleteForProfile(profileId: String) {
         synchronized(lock) {
+            ensureLoadedLocked()
             allSpaces.removeAll { it.profileId == profileId }
             allFolders.removeAll { it.profileId == profileId }
             allEssentials.removeAll { it.profileId == profileId }
             activeSpaceByProfile.remove(profileId)
-            writeToDiskLocked()
+            writeToDiskLocked(userMutation = true)
             if (_state.value.profileId == profileId) {
                 publishLocked(DEFAULT_PROFILE_ID)
             }
         }
+        onSpacesChanged?.invoke()
+    }
+
+    /** Ensures any queued async write is flushed to disk (call from onStop before process kill). */
+    fun flush(timeoutMs: Long = 1_500L) {
+        val targetSeq: Long
+        val payload: String
+        synchronized(lock) {
+            targetSeq = writeSeq
+            payload = latestPayload ?: return
+            if (writtenSeq >= targetSeq) return
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (writtenSeq < targetSeq && System.currentTimeMillis() < deadline) {
+            synchronized(diskLock) {
+                if (writtenSeq < targetSeq && latestPayload != null) {
+                    runCatching {
+                        AtomicFiles.writeUtf8WithBackup(file, latestPayload!!)
+                        writtenSeq = writeSeq
+                    }
+                    return
+                }
+            }
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (loadedFromDisk) return
+        loadedFromDisk = true
+        readFromDiskLocked()
     }
 
     private fun ensureDefaultSpaceLocked(profileId: String): SpaceRecord {
@@ -248,7 +358,10 @@ class SpacesStore(
         )
         allSpaces.add(def)
         activeSpaceByProfile[profileId] = def.id
-        writeToDiskLocked()
+        // Never overwrite an unreadable spaces.json with just the synthetic default space.
+        if (!diskLoadFailed) {
+            writeToDiskLocked(userMutation = false)
+        }
         return def
     }
 
@@ -269,81 +382,117 @@ class SpacesStore(
         )
     }
 
-    private fun readFromDisk() {
-        if (!file.isFile) return
-        runCatching {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            val spArr = root.optJSONArray("spaces") ?: JSONArray()
-            for (i in 0 until spArr.length()) {
-                val o = spArr.optJSONObject(i) ?: continue
-                val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
-                allSpaces.add(
-                    SpaceRecord(
-                        id = id,
-                        profileId = pid,
-                        name = o.optString("name", "Space"),
-                        icon = o.optString("icon", "globe"),
-                        colorHex = o.optString("colorHex").takeIf { it.isNotBlank() && it != "null" },
-                        sortOrder = o.optInt("sortOrder", i),
-                        isDefault = o.optBoolean("isDefault", false),
-                        zenUuid = o.optString("zenUuid").takeIf { it.isNotBlank() && it != "null" },
-                    ),
-                )
-            }
-            val fldArr = root.optJSONArray("folders") ?: JSONArray()
-            for (i in 0 until fldArr.length()) {
-                val o = fldArr.optJSONObject(i) ?: continue
-                val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
-                val sid = o.optString("spaceId").takeIf { it.isNotBlank() } ?: continue
-                allFolders.add(
-                    TabFolderRecord(
-                        id = id,
-                        profileId = pid,
-                        spaceId = sid,
-                        parentFolderId = o.optString("parentFolderId").takeIf { it.isNotBlank() && it != "null" },
-                        name = o.optString("name", "Folder"),
-                        icon = o.optString("icon").takeIf { it.isNotBlank() && it != "null" },
-                        isExpanded = o.optBoolean("isExpanded", true),
-                        sortOrder = o.optInt("sortOrder", i),
-                        zenFolderId = o.optString("zenFolderId").takeIf { it.isNotBlank() && it != "null" },
-                    ),
-                )
-            }
-            val essArr = root.optJSONArray("essentials") ?: JSONArray()
-            for (i in 0 until essArr.length()) {
-                val o = essArr.optJSONObject(i) ?: continue
-                val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
-                val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
-                allEssentials.add(
-                    EssentialRecord(
-                        id = id,
-                        profileId = pid,
-                        url = url,
-                        title = o.optString("title", url),
-                        icon = o.optString("icon").takeIf { it.isNotBlank() && it != "null" },
-                        sortOrder = o.optInt("sortOrder", i),
-                        zenTabId = o.optString("zenTabId").takeIf { it.isNotBlank() && it != "null" },
-                    ),
-                )
-            }
-            val activeObj = root.optJSONObject("activeSpaceByProfile")
-            if (activeObj != null) {
-                val keys = activeObj.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val v = activeObj.optString(k)
-                    if (v.isNotBlank()) activeSpaceByProfile[k] = v
-                }
-            }
+    private fun readFromDiskLocked() {
+        if (!file.isFile && !backupFile.isFile) {
+            diskLoadFailed = false
+            return
+        }
+        if (file.isFile && parseSpacesFileLocked(file)) {
+            diskLoadFailed = false
+            return
+        }
+        if (backupFile.isFile && parseSpacesFileLocked(backupFile)) {
+            diskLoadFailed = false
+            return
+        }
+        if (file.isFile) {
+            diskLoadFailed = true
+            android.util.Log.w(TAG, "spaces.json unreadable; preserving existing file without overwriting")
         }
     }
 
-    private fun writeToDiskLocked() {
+    private fun parseSpacesFileLocked(source: File): Boolean = runCatching {
+        val root = JSONObject(source.readText(Charsets.UTF_8))
+        val parsedSpaces = ArrayList<SpaceRecord>()
+        val parsedFolders = ArrayList<TabFolderRecord>()
+        val parsedEssentials = ArrayList<EssentialRecord>()
+        val parsedActive = HashMap<String, String>()
+
+        val spArr = root.optJSONArray("spaces") ?: JSONArray()
+        for (i in 0 until spArr.length()) {
+            val o = spArr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            parsedSpaces.add(
+                SpaceRecord(
+                    id = id,
+                    profileId = pid,
+                    name = o.optString("name", "Space"),
+                    icon = o.optString("icon", "globe"),
+                    colorHex = o.optString("colorHex").takeIf { it.isNotBlank() && it != "null" },
+                    sortOrder = o.optInt("sortOrder", i),
+                    isDefault = o.optBoolean("isDefault", false),
+                    zenUuid = o.optString("zenUuid").takeIf { it.isNotBlank() && it != "null" },
+                ),
+            )
+        }
+        val fldArr = root.optJSONArray("folders") ?: JSONArray()
+        for (i in 0 until fldArr.length()) {
+            val o = fldArr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            val sid = o.optString("spaceId").takeIf { it.isNotBlank() } ?: continue
+            parsedFolders.add(
+                TabFolderRecord(
+                    id = id,
+                    profileId = pid,
+                    spaceId = sid,
+                    parentFolderId = o.optString("parentFolderId").takeIf { it.isNotBlank() && it != "null" },
+                    name = o.optString("name", "Folder"),
+                    icon = o.optString("icon").takeIf { it.isNotBlank() && it != "null" },
+                    isExpanded = o.optBoolean("isExpanded", true),
+                    sortOrder = o.optInt("sortOrder", i),
+                    zenFolderId = o.optString("zenFolderId").takeIf { it.isNotBlank() && it != "null" },
+                ),
+            )
+        }
+        val essArr = root.optJSONArray("essentials") ?: JSONArray()
+        for (i in 0 until essArr.length()) {
+            val o = essArr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+            parsedEssentials.add(
+                EssentialRecord(
+                    id = id,
+                    profileId = pid,
+                    url = url,
+                    title = o.optString("title", url),
+                    icon = o.optString("icon").takeIf { it.isNotBlank() && it != "null" },
+                    sortOrder = o.optInt("sortOrder", i),
+                    zenTabId = o.optString("zenTabId").takeIf { it.isNotBlank() && it != "null" },
+                ),
+            )
+        }
+        val activeObj = root.optJSONObject("activeSpaceByProfile")
+        if (activeObj != null) {
+            val keys = activeObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = activeObj.optString(k)
+                if (v.isNotBlank()) parsedActive[k] = v
+            }
+        }
+        allSpaces = parsedSpaces
+        allFolders = parsedFolders
+        allEssentials = parsedEssentials
+        activeSpaceByProfile = parsedActive
+        true
+    }.getOrDefault(false)
+
+    private fun writeToDiskLocked(userMutation: Boolean) {
+        if (diskLoadFailed) {
+            if (!userMutation) return
+            // Preserve the unreadable file before overwriting with a user-initiated edit.
+            runCatching {
+                val corrupt = File(file.parentFile, "${file.name}.corrupt")
+                if (file.isFile && !corrupt.exists()) {
+                    file.copyTo(corrupt, overwrite = false)
+                }
+            }
+            diskLoadFailed = false
+        }
         runCatching {
-            file.parentFile?.mkdirs()
             val root = JSONObject().apply {
                 put(
                     "spaces",
@@ -405,13 +554,14 @@ class SpacesStore(
                 put("activeSpaceByProfile", JSONObject(activeSpaceByProfile as Map<*, *>))
             }
             val payload = root.toString()
+            latestPayload = payload
             val seq = ++writeSeq
             writeExecutor.execute {
                 synchronized(diskLock) {
                     if (seq == writeSeq) {
                         runCatching {
-                            file.parentFile?.mkdirs()
-                            AtomicFiles.writeUtf8(file, payload)
+                            AtomicFiles.writeUtf8WithBackup(file, payload)
+                            writtenSeq = seq
                         }
                     }
                 }
@@ -420,6 +570,7 @@ class SpacesStore(
     }
 
     private companion object {
+        const val TAG = "SpacesStore"
         fun defaultWriteExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executor { task ->
             val onMain = runCatching {
                 android.os.Looper.getMainLooper()?.thread === Thread.currentThread()

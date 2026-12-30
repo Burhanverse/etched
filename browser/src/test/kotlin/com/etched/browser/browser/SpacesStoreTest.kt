@@ -73,4 +73,56 @@ class SpacesStoreTest {
         assertEquals(child.id, remaining.single().id)
         assertNull(remaining.single().parentFolderId)
     }
+
+    @Test
+    fun corruptPrimaryRecoversFromBackupPreservingZenSpace() {
+        val dir = tempFolder.newFolder("spaces-bak")
+        val initial = SpacesStore(dir, writeExecutor = { it.run() })
+        initial.loadForProfile("default")
+        val zen = initial.createSpace("default", "Zen", zenUuid = "zen-uuid-1")
+        initial.createFolder("default", zen.id, "Reading")
+        initial.addEssential("default", "https://example.org", "Example")
+        // Trigger one more write so .bak holds the previous valid snapshot with Zen.
+        initial.renameSpace("default", zen.id, "Zen")
+
+        java.io.File(dir, "spaces.json").writeText("{corrupt json", Charsets.UTF_8)
+
+        val recovered = SpacesStore(dir, writeExecutor = { it.run() })
+        recovered.loadForProfile("default")
+        assertTrue(recovered.state.value.spaces.any { it.name == "Zen" && it.zenUuid == "zen-uuid-1" })
+        assertEquals(1, recovered.state.value.folders.size)
+        assertEquals(1, recovered.state.value.essentials.size)
+    }
+
+    @Test
+    fun corruptPrimaryWithoutBackupDoesNotOverwriteDiskOnLoad() {
+        val dir = tempFolder.newFolder("spaces-corrupt-no-bak")
+        val file = java.io.File(dir, "spaces.json")
+        val corruptText = "{broken-spaces-json"
+        file.writeText(corruptText, Charsets.UTF_8)
+
+        val store = SpacesStore(dir, writeExecutor = { it.run() })
+        store.loadForProfile("default")
+
+        assertEquals(corruptText, file.readText(Charsets.UTF_8))
+    }
+
+    @Test
+    fun deferredLoadSkipsDiskInInitAndFlushPersistsPendingWrites() {
+        val dir = tempFolder.newFolder("spaces-deferred")
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val writer = SpacesStore(dir, writeExecutor = executor, loadSynchronously = false)
+            writer.loadForProfile("default")
+            writer.createSpace("default", "Zen")
+            writer.flush(2_000L)
+
+            val reader = SpacesStore(dir, writeExecutor = executor, loadSynchronously = false)
+            assertTrue(reader.state.value.spaces.isEmpty())
+            reader.loadForProfile("default")
+            assertTrue(reader.state.value.spaces.any { it.name == "Zen" })
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 }

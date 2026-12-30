@@ -284,9 +284,18 @@ class EtchedAppContainer(private val app: Application) {
         com.etched.browser.browser.SplitViewController()
     }
 
+    @Volatile
+    private var spacesStoreInstance: com.etched.browser.browser.SpacesStore? = null
+
+    val isSpacesStoreInitialized: Boolean
+        get() = spacesStoreInstance != null
+
     val spacesStore: com.etched.browser.browser.SpacesStore by lazy {
-        com.etched.browser.browser.SpacesStore(appContext.filesDir).apply {
-            loadForProfile(settingsStore.state.value.activeProfileId)
+        com.etched.browser.browser.SpacesStore(
+            filesDir = appContext.filesDir,
+            loadSynchronously = false,
+        ).also { store ->
+            spacesStoreInstance = store
         }
     }
 
