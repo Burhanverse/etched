@@ -266,36 +266,7 @@ class EtchedSyncManager(
     }
 
     private fun migrateSyncToBackupIfNeeded() {
-        if (prefs.getBoolean(KEY_BACKUP_MODE_MIGRATED, false)) return
-        val hadEnabled = SyncBackendKind.entries.any { prefs.getBoolean(bKey(it, "enabled"), false) } ||
-            prefs.getBoolean(KEY_ENABLED, false)
-        val editor = prefs.edit()
-            .putBoolean(KEY_BACKUP_MODE_MIGRATED, true)
-            .putBoolean(KEY_AUTO_SYNC, false)
-        if (!prefs.contains(KEY_BACKUP_SCHEDULE)) {
-            editor.putString(KEY_BACKUP_SCHEDULE, BackupSchedule.MANUAL.name)
-        }
-        if (!prefs.contains(KEY_KEEP_LAST_N)) {
-            editor.putInt(KEY_KEEP_LAST_N, DEFAULT_KEEP_LAST_N)
-        }
-        for (kind in SyncBackendKind.entries) {
-            editor.remove(bKey(kind, "pending_changes"))
-            editor.remove(bKey(kind, "stale_pull_first"))
-            if (prefs.getBoolean(bKey(kind, "enabled"), false)) {
-                val lastMs = prefs.getLong(bKey(kind, "last_sync_ms"), 0L)
-                if (lastMs > 0L && prefs.getLong(KEY_LAST_BACKUP_MS, 0L) == 0L) {
-                    editor.putLong(KEY_LAST_BACKUP_MS, lastMs)
-                }
-                editor.putString(bKey(kind, "status_msg"), "Backup & restore ready")
-            }
-        }
-        if (hadEnabled) {
-            editor.putString(
-                KEY_UPGRADE_NOTICE,
-                "Local and WebDAV sync are now Backup & restore. Your folder, server, keys, and previous data were kept.",
-            )
-        }
-        editor.apply()
+        BackupUpgradeMigration.migrate(prefs)
     }
 
     private fun loadBackupSchedule(): BackupSchedule {
@@ -2847,5 +2818,43 @@ class EtchedSyncManager(
             }
             return "Restored " + parts.joinToString(", ")
         }
+    }
+}
+
+internal object BackupUpgradeMigration {
+    fun migrate(prefs: SharedPreferences): Boolean {
+        if (prefs.getBoolean(EtchedSyncManager.KEY_BACKUP_MODE_MIGRATED, false)) return false
+        val hadEnabled = SyncBackendKind.entries.any {
+            prefs.getBoolean("b_${it.name.lowercase()}_enabled", false)
+        } || prefs.getBoolean(EtchedSyncManager.KEY_ENABLED, false)
+        val editor = prefs.edit()
+            .putBoolean(EtchedSyncManager.KEY_BACKUP_MODE_MIGRATED, true)
+            .putBoolean(EtchedSyncManager.KEY_AUTO_SYNC, false)
+        if (!prefs.contains(EtchedSyncManager.KEY_BACKUP_SCHEDULE)) {
+            editor.putString(EtchedSyncManager.KEY_BACKUP_SCHEDULE, BackupSchedule.MANUAL.name)
+        }
+        if (!prefs.contains(EtchedSyncManager.KEY_KEEP_LAST_N)) {
+            editor.putInt(EtchedSyncManager.KEY_KEEP_LAST_N, EtchedSyncManager.DEFAULT_KEEP_LAST_N)
+        }
+        for (kind in SyncBackendKind.entries) {
+            val prefix = "b_${kind.name.lowercase()}_"
+            editor.remove("${prefix}pending_changes")
+            editor.remove("${prefix}stale_pull_first")
+            if (prefs.getBoolean("${prefix}enabled", false)) {
+                val lastMs = prefs.getLong("${prefix}last_sync_ms", 0L)
+                if (lastMs > 0L && prefs.getLong(EtchedSyncManager.KEY_LAST_BACKUP_MS, 0L) == 0L) {
+                    editor.putLong(EtchedSyncManager.KEY_LAST_BACKUP_MS, lastMs)
+                }
+                editor.putString("${prefix}status_msg", "Backup & restore ready")
+            }
+        }
+        if (hadEnabled) {
+            editor.putString(
+                EtchedSyncManager.KEY_UPGRADE_NOTICE,
+                "Local and WebDAV sync are now Backup & restore. Your folder, server, keys, and previous data were kept.",
+            )
+        }
+        editor.apply()
+        return true
     }
 }

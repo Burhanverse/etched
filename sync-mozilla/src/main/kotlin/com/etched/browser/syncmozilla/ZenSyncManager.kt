@@ -671,9 +671,13 @@ class ZenSyncManager(
         private const val KEY_HAS_BACKED_UP = "has_backed_up_local"
 
         fun markWritesPausedAfterRestore(context: Context) {
-            context.applicationContext
+            val prefs = context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
+            markWritesPausedAfterRestore(prefs)
+        }
+
+        internal fun markWritesPausedAfterRestore(prefs: SharedPreferences) {
+            prefs.edit()
                 .putBoolean(KEY_WRITES_ENABLED, false)
                 .putBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, true)
                 .apply()

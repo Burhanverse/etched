@@ -947,7 +947,7 @@ private fun SyncFolderBackendCard(
             )
             Spacer(Modifier.height(10.dp))
             SyncPrimaryPillButton(
-                label = if (hasActiveVault) "Add folder" else "Pick sync folder",
+                label = if (hasActiveVault) "Add folder" else "Pick backup folder",
                 onClick = onPickFolder,
             )
         } else if (hasActiveVault) {
@@ -1169,16 +1169,16 @@ private fun BackendActiveBody(
 ) {
     val scheme = MaterialTheme.colorScheme
     val statusLine = when (state.status) {
-        SyncStatusKind.SYNCING -> "Syncing…"
+        SyncStatusKind.SYNCING -> "Backing up…"
         SyncStatusKind.NEEDS_PASSPHRASE -> "Passphrase required"
         SyncStatusKind.FOLDER_ACCESS_LOST -> "Access lost"
         SyncStatusKind.STILL_SYNCING -> "Waiting for provider"
         SyncStatusKind.ERROR -> "Needs attention"
-        else -> state.statusMessage ?: "Up to date"
+        else -> state.statusMessage ?: "Backup ready"
     }
     val detailLine = state.errorMessage ?: buildString {
         if (!state.folderName.isNullOrBlank()) append("${state.folderName} · ")
-        append("Last synced ${formatSyncTime(state.lastSyncMs)}")
+        append("Last backup ${formatSyncTime(state.lastSyncMs)}")
         if (state.pendingPassphraseUpdate) append(" · Passphrase update pending")
     }
     Text(
@@ -1204,8 +1204,8 @@ private fun BackendActiveBody(
     )
     SettingsNavRow(
         icon = SolarIcons.TRASH,
-        title = "Delete remote data",
-        summary = "Erase encrypted vault on ${state.kind.uiLabel()} only",
+        title = "Delete remote backups",
+        summary = "Erase encrypted backups on ${state.kind.uiLabel()} only",
         onClick = onDeleteRemote,
     )
 }
@@ -1292,9 +1292,9 @@ private fun SyncSetupPassphraseForm(
     Text(
         text = when {
             folder.error != null -> folder.error.orEmpty()
-            folder.stillSyncing -> "Sync data is still downloading — try again shortly."
-            folder.hasExistingVault -> "Existing sync data found: enter passphrase"
-            else -> "Create new sync vault — choose a passphrase (at least 8 characters). A forgotten passphrase means resetting the vault."
+            folder.stillSyncing -> "Backup data is still downloading — try again shortly."
+            folder.hasExistingVault -> "Existing backup vault found: enter passphrase"
+            else -> "Create encrypted backup vault — choose a passphrase (at least 8 characters). A forgotten passphrase means creating a new vault."
         },
         style = MaterialTheme.typography.bodySmall,
         color = if (folder.error != null) scheme.error else scheme.onSurfaceVariant,
