@@ -348,8 +348,8 @@ class BackdropSource(
     companion object {
         const val CHANNEL_PILL = "pill"
         const val CHANNEL_FULL = "full"
-        const val PILL_MAX_DIMENSION_PX = 320
-        const val FULL_MAX_DIMENSION_PX = 420
+        const val PILL_MAX_DIMENSION_PX = 360
+        const val FULL_MAX_DIMENSION_PX = 600
         const val RECYCLE_DELAY_MS = 250L
         const val SCROLL_IDLE_POLL_MS = 50L
     }

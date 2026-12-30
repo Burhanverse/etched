@@ -3,6 +3,8 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.theme.BackdropSource
+import com.etched.browser.coreui.theme.computeBackdropBlurRadiusPx
 import com.etched.browser.coreui.theme.computeSnapshotLayerGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,5 +74,18 @@ class GlassBackdropAlignmentTest {
         assertEquals(1080f, sheet.widthPx, 0.1f)
         assertEquals(2310f, sheet.heightPx, 0.1f)
         assertEquals(-(1200f - 90f), sheet.translationYPx, 0.1f)
+    }
+
+    @Test
+    fun backdropBlurRadiusScalesWithDensityAndViewportAndCapturesAreQuarterRes() {
+        assertEquals(600, BackdropSource.FULL_MAX_DIMENSION_PX)
+        assertEquals(360, BackdropSource.PILL_MAX_DIMENSION_PX)
+
+        val phonePx = computeBackdropBlurRadiusPx(34f, density = 3f, minViewportDimPx = 1080f)
+        val tabletPx = computeBackdropBlurRadiusPx(34f, density = 2f, minViewportDimPx = 1600f)
+        val smallPx = computeBackdropBlurRadiusPx(34f, density = 2f, minViewportDimPx = 400f)
+        assertTrue(phonePx in 48.6f..118.8f)
+        assertTrue(tabletPx in 72f..176f)
+        assertTrue(smallPx <= 44f)
     }
 }

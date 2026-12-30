@@ -14,6 +14,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -337,7 +338,7 @@ private fun Modifier.glassFilmGrain(alpha: Float): Modifier = drawWithCache {
         shader = GlassFilmGrain.shader
         this.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
         isFilterBitmap = false
-        isDither = false
+        isDither = true
         isAntiAlias = false
     }
     onDrawBehind {
@@ -345,6 +346,18 @@ private fun Modifier.glassFilmGrain(alpha: Float): Modifier = drawWithCache {
             canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
         }
     }
+}
+
+internal fun computeBackdropBlurRadiusPx(
+    blurRadiusDp: Float,
+    density: Float,
+    minViewportDimPx: Float,
+): Float {
+    val dpPx = blurRadiusDp * density.coerceAtLeast(1f)
+    if (minViewportDimPx <= 0f) return dpPx.coerceAtLeast(1f)
+    val minBound = minViewportDimPx * 0.045f
+    val maxBound = minViewportDimPx * 0.11f
+    return dpPx.coerceIn(minBound, maxBound).coerceAtLeast(1f)
 }
 
 internal fun shouldRenderBackdropGrain(
@@ -427,7 +440,11 @@ fun GlassSurface(
     var selfSize by remember { mutableStateOf(IntSize.Zero) }
     val rootView = LocalView.current
     val density = LocalDensity.current
-    val blurPx = with(density) { 22.dp.toPx() }
+    val blurPx = computeBackdropBlurRadiusPx(
+        blurRadiusDp = blurRadius.value.coerceAtLeast(22f) * 0.65f,
+        density = density.density,
+        minViewportDimPx = minOf(rootView.width, rootView.height).toFloat(),
+    )
     val snapshotFadeAlpha by animateFloatAsState(
         targetValue = if (allowSnapshotBlur) 1f else 0f,
         animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
@@ -551,7 +568,7 @@ fun GlassSurface(
                             bitmap = snapImage,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
-                            filterQuality = FilterQuality.Medium,
+                            filterQuality = FilterQuality.High,
                             modifier = Modifier
                                 .size(width = layerWDp, height = layerHDp)
                                 .graphicsLayer {
@@ -656,8 +673,8 @@ fun EtchedAmbientBackdrop(
 
 internal object SnapshotBlurCache {
     private const val MAX_ENTRIES = 4
-    private const val MAX_DIM_PX = 270
-    private const val BLUR_RADIUS = 10
+    private const val MAX_DIM_PX = 480
+    private const val BLUR_RADIUS = 14
 
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
@@ -701,6 +718,9 @@ internal object SnapshotBlurCache {
         return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
     }
 
+    fun computeFallbackBlurRadius(width: Int, height: Int): Int =
+        (minOf(width, height) * 0.06f).roundToInt().coerceIn(8, 22)
+
     fun getOrCompute(snapshot: Bitmap): Bitmap? {
         get(snapshot)?.let { return it }
         if (snapshot.isRecycled || snapshot.width <= 0 || snapshot.height <= 0) return null
@@ -713,7 +733,7 @@ internal object SnapshotBlurCache {
             if (scaled !== snapshot) scaled.recycle()
             copy
         } ?: return null
-        boxBlur3Pass(argb, BLUR_RADIUS)
+        boxBlur3Pass(argb, computeFallbackBlurRadius(argb.width, argb.height))
         synchronized(this) {
             cache.put(keyFor(snapshot), java.lang.ref.WeakReference(snapshot) to argb)
         }
@@ -732,6 +752,28 @@ internal object SnapshotBlurCache {
             blurHorizontal(pixels, tmp, w, h, radius)
             blurVertical(tmp, pixels, w, h, radius)
         }
+        applyOrderedDither(pixels, w, h)
+    }
+
+    private fun applyOrderedDither(pixels: IntArray, w: Int, h: Int) {
+        for (y in 0 until h) {
+            val rowOff = y * w
+            val yParity = y and 1
+            for (x in 0 until w) {
+                val delta = when ((yParity shl 1) or (x and 1)) {
+                    0 -> -1
+                    3 -> 1
+                    else -> 0
+                }
+                if (delta == 0) continue
+                val c = pixels[rowOff + x]
+                val a = (c ushr 24) and 255
+                val r = (((c ushr 16) and 255) + delta).coerceIn(0, 255)
+                val g = (((c ushr 8) and 255) + delta).coerceIn(0, 255)
+                val b = ((c and 255) + delta).coerceIn(0, 255)
+                pixels[rowOff + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
     }
 
     private fun boxBlur3Pass(bmp: Bitmap, radius: Int) {
@@ -746,6 +788,7 @@ internal object SnapshotBlurCache {
 
     private fun blurHorizontal(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = r * 2 + 1
+        val halfDiv = div / 2
         for (y in 0 until h) {
             val rowOff = y * w
             var sa = 0
@@ -754,28 +797,32 @@ internal object SnapshotBlurCache {
             var sb = 0
             for (i in -r..r) {
                 val c = src[rowOff + i.coerceIn(0, w - 1)]
-                sa += (c ushr 24) and 0xFF
-                sr += (c ushr 16) and 0xFF
-                sg += (c ushr 8) and 0xFF
-                sb += c and 0xFF
+                sa += (c ushr 24) and 255
+                sr += (c ushr 16) and 255
+                sg += (c ushr 8) and 255
+                sb += c and 255
             }
             for (x in 0 until w) {
                 dst[rowOff + x] =
-                    ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                    (((sa + halfDiv) / div) shl 24) or
+                        (((sr + halfDiv) / div) shl 16) or
+                        (((sg + halfDiv) / div) shl 8) or
+                        ((sb + halfDiv) / div)
                 val addIdx = rowOff + (x + r + 1).coerceAtMost(w - 1)
                 val remIdx = rowOff + (x - r).coerceAtLeast(0)
                 val add = src[addIdx]
                 val rem = src[remIdx]
-                sa += ((add ushr 24) and 0xFF) - ((rem ushr 24) and 0xFF)
-                sr += ((add ushr 16) and 0xFF) - ((rem ushr 16) and 0xFF)
-                sg += ((add ushr 8) and 0xFF) - ((rem ushr 8) and 0xFF)
-                sb += (add and 0xFF) - (rem and 0xFF)
+                sa += ((add ushr 24) and 255) - ((rem ushr 24) and 255)
+                sr += ((add ushr 16) and 255) - ((rem ushr 16) and 255)
+                sg += ((add ushr 8) and 255) - ((rem ushr 8) and 255)
+                sb += (add and 255) - (rem and 255)
             }
         }
     }
 
     private fun blurVertical(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = r * 2 + 1
+        val halfDiv = div / 2
         for (x in 0 until w) {
             var sa = 0
             var sr = 0
@@ -783,22 +830,25 @@ internal object SnapshotBlurCache {
             var sb = 0
             for (i in -r..r) {
                 val c = src[i.coerceIn(0, h - 1) * w + x]
-                sa += (c ushr 24) and 0xFF
-                sr += (c ushr 16) and 0xFF
-                sg += (c ushr 8) and 0xFF
-                sb += c and 0xFF
+                sa += (c ushr 24) and 255
+                sr += (c ushr 16) and 255
+                sg += (c ushr 8) and 255
+                sb += c and 255
             }
             for (y in 0 until h) {
                 dst[y * w + x] =
-                    ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                    (((sa + halfDiv) / div) shl 24) or
+                        (((sr + halfDiv) / div) shl 16) or
+                        (((sg + halfDiv) / div) shl 8) or
+                        ((sb + halfDiv) / div)
                 val addIdx = (y + r + 1).coerceAtMost(h - 1) * w + x
                 val remIdx = (y - r).coerceAtLeast(0) * w + x
                 val add = src[addIdx]
                 val rem = src[remIdx]
-                sa += ((add ushr 24) and 0xFF) - ((rem ushr 24) and 0xFF)
-                sr += ((add ushr 16) and 0xFF) - ((rem ushr 16) and 0xFF)
-                sg += ((add ushr 8) and 0xFF) - ((rem ushr 8) and 0xFF)
-                sb += (add and 0xFF) - (rem and 0xFF)
+                sa += ((add ushr 24) and 255) - ((rem ushr 24) and 255)
+                sr += ((add ushr 16) and 255) - ((rem ushr 16) and 255)
+                sg += ((add ushr 8) and 255) - ((rem ushr 8) and 255)
+                sb += (add and 255) - (rem and 255)
             }
         }
     }
@@ -821,12 +871,15 @@ fun SnapshotBlurBackdrop(
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val rootView = LocalView.current
     val animationsEnabled = rememberAnimationsEnabled()
     val allowBlur = remember(glassEnabled, configuration.uiMode, EtchedThemeTokens.roles) {
         glassEnabled && !isReduceTransparencyOrPowerSave(context)
     }
     val hasSnapshot = snapshot != null && !snapshot.isRecycled && allowBlur
     val effectiveGrainAlpha = (grainAlphaOverride ?: EtchedThemeTokens.colors.glassGrainAlpha).coerceIn(0f, 0.25f)
+    val useGpuRenderEffect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     if (!allowBlur && blurFullScreen) {
         Box(
@@ -837,14 +890,18 @@ fun SnapshotBlurBackdrop(
         return
     }
 
-    val cachedBlurred = remember(snapshot, blurFullScreen, hasSnapshot) {
-        if (blurFullScreen && hasSnapshot && snapshot != null) SnapshotBlurCache.get(snapshot) else null
+    val cachedBlurred = remember(snapshot, blurFullScreen, hasSnapshot, useGpuRenderEffect) {
+        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect && snapshot != null) {
+            SnapshotBlurCache.get(snapshot)
+        } else {
+            null
+        }
     }
-    var blurredBitmap by remember(snapshot, blurFullScreen, hasSnapshot) {
+    var blurredBitmap by remember(snapshot, blurFullScreen, hasSnapshot, useGpuRenderEffect) {
         mutableStateOf(cachedBlurred)
     }
-    LaunchedEffect(snapshot, blurFullScreen, hasSnapshot) {
-        if (blurFullScreen && hasSnapshot && snapshot != null && blurredBitmap == null) {
+    LaunchedEffect(snapshot, blurFullScreen, hasSnapshot, useGpuRenderEffect) {
+        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect && snapshot != null && blurredBitmap == null) {
             BgExecutors.io.execute {
                 val computed = SnapshotBlurCache.getOrCompute(snapshot)
                 if (computed != null) {
@@ -853,10 +910,17 @@ fun SnapshotBlurBackdrop(
             }
         }
     }
-    val blurredImage = remember(blurredBitmap) {
-        blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
+    val fullScreenImage = remember(snapshot, blurredBitmap, blurFullScreen, useGpuRenderEffect) {
+        if (!blurFullScreen) null
+        else if (useGpuRenderEffect) snapshot?.takeIf { !it.isRecycled }?.asImageBitmap()
+        else blurredBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
     }
-    val backdropReady = if (blurFullScreen) blurredImage != null else hasSnapshot
+    val fullBlurRadiusPx = computeBackdropBlurRadiusPx(
+        blurRadiusDp = 34f,
+        density = density.density,
+        minViewportDimPx = minOf(rootView.width, rootView.height).toFloat(),
+    )
+    val backdropReady = if (blurFullScreen) fullScreenImage != null else hasSnapshot
     val backdropAlphaState = animateFloatAsState(
         targetValue = if (backdropReady) 1f else 0f,
         animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
@@ -868,18 +932,26 @@ fun SnapshotBlurBackdrop(
             .fillMaxSize()
             .then(if (hazeState != null && allowBlur) Modifier.hazeSource(hazeState) else Modifier),
     ) {
-        if (blurFullScreen && allowBlur && (blurredImage == null || backdropAlphaState.value < 0.99f)) {
+        if (blurFullScreen && allowBlur && (fullScreenImage == null || backdropAlphaState.value < 0.99f)) {
             EtchedAmbientBackdrop(hazeState = null)
         }
-        if (blurFullScreen && blurredImage != null) {
+        if (blurFullScreen && fullScreenImage != null) {
             Image(
-                bitmap = blurredImage,
+                bitmap = fullScreenImage,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = backdropAlphaState.value },
+                    .graphicsLayer {
+                        alpha = backdropAlphaState.value
+                        clip = true
+                        if (useGpuRenderEffect && fullBlurRadiusPx > 0.5f) {
+                            renderEffect = RenderEffect
+                                .createBlurEffect(fullBlurRadiusPx, fullBlurRadiusPx, Shader.TileMode.CLAMP)
+                                .asComposeRenderEffect()
+                        }
+                    },
             )
             if (shouldRenderBackdropGrain(
                     includeBackdropGrain = true,
@@ -903,7 +975,7 @@ fun SnapshotBlurBackdrop(
                     bitmap = rawImage,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = backdropAlphaState.value },

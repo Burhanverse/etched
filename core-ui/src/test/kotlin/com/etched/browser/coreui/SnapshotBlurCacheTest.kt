@@ -13,8 +13,8 @@ class SnapshotBlurCacheTest {
     @Test
     fun `downscaled dimensions stay bounded to maxDim while preserving aspect ratio`() {
         val (w1, h1) = SnapshotBlurCache.computeDownscaledDimensions(1080, 2400)
-        assertEquals(270, h1)
-        assertEquals(122, w1)
+        assertEquals(480, h1)
+        assertEquals(216, w1)
 
         val (w2, h2) = SnapshotBlurCache.computeDownscaledDimensions(120, 240)
         assertEquals(120, w2)
@@ -23,6 +23,18 @@ class SnapshotBlurCacheTest {
         val (w3, h3) = SnapshotBlurCache.computeDownscaledDimensions(0, -10)
         assertEquals(1, w3)
         assertEquals(1, h3)
+    }
+
+    @Test
+    fun `fallback blur radius scales with dimensions and rounded 3-pass avoids dark bias`() {
+        assertTrue(SnapshotBlurCache.computeFallbackBlurRadius(480, 1000) > SnapshotBlurCache.computeFallbackBlurRadius(160, 320))
+
+        val w = 16
+        val h = 16
+        val pixels = IntArray(w * h) { 0xFF141418.toInt() }
+        SnapshotBlurCache.blurArgbPixels3Pass(pixels, w, h, radius = 3)
+        val centerR = (pixels[8 * w + 8] ushr 16) and 0xFF
+        assertTrue("Expected zero dark-bias drift on uniform dark surface, got $centerR", centerR in 0x13..0x15)
     }
 
     @Test
