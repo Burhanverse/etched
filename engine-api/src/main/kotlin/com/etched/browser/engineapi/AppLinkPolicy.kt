@@ -120,6 +120,9 @@ object AppLinkPolicy {
             if (!input.hasUserGesture && !input.userInitiatedChain) {
                 return AppLinkDecision.USE_FALLBACK_OR_DENY
             }
+            if (isMarketFallbackIntent(input.url)) {
+                return AppLinkDecision.USE_FALLBACK_OR_DENY
+            }
             if (input.mode == AppLinksMode.NEVER) {
                 return AppLinkDecision.USE_FALLBACK_OR_DENY
             }
@@ -211,7 +214,27 @@ object AppLinkPolicy {
     }
 
     /**
-     * Extracts and validates `S.browser_fallback_url` from an `intent:` URI.
+     * Returns true when an external URI redirects to Google Play Store (`market:` scheme or
+     * `intent:` targeting `scheme=market` / `package=com.android.vending`).
+     */
+    fun isMarketFallbackIntent(rawUri: String): Boolean {
+        val trimmed = rawUri.trim()
+        if (trimmed.startsWith("market:", ignoreCase = true)) return true
+        if (!trimmed.startsWith("intent:", ignoreCase = true)) return false
+        val fragmentIdx = trimmed.indexOf("#Intent;", ignoreCase = true)
+        if (fragmentIdx < 0) return false
+        val intentBlock = trimmed.substring(fragmentIdx + "#Intent;".length)
+        val endIdx = intentBlock.indexOf(";end", ignoreCase = true)
+        val entries = (if (endIdx >= 0) intentBlock.substring(0, endIdx) else intentBlock).split(';')
+        return entries.any { entry ->
+            entry.equals("scheme=market", ignoreCase = true) ||
+                entry.equals("package=com.android.vending", ignoreCase = true)
+        }
+    }
+
+    /**
+     * Extracts and validates `S.browser_fallback_url` from an `intent:` URI, or reconstructs
+     * an `http(s)://` URL from the intent body when `#Intent;...;scheme=http(s)` is present.
      * Only `http://` and `https://` destinations without whitespace or control characters are accepted.
      */
     fun parseSafeIntentFallbackUrl(intentUri: String): String? {
@@ -226,12 +249,27 @@ object AppLinkPolicy {
             .firstOrNull { it.startsWith("S.browser_fallback_url=", ignoreCase = false) }
             ?.substringAfter('=')
             ?.takeIf { it.isNotBlank() }
+        if (rawFallback != null) {
+            val decoded = runCatching {
+                URLDecoder.decode(rawFallback, StandardCharsets.UTF_8.name())
+            }.getOrNull()?.trim() ?: return null
+            if (decoded.any { it <= ' ' || it == '\u007F' }) return null
+            val classified = UrlParser.classify(decoded, source = InputSource.WEB_NAVIGATION)
+            return (classified as? UrlClassification.Url)
+                ?.takeIf { it.scheme == "http" || it.scheme == "https" }
+                ?.url
+        }
+        val scheme = entries
+            .firstOrNull { it.startsWith("scheme=", ignoreCase = true) }
+            ?.substringAfter('=')
+            ?.trim()
+            ?.lowercase()
             ?: return null
-        val decoded = runCatching {
-            URLDecoder.decode(rawFallback, StandardCharsets.UTF_8.name())
-        }.getOrNull()?.trim() ?: return null
-        if (decoded.any { it <= ' ' || it == '\u007F' }) return null
-        val classified = UrlParser.classify(decoded, source = InputSource.WEB_NAVIGATION)
+        if (scheme != "http" && scheme != "https") return null
+        val body = trimmed.substring("intent:".length, fragmentIdx).removePrefix("//").trim()
+        if (body.isEmpty() || body.any { it <= ' ' || it == '\u007F' }) return null
+        val reconstructed = "$scheme://$body"
+        val classified = UrlParser.classify(reconstructed, source = InputSource.WEB_NAVIGATION)
         return (classified as? UrlClassification.Url)
             ?.takeIf { it.scheme == "http" || it.scheme == "https" }
             ?.url

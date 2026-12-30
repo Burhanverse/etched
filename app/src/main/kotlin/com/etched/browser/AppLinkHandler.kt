@@ -74,7 +74,16 @@ internal class AppLinkHandler(
 
     fun handleNavigation(req: AppLinkNavRequest): AppLinkNavOutcome {
         val now = SystemClock.elapsedRealtime()
-        val siteKey = if (req.isExternalScheme) "" else AppLinkPolicy.canonicalSiteKey(req.url)
+        val extFallback = if (req.isExternalScheme) {
+            AppLinkPolicy.parseSafeIntentFallbackUrl(req.url)
+        } else {
+            null
+        }
+        val siteKey = when {
+            !req.isExternalScheme -> AppLinkPolicy.canonicalSiteKey(req.url)
+            extFallback != null -> AppLinkPolicy.canonicalSiteKey(extFallback)
+            else -> ""
+        }
         val recentSame = (now - lastLaunchedAtMs) <= 10_000L && (
             lastLaunchedUrl == req.url ||
                 (siteKey.isNotEmpty() && siteKey == lastLaunchedSiteKey)
@@ -86,14 +95,18 @@ internal class AppLinkHandler(
         }
 
         val profileId = profileIdForTab(req.tabId).ifBlank { DEFAULT_PROFILE_ID }
-        val host = if (req.isExternalScheme) "" else UrlParser.displayHost(req.url)
+        val host = when {
+            !req.isExternalScheme -> UrlParser.displayHost(req.url)
+            extFallback != null -> UrlParser.displayHost(extFallback)
+            else -> ""
+        }
         val rememberedKey = siteKey.ifBlank { host }
         val siteChoice = if (!req.isPrivate && rememberedKey.isNotBlank()) {
             appLinkPreferenceStore.get(profileId, rememberedKey)
         } else {
             null
         }
-        val alreadyPrompted = if (!req.isExternalScheme && siteKey.isNotEmpty()) {
+        val alreadyPrompted = if (siteKey.isNotEmpty()) {
             promptedSitesByTab[req.tabId]?.contains(siteKey) == true
         } else {
             false
@@ -129,11 +142,8 @@ internal class AppLinkHandler(
                 }
                 return AppLinkNavOutcome.LoadInBrowser
             }
-            // In ASK mode, let the page load first and prompt on page arrival (onLocationChange)
-            // so the user sees the page behind the glass sheet and never gets stuck on a blank tab.
-            if (decision == AppLinkDecision.ASK && !req.isPageArrival) {
-                return AppLinkNavOutcome.LoadInBrowser
-            }
+            // Intercept immediately during onLoadRequest (before JS intent:// or market:// chains run)
+            // and fall back to onLocationChange only if a navigation slipped past without prompting.
             val target = resolveNonBrowserAppTarget(req.url)
             if (BuildConfig.DEBUG) {
                 Log.d(
@@ -166,11 +176,11 @@ internal class AppLinkHandler(
                             appIcon = target.icon,
                             tabId = req.tabId,
                             isPrivate = req.isPrivate,
-                            fallbackUrl = null,
+                            fallbackUrl = if (req.isPageArrival) null else req.url,
                             isHttpAppLink = true,
                         ),
                     )
-                    AppLinkNavOutcome.LoadInBrowser
+                    if (req.isPageArrival) AppLinkNavOutcome.LoadInBrowser else AppLinkNavOutcome.HandledExternally
                 }
                 AppLinkDecision.STAY_IN_BROWSER,
                 AppLinkDecision.USE_FALLBACK_OR_DENY,
@@ -178,7 +188,7 @@ internal class AppLinkHandler(
             }
         }
 
-        val fallback = AppLinkPolicy.parseSafeIntentFallbackUrl(req.url)
+        val fallback = extFallback
         val sanitizedIntent = buildSanitizedExternalIntent(req.url)
         val resolvedTarget = sanitizedIntent?.let { resolveExternalIntentTarget(it) }
         val scheme = req.url.substringBefore(':').lowercase()
@@ -214,12 +224,22 @@ internal class AppLinkHandler(
             AppLinkDecision.ASK -> {
                 if (resolvedTarget == null) {
                     if (fallback != null) {
+                        if (siteKey.isNotEmpty()) {
+                            promptedSitesByTab
+                                .getOrPut(req.tabId) { Collections.synchronizedSet(mutableSetOf()) }
+                                .add(siteKey)
+                        }
                         AppLinkNavOutcome.LoadFallback(fallback)
                     } else {
                         onShowNoAppToast()
                         AppLinkNavOutcome.HandledExternally
                     }
                 } else {
+                    if (siteKey.isNotEmpty()) {
+                        promptedSitesByTab
+                            .getOrPut(req.tabId) { Collections.synchronizedSet(mutableSetOf()) }
+                            .add(siteKey)
+                    }
                     onPromptUser(
                         PendingExternalAppRequest(
                             uri = req.url,
@@ -300,7 +320,10 @@ internal class AppLinkHandler(
         val candidates = queryActivities(pm, intent)
             .filter { info ->
                 val pkg = info.activityInfo?.packageName
-                pkg != null && pkg != appContext.packageName && info.activityInfo?.exported != false
+                pkg != null &&
+                    pkg != appContext.packageName &&
+                    pkg != PLAY_STORE_PACKAGE &&
+                    info.activityInfo?.exported != false
             }
         val preferred = candidates.firstOrNull { it.activityInfo?.packageName !in genericBrowserPkgs }
             ?: candidates.firstOrNull()
@@ -342,6 +365,10 @@ internal class AppLinkHandler(
             }.getOrNull()?.takeIf { it.isNotEmpty() }
         val icon = runCatching { drawableToBitmap(info.loadIcon(pm)) }.getOrNull()
         return ResolvedAppTarget(label = label, packageName = pkg, icon = icon)
+    }
+
+    companion object {
+        private const val PLAY_STORE_PACKAGE = "com.android.vending"
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap {

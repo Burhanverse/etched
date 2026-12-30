@@ -256,5 +256,43 @@ class AppLinkPolicyTest {
 
         val nestedIntent = "intent://item/1#Intent;scheme=app;S.browser_fallback_url=intent%3A%2F%2Ffoo;end"
         assertNull(AppLinkPolicy.parseSafeIntentFallbackUrl(nestedIntent))
+
+        // Reconstructs https:// fallback when S.browser_fallback_url is omitted
+        val redditNoFallback = "intent://www.reddit.com/r/android/#Intent;package=com.reddit.frontpage;scheme=https;end"
+        assertEquals("https://www.reddit.com/r/android/", AppLinkPolicy.parseSafeIntentFallbackUrl(redditNoFallback))
+
+        val nonWebNoFallback = "intent://r/android/#Intent;package=com.reddit.frontpage;scheme=reddit;end"
+        assertNull(AppLinkPolicy.parseSafeIntentFallbackUrl(nonWebNoFallback))
+    }
+
+    @Test
+    fun `market and play store redirects never prompt for external launch`() {
+        assertTrue(AppLinkPolicy.isMarketFallbackIntent("market://details?id=com.reddit.frontpage"))
+        assertTrue(
+            AppLinkPolicy.isMarketFallbackIntent(
+                "intent://details?id=com.reddit.frontpage#Intent;scheme=market;package=com.android.vending;end",
+            ),
+        )
+        assertTrue(
+            AppLinkPolicy.isMarketFallbackIntent(
+                "intent://www.reddit.com/r/android/#Intent;scheme=https;package=com.android.vending;end",
+            ),
+        )
+        assertFalse(
+            AppLinkPolicy.isMarketFallbackIntent(
+                "intent://www.reddit.com/r/android/#Intent;scheme=https;package=com.reddit.frontpage;end",
+            ),
+        )
+        assertEquals(
+            AppLinkDecision.USE_FALLBACK_OR_DENY,
+            AppLinkPolicy.evaluate(
+                AppLinkNavigationInput(
+                    url = "market://details?id=com.reddit.frontpage",
+                    hasUserGesture = true,
+                    isExternalScheme = true,
+                    mode = AppLinksMode.ALWAYS,
+                ),
+            ),
+        )
     }
 }

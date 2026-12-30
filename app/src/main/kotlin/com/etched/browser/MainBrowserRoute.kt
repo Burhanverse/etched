@@ -972,6 +972,7 @@ internal fun MainActivity.MainBrowserRoute() {
                         val fb = extReq.fallbackUrl
                         val tabId = extReq.tabId
                         if (fb != null && !tabId.isNullOrBlank()) {
+                            appLinkHandler.allowOnceInBrowser(tabId, fb)
                             tabManager.loadInTab(tabId, fb)
                         } else if (!extReq.isHttpAppLink) {
                             toastController.show(
@@ -994,7 +995,8 @@ internal fun MainActivity.MainBrowserRoute() {
                     }
                     val fb = extReq.fallbackUrl
                     val tabId = extReq.tabId
-                    if (!extReq.isHttpAppLink && fb != null && !tabId.isNullOrBlank()) {
+                    if (fb != null && !tabId.isNullOrBlank()) {
+                        appLinkHandler.allowOnceInBrowser(tabId, fb)
                         tabManager.loadInTab(tabId, fb)
                     }
                 },
