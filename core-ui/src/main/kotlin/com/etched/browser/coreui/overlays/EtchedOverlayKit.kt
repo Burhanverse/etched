@@ -724,7 +724,7 @@ fun EtchedAnchoredMenu(
                 glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
                 tintOverride = null,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardCornerRadius),
                 elevated = true,
                 modifier = glassModifier,
             ) {
@@ -732,12 +732,13 @@ fun EtchedAnchoredMenu(
                     modifier = Modifier
                         .heightIn(max = maxMenuHeight)
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding),
                 ) {
+                    val rowShape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.MenuRowCornerRadius)
                     items.forEach { item ->
                         val rowClickModifier = if (item.onLongClick != null) {
                             Modifier.etchedCombinedClickable(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = rowShape,
                                 onClickLabel = item.label,
                                 onLongClickLabel = item.onLongClickLabel,
                                 onLongClick = item.onLongClick,
@@ -748,7 +749,7 @@ fun EtchedAnchoredMenu(
                             )
                         } else {
                             Modifier.etchedClickable(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = rowShape,
                                 onClickLabel = item.label,
                                 onClick = {
                                     onDismiss()
@@ -759,10 +760,11 @@ fun EtchedAnchoredMenu(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
+                                .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding)
                                 .then(rowClickModifier)
                                 .semantics { selected = item.selected }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -786,7 +788,7 @@ fun EtchedAnchoredMenu(
                                     icon = item.icon,
                                     contentDescription = null,
                                     tint = if (item.isDestructive) scheme.error else scheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                 )
                             }
                             Text(
@@ -803,7 +805,7 @@ fun EtchedAnchoredMenu(
                                     icon = SolarIcons.CHECK,
                                     contentDescription = "Selected",
                                     tint = scheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                 )
                             }
                         }

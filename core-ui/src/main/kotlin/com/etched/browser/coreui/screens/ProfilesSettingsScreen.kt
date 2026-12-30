@@ -309,7 +309,7 @@ fun ProfileAnchoredMenu(
                     glassEnabled = backdrop.glassEnabled,
                     glassIntensity = backdrop.glassIntensity,
                     tintOverride = null,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardCornerRadius),
                     elevated = true,
                     modifier = Modifier
                         .offset { IntOffset(placement.xPx, placement.yPx) }
@@ -331,9 +331,10 @@ fun ProfileAnchoredMenu(
                         modifier = Modifier
                             .heightIn(max = maxHeightDp)
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding),
                     ) {
                         val palette = profileAccentColors()
+                        val rowShape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.MenuRowCornerRadius)
                         profilesState.profiles.forEachIndexed { idx, profile ->
                             val isActive = profile.id == profilesState.activeProfileId
                             val tabCount = tabCountsByProfile[profile.id] ?: 0
@@ -342,9 +343,9 @@ fun ProfileAnchoredMenu(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .defaultMinSize(minHeight = com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
+                                    .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding)
+                                    .clip(rowShape)
                                     .background(if (isActive) badgeColor.copy(alpha = 0.14f) else Color.Transparent)
                                     .then(if (idx == 0) Modifier.focusRequester(menuFocusRequester) else Modifier)
                                     .semantics(mergeDescendants = true) {
@@ -352,7 +353,7 @@ fun ProfileAnchoredMenu(
                                         selected = isActive
                                     }
                                     .etchedClickable(
-                                        RoundedCornerShape(14.dp),
+                                        rowShape,
                                         onClickLabel = "Switch to ${profile.name}",
                                     ) {
                                         dismissAndRestoreFocus()
@@ -388,7 +389,7 @@ fun ProfileAnchoredMenu(
                                         icon = SolarIcons.CHECK,
                                         contentDescription = "Active profile",
                                         tint = scheme.primary,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                     )
                                 }
                             }
@@ -398,11 +399,11 @@ fun ProfileAnchoredMenu(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .defaultMinSize(minHeight = com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
+                                    .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding)
+                                    .clip(rowShape)
                                     .etchedClickable(
-                                        RoundedCornerShape(14.dp),
+                                        rowShape,
                                         onClickLabel = "Reopen closed tab",
                                     ) {
                                         dismissAndRestoreFocus()
@@ -416,7 +417,7 @@ fun ProfileAnchoredMenu(
                                     icon = SolarIcons.UNDO,
                                     contentDescription = null,
                                     tint = scheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                 )
                                 Text(
                                     text = "Reopen closed tab",
@@ -431,11 +432,11 @@ fun ProfileAnchoredMenu(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .padding(horizontal = 6.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
+                                .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.MenuInnerPadding)
+                                .clip(rowShape)
                                 .etchedClickable(
-                                    RoundedCornerShape(14.dp),
+                                    rowShape,
                                     onClickLabel = "Manage profiles",
                                 ) {
                                     dismissAndRestoreFocus()
@@ -449,7 +450,7 @@ fun ProfileAnchoredMenu(
                                 icon = SolarIcons.PROFILES,
                                 contentDescription = null,
                                 tint = scheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                             )
                             Text(
                                 text = "Manage profiles",

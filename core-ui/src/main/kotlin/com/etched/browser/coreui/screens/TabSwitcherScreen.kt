@@ -83,6 +83,9 @@ import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.coreui.overlays.LocalOverlayPortal
 import com.etched.browser.coreui.overlays.LocalOverlayStackDepth
 import com.etched.browser.coreui.overlays.PortalEntry
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -405,65 +408,50 @@ fun TabSwitcherScreen(
                     .imePadding(),
             ) {
                 // Header
-                Row(
+                EtchedControlRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     when {
                         privateFilter -> {
                             Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
+                                modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                GlassSurface(
+                                EtchedGlassChip(
+                                    label = "Private",
                                     hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
-                                    glassIntensity = glassIntensity,
-                                    shape = CircleShape,
                                     preBlurredBackdrop = true,
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 40.dp)
-                                            .semantics(mergeDescendants = true) {
-                                                contentDescription = "Private browsing"
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        SolarIcon(
-                                            icon = SolarIcons.PRIVATE,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = "Private",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                                    leadingIcon = SolarIcons.PRIVATE,
+                                    leadingIconTint = MaterialTheme.colorScheme.primary,
+                                    onClickLabel = "Private browsing",
+                                    onClick = {},
+                                    modifier = Modifier.semantics(mergeDescendants = true) {
+                                        contentDescription = "Private browsing"
+                                    },
+                                )
                             }
                         }
                         profilesState.showSwitcher -> {
                             val activeProf = profilesState.activeProfile
                             Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
+                                modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Box(
+                                EtchedGlassChip(
+                                    label = activeProf.name,
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    preBlurredBackdrop = true,
+                                    leadingContent = {
+                                        ProfileAvatar(profile = activeProf, size = EtchedUiTokens.AvatarBadgeSize)
+                                    },
+                                    showChevron = true,
+                                    onClickLabel = "Switch profile",
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
                                         .focusRequester(profileChipFocusRequester)
                                         .onGloballyPositioned { coords ->
                                             val b = coords.boundsInRoot()
@@ -471,43 +459,12 @@ fun TabSwitcherScreen(
                                         }
                                         .semantics(mergeDescendants = true) {
                                             contentDescription = "Profile: ${activeProf.name}"
-                                        }
-                                        .etchedClickable(CircleShape, onClickLabel = "Switch profile") {
-                                            showSpaceMenu = false
-                                            showProfileSheet = true
                                         },
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    GlassSurface(
-                                        hazeState = effectiveHazeState,
-                                        glassEnabled = glassEnabled,
-                                        glassIntensity = glassIntensity,
-                                        shape = CircleShape,
-                                        preBlurredBackdrop = true,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            ProfileAvatar(profile = activeProf, size = 26.dp)
-                                            Text(
-                                                text = activeProf.name,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                            SolarIcon(
-                                                icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                    onClick = {
+                                        showSpaceMenu = false
+                                        showProfileSheet = true
+                                    },
+                                )
                             }
                         }
                         else -> Text(
@@ -551,7 +508,6 @@ fun TabSwitcherScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
                     GlassIconButton(
                         icon = SolarIcons.MENU,
                         contentDescription = "More",
@@ -559,7 +515,6 @@ fun TabSwitcherScreen(
                         glassEnabled = glassEnabled,
                         onClick = { showOverflow = true },
                     )
-                    Spacer(Modifier.width(8.dp))
                     GlassIconButton(
                         icon = SolarIcons.CLOSE,
                         contentDescription = "Close Tabs",
@@ -583,20 +538,21 @@ fun TabSwitcherScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showSpaceChip) {
-                        val chevronRotation by animateFloatAsState(
-                            targetValue = if (showSpaceMenu) 180f else 0f,
-                            animationSpec = tween(durationMillis = if (stripAnimations) 160 else 0),
-                            label = "spaceChevronRotation",
-                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = EtchedUiTokens.ScreenMargin),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            Box(
+                            com.etched.browser.coreui.components.EtchedGlassChip(
+                                label = activeSpaceName,
+                                hazeState = effectiveHazeState,
+                                glassEnabled = glassEnabled,
+                                preBlurredBackdrop = true,
+                                showChevron = true,
+                                onClickLabel = if (showSpaceMenu) "Close spaces menu" else "Open spaces menu",
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .widthIn(max = 260.dp)
                                     .focusRequester(spaceChipFocusRequester)
                                     .onGloballyPositioned { coords ->
                                         val b = coords.boundsInRoot()
@@ -605,60 +561,20 @@ fun TabSwitcherScreen(
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = "Space: $activeSpaceName"
                                         stateDescription = if (showSpaceMenu) "Expanded" else "Collapsed"
-                                    }
-                                    .etchedClickable(
-                                        CircleShape,
-                                        onClickLabel = if (showSpaceMenu) "Close spaces menu" else "Open spaces menu",
-                                    ) {
-                                        showProfileSheet = false
-                                        showSpaceMenu = !showSpaceMenu
                                     },
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                GlassSurface(
-                                    hazeState = effectiveHazeState,
-                                    glassEnabled = glassEnabled,
-                                    glassIntensity = glassIntensity,
-                                    shape = CircleShape,
-                                    preBlurredBackdrop = true,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(
-                                            start = 12.dp,
-                                            end = 10.dp,
-                                            top = 7.dp,
-                                            bottom = 7.dp,
-                                        ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = activeSpaceName,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 220.dp),
-                                        )
-                                        SolarIcon(
-                                            icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
-                                            contentDescription = null,
-                                            tint = scheme.onSurfaceVariant,
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .graphicsLayer { rotationZ = chevronRotation },
-                                        )
-                                    }
-                                }
-                            }
+                                onClick = {
+                                    showProfileSheet = false
+                                    showSpaceMenu = !showSpaceMenu
+                                },
+                            )
                         }
                     }
                     if (showFoldersStrip) {
                         val foldersListState = rememberLazyListState()
                         LazyRow(
                             state = foldersListState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = EtchedUiTokens.ScreenMargin, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalEdgeFade(
@@ -669,36 +585,25 @@ fun TabSwitcherScreen(
                         ) {
                             items(spacesState.folders, key = { it.id }) { fld ->
                                 val active = selectedFolderFilterId == fld.id
-                                val chipShape = RoundedCornerShape(12.dp)
-                                GlassSurface(
+                                com.etched.browser.coreui.components.EtchedGlassChip(
+                                    label = fld.name,
                                     hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
-                                    shape = chipShape,
                                     preBlurredBackdrop = true,
                                     tintOverride = if (active) scheme.secondaryContainer else null,
-                                    innerModifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
-                                        .combinedClickable(
-                                            onClick = {
-                                                selectedFolderFilterId = if (active) null else fld.id
-                                            },
-                                            onLongClick = {
-                                                if (active) selectedFolderFilterId = null
-                                                onDeleteFolder(fld.id)
-                                            },
-                                        ),
-                                ) {
-                                    Text(
-                                        text = fld.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .widthIn(max = 156.dp)
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
-                                }
+                                    contentColor = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                    selected = active,
+                                    onClickLabel = fld.name,
+                                    onLongClickLabel = "Delete ${fld.name}",
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                    onClick = {
+                                        selectedFolderFilterId = if (active) null else fld.id
+                                    },
+                                    onLongClick = {
+                                        if (active) selectedFolderFilterId = null
+                                        onDeleteFolder(fld.id)
+                                    },
+                                )
                             }
                         }
                     }
@@ -1270,7 +1175,12 @@ fun TabSwitcherScreen(
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 20.dp),
+                            contentPadding = PaddingValues(
+                                start = EtchedUiTokens.ScreenMargin,
+                                end = EtchedUiTokens.ScreenMargin,
+                                top = 8.dp,
+                                bottom = 20.dp,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -1344,30 +1254,20 @@ fun TabSwitcherScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    com.etched.browser.coreui.components.EtchedControlRow(
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(vertical = 8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .then(
-                                    if (privateFilter) Modifier.background(scheme.primaryContainer, CircleShape)
-                                    else Modifier,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            GlassIconButton(
-                                icon = SolarIcons.PRIVATE,
-                                contentDescription = "Toggle Private Tabs",
-                                hazeState = effectiveHazeState,
-                                glassEnabled = glassEnabled,
-                                tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                onClick = { privateFilter = !privateFilter },
-                            )
-                        }
+                        GlassIconButton(
+                            icon = SolarIcons.PRIVATE,
+                            contentDescription = "Toggle Private Tabs",
+                            hazeState = effectiveHazeState,
+                            glassEnabled = glassEnabled,
+                            tint = if (privateFilter) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            tintOverride = if (privateFilter) scheme.primaryContainer else null,
+                            onClick = { privateFilter = !privateFilter },
+                        )
                         GlassIconButton(
                             icon = SolarIcons.SEARCH,
                             contentDescription = "Search Tabs",
@@ -2239,7 +2139,7 @@ private fun SpaceAnchoredMenu(
                     glassEnabled = backdrop.glassEnabled,
                     glassIntensity = backdrop.glassIntensity,
                     tintOverride = null,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius),
                     elevated = true,
                     modifier = Modifier
                         .offset { IntOffset(placement.xPx, placement.yPx) }
@@ -2261,7 +2161,7 @@ private fun SpaceAnchoredMenu(
                         modifier = Modifier
                             .heightIn(max = maxHeightDp)
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = EtchedUiTokens.MenuInnerPadding),
                     ) {
                         if (spacesState.essentials.isNotEmpty()) {
                             Text(
@@ -2345,12 +2245,12 @@ private fun SpaceAnchoredMenu(
                                 val active = sp.id == spacesState.activeSpaceId
                                 val tabCount = tabCountsBySpace[sp.id] ?: 0
                                 val countLabel = if (tabCount == 1) "1 tab" else "$tabCount tabs"
-                                val rowShape = RoundedCornerShape(14.dp)
+                                val rowShape = RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                        .padding(horizontal = EtchedUiTokens.MenuInnerPadding, vertical = 1.dp)
                                         .clip(rowShape)
                                         .background(if (active) scheme.primaryContainer else Color.Transparent)
                                         .then(if (idx == 0) Modifier.focusRequester(menuFocusRequester) else Modifier)
@@ -2381,7 +2281,7 @@ private fun SpaceAnchoredMenu(
                                         icon = SolarIcons.TABS,
                                         contentDescription = null,
                                         tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -2751,7 +2651,7 @@ private fun TabListRow(
     onClose: () -> Unit,
     onTogglePin: () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius)
     val scheme = MaterialTheme.colorScheme
     GlassSurface(
         hazeState = hazeState,
@@ -2773,15 +2673,16 @@ private fun TabListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(EtchedUiTokens.CardInnerInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val showThumb = tab.url != "about:blank" && thumbImage != null
+            val thumbClip = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
             if (showThumb && thumbImage != null) {
                 Box(
                     modifier = Modifier
-                        .size(width = 48.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(EtchedUiTokens.ListThumbSize)
+                        .clip(thumbClip)
                         .background(pageColorArgb?.let { Color(it) } ?: scheme.surfaceContainerHigh),
                 ) {
                     Image(
@@ -2796,8 +2697,8 @@ private fun TabListRow(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(EtchedUiTokens.ListThumbSize)
+                        .clip(thumbClip)
                         .background(scheme.primaryContainer.copy(alpha = 0.35f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2805,14 +2706,14 @@ private fun TabListRow(
                         Image(
                             bitmap = iconImage,
                             contentDescription = null,
-                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)),
+                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(EtchedUiTokens.FaviconCornerRadius)),
                         )
                     } else {
                         SolarIcon(
                             icon = if (tab.isPrivate) SolarIcons.PRIVATE else SolarIcons.GLOBE,
                             contentDescription = null,
                             tint = scheme.primary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                     }
                 }
@@ -2846,32 +2747,18 @@ private fun TabListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .etchedClickable(CircleShape, onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab", onClick = onTogglePin),
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    SolarIcons.OUTLINE_PIN,
-                    if (tab.pinned) "Unpin tab" else "Pin tab",
-                    tint = if (tab.pinned) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    SolarIcons.CLOSE,
-                    "Close tab",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            com.etched.browser.coreui.components.EtchedRoundButton(
+                icon = SolarIcons.OUTLINE_PIN,
+                contentDescription = if (tab.pinned) "Unpin tab" else "Pin tab",
+                contentColor = if (tab.pinned) scheme.primary else scheme.onSurfaceVariant,
+                onClick = onTogglePin,
+            )
+            com.etched.browser.coreui.components.EtchedRoundButton(
+                icon = SolarIcons.CLOSE,
+                contentDescription = "Close tab",
+                contentColor = scheme.onSurfaceVariant,
+                onClick = onClose,
+            )
         }
     }
 }
@@ -2909,19 +2796,18 @@ private fun TabSearchFieldRow(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         glassIntensity = glassIntensity,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(EtchedUiTokens.SheetCornerRadius),
         preBlurredBackdrop = true,
         blurRadius = 38.dp,
         elevated = true,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = EtchedUiTokens.ControlGap),
     ) {
-        Row(
+        com.etched.browser.coreui.components.EtchedControlRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(EtchedUiTokens.CompactCapsuleInset),
         ) {
             GlassIconButton(
                 icon = SolarIcons.OUTLINE_CLOSE,
@@ -2931,23 +2817,22 @@ private fun TabSearchFieldRow(
                 tint = scheme.onSurfaceVariant,
                 onClick = onClose,
             )
-            Spacer(Modifier.width(4.dp))
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
                     .clip(CircleShape)
                     .background(scheme.surfaceContainerHighest.copy(alpha = 0.56f))
-                    .padding(horizontal = 14.dp),
+                    .padding(start = EtchedUiTokens.ControlPaddingHorizontal, end = if (query.isNotEmpty()) 0.dp else EtchedUiTokens.ControlPaddingHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SolarIcon(
                     icon = SolarIcons.SEARCH,
                     contentDescription = null,
                     tint = scheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(EtchedUiTokens.ControlIconTextGap))
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -2967,21 +2852,12 @@ private fun TabSearchFieldRow(
                     },
                 )
                 if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .etchedClickable(CircleShape, onClickLabel = "Clear search") {
-                                onQueryChange("")
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.OUTLINE_CLOSE,
-                            contentDescription = "Clear search",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    com.etched.browser.coreui.components.EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_CLOSE,
+                        contentDescription = "Clear search",
+                        contentColor = scheme.onSurfaceVariant,
+                        onClick = { onQueryChange("") },
+                    )
                 }
             }
         }
