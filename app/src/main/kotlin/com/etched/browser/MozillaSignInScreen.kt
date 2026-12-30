@@ -8,16 +8,19 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebMessage
 import android.webkit.WebMessagePort
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -43,7 +46,7 @@ import java.util.UUID
 /** Clears only the isolated Mozilla Accounts WebView session data on sign-out. */
 internal object MozillaSignInWebSession {
     @Volatile
-    internal var lastWebView: WebView? = null
+    internal var lastWebView: java.lang.ref.WeakReference<WebView>? = null
 
     fun wipe() {
         runCatching {
@@ -58,9 +61,10 @@ internal object MozillaSignInWebSession {
             }
             cookies.flush()
             FxAWebSignInContract.signInOrigins.forEach { WebStorage.getInstance().deleteOrigin(it) }
-            lastWebView?.let { web ->
+            lastWebView?.get()?.let { web ->
                 Handler(Looper.getMainLooper()).post {
                     runCatching {
+                        web.clearCache(true)
                         web.clearHistory()
                         web.clearSslPreferences()
                     }
@@ -104,7 +108,7 @@ fun MozillaSignInScreen(
             runCatching { activePort?.close() }
             activePort = null
             activeWebView?.let { web ->
-                if (MozillaSignInWebSession.lastWebView === web) MozillaSignInWebSession.lastWebView = null
+                if (MozillaSignInWebSession.lastWebView?.get() === web) MozillaSignInWebSession.lastWebView = null
                 runCatching { web.destroy() }
             }
             activeWebView = null
@@ -161,6 +165,10 @@ fun MozillaSignInScreen(
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.setSupportMultipleWindows(false)
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        settings.safeBrowsingEnabled = true
                         settings.userAgentString = FxAWebSignInContract.FIREFOX_DESKTOP_UA
 
                         fun attachPort(view: WebView) {
@@ -262,13 +270,22 @@ fun MozillaSignInScreen(
                             ): Boolean {
                                 runCatching { activePort?.close() }
                                 activePort = null
-                                if (MozillaSignInWebSession.lastWebView === view) {
+                                if (MozillaSignInWebSession.lastWebView?.get() === view) {
                                     MozillaSignInWebSession.lastWebView = null
                                 }
                                 activeWebView = null
                                 runCatching { view.destroy() }
                                 viewGeneration++
                                 return true
+                            }
+
+                            override fun onReceivedSslError(
+                                view: WebView,
+                                handler: SslErrorHandler,
+                                error: SslError,
+                            ) {
+                                handler.cancel()
+                                errorMessage = "Secure connection to Mozilla failed."
                             }
 
                             override fun onReceivedError(
@@ -285,14 +302,14 @@ fun MozillaSignInScreen(
                         }
                         webChromeClient = WebChromeClient()
                         activeWebView = this
-                        MozillaSignInWebSession.lastWebView = this
+                        MozillaSignInWebSession.lastWebView = java.lang.ref.WeakReference(this)
                         loadUrl(FxAWebSignInContract.LOGIN_URL)
                     }
                 },
                 onRelease = { view ->
                     runCatching { activePort?.close() }
                     activePort = null
-                    if (MozillaSignInWebSession.lastWebView === view) {
+                    if (MozillaSignInWebSession.lastWebView?.get() === view) {
                         MozillaSignInWebSession.lastWebView = null
                     }
                     if (activeWebView === view) activeWebView = null

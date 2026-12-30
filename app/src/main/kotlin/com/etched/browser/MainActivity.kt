@@ -1728,9 +1728,18 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun openSplitUrls(url1: String, url2: String) {
-        if (!url1.startsWith("http") || !url2.startsWith("http")) return
-        val primaryId = tabManager.openNewTab(url = url1, isPrivate = false)
-        val secondaryId = tabManager.openNewTab(url = url2, isPrivate = false)
+        val safe1 = com.etched.browser.engineapi.ExternalSyncUrlPolicy.sanitizeHttpUrl(url1) ?: return
+        val safe2 = com.etched.browser.engineapi.ExternalSyncUrlPolicy.sanitizeHttpUrl(url2) ?: return
+        val primaryId = tabManager.openNewTab(
+            url = safe1,
+            isPrivate = false,
+            source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
+        )
+        val secondaryId = tabManager.openNewTab(
+            url = safe2,
+            isPrivate = false,
+            source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
+        )
         tabManager.selectTab(primaryId)
         if (splitViewController.enter(primaryId, secondaryId)) {
             tabManager.attachSplitSecondary(secondaryId)

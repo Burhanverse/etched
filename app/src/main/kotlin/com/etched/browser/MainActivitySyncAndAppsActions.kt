@@ -467,7 +467,14 @@ internal fun MainActivity.buildZenSyncCallbacks(
     },
     onOpenIncomingTab = { index ->
         appContainer.zenSyncManager.consumeIncomingTab(index)?.let { tab ->
-            tabManager.openNewTab(url = tab.url, isPrivate = false)
+            val safeUrl = com.etched.browser.engineapi.ExternalSyncUrlPolicy.sanitizeHttpUrl(tab.url)
+            if (safeUrl != null) {
+                tabManager.openNewTab(
+                    url = safeUrl,
+                    isPrivate = false,
+                    source = com.etched.browser.engineapi.InputSource.EXTERNAL_INTENT,
+                )
+            }
         }
     },
     onDismissIncomingTab = { index -> appContainer.zenSyncManager.dismissIncomingTab(index) },
