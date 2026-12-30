@@ -442,4 +442,23 @@ class ZenSyncRoundTripTests {
         val rawQuery = server.decrypted("bookmarks", "q1")
         assertEquals("query", rawQuery.getString("type"))
     }
+
+    @Test
+    fun readOnlyAuditIsGetOnlyAndContainsNoUrlsOrSecrets() = runBlocking {
+        val server = FakeSyncServer(keys, """{"storageVersion":5,"engines":{"spaces":{"version":3},"bookmarks":{"version":2}}}""")
+        seedRichSpaces(server)
+        val client = SyncClient(creds, keys, emptyMap(), server)
+
+        val audit = ZenSyncReadOnlyAudit.run(client)
+        assertTrue(server.requests.all { it.method == "GET" })
+        assertEquals(1, audit.getJSONObject("spacesRaw").getInt("spaces"))
+        assertEquals(1, audit.getJSONObject("spacesRaw").getInt("splits3PlusPane"))
+        assertEquals(1, audit.getJSONObject("spacesDecoded").getInt("spaces"))
+        assertEquals(1, audit.getJSONObject("spacesDecoded").getInt("splits"))
+
+        val text = audit.toString()
+        assertFalse(text.contains("https://"))
+        assertFalse(text.contains("example"))
+        assertFalse(text.contains("uid-rt"))
+    }
 }

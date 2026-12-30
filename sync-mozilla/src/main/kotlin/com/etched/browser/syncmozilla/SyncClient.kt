@@ -83,10 +83,9 @@ class SyncClient internal constructor(
         val obj = requestJSONObject(method = "GET", path = "/info/collections")
         val out = linkedMapOf<String, Double>()
         for (key in obj.keys()) {
-            when (val v = obj.opt(key)) {
-                is Double -> out[key] = v
-                is Int -> out[key] = v.toDouble()
-                is Long -> out[key] = v.toDouble()
+            val v = obj.opt(key)
+            if (v is Number) {
+                out[key] = v.toDouble()
             }
         }
         return out

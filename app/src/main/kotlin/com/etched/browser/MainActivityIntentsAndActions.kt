@@ -168,6 +168,25 @@ internal fun MainActivity.importBookmarksFrom(uri: Uri) {
 
 internal fun MainActivity.dispatchDebugSyncIntent(intent: Intent) {
     if (!BuildConfig.DEBUG) return
+    if (SafeIntentAccess.getBooleanExtra(intent, "debug_zen_readonly_audit", false)) {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                val report = appContainer.zenSyncManager.accountStore.withClient { client ->
+                    com.etched.browser.syncmozilla.ZenSyncReadOnlyAudit.run(client = client)
+                }
+                java.io.File(filesDir, "zen-readonly-audit.json")
+                    .writeText(report.toString(2), Charsets.UTF_8)
+            }.onFailure { err ->
+                java.io.File(filesDir, "zen-readonly-audit.json")
+                    .writeText(
+                        org.json.JSONObject()
+                            .put("error", err::class.java.simpleName)
+                            .toString(2),
+                        Charsets.UTF_8,
+                    )
+            }
+        }
+    }
     if (!SafeIntentAccess.hasExtra(intent, "debug_sync_cmd") &&
         !SafeIntentAccess.hasExtra(intent, "debug_sync_ui")
     ) {
