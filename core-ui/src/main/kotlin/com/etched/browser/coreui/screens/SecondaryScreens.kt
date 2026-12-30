@@ -1279,8 +1279,8 @@ fun OnboardingScreen(
                         )
                         EtchedRow(
                             icon = SolarIcons.LOCK,
-                            title = "Backup & sync (optional)",
-                            summary = "End-to-end encrypted folder or WebDAV sync",
+                            title = "Sync & backup (optional)",
+                            summary = "Mozilla sync (unofficial) or encrypted local/WebDAV backups",
                         )
                     }
                 }
