@@ -42,13 +42,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.download.DownloadEta
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.EtchedSheet
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.DownloadStatus
 import com.etched.browser.engineapi.ExternalDownloadRequest
@@ -143,33 +149,31 @@ fun DownloadConfirmSheet(
             cursorBrush = SolidColor(scheme.primary),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .heightIn(min = EtchedUiTokens.ControlHeight)
+                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                 .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
                 .padding(horizontal = 14.dp, vertical = 14.dp)
                 .semantics { contentDescription = "File name" },
         )
         Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilledTonalButton(
+        EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+            EtchedActionPill(
+                label = "Cancel",
+                style = EtchedPillStyle.TONAL,
+                modifier = Modifier.weight(1f),
                 onClick = onDismiss,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Cancel") }
-            Button(
+            )
+            EtchedActionPill(
+                label = "Download",
+                leadingIcon = SolarIcons.DOWNLOAD,
+                style = EtchedPillStyle.PRIMARY,
                 enabled = !tapped,
+                modifier = Modifier.weight(1f),
                 onClick = {
                     tapped = true
                     onConfirm(name)
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                SolarIcon(SolarIcons.DOWNLOAD, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Download")
-            }
+            )
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -189,16 +193,25 @@ fun DuplicateDownloadSheet(
         onDismiss = onCancel,
     ) {
         Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onOpenExisting, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Open existing")
-            }
-            FilledTonalButton(onClick = onDownloadAgain, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Download again")
-            }
-            FilledTonalButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Cancel")
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap)) {
+            EtchedActionPill(
+                label = "Open existing",
+                style = EtchedPillStyle.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenExisting,
+            )
+            EtchedActionPill(
+                label = "Download again",
+                style = EtchedPillStyle.TONAL,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onDownloadAgain,
+            )
+            EtchedActionPill(
+                label = "Cancel",
+                style = EtchedPillStyle.TONAL,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCancel,
+            )
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -224,51 +237,37 @@ fun DownloadOptionsSheet(
         Spacer(Modifier.height(12.dp))
         Text("Speed limit", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Row(
+        EtchedControlRow(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             speedOptions.forEach { (value, label) ->
                 val selected = item.speedLimitBytesPerSec == value
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                        )
-                        .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onSetSpeedLimit(value) }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge)
-                }
+                EtchedGlassChip(
+                    label = label,
+                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                    onClick = { onSetSpeedLimit(value) },
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
         Text("Parallel parts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Row(
+        EtchedControlRow(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             partOptions.forEach { (value, label) ->
                 val selected = item.multithreadingParts == value
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                        )
-                        .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onSetParts(value) }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge)
-                }
+                EtchedGlassChip(
+                    label = label,
+                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                    onClick = { onSetParts(value) },
+                )
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -323,53 +322,35 @@ fun DownloadsDrawerContent(
     val hasFinished = downloads.any { it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED }
 
     // Category chips
-    Row(
+    EtchedControlRow(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DownloadCategory.entries.forEach { cat ->
             val selected = cat == category
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        if (selected) scheme.primaryContainer
-                        else scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                    )
-                    .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = cat.label) { category = cat }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(cat.label, style = MaterialTheme.typography.labelLarge)
-            }
+            EtchedGlassChip(
+                label = cat.label,
+                containerColor = if (selected) scheme.primaryContainer
+                else scheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                onClick = { category = cat },
+            )
         }
     }
     Spacer(Modifier.height(10.dp))
-    Row(
+    EtchedControlRow(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Sort", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         DownloadSort.entries.forEach { option ->
             val selected = option == sort
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        if (selected) scheme.secondaryContainer
-                        else scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                    )
-                    .etchedClickable(RoundedCornerShape(20.dp), onClickLabel = "Sort by ${option.label}") {
-                        sort = option
-                    }
-                    .padding(horizontal = 13.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(option.label, style = MaterialTheme.typography.labelMedium)
-            }
+            EtchedGlassChip(
+                label = option.label,
+                containerColor = if (selected) scheme.secondaryContainer
+                else scheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                onClick = { sort = option },
+            )
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -383,8 +364,8 @@ fun DownloadsDrawerContent(
         cursorBrush = SolidColor(scheme.primary),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = "Search downloads" },
@@ -396,10 +377,9 @@ fun DownloadsDrawerContent(
         },
     )
     Spacer(Modifier.height(10.dp))
-    Row(
+    EtchedControlRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BasicTextField(
             value = manualUrl,
@@ -409,8 +389,8 @@ fun DownloadsDrawerContent(
             cursorBrush = SolidColor(scheme.primary),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .heightIn(min = EtchedUiTokens.ControlHeight)
+                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                 .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .semantics { contentDescription = "Download URL" },
@@ -421,39 +401,28 @@ fun DownloadsDrawerContent(
                 inner()
             },
         )
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(scheme.primaryContainer)
-                .etchedClickable(CircleShape, onClickLabel = "Add download URL") {
-                    if (manualUrl.isNotBlank()) {
-                        onManualUrl(manualUrl.trim())
-                        manualUrl = ""
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            SolarIcon(SolarIcons.DOWNLOAD, contentDescription = "Add download URL", modifier = Modifier.size(20.dp))
-        }
+        EtchedRoundButton(
+            icon = SolarIcons.DOWNLOAD,
+            contentDescription = "Add download URL",
+            containerColor = scheme.primaryContainer,
+            contentColor = scheme.onPrimaryContainer,
+            onClick = {
+                if (manualUrl.isNotBlank()) {
+                    onManualUrl(manualUrl.trim())
+                    manualUrl = ""
+                }
+            },
+        )
     }
 
     if (hasFinished) {
         Spacer(Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
-                    .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "Clear finished downloads") {
-                        onClearRequest()
-                    }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Clear finished", style = MaterialTheme.typography.labelLarge, color = scheme.error)
-            }
+            EtchedActionPill(
+                label = "Clear finished",
+                style = EtchedPillStyle.DESTRUCTIVE,
+                onClick = onClearRequest,
+            )
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -556,16 +525,16 @@ private fun DownloadRow(
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(scheme.primaryContainer),
+                    modifier = Modifier.size(EtchedUiTokens.ListThumbSize).clip(CircleShape).background(scheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (item.status == DownloadStatus.COMPLETE) {
-                        SolarIcon(SolarIcons.CHECK, contentDescription = "Download complete", modifier = Modifier.size(20.dp))
+                        SolarIcon(SolarIcons.CHECK, contentDescription = "Download complete", modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
                     } else {
                         SolarIcon(
                             SolarIcons.DOWNLOAD,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                     }
                 }
@@ -580,8 +549,8 @@ private fun DownloadRow(
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = EtchedUiTokens.ControlHeight)
+                                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                                 .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
                                 .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .semantics { contentDescription = "New file name" },
@@ -684,12 +653,9 @@ private fun DownloadRow(
 
 @Composable
 private fun DownloadIconButton(icon: SolarIcons, description: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .etchedClickable(CircleShape, onClickLabel = description, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        SolarIcon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
-    }
+    EtchedRoundButton(
+        icon = icon,
+        contentDescription = description,
+        onClick = onClick,
+    )
 }

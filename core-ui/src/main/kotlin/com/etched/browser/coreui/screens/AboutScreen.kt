@@ -65,10 +65,12 @@ import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.updater.UpdateChannel
 import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedFooterNote
 import com.etched.browser.coreui.components.EtchedMarkdownDocument
 import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.components.EtchedSegmented
@@ -77,6 +79,7 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.RegisterBackHandler
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import java.text.DateFormat
@@ -441,14 +444,14 @@ private fun AboutMainPage(
                     val copyDebugA11y = stringResource(R.string.about_footer_copy_debug_a11y)
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = EtchedUiTokens.ControlHeight)
                             .etchedClickable(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius),
                                 onClickLabel = "$engineText, $copyDebugA11y",
                                 role = Role.Button,
                                 onClick = onCopyDebugInfo,
                             )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = EtchedUiTokens.ControlPaddingHorizontal, vertical = EtchedUiTokens.ControlPaddingVertical),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -462,14 +465,14 @@ private fun AboutMainPage(
                     val advancedTitle = stringResource(R.string.about_row_advanced)
                     Row(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = EtchedUiTokens.ControlHeight)
                             .etchedClickable(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius),
                                 onClickLabel = advancedTitle,
                                 role = Role.Button,
                                 onClick = onOpenAdvanced,
                             )
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = EtchedUiTokens.ControlPaddingHorizontal, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -482,7 +485,7 @@ private fun AboutMainPage(
                             icon = SolarIcons.CHEVRON_RIGHT,
                             contentDescription = null,
                             tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                     }
 
@@ -525,7 +528,7 @@ private fun AboutHeroBlock(
                 painter = painterResource(R.drawable.ic_etched_logo),
                 contentDescription = stringResource(R.string.about_app_name),
                 colorFilter = ColorFilter.tint(scheme.primary),
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(EtchedUiTokens.HeroLogoSmallSize),
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -631,7 +634,7 @@ private fun AboutHeroStatusLine(
                 icon = SolarIcons.CHECK,
                 contentDescription = null,
                 tint = scheme.tertiary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
 
             AboutUpdateStatusKind.CHECKING,
@@ -645,13 +648,13 @@ private fun AboutHeroStatusLine(
                         progress = { fraction },
                         strokeWidth = 2.dp,
                         color = statusColor,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                     )
                 } else {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = statusColor,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                     )
                 }
             } else {
@@ -663,7 +666,7 @@ private fun AboutHeroStatusLine(
                     },
                     contentDescription = null,
                     tint = statusColor,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
 
@@ -673,14 +676,14 @@ private fun AboutHeroStatusLine(
                 icon = SolarIcons.DOWNLOAD,
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
 
             AboutUpdateStatusKind.ERROR -> SolarIcon(
                 icon = SolarIcons.INFO,
                 contentDescription = null,
                 tint = scheme.error,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
         }
         Spacer(Modifier.width(6.dp))
@@ -771,7 +774,7 @@ private fun AboutHeroActionPill(
                     },
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -784,7 +787,7 @@ private fun AboutHeroActionPill(
         )
     }
 
-    val pillPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+    val pillPadding = PaddingValues(horizontal = EtchedUiTokens.ControlPaddingHorizontal, vertical = 10.dp)
     if (updateCard.pillTone == AboutUpdatePillTone.PRIMARY) {
         Button(
             onClick = onClick,
@@ -794,7 +797,7 @@ private fun AboutHeroActionPill(
                 containerColor = scheme.primary,
                 contentColor = scheme.onPrimary,
             ),
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = EtchedUiTokens.ControlHeight),
         ) {
             pillContent(scheme.onPrimary)
         }
@@ -810,7 +813,7 @@ private fun AboutHeroActionPill(
                 disabledContainerColor = scheme.secondaryContainer.copy(alpha = 0.72f),
                 disabledContentColor = scheme.onSecondaryContainer,
             ),
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = EtchedUiTokens.ControlHeight),
         ) {
             pillContent(scheme.onSecondaryContainer)
         }
@@ -1032,30 +1035,13 @@ private fun AboutAdvancedPage(
 
             Spacer(Modifier.height(14.dp))
 
-            Button(
+            EtchedActionPill(
+                label = stringResource(R.string.about_copy_debug_info),
+                leadingIcon = SolarIcons.COPY,
+                style = EtchedPillStyle.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onCopyDebugInfo,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                SolarIcon(
-                    icon = SolarIcons.COPY,
-                    contentDescription = null,
-                    tint = scheme.onPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.about_copy_debug_info),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    textAlign = TextAlign.Center,
-                )
-            }
+            )
         }
     }
 }

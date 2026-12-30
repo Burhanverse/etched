@@ -32,9 +32,12 @@ import com.etched.browser.coreui.components.EtchedChipTone
 import com.etched.browser.coreui.components.EtchedFooterNote
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedStatusChip
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
 
@@ -72,7 +75,7 @@ fun EtchedXtScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(EtchedUiTokens.ListThumbSize)
                         .clip(CircleShape)
                         .background(scheme.primaryContainer),
                     contentAlignment = Alignment.Center,
@@ -81,7 +84,7 @@ fun EtchedXtScreen(
                         icon = SolarIcons.SHIELD,
                         contentDescription = null,
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -129,7 +132,7 @@ fun EtchedXtScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(EtchedUiTokens.ListThumbSize)
                             .clip(CircleShape)
                             .background(scheme.secondaryContainer),
                         contentAlignment = Alignment.Center,
@@ -138,7 +141,7 @@ fun EtchedXtScreen(
                             icon = icon,
                             contentDescription = null,
                             tint = scheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -204,7 +207,11 @@ fun EtchedXtScreen(
                 val hasOptionsPage = !ext?.optionsPageUrl.isNullOrBlank()
                 if (settingsRoute != null || hasOptionsPage) {
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(
+                    EtchedActionPill(
+                        label = "Open settings",
+                        leadingIcon = SolarIcons.SETTINGS,
+                        style = EtchedPillStyle.TONAL,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             if (settingsRoute != null) {
                                 onOpenBuiltInSettings(settingsRoute)
@@ -212,23 +219,7 @@ fun EtchedXtScreen(
                                 onOpenOptions(spec.id)
                             }
                         },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.primaryContainer,
-                            contentColor = scheme.onPrimaryContainer,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.SETTINGS,
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open settings")
-                    }
+                    )
                 }
             }
         }

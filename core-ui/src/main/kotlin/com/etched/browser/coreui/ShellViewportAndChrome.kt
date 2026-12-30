@@ -846,7 +846,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                             icon = SolarIcons.RELOAD,
                             contentDescription = "Pull to refresh",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                         )
                     }
                 }
@@ -979,7 +979,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 modifier = Modifier
                     .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(com.etched.browser.coreui.theme.EtchedUiTokens.CapsuleHeight)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1115,16 +1115,19 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                     .padding(top = if (isTopToolbar) 72.dp else 10.dp, start = 16.dp, end = 16.dp)
                     .widthIn(max = 420.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                com.etched.browser.coreui.components.EtchedControlRow(
+                    modifier = Modifier.padding(
+                        start = com.etched.browser.coreui.theme.EtchedUiTokens.ControlPaddingHorizontal,
+                        end = com.etched.browser.coreui.theme.EtchedUiTokens.CompactCapsuleInset,
+                        top = com.etched.browser.coreui.theme.EtchedUiTokens.CompactCapsuleInset,
+                        bottom = com.etched.browser.coreui.theme.EtchedUiTokens.CompactCapsuleInset,
+                    ),
                 ) {
                     SolarIcon(
                         icon = SolarIcons.INFO,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                     )
                     Text(
                         text = safeNotice,
@@ -1134,23 +1137,12 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .etchedClickable(
-                                shape = CircleShape,
-                                onClickLabel = "Dismiss safe mode notice",
-                                onClick = navCallbacks.onDismissSafeMode,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.OUTLINE_CLOSE,
-                            contentDescription = "Dismiss safe mode notice",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    com.etched.browser.coreui.components.EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_CLOSE,
+                        contentDescription = "Dismiss safe mode notice",
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = navCallbacks.onDismissSafeMode,
+                    )
                 }
             }
         }

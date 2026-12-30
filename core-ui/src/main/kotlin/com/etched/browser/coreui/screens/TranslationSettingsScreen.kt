@@ -46,6 +46,7 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.TranslationLanguageSetting
 import com.etched.browser.engineapi.TranslationLanguageSupport
 import com.etched.browser.engineapi.TranslationLanguages
@@ -314,7 +315,7 @@ fun TranslationSettingsScreen(
                                 icon = SolarIcons.CHECK,
                                 contentDescription = "Selected",
                                 tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                             )
                         }
                     }

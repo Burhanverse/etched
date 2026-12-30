@@ -342,7 +342,7 @@ internal fun CommandSheetPagedGrid(
                                                 icon = SolarIcons.OUTLINE_CLOSE,
                                                 contentDescription = "Remove ${binding.label}",
                                                 tint = scheme.onErrorContainer,
-                                                modifier = Modifier.size(12.dp),
+                                                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                             )
                                         }
                                     }

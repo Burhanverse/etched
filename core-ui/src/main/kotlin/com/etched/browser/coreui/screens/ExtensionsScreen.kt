@@ -51,11 +51,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedChipTone
+import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.EtchedEmptyState
 import com.etched.browser.coreui.components.EtchedFooterNote
 import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
 import com.etched.browser.coreui.components.EtchedStatusChip
@@ -65,6 +69,7 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedSheet
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import dev.chrisbanes.haze.hazeSource
 import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.ExtensionInfo
@@ -152,12 +157,12 @@ fun ExtensionsScreen(
                     color = scheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
-                Button(
+                EtchedActionPill(
+                    label = "Restart extensions",
+                    style = EtchedPillStyle.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = onRestartExtensionProcess,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Restart extensions")
-                }
+                )
             }
         }
         EtchedCard(glassEnabled = glassEnabled) {
@@ -200,11 +205,13 @@ fun ExtensionsScreen(
                     )
                 }
                 if (installing) {
-                    LoadingIndicator(modifier = Modifier.size(32.dp))
+                    LoadingIndicator(modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
                 } else if (ublockInstalled) {
                     EtchedStatusChip(text = "Installed", tone = EtchedChipTone.POSITIVE)
                 } else {
-                    Button(
+                    EtchedActionPill(
+                        label = "Install",
+                        style = EtchedPillStyle.PRIMARY,
                         onClick = {
                             installing = true
                             statusMsg = null
@@ -216,10 +223,7 @@ fun ExtensionsScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Install")
-                    }
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -230,7 +234,9 @@ fun ExtensionsScreen(
                 leadingIcon = SolarIcons.GLOBE,
             )
             Spacer(Modifier.height(8.dp))
-            FilledTonalButton(
+            EtchedActionPill(
+                label = "Install .xpi",
+                style = EtchedPillStyle.TONAL,
                 enabled = !installing && customXpiUrl.isNotBlank(),
                 onClick = {
                     installing = true
@@ -243,10 +249,7 @@ fun ExtensionsScreen(
                         )
                     }
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Install .xpi")
-            }
+            )
         }
 
         statusMsg?.let { msg ->
@@ -314,7 +317,7 @@ private fun ExtensionDetailPage(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(EtchedUiTokens.ListThumbSize)
                         .clip(CircleShape)
                         .background(scheme.secondaryContainer),
                     contentAlignment = Alignment.Center,
@@ -323,7 +326,7 @@ private fun ExtensionDetailPage(
                         icon = SolarIcons.EXTENSIONS,
                         contentDescription = null,
                         tint = scheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -443,16 +446,12 @@ private fun ExtensionDetailPage(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Button(
+            EtchedActionPill(
+                label = "Remove extension",
+                style = EtchedPillStyle.DESTRUCTIVE,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onRemove,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.errorContainer,
-                    contentColor = scheme.onErrorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text("Remove extension")
-            }
+            )
         }
     }
 }
@@ -552,22 +551,19 @@ fun ExtensionInstallPromptDialog(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilledTonalButton(
+        EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+            EtchedActionPill(
+                label = "Cancel",
+                style = EtchedPillStyle.TONAL,
+                modifier = Modifier.weight(1f),
                 onClick = { prompt.onResult(false, false) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text("Cancel")
-            }
-            Button(
+            )
+            EtchedActionPill(
+                label = confirmLabel,
+                style = EtchedPillStyle.PRIMARY,
+                modifier = Modifier.weight(1f),
                 onClick = { prompt.onResult(true, allowPrivate) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text(confirmLabel)
-            }
+            )
         }
     }
 }
@@ -667,7 +663,7 @@ fun ExtensionPopupSheet(
                         icon = SolarIcons.EXTENSIONS,
                         contentDescription = null,
                         tint = scheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                     Text(
                         text = title,
@@ -675,21 +671,13 @@ fun ExtensionPopupSheet(
                         color = scheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceVariant.copy(alpha = 0.55f))
-                            .etchedClickable(CircleShape, onClickLabel = "Close") { onDismiss() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.CLOSE,
-                            contentDescription = "Close",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    EtchedRoundButton(
+                        icon = SolarIcons.CLOSE,
+                        contentDescription = "Close",
+                        containerColor = scheme.surfaceVariant.copy(alpha = 0.55f),
+                        contentColor = scheme.onSurfaceVariant,
+                        onClick = onDismiss,
+                    )
                 }
                 Box(
                     modifier = Modifier

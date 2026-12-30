@@ -327,7 +327,7 @@ fun EtchedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = EtchedUiTokens.CapsuleHeight)
             .alpha(if (enabled) 1f else 0.56f)
             .then(clickMod)
             .padding(vertical = 8.dp),
@@ -404,7 +404,7 @@ fun EtchedSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = EtchedUiTokens.CapsuleHeight)
             .alpha(if (enabled) 1f else 0.56f)
             .etchedClickable(
                 shape = RoundedCornerShape(16.dp),
@@ -423,7 +423,7 @@ fun EtchedSwitchRow(
             icon = icon,
             contentDescription = null,
             tint = scheme.primary,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
         )
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -484,7 +484,7 @@ fun EtchedEmptyState(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(EtchedUiTokens.ControlHeight)
                     .clip(CircleShape)
                     .background(scheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
@@ -493,7 +493,7 @@ fun EtchedEmptyState(
                     icon = icon,
                     contentDescription = null,
                     tint = scheme.onSecondaryContainer,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -574,7 +574,7 @@ fun <T> EtchedSegmented(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = EtchedUiTokens.ControlHeight)
                     .semantics {
                         this.selected = isSelected
                         stateDescription = if (isSelected) "Selected" else "Not selected"

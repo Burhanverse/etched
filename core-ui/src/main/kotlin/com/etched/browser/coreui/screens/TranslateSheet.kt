@@ -61,6 +61,7 @@ import com.etched.browser.browser.WebTranslationLanguages
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.theme.EtchedContrast
@@ -303,7 +304,7 @@ fun TranslateSheet(
                             icon = SolarIcons.SEARCH,
                             contentDescription = null,
                             tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                         Spacer(Modifier.width(8.dp))
                         BasicTextField(
@@ -370,7 +371,7 @@ fun TranslateSheet(
                                         icon = SolarIcons.CHECK,
                                         contentDescription = "Selected",
                                         tint = scheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                     )
                                 }
                             }

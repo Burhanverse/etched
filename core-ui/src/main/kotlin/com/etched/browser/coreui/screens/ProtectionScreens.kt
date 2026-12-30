@@ -40,10 +40,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.RemoteFilterFetcher
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedPage
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.BlockedRequestCategory
 import com.etched.browser.engineapi.BlockedRequestEvent
 import com.etched.browser.engineapi.FilterRuleConfig
@@ -63,8 +67,8 @@ private fun ShieldTonalTextField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
             .background(scheme.surfaceContainerHighest.copy(alpha = 0.65f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -74,7 +78,7 @@ private fun ShieldTonalTextField(
                 icon = leadingIcon,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
             )
             Spacer(Modifier.width(10.dp))
         }
@@ -109,7 +113,7 @@ private fun ShieldTonalTextField(
                     icon = SolarIcons.OUTLINE_CLOSE,
                     contentDescription = "Clear",
                     tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
         }
@@ -165,7 +169,7 @@ fun EtchedShieldPage(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(EtchedUiTokens.AppIconTileSize)
                         .clip(CircleShape)
                         .background(scheme.primaryContainer),
                     contentAlignment = Alignment.Center,
@@ -174,7 +178,7 @@ fun EtchedShieldPage(
                         icon = SolarIcons.SHIELD,
                         contentDescription = null,
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -431,40 +435,20 @@ fun EtchedShieldPage(
                                     uncheckedTrackColor = scheme.surfaceContainerHighest,
                                 ),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .etchedClickable(
-                                        shape = CircleShape,
-                                        enabled = !isSyncing,
-                                        onClickLabel = "Refresh ${list.name}",
-                                    ) { onRefreshRemoteList(list.id) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.RELOAD,
-                                    contentDescription = "Refresh ${list.name}",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .etchedClickable(
-                                        shape = CircleShape,
-                                        enabled = !isSyncing,
-                                        onClickLabel = "Remove ${list.name}",
-                                    ) { onRemoveRemoteList(list.id) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.TRASH,
-                                    contentDescription = "Remove ${list.name}",
-                                    tint = scheme.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            EtchedRoundButton(
+                                icon = SolarIcons.RELOAD,
+                                contentDescription = "Refresh ${list.name}",
+                                enabled = !isSyncing,
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { onRefreshRemoteList(list.id) },
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Remove ${list.name}",
+                                enabled = !isSyncing,
+                                contentColor = scheme.error,
+                                onClick = { onRemoveRemoteList(list.id) },
+                            )
                         }
                     }
                 }
@@ -582,21 +566,12 @@ fun EtchedShieldPage(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .etchedClickable(CircleShape, onClickLabel = "Remove rule") {
-                                        onUpdateConfig { it.copy(customRules = it.customRules - rule) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.TRASH,
-                                    contentDescription = "Remove rule",
-                                    tint = scheme.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            EtchedRoundButton(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Remove rule",
+                                contentColor = scheme.error,
+                                onClick = { onUpdateConfig { it.copy(customRules = it.customRules - rule) } },
+                            )
                         }
                     }
                 }
@@ -632,21 +607,12 @@ fun EtchedShieldPage(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .etchedClickable(CircleShape, onClickLabel = "Remove allowlist") {
-                                        onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.OUTLINE_CLOSE,
-                                    contentDescription = "Remove allowlist",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            EtchedRoundButton(
+                                icon = SolarIcons.OUTLINE_CLOSE,
+                                contentDescription = "Remove allowlist",
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) } },
+                            )
                         }
                     }
                 }
@@ -688,7 +654,7 @@ fun EtchedShieldCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(EtchedUiTokens.AppIconTileSize)
                     .clip(CircleShape)
                     .background(if (isAllowlisted) scheme.tertiaryContainer else scheme.primaryContainer),
                 contentAlignment = Alignment.Center,
@@ -697,7 +663,7 @@ fun EtchedShieldCard(
                     icon = if (isAllowlisted) SolarIcons.BROKEN_SHIELD else SolarIcons.SHIELD,
                     contentDescription = null,
                     tint = if (isAllowlisted) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -725,21 +691,11 @@ fun EtchedShieldCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .background(if (isAllowlisted) scheme.tertiaryContainer else scheme.primaryContainer)
-                    .etchedClickable(CircleShape, onClickLabel = "Toggle Etched Shield", onClick = onToggleAllowlist)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (isAllowlisted) "Resume" else "Pause",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isAllowlisted) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
-                )
-            }
+            EtchedActionPill(
+                label = if (isAllowlisted) "Resume" else "Pause",
+                style = EtchedPillStyle.TONAL,
+                onClick = onToggleAllowlist,
+            )
         }
 
         if (countsByCat.isNotEmpty()) {

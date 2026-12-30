@@ -197,62 +197,50 @@ private fun SplitDividerBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .etchedClickable(CircleShape, onClickLabel = "Swap panes", onClick = onSwapPanes),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                EtchedRoundButton(
+                    icon = SolarIcons.RELOAD,
+                    contentDescription = "Swap panes",
+                    contentColor = scheme.onSurfaceVariant,
+                    onClick = onSwapPanes,
                 )
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .width(com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleHeight)
+                        .height(com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleWidth)
                         .clip(CircleShape)
-                        .etchedClickable(CircleShape, onClickLabel = "Exit split view", onClick = onExitSplit),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                }
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                )
+                EtchedRoundButton(
+                    icon = SolarIcons.CLOSE,
+                    contentDescription = "Exit split view",
+                    contentColor = scheme.onSurfaceVariant,
+                    onClick = onExitSplit,
+                )
             }
         } else {
-            Row(
+            EtchedControlRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .etchedClickable(CircleShape, onClickLabel = "Swap panes", onClick = onSwapPanes),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(SolarIcons.RELOAD, "Swap", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                EtchedRoundButton(
+                    icon = SolarIcons.RELOAD,
+                    contentDescription = "Swap panes",
+                    contentColor = scheme.onSurfaceVariant,
+                    onClick = onSwapPanes,
                 )
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .width(com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleWidth)
+                        .height(com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleHeight)
                         .clip(CircleShape)
-                        .etchedClickable(CircleShape, onClickLabel = "Exit split view", onClick = onExitSplit),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(SolarIcons.CLOSE, "Exit split", tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                }
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                )
+                EtchedRoundButton(
+                    icon = SolarIcons.CLOSE,
+                    contentDescription = "Exit split view",
+                    contentColor = scheme.onSurfaceVariant,
+                    onClick = onExitSplit,
+                )
             }
         }
     }

@@ -358,7 +358,7 @@ fun EtchedBadge(icon: SolarIcons, role: EtchedBadgeRole, contentDescription: Str
     }
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(EtchedUiTokens.PillInnerBadgeSize)
             .clip(RoundedCornerShape(12.dp))
             .background(container),
         contentAlignment = Alignment.Center,
@@ -367,7 +367,7 @@ fun EtchedBadge(icon: SolarIcons, role: EtchedBadgeRole, contentDescription: Str
             icon = icon,
             contentDescription = contentDescription,
             tint = iconTint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
         )
     }
 }
@@ -392,7 +392,7 @@ fun EtchedNavRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = EtchedUiTokens.CapsuleHeight)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -454,7 +454,7 @@ fun EtchedToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = EtchedUiTokens.CapsuleHeight)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,7 +504,7 @@ fun EtchedChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 54.dp)
+                .heightIn(min = EtchedUiTokens.CapsuleHeight)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -528,7 +528,7 @@ fun EtchedChoiceRow(
                         SolarIcons.CHECK,
                         contentDescription = "Selected",
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                     )
                 }
             }

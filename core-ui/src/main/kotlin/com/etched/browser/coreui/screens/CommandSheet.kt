@@ -528,7 +528,7 @@ fun CommandSheet(
                                                             modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)),
                                                         )
                                                     } else {
-                                                        SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                        SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize))
                                                     }
                                                     Spacer(Modifier.width(12.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
@@ -645,23 +645,19 @@ fun CommandSheet(
                                                     cornerRadius = 5.dp,
                                                     chipBackgroundColor = scheme.surfaceContainerHigh,
                                                 ) {
-                                                    SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                                                    SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize))
                                                 }
                                                 Spacer(Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(h.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     Text(UrlParser.displayHost(h.url), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
                                                 }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .etchedClickable(CircleShape, onClickLabel = "Delete history entry") {
-                                                            onDeleteHistory(h.url)
-                                                        },
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    SolarIcon(SolarIcons.OUTLINE_TRASH, "Delete history entry", tint = scheme.error, modifier = Modifier.size(18.dp))
-                                                }
+                                                EtchedRoundButton(
+                                                    icon = SolarIcons.OUTLINE_TRASH,
+                                                    contentDescription = "Delete history entry",
+                                                    contentColor = scheme.error,
+                                                    onClick = { onDeleteHistory(h.url) },
+                                                )
                                             }
                                         }
                                     }
@@ -785,8 +781,8 @@ fun CommandSheet(
                                             ) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .size(EtchedUiTokens.PillInnerBadgeSize)
+                                                        .clip(RoundedCornerShape(EtchedUiTokens.AppIconCornerRadius))
                                                         .background(tileColor),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
@@ -861,22 +857,12 @@ fun CommandSheet(
                                                     enabled = !notAllowedPrivate && ext.installError == null,
                                                     onCheckedChange = { onSetExtensionEnabled(ext.id, it) },
                                                 )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .etchedClickable(
-                                                            CircleShape,
-                                                            onClickLabel = "More actions for ${ext.name}",
-                                                        ) { extMenuTarget = ext.id },
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    SolarIcon(
-                                                        SolarIcons.MENU_VERTICAL,
-                                                        "More actions",
-                                                        tint = scheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
+                                                EtchedRoundButton(
+                                                    icon = SolarIcons.MENU_VERTICAL,
+                                                    contentDescription = "More actions for ${ext.name}",
+                                                    contentColor = scheme.onSurfaceVariant,
+                                                    onClick = { extMenuTarget = ext.id },
+                                                )
                                             }
                                         }
                                     }
@@ -1374,186 +1360,6 @@ fun CommandSheet(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SheetTile(
-    icon: SolarIcons,
-    label: String,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        modifier = modifier
-            .height(80.dp)
-            .alpha(if (enabled) 1f else 0.38f)
-            .etchedClickable(
-                shape = shape,
-                enabled = enabled,
-                onClickLabel = label,
-                onClick = onClick,
-            )
-            .background(tokens.tileFill)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = null,
-            tint = scheme.primary,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun SheetToggleTile(
-    icon: SolarIcons,
-    label: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    onToggle: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    val shape = RoundedCornerShape(20.dp)
-    val animationsEnabled = rememberAnimationsEnabled()
-    val duration = if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0
-    val fill by animateColorAsState(
-        targetValue = if (checked) scheme.primaryContainer else tokens.tileFill,
-        animationSpec = tween(durationMillis = duration),
-        label = "tileToggleFill",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (checked) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(durationMillis = duration),
-        label = "tileToggleFg",
-    )
-    val iconTint by animateColorAsState(
-        targetValue = if (checked) scheme.onPrimaryContainer else scheme.primary,
-        animationSpec = tween(durationMillis = duration),
-        label = "tileToggleIcon",
-    )
-
-    Column(
-        modifier = modifier
-            .height(80.dp)
-            .alpha(if (enabled) 1f else 0.38f)
-            .semantics {
-                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
-                stateDescription = if (checked) "On" else "Off"
-                contentDescription = label
-            }
-            .etchedClickable(
-                shape = shape,
-                enabled = enabled,
-                onClickLabel = label,
-                onClick = onToggle,
-            )
-            .background(fill)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DockButton(
-    icon: SolarIcons,
-    contentDescription: String,
-    enabled: Boolean = true,
-    tint: androidx.compose.ui.graphics.Color? = null,
-    showBadgeDot: Boolean = false,
-    isToggle: Boolean = false,
-    checked: Boolean = false,
-    onLongClick: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val resolvedTint = tint ?: scheme.onSurfaceVariant
-    val a11yModifier = if (isToggle) {
-        Modifier.semantics {
-            toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
-            stateDescription = if (checked) "Saved" else "Not saved"
-        }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .alpha(if (enabled) 1f else 0.38f)
-            .then(a11yModifier)
-            .then(
-                if (onLongClick != null) {
-                    Modifier.etchedCombinedClickable(
-                        shape = CircleShape,
-                        enabled = enabled,
-                        onClickLabel = contentDescription,
-                        onLongClickLabel = "Manage extensions",
-                        onLongClick = onLongClick,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier.etchedClickable(
-                        shape = CircleShape,
-                        enabled = enabled,
-                        onClickLabel = contentDescription,
-                        onClick = onClick,
-                    )
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = resolvedTint,
-            modifier = Modifier.size(24.dp),
-        )
-        if (showBadgeDot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 10.dp)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(scheme.tertiary),
-            )
         }
     }
 }

@@ -27,9 +27,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.ExtensionInfo
 import com.etched.browser.engineapi.UrlParser
 
@@ -92,7 +95,7 @@ fun ExtensionPageErrorView(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(EtchedUiTokens.CapsuleHeight)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
@@ -101,7 +104,7 @@ fun ExtensionPageErrorView(
                     icon = SolarIcons.EXTENSIONS,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -119,43 +122,18 @@ fun ExtensionPageErrorView(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(20.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "Retry") { onRetry() }
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Retry",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
+            EtchedControlRow(verticalAlignment = Alignment.CenterVertically) {
+                EtchedActionPill(
+                    label = "Retry",
+                    style = EtchedPillStyle.PRIMARY,
+                    onClick = onRetry,
+                )
                 if (state.showManageExtensions) {
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "Extensions") {
-                                onOpenExtensions()
-                            }
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Extensions",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    EtchedActionPill(
+                        label = "Extensions",
+                        style = EtchedPillStyle.TONAL,
+                        onClick = onOpenExtensions,
+                    )
                 }
             }
         }

@@ -32,6 +32,7 @@ import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -307,7 +308,7 @@ fun ZenSyncSettingsScreen(
                                 icon = SolarIcons.PHONE,
                                 contentDescription = null,
                                 tint = scheme.primary,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(dev.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
@@ -338,19 +339,19 @@ fun ZenSyncSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = space.name) {
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+                            .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = space.name) {
                                 expandedSpaceIds = if (expanded) expandedSpaceIds - space.id else expandedSpaceIds + space.id
                             },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlIconTextGap),
                     ) {
                         SolarIcon(
                             icon = SolarIcons.TABS,
                             contentDescription = null,
                             tint = scheme.primary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -522,9 +523,9 @@ private fun PreviewTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .etchedClickable(RoundedCornerShape(10.dp), onClickLabel = tab.title) { onOpen(tab.url) }
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+            .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = tab.title) { onOpen(tab.url) }
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -597,9 +598,9 @@ private fun BookmarkPreviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = indent)
-            .defaultMinSize(minHeight = 42.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .etchedClickable(RoundedCornerShape(10.dp), onClickLabel = node.title) {
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+            .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = node.title) {
                 if (node.isFolder) onToggleExpand(node.id) else node.url?.let(onOpenUrl)
             }
             .padding(horizontal = 4.dp, vertical = 4.dp),

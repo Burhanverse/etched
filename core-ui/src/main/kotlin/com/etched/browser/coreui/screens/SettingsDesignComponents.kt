@@ -536,7 +536,7 @@ internal fun ThemePreviewGraphic(mode: ThemeMode) {
 @Composable
 internal fun ShortcutRowsPreviewGraphic(rows: Int, color: Color) {
     Column(
-        modifier = Modifier.height(34.dp),
+        modifier = Modifier.height(EtchedUiTokens.PreviewGraphicHeight),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -583,7 +583,7 @@ internal fun SectionOrderPreviewGraphic(shortcutsFirst: Boolean, color: Color) {
         }
     }
     Column(
-        modifier = Modifier.height(34.dp),
+        modifier = Modifier.height(EtchedUiTokens.PreviewGraphicHeight),
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

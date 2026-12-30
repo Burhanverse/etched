@@ -227,14 +227,14 @@ fun StartPage(
                             SolarIcons.PRIVATE,
                             "Private tab",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
                         )
                     } else {
                         Image(
                             painter = painterResource(R.drawable.ic_etched_logo),
                             contentDescription = "Etched",
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(EtchedUiTokens.HeroLogoSize),
                         )
                     }
                 }
@@ -277,7 +277,7 @@ fun StartPage(
                         SolarIcons.SEARCH,
                         null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -404,7 +404,7 @@ fun StartPage(
                                             SolarIcons.UNDO,
                                             null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                         )
                                     }
                                 }
@@ -426,7 +426,7 @@ fun StartPage(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(EtchedUiTokens.ControlHeight)
                                         .etchedClickable(CircleShape, onClickLabel = "Remove") {
                                             onRemoveClosed(closedId)
                                         },
@@ -436,7 +436,7 @@ fun StartPage(
                                         SolarIcons.OUTLINE_CLOSE,
                                         "Remove",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                     )
                                 }
                             }
@@ -479,7 +479,7 @@ fun StartPage(
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
                     .padding(top = HomepageLayout.CUSTOMIZE_TOP, end = 20.dp)
-                    .size(48.dp)
+                    .size(EtchedUiTokens.ControlHeight)
                     .etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
                         onShowCustomizeSheet()
                     },
@@ -489,7 +489,7 @@ fun StartPage(
                         SolarIcons.TUNING,
                         "Customize homepage",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
             }
@@ -645,7 +645,7 @@ private fun StartShortcut(
             glassEnabled = glassEnabled,
             shape = RoundedCornerShape(18.dp),
             blurRadius = 28.dp,
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(EtchedUiTokens.CapsuleHeight),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ShortcutTileIcon(record = record, icon = icon)
@@ -670,7 +670,7 @@ private fun ShortcutTileIcon(record: com.etched.browser.engineapi.ShortcutRecord
         Image(
             bitmap = icon.asImageBitmap(),
             contentDescription = null,
-            modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(EtchedUiTokens.PillInnerBadgeSize).clip(RoundedCornerShape(EtchedUiTokens.SegmentedInnerCornerRadius)),
         )
         return
     }
@@ -690,7 +690,7 @@ private fun ShortcutTileIcon(record: com.etched.browser.engineapi.ShortcutRecord
         containers[com.etched.browser.engineapi.ShortcutRules.hostColorIndex(record.url, containers.size)]
     }
     Box(
-        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(bg),
+        modifier = Modifier.size(EtchedUiTokens.PillInnerBadgeSize).clip(RoundedCornerShape(EtchedUiTokens.SegmentedInnerCornerRadius)).background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -722,14 +722,14 @@ private fun StartShortcutAddTile(
             glassEnabled = glassEnabled,
             shape = RoundedCornerShape(18.dp),
             blurRadius = 28.dp,
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(EtchedUiTokens.CapsuleHeight),
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolarIcon(
                     SolarIcons.ADD,
                     "Add shortcut",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
         }
@@ -1217,7 +1217,7 @@ fun OnboardingScreen(
                             icon = SolarIcons.TABS,
                             contentDescription = null,
                             tint = scheme.primary,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -1281,7 +1281,7 @@ fun OnboardingScreen(
                             painter = painterResource(R.drawable.ic_etched_logo),
                             contentDescription = "Etched",
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.primary),
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(EtchedUiTokens.HeroLogoSmallSize),
                         )
                     }
                     Spacer(Modifier.height(14.dp))

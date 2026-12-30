@@ -53,8 +53,10 @@ import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedPickerSheet
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
@@ -62,6 +64,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.GlassAuditScreen
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.AmoOriginPolicy
 import com.etched.browser.engineapi.BuiltInExtensions
@@ -586,9 +589,9 @@ private fun SettingsMainPage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "About Etched") {
+                    .heightIn(min = EtchedUiTokens.ControlHeight)
+                    .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+                    .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = "About Etched") {
                         onNavigate(SettingsDestination.ABOUT)
                     }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -599,7 +602,7 @@ private fun SettingsMainPage(
                     painter = painterResource(R.drawable.ic_etched_logo),
                     contentDescription = null,
                     colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.primary),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -629,7 +632,7 @@ private fun SettingsMainPage(
                     icon = SolarIcons.CHEVRON_RIGHT,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
         }
@@ -681,7 +684,7 @@ private fun AppearancePage(
             )
             Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = EtchedUiTokens.ControlHeight),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -689,7 +692,7 @@ private fun AppearancePage(
                     val selected = !settings.useMaterialYou && settings.accentIndex == idx
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(EtchedUiTokens.ControlHeight)
                             .clip(CircleShape)
                             .etchedClickable(CircleShape, onClickLabel = preset.name) {
                                 onUpdateSettings { s -> s.copy(useMaterialYou = false, accentIndex = idx) }
@@ -698,7 +701,7 @@ private fun AppearancePage(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(EtchedUiTokens.PillInnerBadgeSize)
                                 .background(Color(preset.accentArgb), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -707,7 +710,7 @@ private fun AppearancePage(
                                     icon = SolarIcons.CHECK,
                                     contentDescription = "Selected",
                                     tint = scheme.surface,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                 )
                             }
                         }
@@ -980,17 +983,17 @@ private fun PrivacyPage(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Button(
+                    EtchedActionPill(
+                        label = "Save Custom Resolver",
+                        style = EtchedPillStyle.PRIMARY,
+                        enabled = isValid,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             if (isValid) {
                                 onUpdateSettings { it.copy(dohCustomUrl = customDohDraft.trim()) }
                             }
                         },
-                        enabled = isValid,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text("Save Custom Resolver")
-                    }
+                    )
                 }
             }
         }
@@ -1845,19 +1848,15 @@ private fun SiteSettingsPage(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Button(
+            EtchedActionPill(
+                label = if (cleared) "Site cookies & data cleared" else "Clear cookies & site data",
+                style = EtchedPillStyle.DESTRUCTIVE,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     onClearSiteData()
                     cleared = true
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.errorContainer,
-                    contentColor = scheme.onErrorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(if (cleared) "Site cookies & data cleared" else "Clear cookies & site data")
-            }
+            )
         }
 
         SettingsCategoryLabel("Permissions for $host")
@@ -1969,21 +1968,17 @@ internal fun DataStoragePage(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Button(
+            EtchedActionPill(
+                label = if (clearedFeedback) "Cleared selected data (${timeRange.label})" else "Clear selected data",
+                style = EtchedPillStyle.DESTRUCTIVE,
                 enabled = selected.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     onClearData(selected, timeRange)
                     clearedFeedback = true
                     BgExecutors.io.execute { cacheBytes = directorySizeBytes(context.cacheDir) }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.errorContainer,
-                    contentColor = scheme.onErrorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(if (clearedFeedback) "Cleared selected data (${timeRange.label})" else "Clear selected data")
-            }
+            )
         }
     }
 

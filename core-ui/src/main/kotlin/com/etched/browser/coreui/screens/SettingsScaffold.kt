@@ -187,7 +187,7 @@ fun SettingsSliderRow(
                 icon = icon,
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
             )
             Spacer(Modifier.width(14.dp))
             Text(

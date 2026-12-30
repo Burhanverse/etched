@@ -48,6 +48,7 @@ import com.etched.browser.browser.sync.SyncStatusKind
 import com.etched.browser.browser.sync.SyncUiState
 import com.etched.browser.browser.sync.ValidatedBackupPreview
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
@@ -362,10 +363,10 @@ fun SyncSettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                    .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                                     .background(EtchedThemeTokens.colors.dockFill)
-                                    .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Preview ${item.label}") {
+                                    .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Preview ${item.label}") {
                                         if (validatingBackupId != null) return@etchedClickable
                                         validatingBackupId = item.id
                                         backupListErr = null
@@ -382,7 +383,7 @@ fun SyncSettingsScreen(
                                     icon = SolarIcons.DOWNLOAD,
                                     contentDescription = null,
                                     tint = scheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -559,10 +560,10 @@ fun SyncSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                                 .background(EtchedThemeTokens.colors.dockFill)
-                                .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Pin ${wa.name}") {
+                                .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Pin ${wa.name}") {
                                     callbacks.onPinRestoredShortcut(wa)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -804,12 +805,12 @@ private fun RestoreCandidateRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
             .background(rowBg)
             .then(
                 if (enabled) {
-                    Modifier.etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Select ${candidate.deviceName}", onClick = onClick)
+                    Modifier.etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Select ${candidate.deviceName}", onClick = onClick)
                 } else {
                     Modifier
                 },
@@ -822,7 +823,7 @@ private fun RestoreCandidateRow(
             icon = SolarIcons.PHONE,
             contentDescription = null,
             tint = scheme.primary,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(candidate.deviceName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
@@ -848,7 +849,7 @@ private fun RestoreCandidateRow(
                 icon = SolarIcons.CHECK,
                 contentDescription = "Selected",
                 tint = scheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
         }
     }
@@ -884,10 +885,10 @@ private fun ExtensionRestoreDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                             .background(tokens.dockFill)
-                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = ext.name) {
+                            .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = ext.name) {
                                 selectedIds = if (checked) selectedIds - ext.id else selectedIds + ext.id
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp),

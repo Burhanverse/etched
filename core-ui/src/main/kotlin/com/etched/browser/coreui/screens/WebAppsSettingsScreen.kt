@@ -44,12 +44,18 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.WebPromptOverlay
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ProfileInfo
 import com.etched.browser.engineapi.SitePermissionPrompt
@@ -161,14 +167,14 @@ fun AddToHomeScreenSheet(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = name,
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp)),
+                            .size(EtchedUiTokens.ListThumbSize)
+                            .clip(RoundedCornerShape(EtchedUiTokens.AppIconCornerRadius)),
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(EtchedUiTokens.ListThumbSize)
+                            .clip(RoundedCornerShape(EtchedUiTokens.AppIconCornerRadius))
                             .background(scheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -217,8 +223,8 @@ fun AddToHomeScreenSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                        .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                         .background(tokens.dockFill)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -278,8 +284,8 @@ fun AddToHomeScreenSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                             .background(tokens.dockFill)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
@@ -296,9 +302,9 @@ fun AddToHomeScreenSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = "Allow subdomains") {
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
+                            .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Allow subdomains") {
                                 allowSubdomains = !allowSubdomains
                             }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -331,47 +337,35 @@ fun AddToHomeScreenSheet(
             }
 
             // Action row
-            Row(
+            EtchedControlRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (isUpdate && !pending.isFromSettings && onOpenExisting != null) {
-                    TextButton(
+                    EtchedActionPill(
+                        label = "Open app",
+                        style = EtchedPillStyle.SECONDARY,
                         onClick = {
                             onDismiss()
                             onOpenExisting(pending.existingId)
                         },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text("Open app")
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("Cancel")
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 88.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary)
-                        .etchedClickable(CircleShape, onClickLabel = if (isUpdate) "Update" else "Add") {
-                            val clean = name.trim().ifBlank { pending.initialName }
-                            onConfirm(clean, openAsApp, selectedProfileId, domains, allowSubdomains)
-                        }
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isUpdate) "Update" else "Add",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onPrimary,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                EtchedActionPill(
+                    label = "Cancel",
+                    style = EtchedPillStyle.SECONDARY,
+                    onClick = onDismiss,
+                )
+                EtchedActionPill(
+                    label = if (isUpdate) "Update" else "Add",
+                    style = EtchedPillStyle.PRIMARY,
+                    onClick = {
+                        val clean = name.trim().ifBlank { pending.initialName }
+                        onConfirm(clean, openAsApp, selectedProfileId, domains, allowSubdomains)
+                    },
+                )
             }
         }
     }
@@ -405,30 +399,13 @@ fun WebAppsSettingsScreen(
                     color = scheme.primary,
                 )
                 if (webAppsState.installedApps.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(scheme.primaryContainer.copy(alpha = 0.55f))
-                            .etchedClickable(RoundedCornerShape(20.dp), onClickLabel = "Refresh all app icons") {
-                                callbacks.onRefreshAllIcons()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.RELOAD,
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Refresh icons",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onPrimaryContainer,
-                        )
-                    }
+                    EtchedGlassChip(
+                        label = "Refresh icons",
+                        leadingIcon = SolarIcons.RELOAD,
+                        containerColor = scheme.primaryContainer.copy(alpha = 0.55f),
+                        contentColor = scheme.onPrimaryContainer,
+                        onClick = { callbacks.onRefreshAllIcons() },
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -451,9 +428,9 @@ fun WebAppsSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Launch ${app.name}") {
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+                            .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = "Launch ${app.name}") {
                                 callbacks.onLaunchApp(app.id)
                             }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -465,14 +442,14 @@ fun WebAppsSettingsScreen(
                                 bitmap = icon.asImageBitmap(),
                                 contentDescription = app.name,
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
+                                    .size(EtchedUiTokens.AppIconTileSize)
+                                    .clip(RoundedCornerShape(EtchedUiTokens.AppIconCornerRadius)),
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(EtchedUiTokens.AppIconTileSize)
+                                    .clip(RoundedCornerShape(EtchedUiTokens.AppIconCornerRadius))
                                     .background(scheme.primaryContainer),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -500,70 +477,30 @@ fun WebAppsSettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Edit ${app.name}") {
-                                    callbacks.onEditWebApp(app.id)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.OUTLINE_EDIT,
-                                contentDescription = "Edit ${app.name}",
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Pin ${app.name} shortcut") {
-                                    callbacks.onPinAppShortcut(app.id)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.ADD,
-                                contentDescription = "Pin ${app.name}",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Refresh icon for ${app.name}") {
-                                    callbacks.onRefreshIcon(app.id)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.RELOAD,
-                                contentDescription = "Refresh icon for ${app.name}",
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Uninstall ${app.name}") {
-                                    uninstallTarget = app
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.TRASH,
-                                contentDescription = "Uninstall ${app.name}",
-                                tint = scheme.error,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        EtchedRoundButton(
+                            icon = SolarIcons.OUTLINE_EDIT,
+                            contentDescription = "Edit ${app.name}",
+                            contentColor = scheme.onSurfaceVariant,
+                            onClick = { callbacks.onEditWebApp(app.id) },
+                        )
+                        EtchedRoundButton(
+                            icon = SolarIcons.ADD,
+                            contentDescription = "Pin ${app.name}",
+                            contentColor = scheme.primary,
+                            onClick = { callbacks.onPinAppShortcut(app.id) },
+                        )
+                        EtchedRoundButton(
+                            icon = SolarIcons.RELOAD,
+                            contentDescription = "Refresh icon for ${app.name}",
+                            contentColor = scheme.onSurfaceVariant,
+                            onClick = { callbacks.onRefreshIcon(app.id) },
+                        )
+                        EtchedRoundButton(
+                            icon = SolarIcons.TRASH,
+                            contentDescription = "Uninstall ${app.name}",
+                            contentColor = scheme.error,
+                            onClick = { uninstallTarget = app },
+                        )
                     }
                 }
             }
@@ -641,21 +578,11 @@ fun WebAppShellContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                 )
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(scheme.primary)
-                        .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "Close", onClick = onClose)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Close",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onPrimary,
-                    )
-                }
+                EtchedActionPill(
+                    label = "Close",
+                    style = EtchedPillStyle.PRIMARY,
+                    onClick = onClose,
+                )
             }
         }
         return
@@ -685,35 +612,25 @@ fun WebAppShellContent(
                         .fillMaxWidth()
                         .statusBarsPadding(),
                 ) {
-                    Row(
+                    EtchedControlRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = EtchedUiTokens.ControlGap, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (!record.isSiteShortcut) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .etchedClickable(CircleShape, onClickLabel = "Back to ${record.shortName}", onClick = onBackToApp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.CLOSE,
-                                    contentDescription = "Back to ${record.shortName}",
-                                    tint = scheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            EtchedRoundButton(
+                                icon = SolarIcons.CLOSE,
+                                contentDescription = "Back to ${record.shortName}",
+                                contentColor = scheme.onSurface,
+                                onClick = onBackToApp,
+                            )
                         }
                         SolarIcon(
                             icon = if (runtimeState.isSecure) SolarIcons.LOCK else SolarIcons.BROKEN_SHIELD,
                             contentDescription = if (runtimeState.isSecure) "Secure" else "Not secure",
                             tint = if (runtimeState.isSecure) scheme.primary else scheme.error,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                         Text(
                             text = host,
@@ -726,51 +643,24 @@ fun WebAppShellContent(
                                 .padding(horizontal = 4.dp),
                         )
                         if (record.isSiteShortcut) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .etchedClickable(CircleShape, onClickLabel = "Reload", onClick = onReload),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.RELOAD,
-                                    contentDescription = "Reload",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .etchedClickable(CircleShape, onClickLabel = "Share") { onShare(currentUrl) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.SHARE,
-                                    contentDescription = "Share",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Open in Etched") {
-                                    onOpenInBrowser(currentUrl)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Browser",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.primary,
+                            EtchedRoundButton(
+                                icon = SolarIcons.RELOAD,
+                                contentDescription = "Reload",
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = onReload,
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.SHARE,
+                                contentDescription = "Share",
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { onShare(currentUrl) },
                             )
                         }
+                        EtchedActionPill(
+                            label = "Browser",
+                            style = EtchedPillStyle.SECONDARY,
+                            onClick = { onOpenInBrowser(currentUrl) },
+                        )
                     }
                 }
             } else if (!isFs) {
@@ -885,25 +775,12 @@ fun WebAppShellContent(
                             color = scheme.onSurfaceVariant,
                         )
                         if (pendingOutsideIsSignIn && pendingOutsideHost != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(EtchedThemeTokens.colors.dockFill)
-                                    .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Allow this domain") {
-                                        onAllowOutsideDomain(outUrl)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Text(
-                                    text = "Allow $pendingOutsideHost",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = scheme.primary,
-                                )
-                            }
+                            EtchedActionPill(
+                                label = "Allow $pendingOutsideHost",
+                                style = EtchedPillStyle.TONAL,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onAllowOutsideDomain(outUrl) },
+                            )
                         }
                     }
                 },

@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,8 +28,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 
 /**
@@ -78,7 +79,7 @@ fun PrivateTabLockCover(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(EtchedUiTokens.CapsuleHeight)
                         .clip(CircleShape)
                         .background(scheme.primaryContainer),
                     contentAlignment = Alignment.Center,
@@ -87,7 +88,7 @@ fun PrivateTabLockCover(
                         icon = SolarIcons.LOCK,
                         contentDescription = "Private tab locked",
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
                 Text(
@@ -103,23 +104,19 @@ fun PrivateTabLockCover(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = onUnlock,
+                EtchedActionPill(
+                    label = if (authenticating) "Unlocking..." else "Unlock",
+                    style = EtchedPillStyle.PRIMARY,
                     enabled = !authenticating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(if (authenticating) "Unlocking..." else "Unlock")
-                }
-                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onUnlock,
+                )
+                EtchedActionPill(
+                    label = "Switch tabs",
+                    style = EtchedPillStyle.SECONDARY,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = onOpenTabs,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("Switch tabs")
-                }
+                )
             }
         }
     }

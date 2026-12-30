@@ -137,7 +137,7 @@ fun OnboardingRestoreStep(
             icon = if (mode == OnboardingRestoreMode.MOZILLA_NOTICE) SolarIcons.RELOAD else SolarIcons.DOWNLOAD,
             contentDescription = null,
             tint = scheme.primary,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
         )
     }
     Spacer(Modifier.height(14.dp))

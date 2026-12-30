@@ -633,7 +633,7 @@ fun TabSwitcherScreen(
                                             SolarIcons.UNDO,
                                             null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -666,7 +666,7 @@ fun TabSwitcherScreen(
                                             SolarIcons.ARCHIVE,
                                             null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -1539,9 +1539,9 @@ fun TabSwitcherScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Open") {
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                        .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
+                        .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Open") {
                             essentialMenuTarget = null
                             openEssential(ess)
                         }
@@ -1549,15 +1549,15 @@ fun TabSwitcherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SolarIcon(SolarIcons.GLOBE, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    SolarIcon(SolarIcons.GLOBE, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
                     Text("Open", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Remove from Essentials") {
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                        .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
+                        .etchedClickable(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius), onClickLabel = "Remove from Essentials") {
                             essentialMenuTarget = null
                             onRemoveEssential(ess.id)
                         }
@@ -1565,7 +1565,7 @@ fun TabSwitcherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SolarIcon(SolarIcons.OUTLINE_TRASH, null, tint = scheme.error, modifier = Modifier.size(20.dp))
+                    SolarIcon(SolarIcons.OUTLINE_TRASH, null, tint = scheme.error, modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
                     Text("Remove from Essentials", style = MaterialTheme.typography.bodyLarge, color = scheme.error)
                 }
             }
@@ -1724,7 +1724,7 @@ private fun RecentsCoverCard(
                     SolarIcons.OUTLINE_PIN,
                     "Pinned",
                     tint = scheme.primary,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             } else if (tab.keepOpenFromArchive) {
                 Spacer(Modifier.width(6.dp))
@@ -1732,7 +1732,7 @@ private fun RecentsCoverCard(
                     SolarIcons.LOCK,
                     "Kept open from archive",
                     tint = scheme.primary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
             if (isSelected) {
@@ -1862,7 +1862,7 @@ private fun GridTabCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(EtchedUiTokens.DockHeight)
                 .background(
                     Brush.verticalGradient(
                         listOf(scheme.scrim.copy(alpha = 0.24f), Color.Transparent),
@@ -1888,7 +1888,7 @@ private fun GridTabCard(
                 tintOverride = pillTint,
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp),
+                    .height(EtchedUiTokens.PreviewGraphicHeight),
             ) {
                 Row(
                     modifier = Modifier
@@ -1911,14 +1911,14 @@ private fun GridTabCard(
                             SolarIcons.OUTLINE_PIN,
                             "Pinned",
                             tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                     } else if (tab.keepOpenFromArchive) {
                         SolarIcon(
                             SolarIcons.LOCK,
                             "Kept open from archive",
                             tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                     }
                 }
@@ -1926,7 +1926,7 @@ private fun GridTabCard(
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(EtchedUiTokens.ControlHeight)
                     .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1937,14 +1937,14 @@ private fun GridTabCard(
                     preBlurredBackdrop = true,
                     blurRadius = 24.dp,
                     tintOverride = pillTint,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(EtchedUiTokens.PreviewGraphicHeight),
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         SolarIcon(
                             SolarIcons.CLOSE,
                             "Close tab",
                             tint = pillContentColor,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                     }
                 }
@@ -2185,7 +2185,7 @@ private fun SpaceAnchoredMenu(
                                     val isOpen = tabs.any { !it.isPrivate && it.url == ess.url }
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(EtchedUiTokens.ControlHeight)
                                             .clip(tileShape)
                                             .background(tokens.tileFill)
                                             .semantics(mergeDescendants = true) {
@@ -2310,7 +2310,7 @@ private fun SpaceAnchoredMenu(
                                             icon = SolarIcons.CHECK,
                                             contentDescription = "Active space",
                                             tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                         )
                                     }
                                 }
@@ -2321,11 +2321,11 @@ private fun SpaceAnchoredMenu(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .padding(horizontal = 6.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                .padding(horizontal = EtchedUiTokens.MenuInnerPadding)
+                                .clip(RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius))
                                 .etchedClickable(
-                                    RoundedCornerShape(14.dp),
+                                    RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius),
                                     onClickLabel = "New space",
                                 ) {
                                     if (!expanded) return@etchedClickable
@@ -2340,7 +2340,7 @@ private fun SpaceAnchoredMenu(
                                 icon = SolarIcons.OUTLINE_ADD,
                                 contentDescription = null,
                                 tint = scheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                             )
                             Text(
                                 text = "New space",
@@ -2353,11 +2353,11 @@ private fun SpaceAnchoredMenu(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .padding(horizontal = 6.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                .padding(horizontal = EtchedUiTokens.MenuInnerPadding)
+                                .clip(RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius))
                                 .etchedClickable(
-                                    RoundedCornerShape(14.dp),
+                                    RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius),
                                     onClickLabel = "New folder",
                                 ) {
                                     if (!expanded) return@etchedClickable
@@ -2372,7 +2372,7 @@ private fun SpaceAnchoredMenu(
                                 icon = SolarIcons.OUTLINE_ADD,
                                 contentDescription = null,
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                             )
                             Text(
                                 text = "New folder",
@@ -2386,11 +2386,11 @@ private fun SpaceAnchoredMenu(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                    .padding(horizontal = EtchedUiTokens.MenuInnerPadding)
+                                    .clip(RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius))
                                     .etchedClickable(
-                                        RoundedCornerShape(14.dp),
+                                        RoundedCornerShape(EtchedUiTokens.MenuRowCornerRadius),
                                         onClickLabel = "Delete ${activeSpace.name}",
                                     ) {
                                         if (!expanded) return@etchedClickable
@@ -2405,7 +2405,7 @@ private fun SpaceAnchoredMenu(
                                     icon = SolarIcons.OUTLINE_TRASH,
                                     contentDescription = null,
                                     tint = scheme.error,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                 )
                                 Text(
                                     text = "Delete ${activeSpace.name}",
@@ -2572,7 +2572,7 @@ internal fun TabPreviewContent(
                     },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(EtchedUiTokens.PreviewGraphicHeight),
                 )
                 if (isNewTab) {
                     Spacer(Modifier.height(8.dp))
@@ -2735,7 +2735,7 @@ private fun TabListRow(
                             SolarIcons.LOCK,
                             "Kept open from archive",
                             tint = scheme.primary,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                     }
                 }

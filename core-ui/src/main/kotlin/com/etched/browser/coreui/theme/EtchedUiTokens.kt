@@ -117,4 +117,5 @@ object EtchedUiTokens {
     val FaviconCornerRadius: Dp = 6.dp
     val AppIconTileSize: Dp = 44.dp
     val AppIconCornerRadius: Dp = 12.dp
+    val PreviewGraphicHeight: Dp = 34.dp
 }

@@ -71,6 +71,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -84,6 +87,7 @@ import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
 import com.etched.browser.coreui.theme.BackdropLayerKind
 import com.etched.browser.coreui.theme.BackdropLayerSource
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.coreui.theme.rememberBackdropLayer
@@ -530,20 +534,20 @@ fun ProfilesSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                        .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                         .background(if (isActive) badgeColor.copy(alpha = 0.14f) else Color.Transparent)
                         .semantics {
                             contentDescription = "Profile: ${profile.name}"
                         }
-                        .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = "Switch to ${profile.name}") {
+                        .etchedClickable(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius), onClickLabel = "Switch to ${profile.name}") {
                             callbacks.onSwitchProfile(profile.id)
                         }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ProfileAvatar(profile = profile, size = 34.dp)
+                    ProfileAvatar(profile = profile, size = EtchedUiTokens.PillInnerBadgeSize)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = profile.name,
@@ -562,60 +566,28 @@ fun ProfilesSettingsScreen(
                             color = if (isActive) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(CircleShape)
-                            .etchedClickable(CircleShape, onClickLabel = "Edit ${profile.name}") {
-                                editingProfile = profile
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.OUTLINE_EDIT,
-                            contentDescription = "Edit profile",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_EDIT,
+                        contentDescription = "Edit ${profile.name}",
+                        contentColor = scheme.onSurfaceVariant,
+                        onClick = { editingProfile = profile },
+                    )
                     if (!profile.isDefault) {
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .etchedClickable(CircleShape, onClickLabel = "Delete ${profile.name}") {
-                                    deletingProfile = profile
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.TRASH,
-                                contentDescription = "Delete profile",
-                                tint = scheme.error,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        EtchedRoundButton(
+                            icon = SolarIcons.TRASH,
+                            contentDescription = "Delete ${profile.name}",
+                            contentColor = scheme.error,
+                            onClick = { deletingProfile = profile },
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(scheme.primary)
-                    .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = "New profile") {
-                        showCreateDialog = true
-                    }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "New profile",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onPrimary,
-                )
-            }
+            EtchedActionPill(
+                label = "New profile",
+                style = EtchedPillStyle.PRIMARY,
+                onClick = { showCreateDialog = true },
+            )
         }
     }
 
@@ -716,12 +688,12 @@ private fun ProfileEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ProfileAvatar(profile = previewProfile, size = 48.dp)
+                    ProfileAvatar(profile = previewProfile, size = EtchedUiTokens.ControlHeight)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                             .background(tokens.dockFill)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
@@ -754,8 +726,8 @@ private fun ProfileEditorDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
                                 .background(tokens.dockFill)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -794,24 +766,16 @@ private fun ProfileEditorDialog(
                             )
                         }
                         if (emoji.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.dockFill)
-                                    .etchedClickable(CircleShape, onClickLabel = "Clear emoji") {
-                                        emoji = ""
-                                        emojiFeedback = null
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.CLOSE,
-                                    contentDescription = "Clear emoji",
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                            EtchedRoundButton(
+                                icon = SolarIcons.CLOSE,
+                                contentDescription = "Clear emoji",
+                                containerColor = tokens.dockFill,
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = {
+                                    emoji = ""
+                                    emojiFeedback = null
+                                },
+                            )
                         }
                     }
                     emojiFeedback?.let { feedback ->
@@ -833,7 +797,7 @@ private fun ProfileEditorDialog(
                         val iconRes = profileIconForKey(key)
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(EtchedUiTokens.ControlHeight)
                                 .clip(CircleShape)
                                 .background(
                                     if (selected) scheme.primaryContainer else tokens.dockFill,
@@ -853,7 +817,7 @@ private fun ProfileEditorDialog(
                                     icon = iconRes,
                                     contentDescription = null,
                                     tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                 )
                             } else {
                                 Text(
@@ -875,7 +839,7 @@ private fun ProfileEditorDialog(
                         val selected = idx == colorIdx
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(EtchedUiTokens.ControlHeight)
                                 .clip(CircleShape)
                                 .etchedClickable(CircleShape, onClickLabel = "Color ${idx + 1}") {
                                     colorIdx = idx
@@ -884,7 +848,7 @@ private fun ProfileEditorDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(EtchedUiTokens.PillInnerBadgeSize)
                                     .clip(CircleShape)
                                     .background(color),
                                 contentAlignment = Alignment.Center,
@@ -894,7 +858,7 @@ private fun ProfileEditorDialog(
                                         icon = SolarIcons.CHECK,
                                         contentDescription = "Selected",
                                         tint = onColor,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                                     )
                                 }
                             }

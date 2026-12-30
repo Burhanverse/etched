@@ -755,7 +755,7 @@ fun FloatingPillBar(
                     AnimatedContent(targetState = showLoaderIndicator, label = "pillLoaderMorph") { loading ->
                         if (loading) {
                             LoadingIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else if (isRestoring) {
@@ -763,19 +763,19 @@ fun FloatingPillBar(
                                 icon = SolarIcons.SEARCH,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else if (isStartPage && isPrivate) {
                             SolarIcon(
                                 icon = SolarIcons.PRIVATE,
                                 contentDescription = "Private tab",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else if (isStartPage) {
                             FaviconImage(
                                 state = effectiveFaviconState,
-                                size = 22.dp,
+                                size = EtchedUiTokens.FaviconBadgeSize,
                                 chipBackgroundColor = chipBg,
                                 animationsEnabled = animationsEnabled,
                             ) {
@@ -783,7 +783,7 @@ fun FloatingPillBar(
                                     icon = SolarIcons.SEARCH,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                                 )
                             }
                         } else if (!isRestoring && compactDisplay.isExtensionPage) {
@@ -792,14 +792,14 @@ fun FloatingPillBar(
                                     bitmap = extIcon.asImageBitmap(),
                                     contentDescription = compactDisplay.primaryText,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(22.dp).clip(CircleShape),
+                                    modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize).clip(CircleShape),
                                 )
                             } else {
                                 SolarIcon(
                                     icon = SolarIcons.EXTENSIONS,
                                     contentDescription = "Extension page",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                                 )
                             }
                         } else if (surfaceKind == FaviconSurfaceKind.DOCUMENT) {
@@ -807,26 +807,26 @@ fun FloatingPillBar(
                                 icon = SolarIcons.COPY,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else if (surfaceKind == FaviconSurfaceKind.IP_OR_LOCALHOST) {
                             SolarIcon(
                                 icon = SolarIcons.GLOBE,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else if (surfaceKind == FaviconSurfaceKind.INTERNAL) {
                             SolarIcon(
                                 icon = SolarIcons.INFO,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else {
                             FaviconImage(
                                 state = effectiveFaviconState,
-                                size = 22.dp,
+                                size = EtchedUiTokens.FaviconBadgeSize,
                                 chipBackgroundColor = chipBg,
                                 animationsEnabled = animationsEnabled,
                             ) {
@@ -835,7 +835,7 @@ fun FloatingPillBar(
                                         icon = SolarIcons.PRIVATE,
                                         contentDescription = "Private tab",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                                     )
                                 } else {
                                     Text(
@@ -858,7 +858,7 @@ fun FloatingPillBar(
                         icon = SolarIcons.BROKEN_SHIELD,
                         contentDescription = "Not secure",
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                     )
                     Spacer(Modifier.width(6.dp))
                 }
