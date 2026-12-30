@@ -174,6 +174,11 @@ data class EtchedRolePalette(
             ambientOrb3 = if (amoledBlack) Color.Transparent else Color(primaryContainer).copy(alpha = if (isDark) 0.42f else 0.46f),
             progressCometDeep = cometDeep,
             progressCometBright = cometBright,
+            glassGrainAlpha = when {
+                amoledBlack -> GLASS_GRAIN_AMOLED
+                isDark -> GLASS_GRAIN_DARK
+                else -> GLASS_GRAIN_LIGHT
+            },
             isDark = isDark,
             isAmoledBlack = amoledBlack,
         )
@@ -255,6 +260,10 @@ private val ProgressCometDarkBright = Color(0xFFD62828)
 private val ProgressCometAmoledDeep = Color(0xFF8A2226)
 private val ProgressCometAmoledBright = Color(0xFFE53232)
 
+const val GLASS_GRAIN_DARK = 0.04f
+const val GLASS_GRAIN_LIGHT = 0.03f
+const val GLASS_GRAIN_AMOLED = 0.03f
+
 data class EtchedColors(
     val canvas: Color,
     val card: Color,
@@ -266,6 +275,7 @@ data class EtchedColors(
     val ambientOrb3: Color,
     val progressCometDeep: Color,
     val progressCometBright: Color,
+    val glassGrainAlpha: Float = GLASS_GRAIN_DARK,
     val isDark: Boolean,
     val isAmoledBlack: Boolean = false,
 )

@@ -3,8 +3,10 @@
 
 package com.etched.browser.coreui.overlays
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,8 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.BrowserSettings
+import com.etched.browser.browser.ThemeMode
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.FindInPageBar
 import com.etched.browser.coreui.components.FloatingPillBar
@@ -34,6 +41,7 @@ import com.etched.browser.coreui.components.EtchedSegmented
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SampleAccentSeed
 import com.etched.browser.engineapi.WebChoiceItem
 import com.etched.browser.engineapi.WebChoiceMode
@@ -64,14 +72,28 @@ fun GlassAuditScreen(
     onBack: () -> Unit,
 ) {
     var seed by remember { mutableStateOf(SampleAccentSeed.ROSE) }
-    var dark by remember { mutableStateOf(true) }
+    var themeVariant by remember { mutableStateOf(1) } // 0 = Light, 1 = Dark, 2 = AMOLED
     var activeDemo by remember { mutableStateOf(AuditOverlayDemo.NONE) }
     var stackedDialogOpen by remember { mutableStateOf(false) }
 
-    val palette = remember(seed, dark) { EtchedPalette.sampleRolePalette(seed, dark) }
+    val isDark = themeVariant != 0
+    val isAmoled = themeVariant == 2
+    val palette = remember(seed, isDark, isAmoled) {
+        val base = EtchedPalette.sampleRolePalette(seed, isDark)
+        if (isAmoled) base.toAmoledBlack() else base
+    }
+    val effectiveSettings = remember(settings, themeVariant) {
+        settings.copy(
+            themeMode = when (themeVariant) {
+                0 -> ThemeMode.LIGHT
+                2 -> ThemeMode.BLACK
+                else -> ThemeMode.DARK
+            },
+        )
+    }
 
     EtchedTheme(
-        settings = settings,
+        settings = effectiveSettings,
         paletteOverride = palette,
     ) {
         EtchedOverlayHost(
@@ -98,10 +120,101 @@ fun GlassAuditScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         EtchedSegmented(
-                            options = listOf(false to "Light", true to "Dark"),
-                            selected = dark,
-                            onSelect = { dark = it },
+                            options = listOf(0 to "Light", 1 to "Dark", 2 to "AMOLED"),
+                            selected = themeVariant,
+                            onSelect = { themeVariant = it },
                         )
+                    }
+
+                    EtchedSection(title = "Film grain (2% · 4% · 7%)", glassEnabled = settings.glassEnabled) {
+                        val auditScheme = MaterialTheme.colorScheme
+                        val strengths = listOf(0.02f to "2%", 0.04f to "4%", 0.07f to "7%")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            auditScheme.primaryContainer,
+                                            auditScheme.tertiaryContainer,
+                                            auditScheme.surfaceContainer,
+                                        ),
+                                    ),
+                                )
+                                .padding(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                strengths.forEach { (alpha, label) ->
+                                    GlassSurface(
+                                        hazeState = null,
+                                        glassEnabled = true,
+                                        preBlurredBackdrop = true,
+                                        grainAlphaOverride = alpha,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(104.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = auditScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "Glass",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = auditScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            strengths.forEach { (alpha, label) ->
+                                GlassSurface(
+                                    hazeState = null,
+                                    glassEnabled = false,
+                                    grainAlphaOverride = alpha,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(68.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = auditScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "Solid fallback",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = auditScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     EtchedSection(title = "Overlay Kit Primitives", glassEnabled = settings.glassEnabled) {
@@ -275,7 +388,7 @@ fun GlassAuditScreen(
                     )
                     AuditOverlayDemo.SHEET -> EtchedSheet(
                         title = "Sample Glass Sheet",
-                        subtitle = "${seed.label} · ${if (dark) "Dark" else "Light"}",
+                        subtitle = "${seed.label} · ${if (isAmoled) "AMOLED" else if (isDark) "Dark" else "Light"}",
                         icon = SolarIcons.EXTENSIONS,
                         onDismiss = { activeDemo = AuditOverlayDemo.NONE },
                     ) {

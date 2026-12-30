@@ -6,6 +6,7 @@ package com.etched.browser.coreui.theme
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -61,6 +62,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.etched.browser.browser.BgExecutors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -283,6 +285,84 @@ fun Modifier.etchedCachedSoftShadow(
     }
 }
 
+internal object GlassFilmGrainGenerator {
+    const val TILE_SIZE = 128
+
+    // Decimal SplitMix64 constants (kept hex-free for UI color guardrails).
+    private const val GRAIN_SEED = 6840219234768384318L
+    private const val SPLITMIX_INC = -7046029254386353131L
+    private const val SPLITMIX_M1 = -4658895280553007687L
+    private const val SPLITMIX_M2 = -7723592293110705685L
+
+    fun generateMonochromeTileArgb(size: Int = TILE_SIZE, seed: Long = GRAIN_SEED): IntArray {
+        val count = size * size
+        val white = FloatArray(count)
+        var state = seed
+        for (i in 0 until count) {
+            state += SPLITMIX_INC
+            var z = state
+            z = (z xor (z ushr 30)) * SPLITMIX_M1
+            z = (z xor (z ushr 27)) * SPLITMIX_M2
+            z = z xor (z ushr 31)
+            val unit = ((z ushr 40).toInt() and 16777215) / 16777215f
+            white[i] = unit * 2f - 1f
+        }
+
+        // Periodic wrap-around 3x3 high-pass removes low-frequency clumps (banding/moiré)
+        // while keeping every tile edge mathematically seamless.
+        val hp = FloatArray(count)
+        var maxAbs = 0.001f
+        for (y in 0 until size) {
+            val ym = (y - 1 + size) % size
+            val yp = (y + 1) % size
+            for (x in 0 until size) {
+                val xm = (x - 1 + size) % size
+                val xp = (x + 1) % size
+                val sum = white[ym * size + xm] + white[ym * size + x] + white[ym * size + xp] +
+                    white[y * size + xm] + white[y * size + x] + white[y * size + xp] +
+                    white[yp * size + xm] + white[yp * size + x] + white[yp * size + xp]
+                val v = white[y * size + x] - (sum / 9f)
+                hp[y * size + x] = v
+                val av = abs(v)
+                if (av > maxAbs) maxAbs = av
+            }
+        }
+
+        val pixels = IntArray(count)
+        for (i in 0 until count) {
+            val norm = (hp[i] / maxAbs).coerceIn(-1f, 1f)
+            val v = if (norm >= 0f) 255 else 0
+            val a = (abs(norm) * 255f).roundToInt().coerceIn(0, 255)
+            pixels[i] = (a shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        return pixels
+    }
+}
+
+private object GlassFilmGrain {
+    val shader: BitmapShader by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val size = GlassFilmGrainGenerator.TILE_SIZE
+        val pixels = GlassFilmGrainGenerator.generateMonochromeTileArgb(size)
+        val bitmap = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
+}
+
+private fun Modifier.glassFilmGrain(alpha: Float): Modifier = drawWithCache {
+    val paint = Paint().apply {
+        shader = GlassFilmGrain.shader
+        this.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        isFilterBitmap = false
+        isDither = false
+        isAntiAlias = false
+    }
+    onDrawBehind {
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+        }
+    }
+}
+
 /**
  * Smart-Launcher-style high-frost glass surface (borderless, soft outer shadow,
  * guaranteed base tint 66-78% + 92% solid `surfaceContainerHigh` fallback whenever blur
@@ -305,6 +385,7 @@ fun GlassSurface(
     preBlurredBackdrop: Boolean = false,
     @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
     tintOverride: Color? = null,
+    grainAlphaOverride: Float? = null,
     backdropSnapshot: Bitmap? = null,
     backdropState: GlassBlurState = GlassBlurState.READY,
     isCroppedBackdrop: Boolean = false,
@@ -333,6 +414,7 @@ fun GlassSurface(
     }
     val fallbackBg = scheme.surfaceContainerHigh
     val solidFallbackColor = if (glassEnabled) fallbackBg.copy(alpha = 0.92f) else fallbackBg
+    val effectiveGrainAlpha = (grainAlphaOverride ?: tokens.glassGrainAlpha).coerceIn(0f, 0.25f)
     val sheenBrush = remember(scheme.surface, tokens.isDark) {
         Brush.verticalGradient(
             colors = listOf(
@@ -394,7 +476,7 @@ fun GlassSurface(
                         backgroundColor = tintBase,
                         tint = HazeTint(baseFill),
                         blurRadius = blurRadius,
-                        noiseFactor = 0.16f,
+                        noiseFactor = 0f,
                         fallbackTint = HazeTint(solidFallbackColor),
                     )
                 }
@@ -465,6 +547,14 @@ fun GlassSurface(
                         .then(if (glassEnabled) Modifier.background(sheenBrush) else Modifier),
                 )
             }
+        }
+
+        if (effectiveGrainAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .glassFilmGrain(effectiveGrainAlpha),
+            )
         }
 
         Box(modifier = innerModifier) {
