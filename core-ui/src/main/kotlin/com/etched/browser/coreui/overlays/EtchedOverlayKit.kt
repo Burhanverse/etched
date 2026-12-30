@@ -16,18 +16,25 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +77,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
@@ -77,7 +86,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
@@ -618,10 +630,14 @@ fun EtchedAnchoredMenu(
     alignment: Alignment = Alignment.TopEnd,
     onDismiss: () -> Unit,
     topPadding: androidx.compose.ui.unit.Dp = 56.dp,
+    anchorBounds: AnchoredRectPx? = null,
+    preferAbove: Boolean = false,
 ) {
     if (!expanded) return
     val scheme = MaterialTheme.colorScheme
     val depth = LocalOverlayStackDepth.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val layerId = remember { "menu_${UUID.randomUUID()}" }
     val entry = rememberBackdropLayer(
         id = layerId,
@@ -637,7 +653,7 @@ fun EtchedAnchoredMenu(
     val portal = LocalOverlayPortal.current
     val overlayBody: @Composable BoxScope.() -> Unit = {
         CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .semantics { paneTitle = "Menu" },
@@ -651,6 +667,54 @@ fun EtchedAnchoredMenu(
                         onClick = onDismiss,
                     ),
             )
+            val vpW = constraints.maxWidth.toFloat()
+            val vpH = constraints.maxHeight.toFloat()
+            val placement = anchorBounds?.let { anchor ->
+                val marginPx = with(density) { 16.dp.toPx() }
+                val gapPx = with(density) { 8.dp.toPx() }
+                val topInsetPx = max(
+                    WindowInsets.statusBars.getTop(density),
+                    WindowInsets.displayCutout.getTop(density),
+                ).toFloat()
+                val bottomInsetPx = max(
+                    WindowInsets.ime.getBottom(density),
+                    WindowInsets.navigationBars.getBottom(density),
+                ).toFloat()
+                val maxCapHeightPx = with(density) { 360.dp.toPx() }
+                val estHeightPx = (items.size * with(density) { 50.dp.toPx() } + with(density) { 14.dp.toPx() })
+                    .coerceAtMost(maxCapHeightPx)
+                AnchoredMenuGeometry.computePlacement(
+                    anchor = anchor,
+                    menuWidthPx = with(density) { 248.dp.toPx() },
+                    estimatedMenuHeightPx = estHeightPx,
+                    viewportWidthPx = vpW,
+                    viewportHeightPx = vpH,
+                    preferAbove = preferAbove,
+                    alignEndOfAnchor = alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd,
+                    isRtl = isRtl,
+                    marginPx = marginPx,
+                    gapPx = gapPx,
+                    topInsetPx = topInsetPx,
+                    bottomInsetPx = bottomInsetPx,
+                    maxCapHeightPx = maxCapHeightPx,
+                )
+            }
+            val glassModifier = if (placement != null) {
+                Modifier
+                    .offset { IntOffset(placement.xPx, placement.yPx) }
+                    .widthIn(min = 210.dp, max = 280.dp)
+            } else {
+                Modifier
+                    .align(alignment)
+                    .statusBarsPadding()
+                    .padding(top = topPadding, start = 16.dp, end = 16.dp)
+                    .widthIn(min = 210.dp, max = 280.dp)
+            }
+            val maxMenuHeight = if (placement != null) {
+                with(density) { placement.maxHeightPx.toDp() }
+            } else {
+                360.dp
+            }
             GlassSurface(
                 hazeState = backdrop.hazeState,
                 hasHazeSource = backdrop.hasHazeSource,
@@ -661,15 +725,11 @@ fun EtchedAnchoredMenu(
                 tintOverride = null,
                 shape = RoundedCornerShape(20.dp),
                 elevated = true,
-                modifier = Modifier
-                    .align(alignment)
-                    .statusBarsPadding()
-                    .padding(top = topPadding, start = 16.dp, end = 16.dp)
-                    .widthIn(min = 210.dp, max = 280.dp),
+                modifier = glassModifier,
             ) {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 360.dp)
+                        .heightIn(max = maxMenuHeight)
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 6.dp),
                 ) {

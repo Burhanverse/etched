@@ -4,7 +4,12 @@
 package com.etched.browser.coreui
 
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.screens.OmniboxLayout
+import com.etched.browser.coreui.screens.OmniboxTrailingAction
+import com.etched.browser.coreui.screens.omniboxBottomInsetPx
+import com.etched.browser.coreui.screens.omniboxTrailingAction
+import com.etched.browser.coreui.screens.reverseSuggestionSegmentPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +53,28 @@ class OmniboxLayoutTest {
             assertTrue("$value off grid", value.value % 8f == 0f)
         }
         assertTrue(OmniboxLayout.TRAILING_INSET < OmniboxLayout.CONTENT_INSET)
+    }
+
+    @Test
+    fun `bottom inset uses max of ime and nav across gesture, 3-button and floating ime`() {
+        assertEquals(64, omniboxBottomInsetPx(imeBottomPx = 0, navBottomPx = 64))
+        assertEquals(144, omniboxBottomInsetPx(imeBottomPx = 0, navBottomPx = 144))
+        assertEquals(920, omniboxBottomInsetPx(imeBottomPx = 920, navBottomPx = 144))
+        // Floating keyboard reports imeBottomPx == 0, so bar rests above nav bar.
+        assertEquals(64, omniboxBottomInsetPx(imeBottomPx = 0, navBottomPx = 64))
+    }
+
+    @Test
+    fun `trailing action switches between clear and close`() {
+        assertEquals(OmniboxTrailingAction.CLOSE, omniboxTrailingAction(""))
+        assertEquals(OmniboxTrailingAction.CLEAR, omniboxTrailingAction("https://etched.browser"))
+    }
+
+    @Test
+    fun `reverse suggestion segments round top and bottom of upward list`() {
+        assertEquals(SegmentPosition.SINGLE, reverseSuggestionSegmentPosition(0, 1))
+        assertEquals(SegmentPosition.BOTTOM, reverseSuggestionSegmentPosition(0, 3))
+        assertEquals(SegmentPosition.MIDDLE, reverseSuggestionSegmentPosition(1, 3))
+        assertEquals(SegmentPosition.TOP, reverseSuggestionSegmentPosition(2, 3))
     }
 }

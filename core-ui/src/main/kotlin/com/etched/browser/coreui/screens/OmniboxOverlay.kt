@@ -6,6 +6,9 @@ package com.etched.browser.coreui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,19 +16,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,8 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,6 +90,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.coreui.overlays.AnchoredRectPx
 import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.engineapi.BookmarkRecord
@@ -96,13 +113,27 @@ import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.UrlClassification
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
+internal enum class OmniboxTrailingAction {
+    CLEAR,
+    CLOSE,
+}
+
+internal fun omniboxTrailingAction(text: String): OmniboxTrailingAction =
+    if (text.isNotEmpty()) OmniboxTrailingAction.CLEAR else OmniboxTrailingAction.CLOSE
+
+internal fun omniboxBottomInsetPx(imeBottomPx: Int, navBottomPx: Int): Int =
+    maxOf(imeBottomPx, navBottomPx)
+
+internal fun reverseSuggestionSegmentPosition(index: Int, count: Int) =
+    segmentPositionFor((count - 1 - index).coerceAtLeast(0), count)
+
 /**
- * Shared layout spec for the address editor header + input (8dp rhythm).
- * Chip, field and close button share insets, icon box and centerlines;
- * the suggestion list below the field is unaffected by these heights
- * (surfaces use min-heights, never clipping fixed heights).
+ * Shared layout spec for the address editor bar (8dp rhythm).
+ * Engine icon, field and trailing action share insets and centerlines;
+ * suggestions stack upward above the bottom-docked bar.
  */
 object OmniboxLayout {
     val SCREEN_INSET = 16.dp
@@ -174,7 +205,17 @@ fun OmniboxOverlay(
     @Suppress("UNUSED_EXPRESSION") overrideTick
     val effectiveEngine = engineOverride.effective(searchEngine)
     var showEngineMenu by remember { mutableStateOf(false) }
+    var engineAnchorBounds by remember { mutableStateOf<AnchoredRectPx?>(null) }
     val chipTappable = availableEngines.size > 1
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val enterProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val enterSlidePx = with(density) { 28.dp.toPx() }
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) {
+            enterProgress.animateTo(1f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
+        }
+    }
 
     val context = LocalContext.current
     val hasClipboardText = remember {
@@ -288,6 +329,11 @@ fun OmniboxOverlay(
             nowMs = System.currentTimeMillis(),
         )
     }
+    LaunchedEffect(typedText, rows.isEmpty()) {
+        if (rows.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
 
     fun handleValueChange(newValue: TextFieldValue) {
         val previous = field
@@ -348,134 +394,221 @@ fun OmniboxOverlay(
             glassEnabled = glassEnabled,
         )
 
+        val showPasteAndGo = hasClipboardText && (field.text.isEmpty() || field.text == initialText)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .imePadding()
-                .padding(OmniboxLayout.SCREEN_INSET),
+                .windowInsetsPadding(
+                    WindowInsets.statusBars.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Top),
+                    ),
+                )
+                .windowInsetsPadding(
+                    WindowInsets.ime
+                        .union(WindowInsets.navigationBars)
+                        .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                ),
         ) {
-            Row(
+            Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .height(OmniboxLayout.HEADER_HEIGHT),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                GlassSurface(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    shape = CircleShape,
-                    preBlurredBackdrop = true,
-                    blurRadius = 36.dp,
-                    innerModifier = if (chipTappable) {
-                        Modifier.etchedCombinedClickable(
-                            shape = CircleShape,
-                            onClickLabel = "Search engine: ${effectiveEngine.name}, double tap to change",
-                            onClick = { showEngineMenu = !showEngineMenu },
-                        )
-                    } else {
-                        Modifier
-                    },
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .height(OmniboxLayout.CHIP_HEIGHT),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(horizontal = OmniboxLayout.CONTENT_INSET),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (rows.isNotEmpty() || showPasteAndGo) {
+                    LazyColumn(
+                        state = listState,
+                        reverseLayout = true,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        // Shadow margin: etchedSoftShadow extends ~8dp sides/top and
+                        // ~16dp below each row; the lazy viewport clips beyond its
+                        // bounds, so the padding must contain the full shadow extent.
+                        contentPadding = PaddingValues(
+                            start = OmniboxLayout.SCREEN_INSET,
+                            top = 12.dp,
+                            end = OmniboxLayout.SCREEN_INSET,
+                            bottom = 10.dp,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(
-                            modifier = Modifier.size(OmniboxLayout.ICON_BOX),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(effectiveEngine)
-                            val engineIconState = if (engineIconUrl != null) {
-                                faviconStateFor(engineIconUrl, false)
-                            } else {
-                                FaviconLoadState.None
+                        if (showPasteAndGo) {
+                            item(key = "paste_and_go") {
+                                EtchedFrostedCard(
+                                    hazeState = hazeState,
+                                    glassEnabled = glassEnabled,
+                                    position = segmentPositionFor(0, 1),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                    onClick = null,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Paste and go") {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                                    ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                                    ?.takeIf { it.isNotBlank() }
+                                                if (pasted != null) {
+                                                    val classified = UrlParser.classify(
+                                                        pasted,
+                                                        effectiveEngine,
+                                                        com.etched.browser.engineapi.InputSource.PASTE_AND_GO,
+                                                    )
+                                                    if (classified !is UrlClassification.Blocked) {
+                                                        submitText(pasted)
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SolarIcon(
+                                            SolarIcons.LINEAR_FORWARD,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Paste and go",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                            )
+                                            Text(
+                                                text = "Open copied link or search",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            FaviconImage(
-                                state = engineIconState,
-                                size = OmniboxLayout.ICON_SIZE,
-                                chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                animationsEnabled = animationsEnabled,
-                            ) {
-                                SolarIcon(
-                                    SolarIcons.SEARCH,
-                                    null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                        }
+                        if (rows.isNotEmpty()) {
+                            itemsIndexed(
+                                items = rows,
+                                key = { _, it -> it.stableKey },
+                                contentType = { _, it -> it.kind },
+                            ) { index, row ->
+                                SuggestionRowItem(
+                                    row = row,
+                                    typed = typedText,
+                                    index = index,
+                                    count = rows.size,
+                                    hazeState = hazeState,
+                                    glassEnabled = glassEnabled,
+                                    itemModifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                                    cachedFaviconState = row.url?.let { cachedFaviconStateFor(it, isPrivateTab) }
+                                        ?: FaviconLoadState.None,
+                                    animationsEnabled = animationsEnabled,
+                                    onTap = {
+                                        when (row.kind) {
+                                            SuggestionKind.OPEN_TAB -> row.tabId?.let(onSwitchTab)
+                                            else -> submitText(row.query ?: row.url ?: row.text)
+                                        }
+                                    },
+                                    onFill = {
+                                        field = TextFieldValue(row.fillText, TextRange(row.fillText.length))
+                                    },
+                                    onRemoveHistory = row.historyUrl?.let { url ->
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onDeleteHistorySuggestion(url)
+                                        }
+                                    },
                                 )
                             }
                         }
-                        Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
-                        Text(
-                            text = effectiveEngine.name,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (chipTappable) {
-                            Spacer(Modifier.width(4.dp))
-                            SolarIcon(
-                                SolarIcons.OUTLINE_CHEVRON_DOWN,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
                     }
                 }
-                GlassIconButton(
-                    icon = SolarIcons.CLOSE,
-                    contentDescription = "Close",
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    size = OmniboxLayout.CLOSE_DIAMETER,
-                    onClick = onDismiss,
-                )
             }
-
-            Spacer(Modifier.height(OmniboxLayout.GAP_AFTER_HEADER))
 
             GlassSurface(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(28.dp),
                 preBlurredBackdrop = true,
                 blurRadius = 40.dp,
                 elevated = true,
-                modifier = Modifier.fillMaxWidth(),
+                shadowYOffset = (-3).dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = OmniboxLayout.SCREEN_INSET,
+                        end = OmniboxLayout.SCREEN_INSET,
+                        top = 6.dp,
+                        bottom = 8.dp,
+                    )
+                    .graphicsLayer {
+                        val p = enterProgress.value
+                        translationY = enterSlidePx * (1f - p)
+                        val s = 0.94f + 0.06f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.4f + 0.6f * p
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    },
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = OmniboxLayout.FIELD_HEIGHT)
-                        .padding(
-                            start = OmniboxLayout.CONTENT_INSET,
-                            end = OmniboxLayout.TRAILING_INSET,
-                        ),
+                        .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val engineModifier = Modifier
+                        .size(48.dp)
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInRoot()
+                            engineAnchorBounds = AnchoredRectPx(b.left, b.top, b.right, b.bottom)
+                        }
+                        .then(
+                            if (chipTappable) {
+                                Modifier.etchedCombinedClickable(
+                                    shape = CircleShape,
+                                    onClickLabel = "Search engine: ${effectiveEngine.name}, double tap to change",
+                                    onClick = { showEngineMenu = !showEngineMenu },
+                                )
+                            } else {
+                                Modifier.semantics {
+                                    contentDescription = "Search engine: ${effectiveEngine.name}"
+                                }
+                            },
+                        )
                     Box(
-                        modifier = Modifier.size(OmniboxLayout.ICON_BOX),
+                        modifier = engineModifier,
                         contentAlignment = Alignment.Center,
                     ) {
-                        SolarIcon(
-                            icon = SolarIcons.SEARCH,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
-                        )
+                        val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(effectiveEngine)
+                        val engineIconState = if (engineIconUrl != null) {
+                            faviconStateFor(engineIconUrl, false)
+                        } else {
+                            FaviconLoadState.None
+                        }
+                        FaviconImage(
+                            state = engineIconState,
+                            size = OmniboxLayout.ICON_SIZE,
+                            chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            animationsEnabled = animationsEnabled,
+                        ) {
+                            SolarIcon(
+                                SolarIcons.SEARCH,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(OmniboxLayout.ICON_TEXT_GAP))
+                    Spacer(Modifier.width(4.dp))
                     val fieldTextStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -514,143 +647,41 @@ fun OmniboxOverlay(
                     }
                     if (isLoading) {
                         LoadingIndicator(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (field.text.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .etchedClickable(CircleShape, onClickLabel = "Clear") {
+                    val trailingAction = omniboxTrailingAction(field.text)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .etchedClickable(
+                                CircleShape,
+                                onClickLabel = if (trailingAction == OmniboxTrailingAction.CLEAR) "Clear" else "Close",
+                            ) {
+                                if (trailingAction == OmniboxTrailingAction.CLEAR) {
                                     dismissedCompletion = null
                                     field = TextFieldValue("")
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(SolarIcons.CLOSE, "Clear", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(OmniboxLayout.GAP_FIELD_LIST))
-
-            if (hasClipboardText && (field.text.isEmpty() || field.text == initialText)) {
-                EtchedFrostedCard(
-                    hazeState = hazeState,
-                    glassEnabled = glassEnabled,
-                    position = segmentPositionFor(0, 1),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    onClick = null,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Paste and go") {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                                    ?.takeIf { it.isNotBlank() }
-                                if (pasted != null) {
-                                    val classified = UrlParser.classify(
-                                        pasted,
-                                        effectiveEngine,
-                                        com.etched.browser.engineapi.InputSource.PASTE_AND_GO,
-                                    )
-                                    if (classified !is UrlClassification.Blocked) {
-                                        submitText(pasted)
-                                    }
+                                } else {
+                                    onDismiss()
                                 }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
                         SolarIcon(
-                            SolarIcons.LINEAR_FORWARD,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            icon = if (trailingAction == OmniboxTrailingAction.CLEAR) {
+                                SolarIcons.OUTLINE_CLOSE
+                            } else {
+                                SolarIcons.CLOSE
+                            },
+                            contentDescription = if (trailingAction == OmniboxTrailingAction.CLEAR) "Clear" else "Close",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Paste and go",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "Open copied link or search",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
                     }
                 }
             }
-
-            if (rows.isNotEmpty()) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    // Shadow margin: etchedSoftShadow extends ~8dp sides/top and
-                    // ~16dp below each row; the lazy viewport clips beyond its
-                    // bounds, so the padding must contain the full shadow extent.
-                    contentPadding = PaddingValues(
-                        start = 8.dp,
-                        top = 8.dp,
-                        end = 8.dp,
-                        bottom = 16.dp,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    itemsIndexed(
-                        items = rows,
-                        key = { _, it -> it.stableKey },
-                        contentType = { _, it -> it.kind },
-                    ) { index, row ->
-                        SuggestionRowItem(
-                            row = row,
-                            typed = typedText,
-                            index = index,
-                            count = rows.size,
-                            hazeState = hazeState,
-                            glassEnabled = glassEnabled,
-                            itemModifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
-                            cachedFaviconState = row.url?.let { cachedFaviconStateFor(it, isPrivateTab) }
-                                ?: FaviconLoadState.None,
-                            animationsEnabled = animationsEnabled,
-                            onTap = {
-                                when (row.kind) {
-                                    SuggestionKind.OPEN_TAB -> row.tabId?.let(onSwitchTab)
-                                    else -> submitText(row.query ?: row.url ?: row.text)
-                                }
-                            },
-                            onFill = {
-                                field = TextFieldValue(row.fillText, TextRange(row.fillText.length))
-                            },
-                            onRemoveHistory = row.historyUrl?.let { url ->
-                                {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onDeleteHistorySuggestion(url)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
         }
 
         if (chipTappable && showEngineMenu) {
@@ -704,10 +735,10 @@ fun OmniboxOverlay(
             EtchedAnchoredMenu(
                 expanded = true,
                 items = menuItems,
-                alignment = Alignment.TopStart,
+                alignment = Alignment.BottomStart,
                 onDismiss = { showEngineMenu = false },
-                topPadding = OmniboxLayout.SCREEN_INSET + OmniboxLayout.HEADER_HEIGHT +
-                    OmniboxLayout.GAP_AFTER_HEADER,
+                anchorBounds = engineAnchorBounds,
+                preferAbove = true,
             )
         }
     }

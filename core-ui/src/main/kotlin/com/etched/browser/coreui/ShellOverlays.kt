@@ -244,8 +244,12 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
 
     AnimatedVisibility(
         visible = ui.overlay == EtchedOverlay.OMNIBOX,
-        enter = fadeIn(tween(overlayDuration)),
-        exit = fadeOut(tween(overlayDuration)),
+        enter = fadeIn(tween(overlayDuration)) + slideInVertically(
+            tween(overlayDuration, easing = FastOutSlowInEasing),
+        ) { if (animationsEnabled) (it * 0.08f).toInt() else 0 },
+        exit = fadeOut(tween(overlayDuration)) + slideOutVertically(
+            tween(overlayDuration, easing = FastOutSlowInEasing),
+        ) { if (animationsEnabled) (it * 0.08f).toInt() else 0 },
     ) {
         com.etched.browser.coreui.theme.BackdropLayerHost(
             id = "screen_OMNIBOX",
