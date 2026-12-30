@@ -1569,7 +1569,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.getRootWindowInsets(window.decorView)?.let(engine::onRootWindowInsetsChanged)
         ViewCompat.requestApplyInsets(window.decorView)
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
-        engine.onActivityResume()
+        engine.onActivityResume(activityCallbackToken)
         settingsViewModel.onHostResumed()
         BgExecutors.io.execute {
             if (appContainer.isZenSyncConfigured) {
@@ -1608,8 +1608,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             privateTabLockController.lock(left = true)
+            toastController.setForeground(false)
         }
-        toastController.setForeground(false)
         settingsViewModel.onAppBackgrounded(isChangingConfigurations)
         if (!isChangingConfigurations && syncManager.isEnabledFast) {
             syncManager.onAppBackground(clearOnExitEnabled = false)
@@ -1630,7 +1630,7 @@ class MainActivity : ComponentActivity() {
         pillBackdropState = pillGlassController.state
         overlayBackdropState = overlayGlassController.state
         captureCurrentThumbnail()
-        engine.onActivityStop()
+        engine.onActivityStop(activityCallbackToken, isChangingConfigurations)
         if (!isChangingConfigurations) {
             tabManager.finalizeAllPendingCloses()
             tabManager.archiveIdleTabsNow()

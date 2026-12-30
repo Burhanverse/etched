@@ -1291,7 +1291,9 @@ class GeckoEngine(
 
     fun createMainView(context: Context): android.view.View {
         val existing = mainGeckoView
-        if (existing != null) {
+        if (existing != null &&
+            com.etched.browser.engineapi.EngineLifecyclePolicy.shouldReuseExistingView(existing.context === context)
+        ) {
             mainViewMountCount += 1
             (existing.parent as? ViewGroup)?.let { parent ->
                 parent.removeView(existing)
@@ -1300,10 +1302,18 @@ class GeckoEngine(
             bindView(existing)
             return existing
         }
+        if (existing != null) {
+            watchedSurfaceView?.holder?.removeCallback(surfaceWatcher)
+            watchedSurfaceView = null
+            releaseGeckoSessionFromView(existing)
+            mainGeckoView = null
+            if (geckoView === existing) geckoView = null
+            mainViewMountCount = 0
+        }
         val view = EtchedGeckoView(context)
         mainGeckoView = view
         mainViewMountCount = 1
-        if (mainViewToken == 0L) mainViewToken = 1L
+        mainViewToken += 1L
         bindView(view)
         return view
     }
@@ -1340,13 +1350,34 @@ class GeckoEngine(
         return view
     }
 
-    fun createSecondaryView(context: Context): android.view.View {
-        val view = GeckoView(context).apply {
+    private inner class SecondaryGeckoView(context: Context) : GeckoView(context) {
+        init {
             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             autofillEnabled = false
             setBackgroundColor(surfaceCoverColorArgb)
             coverUntilFirstPaint(surfaceCoverColorArgb)
         }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (secondaryGeckoView === this && session == null) {
+                val current = secondarySession?.takeIf { !it.isClosed }
+                if (current != null) {
+                    current.ensureOpen()
+                    setSession(current.session)
+                    if (!current.hasPaintedFirstFrame) {
+                        coverUntilFirstPaint(surfaceCoverColorArgb)
+                    }
+                    if (!wasBackgrounded) {
+                        current.setActive(true)
+                    }
+                }
+            }
+        }
+    }
+
+    fun createSecondaryView(context: Context): android.view.View {
+        val view = SecondaryGeckoView(context)
         secondaryGeckoView?.let { old ->
             if (old !== view) runCatching { old.releaseSession() }
         }
@@ -1369,6 +1400,7 @@ class GeckoEngine(
     override fun attachSecondarySession(session: EngineTabSession?) {
         val wrapper = (session as? GeckoSessionWrapper)?.takeIf { !it.isClosed }
         if (wrapper != null && activeSession === wrapper) {
+            activeSession = null
             releaseGeckoSessionFromView(geckoView)
         }
         secondarySession = wrapper
@@ -2043,7 +2075,18 @@ class GeckoEngine(
         rt.webExtensionController.setTabActive(gecko, active)
     }
 
-    fun onActivityStop() {
+    fun onActivityStop(
+        token: Long = activityCallbackToken,
+        isChangingConfigurations: Boolean = false,
+    ) {
+        if (!com.etched.browser.engineapi.EngineLifecyclePolicy.shouldApplyActivityStop(
+                callerToken = token,
+                activeToken = activityCallbackToken,
+                isChangingConfigurations = isChangingConfigurations,
+            )
+        ) {
+            return
+        }
         wasBackgrounded = true
         if (pipController.inPictureInPicture || pipController.isTransitionWindowActive() || pipController.miniPlayerActive) {
             // Keep activeSession active across PiP stops (even while paused) so the SurfaceView never blanks
@@ -2068,15 +2111,34 @@ class GeckoEngine(
         }
     }
 
-    fun onActivityResume() {
+    fun onActivityResume(token: Long = activityCallbackToken) {
+        if (token != activityCallbackToken) return
         val primaryNeedsOpen = activeSession?.let { !it.isClosed && !it.session.isOpen } == true
         val secondaryNeedsOpen = secondarySession?.let { !it.isClosed && !it.session.isOpen } == true
-        if (!wasBackgrounded && !primaryNeedsOpen && !secondaryNeedsOpen) return
+        val primarySurfaceValid = watchedSurfaceView?.holder?.surface?.isValid == true
+        val secSurfaceValid = secondaryGeckoView?.let { findSurfaceView(it)?.holder?.surface?.isValid == true } ?: true
+        val primaryNeedsRebind = activeSession?.let { wrapper ->
+            com.etched.browser.engineapi.EngineLifecyclePolicy.shouldRebindSessionOnResume(
+                viewHasSameSession = geckoView?.session === wrapper.session,
+                sessionWasReopened = primaryNeedsOpen,
+                hasPaintedFirstFrame = wrapper.hasPaintedFirstFrame,
+                surfaceValid = primarySurfaceValid,
+            )
+        } == true
+        val secondaryNeedsRebind = secondarySession?.let { secWrapper ->
+            com.etched.browser.engineapi.EngineLifecyclePolicy.shouldRebindSessionOnResume(
+                viewHasSameSession = secondaryGeckoView?.session === secWrapper.session,
+                sessionWasReopened = secondaryNeedsOpen,
+                hasPaintedFirstFrame = secWrapper.hasPaintedFirstFrame,
+                surfaceValid = secSurfaceValid,
+            )
+        } == true
+        if (!wasBackgrounded && !primaryNeedsRebind && !secondaryNeedsRebind) return
         wasBackgrounded = false
         if (pipController.inPictureInPicture) return
         val resumeMedia = backgroundAudioEnabled && pipController._mediaState.value?.let { !it.isPrivate && it.isPlaying } == true
         mainHandler.post {
-            if (wasBackgrounded) return@post
+            if (wasBackgrounded || token != activityCallbackToken) return@post
             val view = geckoView
             val wrapper = activeSession?.takeIf { !it.isClosed }
             if (view != null && wrapper != null) {
@@ -2102,8 +2164,16 @@ class GeckoEngine(
             val secView = secondaryGeckoView
             val secWrapper = secondarySession?.takeIf { !it.isClosed && it !== wrapper }
             if (secView != null && secWrapper != null) {
+                val secWasClosed = !secWrapper.session.isOpen
                 secWrapper.ensureOpen()
-                if (secView.session !== secWrapper.session) {
+                val secHasSurface = findSurfaceView(secView)?.holder?.surface?.isValid == true
+                if (com.etched.browser.engineapi.EngineLifecyclePolicy.shouldRebindSessionOnResume(
+                        viewHasSameSession = secView.session === secWrapper.session,
+                        sessionWasReopened = secWasClosed,
+                        hasPaintedFirstFrame = secWrapper.hasPaintedFirstFrame,
+                        surfaceValid = secHasSurface,
+                    )
+                ) {
                     secView.releaseSession()
                     secView.setSession(secWrapper.session)
                     if (!secWrapper.hasPaintedFirstFrame) {

@@ -85,6 +85,7 @@ class WebAppActivity : ComponentActivity() {
     private var dismissSplashRunnable: Runnable? = null
     private var profileContextId: String = "default"
     private var securityPromptActive = false
+    private var wasBackgrounded = false
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (com.etched.browser.engineapi.WindowPrivacyPolicy.shouldRejectTouch(
@@ -106,43 +107,17 @@ class WebAppActivity : ComponentActivity() {
         val appId = savedInstanceState?.getString(WebAppShortcuts.EXTRA_WEB_APP_ID)
             ?: SafeIntentAccess.getStringExtra(intent, WebAppShortcuts.EXTRA_WEB_APP_ID)
         val cleanId = appId?.trim().orEmpty()
-        val record = if (cleanId.isNotEmpty()) placesDb.getWebAppById(cleanId) else null
-        val profile = record?.let { placesDb.getProfile(it.profileId) }
-        if (record == null || profile == null) {
+        if (cleanId.isEmpty()) {
             appNotFound = true
             renderContent()
             return
         }
 
-        appRecord = record
-        profileContextId = profile.contextId
-        sessionTabId = "webapp_${record.id}"
         WebAuthnController(this, engine) {
             if (runtimeState.isFullscreen) {
                 session?.exitFullScreen()
             }
         }
-        liveThemeColorArgb = record.themeColorArgb
-        lastLoadedUrl = savedInstanceState?.getString(KEY_LAST_URL)
-            ?.takeIf { WebAppManifestValidator.isInScope(it, record) }
-            ?: record.startUrl
-
-        applyOrientation(record.orientation)
-        applyTaskDescription(record, null)
-        applySystemBars(liveThemeColorArgb, record.display == WebAppDisplayMode.FULLSCREEN)
-        BgExecutors.io.execute {
-            placesDb.touchWebAppLaunched(record.id)
-            val icon = WebAppIconFetcher.loadSavedIcon(record.iconPath)
-            if (icon != null) {
-                runOnUiThread {
-                    if (!isDestroyed && !isFinishing) {
-                        appIconBitmap = icon
-                        applyTaskDescription(record, icon)
-                    }
-                }
-            }
-        }
-
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -165,19 +140,50 @@ class WebAppActivity : ComponentActivity() {
         dismissSplashRunnable = splashTimer
         mainHandler.postDelayed(splashTimer, 3_500L)
 
-        engine.start {
-            if (isDestroyed || isFinishing) return@start
-            engine.sitePermissions.setActiveContext(profileContextId)
-            val created = engine.createSession(
-                tabId = sessionTabId,
-                isPrivate = false,
-                listener = sessionListener,
-                contextId = profileContextId,
-            )
-            session = created
-            standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, created) }
-            created.setActive(true)
-            created.load(lastLoadedUrl ?: record.startUrl)
+        val restoredSavedUrl = savedInstanceState?.getString(KEY_LAST_URL)
+        BgExecutors.io.execute {
+            val record = placesDb.getWebAppById(cleanId)
+            val profile = record?.let { placesDb.getProfile(it.profileId) }
+            if (record == null || profile == null) {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        appNotFound = true
+                        showSplash = false
+                    }
+                }
+                return@execute
+            }
+            placesDb.touchWebAppLaunched(record.id)
+            val icon = WebAppIconFetcher.loadSavedIcon(record.iconPath)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                appRecord = record
+                profileContextId = profile.contextId
+                sessionTabId = "webapp_${record.id}"
+                liveThemeColorArgb = record.themeColorArgb
+                lastLoadedUrl = restoredSavedUrl
+                    ?.takeIf { WebAppManifestValidator.isInScope(it, record) }
+                    ?: record.startUrl
+                applyOrientation(record.orientation)
+                applyTaskDescription(record, icon)
+                applySystemBars(liveThemeColorArgb, record.display == WebAppDisplayMode.FULLSCREEN)
+                if (icon != null) appIconBitmap = icon
+
+                engine.start {
+                    if (isDestroyed || isFinishing) return@start
+                    engine.sitePermissions.setActiveContext(profileContextId)
+                    val created = engine.createSession(
+                        tabId = sessionTabId,
+                        isPrivate = false,
+                        listener = sessionListener,
+                        contextId = profileContextId,
+                    )
+                    session = created
+                    standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, created) }
+                    created.setActive(true)
+                    created.load(lastLoadedUrl ?: record.startUrl)
+                }
+            }
         }
     }
 
@@ -200,9 +206,26 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            wasBackgrounded = true
+            session?.setActive(false)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         engine.sitePermissions.setActiveContext(profileContextId)
+        val activeSession = session
+        if (wasBackgrounded && activeSession != null) {
+            wasBackgrounded = false
+            mainHandler.post {
+                if (isDestroyed || isFinishing || wasBackgrounded) return@post
+                standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, activeSession) }
+                activeSession.setActive(true)
+            }
+        }
     }
 
     override fun onDestroy() {
