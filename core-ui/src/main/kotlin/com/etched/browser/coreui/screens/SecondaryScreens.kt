@@ -53,11 +53,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedBadgeRole
 import com.etched.browser.coreui.components.EtchedCard
+import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.EtchedFrostedSection
+import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedCombinedClickable
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.components.EtchedNavRow
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedChipTone
@@ -1079,41 +1085,26 @@ fun OnboardingScreen(
         val hazeState = LocalEtchedPageHazeState.current
 
         // Top navigation & progress indicator row
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
         ) {
-            Box(
-                modifier = Modifier.width(80.dp).height(48.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (step > 0) {
-                    GlassSurface(
+            if (step > 0) {
+                Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                    GlassIconButton(
+                        icon = SolarIcons.LINEAR_BACK,
+                        contentDescription = "Back",
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
-                        shape = CircleShape,
-                        blurRadius = 36.dp,
-                        elevated = true,
-                        innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Back") { step-- },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            SolarIcon(
-                                icon = SolarIcons.LINEAR_BACK,
-                                contentDescription = "Back",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
+                        onClick = { step-- },
+                    )
                 }
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(totalSteps) { idx ->
@@ -1131,32 +1122,16 @@ fun OnboardingScreen(
                 }
             }
 
-            Box(
-                modifier = Modifier.width(80.dp).height(48.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                if (step < totalSteps - 1) {
-                    GlassSurface(
+            if (step < totalSteps - 1) {
+                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                    EtchedGlassChip(
+                        label = "Skip",
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
-                        shape = CircleShape,
-                        blurRadius = 32.dp,
-                        innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Skip onboarding") {
-                            onFinish()
-                        },
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxHeight().padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Skip",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                        contentColor = scheme.onSurfaceVariant,
+                        onClickLabel = "Skip onboarding",
+                        onClick = onFinish,
+                    )
                 }
             }
         }
@@ -1359,17 +1334,11 @@ fun OnboardingScreen(
         }
 
         // Bottom primary CTA
-        Button(
+        EtchedActionPill(
+            label = if (step == 0) "Get Started" else if (step < totalSteps - 1) "Continue" else "Start Browsing",
+            style = EtchedPillStyle.PRIMARY,
             onClick = { if (step < totalSteps - 1) step++ else onFinish() },
-            shape = CircleShape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
-        ) {
-            Text(
-                text = if (step == 0) "Get Started" else if (step < totalSteps - 1) "Continue" else "Start Browsing",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            )
-        }
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

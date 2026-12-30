@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,11 +57,13 @@ import com.etched.browser.browser.BottomBarStyle
 import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
 import com.etched.browser.browser.ToolbarPosition
+import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 
@@ -93,7 +97,7 @@ internal fun SettingsGroupedCard(
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius)
     GlassSurface(
         hazeState = null,
         glassEnabled = glassEnabled,
@@ -104,7 +108,7 @@ internal fun SettingsGroupedCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(EtchedUiTokens.CardInnerInset),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content,
         )
@@ -131,29 +135,30 @@ internal fun SettingsGroupRow(
         destructive -> scheme.error
         else -> scheme.onSurfaceVariant
     }
+    val rowShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
             .alpha(if (enabled) 1f else 0.42f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(rowShape)
             .then(
                 if (onClick != null && enabled) {
-                    Modifier.etchedClickable(RoundedCornerShape(16.dp), onClickLabel = title, onClick = onClick)
+                    Modifier.etchedClickable(rowShape, onClickLabel = title, onClick = onClick)
                 } else {
                     Modifier
                 },
             )
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
             SolarIcon(
                 icon = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -179,7 +184,7 @@ internal fun SettingsGroupRow(
                 icon = SolarIcons.CHEVRON_RIGHT,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
         }
     }
@@ -196,27 +201,28 @@ internal fun SettingsGroupSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val rowShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
             .alpha(if (enabled) 1f else 0.42f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(rowShape)
             .etchedClickable(
-                shape = RoundedCornerShape(16.dp),
+                shape = rowShape,
                 enabled = enabled,
                 onClickLabel = title,
             ) { onCheckedChange(!checked) }
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
             SolarIcon(
                 icon = icon,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -285,12 +291,10 @@ internal fun <T> SettingsExpandingPill(
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
-        Row(
+        EtchedControlRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
@@ -316,8 +320,9 @@ internal fun <T> SettingsExpandingPill(
                 Row(
                     modifier = Modifier
                         .weight(weight)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
                         .background(bg)
                         .selectable(
                             selected = isSelected,
@@ -325,7 +330,10 @@ internal fun <T> SettingsExpandingPill(
                             role = Role.RadioButton,
                             onClick = { onSelect(value) },
                         )
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(
+                            horizontal = EtchedUiTokens.ControlPaddingHorizontal,
+                            vertical = EtchedUiTokens.ControlPaddingVertical,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -342,6 +350,7 @@ internal fun <T> SettingsExpandingPill(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
                         color = fg,
                         maxLines = 1,
@@ -414,8 +423,10 @@ internal fun <T> SettingsPreviewTiles(
         ) {
             options.chunked(columns.coerceAtLeast(1)).forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     rowItems.forEach { opt ->
                         val isSelected = opt.value == selected
@@ -429,11 +440,13 @@ internal fun <T> SettingsPreviewTiles(
                             animationSpec = tween(if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0),
                             label = "previewTileFg",
                         )
+                        val tileShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .defaultMinSize(minHeight = 82.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(tileShape)
                                 .background(bg)
                                 .selectable(
                                     selected = isSelected,

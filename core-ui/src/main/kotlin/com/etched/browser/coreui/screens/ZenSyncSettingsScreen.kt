@@ -142,7 +142,7 @@ fun ZenSyncSettingsScreen(
                     icon = SolarIcons.PROFILE_USER,
                     contentDescription = null,
                     tint = scheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -538,20 +538,12 @@ private fun PreviewTabRow(
             modifier = Modifier.weight(1f),
         )
         if (canDelete) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .etchedClickable(RoundedCornerShape(10.dp), onClickLabel = "Delete") { onDelete(tab.id) },
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    icon = SolarIcons.OUTLINE_TRASH,
-                    contentDescription = "Delete",
-                    tint = scheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            com.etched.browser.coreui.components.EtchedRoundButton(
+                icon = SolarIcons.OUTLINE_TRASH,
+                contentDescription = "Delete",
+                contentColor = scheme.error,
+                onClick = { onDelete(tab.id) },
+            )
         }
     }
 }
@@ -618,7 +610,7 @@ private fun BookmarkPreviewRow(
             icon = if (node.isFolder) SolarIcons.BOOKMARK else SolarIcons.GLOBE,
             contentDescription = null,
             tint = if (node.isFolder) scheme.primary else scheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
         )
         Text(
             text = node.title.ifBlank { node.url ?: "Bookmark" },
@@ -629,22 +621,12 @@ private fun BookmarkPreviewRow(
             modifier = Modifier.weight(1f),
         )
         if (!node.isFolder && canDelete) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .etchedClickable(RoundedCornerShape(10.dp), onClickLabel = "Delete") {
-                        onDelete(node.id, node.url)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    icon = SolarIcons.OUTLINE_TRASH,
-                    contentDescription = "Delete",
-                    tint = scheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            com.etched.browser.coreui.components.EtchedRoundButton(
+                icon = SolarIcons.OUTLINE_TRASH,
+                contentDescription = "Delete",
+                contentColor = scheme.error,
+                onClick = { onDelete(node.id, node.url) },
+            )
         }
     }
     if (node.isFolder && expanded) {
@@ -662,24 +644,13 @@ private fun ZenActionPill(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (primary && enabled) scheme.primary else scheme.surfaceVariant)
-            .etchedClickable(RoundedCornerShape(22.dp), enabled = enabled, onClickLabel = label) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (primary && enabled) scheme.onPrimary else scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    com.etched.browser.coreui.components.EtchedActionPill(
+        label = label,
+        style = if (primary) com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY else com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
+        enabled = enabled,
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 private fun formatZenTime(epochMs: Long): String {

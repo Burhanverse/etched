@@ -1362,28 +1362,12 @@ private fun SyncPrimaryPillButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (enabled) scheme.primary else scheme.surfaceVariant)
-            .then(
-                if (enabled) {
-                    Modifier.etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onClick() }
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = if (enabled) scheme.onPrimary else scheme.onSurfaceVariant,
-        )
-    }
+    com.etched.browser.coreui.components.EtchedActionPill(
+        label = label,
+        style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1391,18 +1375,11 @@ private fun SyncSecondaryPillButton(
     label: String,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(scheme.surfaceVariant)
-            .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-    }
+    com.etched.browser.coreui.components.EtchedActionPill(
+        label = label,
+        style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1412,34 +1389,12 @@ private fun SyncPassphraseField(
     placeholder: String,
     isPassword: Boolean = true,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(tokens.dockFill)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    com.etched.browser.coreui.components.EtchedTonalField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = placeholder,
+        isPassword = isPassword,
+    )
 }
 
 private fun SyncBackendKind.uiLabel(): String = when (this) {

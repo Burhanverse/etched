@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,22 +28,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.sync.AvailableBackupItem
 import com.etched.browser.browser.sync.RestoreMode
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncUiState
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
+import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -212,9 +213,9 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn("Continue", primary = true, onClick = onStartFresh)
-                            OnboardingPillBtn("Back", primary = false) { mode = OnboardingRestoreMode.MENU }
+                        EtchedControlRow {
+                            EtchedActionPill("Continue", style = EtchedPillStyle.PRIMARY, onClick = onStartFresh)
+                            EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.MENU }
                         }
                     } else {
                         Text(
@@ -229,11 +230,11 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn("Sign in with Mozilla", primary = true) {
+                        EtchedControlRow {
+                            EtchedActionPill("Sign in with Mozilla", style = EtchedPillStyle.PRIMARY) {
                                 callbacks.zenSyncCallbacks.onOpenSignIn()
                             }
-                            OnboardingPillBtn("Back", primary = false) { mode = OnboardingRestoreMode.MENU }
+                            EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.MENU }
                         }
                     }
                 }
@@ -296,20 +297,20 @@ fun OnboardingRestoreStep(
                                 color = scheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OnboardingPillBtn("Pick folder", primary = true) { callbacks.onPickFolder() }
-                                OnboardingPillBtn("Back", primary = false) { mode = OnboardingRestoreMode.RESTORE_SOURCE }
+                            EtchedControlRow {
+                                EtchedActionPill("Pick folder", style = EtchedPillStyle.PRIMARY) { callbacks.onPickFolder() }
+                                EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.RESTORE_SOURCE }
                             }
                         }
                         inspected.error != null -> {
                             Text(inspected.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OnboardingPillBtn("Pick again", primary = true) {
+                            EtchedControlRow {
+                                EtchedActionPill("Pick again", style = EtchedPillStyle.PRIMARY) {
                                     callbacks.onClearPendingFolder()
                                     callbacks.onPickFolder()
                                 }
-                                OnboardingPillBtn("Back", primary = false) {
+                                EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) {
                                     callbacks.onClearPendingFolder()
                                     mode = OnboardingRestoreMode.RESTORE_SOURCE
                                 }
@@ -322,12 +323,12 @@ fun OnboardingRestoreStep(
                                 color = scheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OnboardingPillBtn("Pick again", primary = true) {
+                            EtchedControlRow {
+                                EtchedActionPill("Pick again", style = EtchedPillStyle.PRIMARY) {
                                     callbacks.onClearPendingFolder()
                                     callbacks.onPickFolder()
                                 }
-                                OnboardingPillBtn("Start fresh", primary = false, onClick = onStartFresh)
+                                EtchedActionPill("Start fresh", style = EtchedPillStyle.SECONDARY, onClick = onStartFresh)
                             }
                         }
                         else -> {
@@ -337,16 +338,16 @@ fun OnboardingRestoreStep(
                                 color = scheme.onSurface,
                             )
                             Spacer(Modifier.height(8.dp))
-                            OnboardingField(passphrase, { passphrase = it; errorMsg = null }, "Enter backup passphrase", isPassword = true)
+                            EtchedTonalField(passphrase, { passphrase = it; errorMsg = null }, "Enter backup passphrase", isPassword = true)
                             errorMsg?.let { err ->
                                 Spacer(Modifier.height(6.dp))
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             }
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OnboardingPillBtn(
+                            EtchedControlRow {
+                                EtchedActionPill(
                                     label = if (working) "Unlocking…" else "Unlock backups",
-                                    primary = true,
+                                    style = EtchedPillStyle.PRIMARY,
                                     enabled = !working && passphrase.isNotBlank(),
                                 ) {
                                     working = true
@@ -369,7 +370,7 @@ fun OnboardingRestoreStep(
                                         }
                                     }
                                 }
-                                OnboardingPillBtn("Change", primary = false) {
+                                EtchedActionPill("Change", style = EtchedPillStyle.SECONDARY) {
                                     passphrase = ""
                                     errorMsg = null
                                     callbacks.onClearPendingFolder()
@@ -393,9 +394,9 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn("Try again", primary = true) { webDavTestResult = null }
-                            OnboardingPillBtn("Start fresh", primary = false, onClick = onStartFresh)
+                        EtchedControlRow {
+                            EtchedActionPill("Try again", style = EtchedPillStyle.PRIMARY) { webDavTestResult = null }
+                            EtchedActionPill("Start fresh", style = EtchedPillStyle.SECONDARY, onClick = onStartFresh)
                         }
                     } else if (tested?.ok == true) {
                         Text(
@@ -404,16 +405,16 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurface,
                         )
                         Spacer(Modifier.height(8.dp))
-                        OnboardingField(passphrase, { passphrase = it; errorMsg = null }, "Enter backup passphrase", isPassword = true)
+                        EtchedTonalField(passphrase, { passphrase = it; errorMsg = null }, "Enter backup passphrase", isPassword = true)
                         errorMsg?.let { err ->
                             Spacer(Modifier.height(6.dp))
                             Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn(
+                        EtchedControlRow {
+                            EtchedActionPill(
                                 label = if (working) "Unlocking…" else "Unlock backups",
-                                primary = true,
+                                style = EtchedPillStyle.PRIMARY,
                                 enabled = !working && passphrase.isNotBlank(),
                             ) {
                                 working = true
@@ -436,27 +437,27 @@ fun OnboardingRestoreStep(
                                     }
                                 }
                             }
-                            OnboardingPillBtn("Change", primary = false) {
+                            EtchedActionPill("Change", style = EtchedPillStyle.SECONDARY) {
                                 passphrase = ""
                                 errorMsg = null
                                 webDavTestResult = null
                             }
                         }
                     } else {
-                        OnboardingField(webDavUrl, { webDavUrl = it; webDavTestResult = null }, "https://cloud.example/dav/", isPassword = false)
+                        EtchedTonalField(webDavUrl, { webDavUrl = it; webDavTestResult = null }, "https://cloud.example/dav/", isPassword = false)
                         Spacer(Modifier.height(8.dp))
-                        OnboardingField(webDavUser, { webDavUser = it; webDavTestResult = null }, "Username", isPassword = false)
+                        EtchedTonalField(webDavUser, { webDavUser = it; webDavTestResult = null }, "Username", isPassword = false)
                         Spacer(Modifier.height(8.dp))
-                        OnboardingField(webDavPass, { webDavPass = it; webDavTestResult = null }, "Password or app password", isPassword = true)
+                        EtchedTonalField(webDavPass, { webDavPass = it; webDavTestResult = null }, "Password or app password", isPassword = true)
                         if (tested != null) {
                             Spacer(Modifier.height(6.dp))
                             Text(tested.message, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn(
+                        EtchedControlRow {
+                            EtchedActionPill(
                                 label = if (webDavTesting) "Testing…" else "Test connection",
-                                primary = true,
+                                style = EtchedPillStyle.PRIMARY,
                                 enabled = !webDavTesting && webDavUrl.isNotBlank(),
                             ) {
                                 webDavTesting = true
@@ -465,7 +466,7 @@ fun OnboardingRestoreStep(
                                     webDavTestResult = res
                                 }
                             }
-                            OnboardingPillBtn("Back", primary = false) { mode = OnboardingRestoreMode.RESTORE_SOURCE }
+                            EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.RESTORE_SOURCE }
                         }
                     }
                 }
@@ -491,7 +492,7 @@ fun OnboardingRestoreStep(
                     errorMsg?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
-                    OnboardingPillBtn("Back", primary = false, enabled = !working) {
+                    EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY, enabled = !working) {
                         foundBackups = emptyList()
                         mode = OnboardingRestoreMode.RESTORE_SOURCE
                     }
@@ -548,10 +549,10 @@ fun OnboardingRestoreStep(
                             Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OnboardingPillBtn(
+                        EtchedControlRow {
+                            EtchedActionPill(
                                 label = if (working) "Restoring…" else "Restore backup",
-                                primary = true,
+                                style = EtchedPillStyle.PRIMARY,
                                 enabled = !working,
                             ) {
                                 working = true
@@ -566,7 +567,7 @@ fun OnboardingRestoreStep(
                                     }
                                 }
                             }
-                            OnboardingPillBtn("Cancel", primary = false, enabled = !working) {
+                            EtchedActionPill("Cancel", style = EtchedPillStyle.SECONDARY, enabled = !working) {
                                 callbacks.onCancelValidatedRestore()
                                 passphrase = ""
                                 mode = OnboardingRestoreMode.MENU
@@ -624,91 +625,31 @@ private fun OnboardingBackupItemRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
+    val rowShape = RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(rowShape)
             .background(tokens.dockFill)
             .then(
-                if (enabled) Modifier.etchedClickable(RoundedCornerShape(12.dp), onClickLabel = item.label, onClick = onClick) else Modifier,
+                if (enabled) Modifier.etchedClickable(rowShape, onClickLabel = item.label, onClick = onClick) else Modifier,
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SolarIcon(SolarIcons.DOWNLOAD, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+        SolarIcon(
+            SolarIcons.DOWNLOAD,
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(item.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
             Text(formatOnboardingSyncTime(item.createdAtMs), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         Text("Preview", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.primary)
-    }
-}
-
-@Composable
-private fun OnboardingPillBtn(
-    label: String,
-    primary: Boolean,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val bg = when {
-        !enabled -> scheme.surfaceVariant
-        primary -> scheme.primary
-        else -> scheme.surfaceVariant
-    }
-    val fg = when {
-        !enabled -> scheme.onSurfaceVariant
-        primary -> scheme.onPrimary
-        else -> scheme.onSurface
-    }
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(bg)
-            .then(
-                if (enabled) Modifier.etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label, onClick = onClick) else Modifier,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = fg)
-    }
-}
-
-@Composable
-private fun OnboardingField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    isPassword: Boolean,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tokens = EtchedThemeTokens.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(tokens.dockFill)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

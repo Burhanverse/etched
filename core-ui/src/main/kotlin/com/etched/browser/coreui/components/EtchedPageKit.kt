@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -73,6 +72,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,6 +84,7 @@ import com.etched.browser.coreui.overlays.EtchedChoiceSheet
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
@@ -162,32 +164,20 @@ fun EtchedHeader(
     onClose: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
+    EtchedControlRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
     ) {
         if (onBack != null) {
-            GlassSurface(
+            GlassIconButton(
+                icon = SolarIcons.LINEAR_BACK,
+                contentDescription = "Back",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 36.dp,
-                elevated = true,
-                innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Back", onClick = onBack),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SolarIcon(
-                        icon = SolarIcons.LINEAR_BACK,
-                        contentDescription = "Back",
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
+                onClick = onBack,
+            )
         }
         Text(
             text = title,
@@ -198,25 +188,13 @@ fun EtchedHeader(
             modifier = Modifier.weight(1f),
         )
         if (onClose != null && onBack == null) {
-            Spacer(Modifier.width(12.dp))
-            GlassSurface(
+            GlassIconButton(
+                icon = SolarIcons.OUTLINE_CLOSE,
+                contentDescription = "Close",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 36.dp,
-                elevated = true,
-                innerModifier = Modifier.etchedClickable(CircleShape, onClickLabel = "Close", onClick = onClose),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SolarIcon(
-                        icon = SolarIcons.OUTLINE_CLOSE,
-                        contentDescription = "Close",
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+                onClick = onClose,
+            )
         }
     }
 }
@@ -360,9 +338,9 @@ fun EtchedRow(
                 icon = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
             )
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -405,7 +383,7 @@ fun EtchedRow(
                 icon = SolarIcons.CHEVRON_RIGHT,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
         }
     }
@@ -534,12 +512,11 @@ fun EtchedEmptyState(
             )
             if (!actionLabel.isNullOrBlank() && onAction != null) {
                 Spacer(Modifier.height(12.dp))
-                FilledTonalButton(
+                EtchedActionPill(
+                    label = actionLabel,
+                    style = EtchedPillStyle.TONAL,
                     onClick = onAction,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(actionLabel)
-                }
+                )
             }
         }
     }
@@ -654,13 +631,14 @@ fun EtchedTonalField(
     placeholder: String,
     modifier: Modifier = Modifier,
     leadingIcon: SolarIcons? = null,
+    isPassword: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
             .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -670,7 +648,7 @@ fun EtchedTonalField(
                 icon = leadingIcon,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
             )
             Spacer(Modifier.width(10.dp))
         }
@@ -690,6 +668,7 @@ fun EtchedTonalField(
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                 cursorBrush = SolidColor(scheme.primary),
+                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -705,7 +684,7 @@ fun EtchedTonalField(
                     icon = SolarIcons.OUTLINE_CLOSE,
                     contentDescription = "Clear",
                     tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                 )
             }
         }

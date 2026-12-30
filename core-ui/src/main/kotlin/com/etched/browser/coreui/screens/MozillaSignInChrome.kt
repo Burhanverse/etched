@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,13 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.etched.browser.coreui.components.etchedClickable
-import com.etched.browser.coreui.icons.SolarIcon
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 
 /**
  * Etched chrome wrapping the isolated Mozilla Accounts sign-in WebView hosted in `:app`.
@@ -55,31 +55,19 @@ fun MozillaSignInChrome(
             .background(scheme.surface)
             .statusBarsPadding(),
     ) {
-        Row(
+        EtchedControlRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = EtchedUiTokens.ControlGap),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHigh)
-                    .etchedClickable(CircleShape, onClickLabel = "Close") {
-                        if (!finishing) onCancel()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    icon = SolarIcons.CLOSE,
-                    contentDescription = "Close",
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            EtchedRoundButton(
+                icon = SolarIcons.CLOSE,
+                contentDescription = "Close",
+                containerColor = scheme.surfaceContainerHigh,
+                contentColor = scheme.onSurface,
+                enabled = !finishing,
+                onClick = onCancel,
+            )
             Text(
                 text = "Mozilla account",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -87,23 +75,13 @@ fun MozillaSignInChrome(
                 modifier = Modifier.weight(1f),
             )
             if (showConfirm && !finishing) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary)
-                        .etchedClickable(CircleShape, onClickLabel = "Finish sign-in") {
-                            onConfirm()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        icon = SolarIcons.CHECK,
-                        contentDescription = "Finish sign-in",
-                        tint = scheme.onPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                EtchedRoundButton(
+                    icon = SolarIcons.CHECK,
+                    contentDescription = "Finish sign-in",
+                    containerColor = scheme.primary,
+                    contentColor = scheme.onPrimary,
+                    onClick = onConfirm,
+                )
             }
         }
 
@@ -112,17 +90,21 @@ fun MozillaSignInChrome(
 
             if (finishing) {
                 Surface(
-                    shape = RoundedCornerShape(percent = 50),
+                    shape = CircleShape,
                     color = if (glassEnabled) scheme.surfaceContainerHigh.copy(alpha = 0.92f) else scheme.surfaceContainerHigh,
                     shadowElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 12.dp),
+                        .padding(top = 12.dp)
+                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(
+                            horizontal = EtchedUiTokens.ControlPaddingHorizontal,
+                            vertical = EtchedUiTokens.ControlPaddingVertical,
+                        ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlIconTextGap),
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
@@ -143,8 +125,8 @@ fun MozillaSignInChrome(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     if (unverifiedHint) {
                         SignInNoticePill(
@@ -176,16 +158,14 @@ private fun SignInNoticePill(
     onDismiss: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius),
         color = containerColor,
         shadowElevation = 4.dp,
     ) {
-        Row(
+        EtchedControlRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
         ) {
             Text(
                 text = text,
@@ -193,20 +173,12 @@ private fun SignInNoticePill(
                 color = contentColor,
                 modifier = Modifier.weight(1f),
             )
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .etchedClickable(CircleShape, onClickLabel = "Dismiss") { onDismiss() },
-                contentAlignment = Alignment.Center,
-            ) {
-                SolarIcon(
-                    icon = SolarIcons.CLOSE,
-                    contentDescription = "Dismiss",
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            EtchedRoundButton(
+                icon = SolarIcons.CLOSE,
+                contentDescription = "Dismiss",
+                contentColor = contentColor,
+                onClick = onDismiss,
+            )
         }
     }
 }
