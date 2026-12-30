@@ -15,7 +15,6 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.util.LruCache
-import android.widget.ImageView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -52,6 +51,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -65,6 +65,7 @@ import com.etched.browser.browser.BgExecutors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -72,79 +73,54 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
-/**
- * Hardware-accelerated ImageView that applies GPU [RenderEffect] blur only while attached
- * and re-applies it on re-attach and configuration changes, while guarding against recycled bitmaps.
- */
-private class GlassBackdropImageView(context: Context) : ImageView(context) {
-    private var blurRadiusPx: Float = 0f
-    private var currentBitmap: Bitmap? = null
+internal data class SnapshotLayerGeometry(
+    val widthPx: Float,
+    val heightPx: Float,
+    val translationXPx: Float,
+    val translationYPx: Float,
+)
 
-    init {
-        scaleType = ScaleType.CENTER_CROP
-        isClickable = false
-        isFocusable = false
-    }
-
-    fun update(bitmap: Bitmap?, radiusPx: Float) {
-        val safeBmp = if (bitmap != null && !bitmap.isRecycled) bitmap else null
-        if (currentBitmap !== safeBmp) {
-            currentBitmap = safeBmp
-            setImageBitmap(safeBmp)
-        }
-        if (blurRadiusPx != radiusPx) {
-            blurRadiusPx = radiusPx
-            applyBlurEffect()
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        applyBlurEffect()
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        currentBitmap = null
-        setImageBitmap(null)
-        setRenderEffect(null)
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) {
-            applyBlurEffect()
-        }
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) {
-            applyBlurEffect()
-        }
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration?) {
-        super.onConfigurationChanged(newConfig)
-        applyBlurEffect()
-    }
-
-    private fun applyBlurEffect() {
-        if (!isAttachedToWindow) return
-        val r = blurRadiusPx
-        setRenderEffect(
-            if (r > 0.5f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)
-            else null,
+internal fun computeSnapshotLayerGeometry(
+    isCroppedBackdrop: Boolean,
+    posInRootX: Float,
+    posInRootY: Float,
+    selfWidthPx: Float,
+    selfHeightPx: Float,
+    rootWidthPx: Float,
+    rootHeightPx: Float,
+    statusTopPx: Float,
+    croppedStripFraction: Float = 0.16f,
+): SnapshotLayerGeometry {
+    val safeRootW = rootWidthPx.coerceAtLeast(selfWidthPx).coerceAtLeast(1f)
+    val safeRootH = rootHeightPx.coerceAtLeast(selfHeightPx).coerceAtLeast(1f)
+    if (!isCroppedBackdrop) {
+        val h = (safeRootH - statusTopPx).coerceAtLeast(selfHeightPx).coerceAtLeast(1f)
+        return SnapshotLayerGeometry(
+            widthPx = safeRootW,
+            heightPx = h,
+            translationXPx = -posInRootX,
+            translationYPx = -(posInRootY - statusTopPx),
         )
-        invalidate()
     }
+    val stripH = (safeRootH * croppedStripFraction).coerceAtLeast(selfHeightPx).coerceAtLeast(1f)
+    val stripTop = if (posInRootY < safeRootH * 0.5f) {
+        0f
+    } else {
+        (safeRootH - stripH).coerceAtLeast(0f)
+    }
+    val maxTy = (stripH - selfHeightPx).coerceAtLeast(0f)
+    return SnapshotLayerGeometry(
+        widthPx = safeRootW,
+        heightPx = stripH,
+        translationXPx = -posInRootX,
+        translationYPx = -(posInRootY - stripTop).coerceIn(0f, maxTy),
+    )
 }
 
 /**
@@ -433,6 +409,7 @@ fun GlassSurface(
     }
 
     var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    var selfSize by remember { mutableStateOf(IntSize.Zero) }
     val rootView = LocalView.current
     val density = LocalDensity.current
     val blurPx = with(density) { 22.dp.toPx() }
@@ -446,9 +423,15 @@ fun GlassSurface(
         modifier = modifier
             .then(shadowMod)
             .onGloballyPositioned { coords ->
-                if (allowSnapshotBlur && !isCroppedBackdrop) {
+                if (allowSnapshotBlur) {
                     posInRoot = coords.positionInRoot()
+                    selfSize = coords.size
                 }
+            }
+            .onSizeChanged { selfSize = it }
+            .graphicsLayer {
+                clip = true
+                this.shape = shape
             }
             .clip(shape),
     ) {
@@ -493,41 +476,57 @@ fun GlassSurface(
                 )
             }
             allowSnapshotBlur && backdropSnapshot != null -> {
-                // Solid fallback underneath; blurred GPU RenderEffect backdrop fades in over it,
-                // topped by the guaranteed 66-78% base tint.
+                // Solid fallback underneath; blurred GPU RenderEffect backdrop fades in over it
+                // inside the exact clipped shape, topped by the guaranteed 66-78% base tint.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .background(solidFallbackColor),
                 )
-                if (isCroppedBackdrop) {
-                    AndroidView(
-                        factory = { ctx -> GlassBackdropImageView(ctx) },
-                        update = { view -> view.update(backdropSnapshot, blurPx) },
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer { alpha = snapshotFadeAlpha },
+                val snapImage = remember(backdropSnapshot) {
+                    backdropSnapshot.takeIf { !it.isRecycled }?.asImageBitmap()
+                }
+                if (snapImage != null) {
+                    val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+                    val geom = computeSnapshotLayerGeometry(
+                        isCroppedBackdrop = isCroppedBackdrop,
+                        posInRootX = posInRoot.x,
+                        posInRootY = posInRoot.y,
+                        selfWidthPx = selfSize.width.toFloat(),
+                        selfHeightPx = selfSize.height.toFloat(),
+                        rootWidthPx = rootView.width.toFloat(),
+                        rootHeightPx = rootView.height.toFloat(),
+                        statusTopPx = statusTopPx,
                     )
-                } else {
-                    val statusTopPx = WindowInsets.statusBars.getTop(density)
-                    val rootW = rootView.width.coerceAtLeast(1)
-                    val geckoH = (rootView.height - statusTopPx).coerceAtLeast(1)
-                    val rootWDp = with(density) { rootW.toDp() }
-                    val geckoHDp = with(density) { geckoH.toDp() }
+                    val layerWDp = with(density) { geom.widthPx.toDp() }
+                    val layerHDp = with(density) { geom.heightPx.toDp() }
                     Box(
                         modifier = Modifier
                             .matchParentSize()
+                            .graphicsLayer {
+                                clip = true
+                                this.shape = shape
+                            }
                             .wrapContentSize(align = Alignment.TopStart, unbounded = true),
                     ) {
-                        AndroidView(
-                            factory = { ctx -> GlassBackdropImageView(ctx) },
-                            update = { view -> view.update(backdropSnapshot, blurPx) },
+                        Image(
+                            bitmap = snapImage,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            filterQuality = FilterQuality.Medium,
                             modifier = Modifier
-                                .size(width = rootWDp, height = geckoHDp)
+                                .size(width = layerWDp, height = layerHDp)
                                 .graphicsLayer {
                                     alpha = snapshotFadeAlpha
-                                    translationX = -posInRoot.x
-                                    translationY = -(posInRoot.y - statusTopPx)
+                                    translationX = geom.translationXPx
+                                    translationY = geom.translationYPx
+                                    renderEffect = if (blurPx > 0.5f) {
+                                        RenderEffect
+                                            .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                                            .asComposeRenderEffect()
+                                    } else {
+                                        null
+                                    }
                                 },
                         )
                     }
@@ -843,15 +842,20 @@ fun SnapshotBlurBackdrop(
                     .graphicsLayer { alpha = backdropAlphaState.value },
             )
         } else if (!blurFullScreen && hasSnapshot && snapshot != null) {
-            AndroidView(
-                factory = { ctx -> GlassBackdropImageView(ctx) },
-                update = { view ->
-                    view.update(snapshot, 0f)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = backdropAlphaState.value },
-            )
+            val rawImage = remember(snapshot) {
+                snapshot.takeIf { !it.isRecycled }?.asImageBitmap()
+            }
+            if (rawImage != null) {
+                Image(
+                    bitmap = rawImage,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = backdropAlphaState.value },
+                )
+            }
         }
         if (blurFullScreen) {
             val effectiveScrim = scrimAlpha ?: if (EtchedThemeTokens.colors.isDark) 0.44f else 0.36f
