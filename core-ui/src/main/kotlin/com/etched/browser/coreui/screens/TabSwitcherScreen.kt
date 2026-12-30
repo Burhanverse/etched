@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,26 +23,36 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -61,18 +73,27 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import com.etched.browser.coreui.overlays.AnchoredMenuGeometry
 import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
+import com.etched.browser.coreui.overlays.LocalOverlayPortal
+import com.etched.browser.coreui.overlays.LocalOverlayStackDepth
+import com.etched.browser.coreui.overlays.PortalEntry
+import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -83,6 +104,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import com.etched.browser.coreui.overlays.AnchoredRectPx
 import androidx.compose.ui.Alignment
@@ -90,10 +112,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -108,8 +132,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -119,8 +145,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.CoverCarouselLayout
@@ -133,15 +163,21 @@ import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.BackdropLayerKind
+import com.etched.browser.coreui.theme.BackdropLayerSource
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.etchedCachedSoftShadow
 import com.etched.browser.coreui.theme.etchedSoftShadow
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
+import com.etched.browser.coreui.theme.rememberAnimationsEnabled
+import com.etched.browser.coreui.theme.rememberBackdropLayer
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.ClosedTabRecord
 import com.etched.browser.engineapi.EssentialRecord
+import com.etched.browser.engineapi.FaviconContrastAnalyzer
+import com.etched.browser.engineapi.SpaceRecord
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
@@ -221,6 +257,9 @@ fun TabSwitcherScreen(
     var showProfileSheet by remember { mutableStateOf(false) }
     var profileChipBounds by remember { mutableStateOf<AnchoredRectPx?>(null) }
     val profileChipFocusRequester = remember { FocusRequester() }
+    var showSpaceMenu by remember { mutableStateOf(false) }
+    var spaceChipBounds by remember { mutableStateOf<AnchoredRectPx?>(null) }
+    val spaceChipFocusRequester = remember { FocusRequester() }
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
     var actionMenuTab by remember { mutableStateOf<TabRecord?>(null) }
@@ -243,7 +282,7 @@ fun TabSwitcherScreen(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
         enabled = actionMenuTab != null || essentialMenuTarget != null ||
             showCreateSpaceDialog || showCreateFolderDialog ||
-            showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
+            showProfileSheet || showSpaceMenu || showRecentlyClosed || showArchive || searchExpanded,
     ) {
         when {
             showCreateSpaceDialog -> showCreateSpaceDialog = false
@@ -251,6 +290,7 @@ fun TabSwitcherScreen(
             actionMenuTab != null -> actionMenuTab = null
             essentialMenuTarget != null -> essentialMenuTarget = null
             showProfileSheet -> showProfileSheet = false
+            showSpaceMenu -> showSpaceMenu = false
             searchExpanded -> collapseSearch()
             else -> {
                 showRecentlyClosed = false
@@ -264,6 +304,18 @@ fun TabSwitcherScreen(
     }
     val defaultSpaceId = remember(spacesState.spaces) {
         spacesState.spaces.firstOrNull { it.isDefault }?.id ?: spacesState.spaces.firstOrNull()?.id.orEmpty()
+    }
+    val activeSpace = remember(spacesState.spaces, spacesState.activeSpaceId) {
+        spacesState.spaces.firstOrNull { it.id == spacesState.activeSpaceId }
+            ?: spacesState.spaces.firstOrNull { it.isDefault }
+            ?: spacesState.spaces.firstOrNull()
+    }
+    val activeSpaceName = activeSpace?.name?.ifBlank { "Default" } ?: "Spaces"
+    val tabCountsBySpace = remember(tabs, profilesState.activeProfileId, defaultSpaceId) {
+        com.etched.browser.browser.ProfileTabRules
+            .visibleTabs(tabs, profilesState.activeProfileId, isPrivate = false)
+            .groupingBy { it.spaceId ?: defaultSpaceId }
+            .eachCount()
     }
     val filtered = remember(
         tabs,
@@ -304,8 +356,15 @@ fun TabSwitcherScreen(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     LaunchedEffect(listState.isScrollInProgress, gridState.isScrollInProgress) {
-        if ((listState.isScrollInProgress || gridState.isScrollInProgress) && showProfileSheet) {
+        if (listState.isScrollInProgress || gridState.isScrollInProgress) {
+            if (showProfileSheet) showProfileSheet = false
+            if (showSpaceMenu) showSpaceMenu = false
+        }
+    }
+    LaunchedEffect(privateFilter) {
+        if (privateFilter) {
             showProfileSheet = false
+            showSpaceMenu = false
         }
     }
     LaunchedEffect(selectedTabId, privateFilter, showArchive, showRecentlyClosed) {
@@ -405,6 +464,7 @@ fun TabSwitcherScreen(
                                             contentDescription = "Profile: ${activeProf.name}"
                                         }
                                         .etchedClickable(CircleShape, onClickLabel = "Switch profile") {
+                                            showSpaceMenu = false
                                             showProfileSheet = true
                                         },
                                     contentAlignment = Alignment.CenterStart,
@@ -500,164 +560,91 @@ fun TabSwitcherScreen(
                     )
                 }
 
-            val stripHaptic = LocalHapticFeedback.current
             val stripAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+            val showSpaceChip = !privateFilter && !showRecentlyClosed && !showArchive &&
+                (spacesState.spaces.size > 1 || spacesState.essentials.isNotEmpty())
+            val showFoldersStrip = !privateFilter && !showRecentlyClosed && !showArchive &&
+                spacesState.folders.isNotEmpty()
 
-            if (!privateFilter && !showRecentlyClosed && !showArchive &&
-                (spacesState.spaces.size > 1 || spacesState.essentials.isNotEmpty() || spacesState.folders.isNotEmpty())
-            ) {
+            if (showSpaceChip || showFoldersStrip) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (spacesState.spaces.size > 1) {
-                        val spacesListState = rememberLazyListState()
-                        val activeSpaceIndex = remember(spacesState.spaces, spacesState.activeSpaceId) {
-                            spacesState.spaces.indexOfFirst { it.id == spacesState.activeSpaceId }
-                        }
-                        LaunchedEffect(activeSpaceIndex, spacesState.spaces.size) {
-                            if (activeSpaceIndex >= 0) {
-                                if (stripAnimations) {
-                                    spacesListState.animateScrollToItem(activeSpaceIndex)
-                                } else {
-                                    spacesListState.scrollToItem(activeSpaceIndex)
-                                }
-                            }
-                        }
-                        LazyRow(
-                            state = spacesListState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    if (showSpaceChip) {
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (showSpaceMenu) 180f else 0f,
+                            animationSpec = tween(durationMillis = if (stripAnimations) 160 else 0),
+                            label = "spaceChevronRotation",
+                        )
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalEdgeFade(
-                                    showStart = spacesListState.canScrollBackward,
-                                    showEnd = spacesListState.canScrollForward,
-                                    maskColor = scheme.onSurface,
-                                ),
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
-                            items(spacesState.spaces, key = { it.id }) { sp ->
-                                val active = sp.id == spacesState.activeSpaceId
-                                val chipShape = RoundedCornerShape(16.dp)
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .focusRequester(spaceChipFocusRequester)
+                                    .onGloballyPositioned { coords ->
+                                        val b = coords.boundsInRoot()
+                                        spaceChipBounds = AnchoredRectPx(b.left, b.top, b.right, b.bottom)
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "Space: $activeSpaceName"
+                                        stateDescription = if (showSpaceMenu) "Expanded" else "Collapsed"
+                                    }
+                                    .etchedClickable(
+                                        CircleShape,
+                                        onClickLabel = if (showSpaceMenu) "Close spaces menu" else "Open spaces menu",
+                                    ) {
+                                        showProfileSheet = false
+                                        showSpaceMenu = !showSpaceMenu
+                                    },
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
                                 GlassSurface(
                                     hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
-                                    shape = chipShape,
+                                    glassIntensity = glassIntensity,
+                                    shape = CircleShape,
                                     preBlurredBackdrop = true,
-                                    tintOverride = if (active) scheme.primaryContainer else null,
-                                    innerModifier = Modifier
-                                        .defaultMinSize(minHeight = 40.dp)
-                                        .semantics(mergeDescendants = true) {
-                                            selected = active
-                                            contentDescription = sp.name
-                                        }
-                                        .combinedClickable(
-                                            onClickLabel = "Switch to ${sp.name} space",
-                                            onLongClickLabel = if (!sp.isDefault) "Delete ${sp.name} space" else null,
-                                            onClick = { onSelectSpace(sp.id) },
-                                            onLongClick = {
-                                                if (!sp.isDefault) {
-                                                    stripHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onDeleteSpace(sp.id)
-                                                }
-                                            },
-                                        ),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(
+                                            start = 12.dp,
+                                            end = 10.dp,
+                                            top = 7.dp,
+                                            bottom = 7.dp,
+                                        ),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        if (active) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(scheme.primary),
-                                            )
-                                        }
                                         Text(
-                                            text = sp.name,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                            ),
-                                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                            text = activeSpaceName,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 156.dp),
+                                            modifier = Modifier.widthIn(max = 220.dp),
+                                        )
+                                        SolarIcon(
+                                            icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                                            contentDescription = null,
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .graphicsLayer { rotationZ = chevronRotation },
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                    if (spacesState.essentials.isNotEmpty()) {
-                        val essentialsListState = rememberLazyListState()
-                        LazyRow(
-                            state = essentialsListState,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalEdgeFade(
-                                    showStart = essentialsListState.canScrollBackward,
-                                    showEnd = essentialsListState.canScrollForward,
-                                    maskColor = scheme.onSurface,
-                                ),
-                        ) {
-                            items(spacesState.essentials, key = { it.id }) { ess ->
-                                val tileShape = RoundedCornerShape(16.dp)
-                                val displayTitle = ess.title.ifBlank {
-                                    UrlParser.displayHost(ess.url).ifBlank { "Essential" }
-                                }
-                                val isOpen = tabs.any { !it.isPrivate && it.url == ess.url }
-                                GlassSurface(
-                                    hazeState = effectiveHazeState,
-                                    glassEnabled = glassEnabled,
-                                    shape = tileShape,
-                                    preBlurredBackdrop = true,
-                                    innerModifier = Modifier
-                                        .size(52.dp)
-                                        .semantics(mergeDescendants = true) {
-                                            contentDescription = displayTitle
-                                        }
-                                        .combinedClickable(
-                                            onClickLabel = "Open $displayTitle",
-                                            onLongClickLabel = "Essential options for $displayTitle",
-                                            onClick = { openEssential(ess) },
-                                            onLongClick = {
-                                                stripHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                essentialMenuTarget = ess
-                                            },
-                                        ),
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        TabFaviconBadge(
-                                            icon = faviconForTab(ess.url, false),
-                                            isPrivate = false,
-                                            sizeDp = 28,
-                                        )
-                                        if (isOpen) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(bottom = 5.dp)
-                                                    .size(4.dp)
-                                                    .clip(CircleShape)
-                                                    .background(scheme.primary),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (spacesState.folders.isNotEmpty()) {
+                    if (showFoldersStrip) {
                         val foldersListState = rememberLazyListState()
                         LazyRow(
                             state = foldersListState,
@@ -1471,6 +1458,31 @@ fun TabSwitcherScreen(
                 onDismiss = { showProfileSheet = false },
             )
         }
+        if (!privateFilter) {
+            SpaceAnchoredMenu(
+                expanded = showSpaceMenu,
+                anchorBounds = spaceChipBounds,
+                spacesState = spacesState,
+                activeSpace = activeSpace,
+                tabs = tabs,
+                tabCountsBySpace = tabCountsBySpace,
+                faviconForTab = faviconForTab,
+                onOpenEssential = openEssential,
+                onEssentialLongPress = { ess -> essentialMenuTarget = ess },
+                onSelectSpace = onSelectSpace,
+                onNewSpace = {
+                    newSpaceDraft = ""
+                    showCreateSpaceDialog = true
+                },
+                onNewFolder = {
+                    newFolderDraft = ""
+                    showCreateFolderDialog = true
+                },
+                onDeleteSpace = onDeleteSpace,
+                anchorFocusRequester = spaceChipFocusRequester,
+                onDismiss = { showSpaceMenu = false },
+            )
+        }
         EtchedAnchoredMenu(
             expanded = actionMenuTab != null,
             items = actionMenuTab?.let { tab ->
@@ -2030,23 +2042,527 @@ private fun GridTabCard(
     }
 }
 
+internal fun needsLightFaviconTile(
+    stats: FaviconContrastAnalyzer.PixelStats,
+    tileBgLuminance: Float,
+): Boolean {
+    if (tileBgLuminance >= 0.35f || stats.opaqueRatio <= 0.01f) return false
+    if (FaviconContrastAnalyzer.chooseContrastPlate(stats, tileBgLuminance) == FaviconContrastAnalyzer.ContrastPlate.LIGHT) {
+        return true
+    }
+    return stats.avgLuminance < 0.20f && FaviconContrastAnalyzer.contrastRatio(stats.avgLuminance, tileBgLuminance) < 2.2f
+}
+
+internal fun sampleBitmapPixelStats(bitmap: Bitmap): FaviconContrastAnalyzer.PixelStats {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+        return FaviconContrastAnalyzer.PixelStats(0f, 0.5f, 0f, false)
+    }
+    return runCatching {
+        val sampleSide = 16
+        val w = bitmap.width
+        val h = bitmap.height
+        val samples = IntArray(sampleSide * sampleSide)
+        var idx = 0
+        for (sy in 0 until sampleSide) {
+            val y = ((sy + 0.5f) / sampleSide * h).toInt().coerceIn(0, h - 1)
+            for (sx in 0 until sampleSide) {
+                val x = ((sx + 0.5f) / sampleSide * w).toInt().coerceIn(0, w - 1)
+                samples[idx++] = bitmap.getPixel(x, y)
+            }
+        }
+        FaviconContrastAnalyzer.analyzePixels(samples)
+    }.getOrElse {
+        FaviconContrastAnalyzer.PixelStats(0f, 0.5f, 0f, false)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SpaceAnchoredMenu(
+    expanded: Boolean,
+    anchorBounds: AnchoredRectPx?,
+    spacesState: com.etched.browser.browser.SpacesUiState,
+    activeSpace: SpaceRecord?,
+    tabs: List<TabRecord>,
+    tabCountsBySpace: Map<String, Int>,
+    faviconForTab: (String, Boolean) -> Bitmap?,
+    onOpenEssential: (EssentialRecord) -> Unit,
+    onEssentialLongPress: (EssentialRecord) -> Unit,
+    onSelectSpace: (String) -> Unit,
+    onNewSpace: () -> Unit,
+    onNewFolder: () -> Unit,
+    onDeleteSpace: (String) -> Unit,
+    anchorFocusRequester: FocusRequester?,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    val depth = LocalOverlayStackDepth.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val orientation = LocalConfiguration.current.orientation
+    val initialOrientation = remember { orientation }
+
+    var rendered by remember { mutableStateOf(expanded) }
+    val reveal = remember { Animatable(if (expanded) 1f else 0f) }
+    val menuFocusRequester = remember { FocusRequester() }
+    var measuredWidthPx by remember { mutableIntStateOf(0) }
+    var measuredHeightPx by remember { mutableIntStateOf(0) }
+
+    fun dismissAndRestoreFocus() {
+        onDismiss()
+        runCatching { anchorFocusRequester?.requestFocus() }
+    }
+
+    LaunchedEffect(orientation) {
+        if (orientation != initialOrientation && expanded) {
+            dismissAndRestoreFocus()
+        }
+    }
+    LaunchedEffect(expanded, animationsEnabled) {
+        if (expanded) {
+            rendered = true
+            if (animationsEnabled) {
+                reveal.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+            } else {
+                reveal.snapTo(1f)
+            }
+            runCatching { menuFocusRequester.requestFocus() }
+        } else if (rendered) {
+            if (animationsEnabled) {
+                reveal.animateTo(0f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
+            } else {
+                reveal.snapTo(0f)
+            }
+            rendered = false
+        }
+    }
+
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.POPUP,
+        enabled = expanded,
+    ) { dismissAndRestoreFocus() }
+
+    if (!rendered) return
+
+    val layerId = remember { "space_menu_${UUID.randomUUID()}" }
+    val entry = rememberBackdropLayer(
+        id = layerId,
+        kind = BackdropLayerKind.POPUP,
+        source = BackdropLayerSource.SolidFallback,
+        active = rendered,
+    )
+    val backdrop = resolveOverlayBackdrop(layerId, BackdropLayerKind.POPUP, entry.zOrder, entry.sequence)
+
+    val portal = LocalOverlayPortal.current
+    val overlayBody: @Composable BoxScope.() -> Unit = {
+        CompositionLocalProvider(LocalOverlayStackDepth provides (depth + 1)) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { paneTitle = "Spaces and Essentials" },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (expanded) dismissAndRestoreFocus()
+                        },
+                )
+
+                val vpW = constraints.maxWidth.toFloat()
+                val vpH = constraints.maxHeight.toFloat()
+                val marginPx = with(density) { 16.dp.toPx() }
+                val gapPx = with(density) { 8.dp.toPx() }
+                val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+                val bottomInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+                val menuWidthDp = (with(density) { vpW.toDp() } - 32.dp).coerceIn(240.dp, 304.dp)
+                val menuWidthPx = with(density) { menuWidthDp.toPx() }
+                val maxCapHeightPx = min(
+                    with(density) { 460.dp.toPx() },
+                    (vpH - topInsetPx - bottomInsetPx - 2f * marginPx).coerceAtLeast(120f),
+                )
+                val estimatedRowPx = with(density) { 52.dp.toPx() }
+                val essentialsRows = if (spacesState.essentials.isEmpty()) 0 else ((spacesState.essentials.size + 3) / 4)
+                val essentialsHeightPx = if (essentialsRows > 0) with(density) { (essentialsRows * 56 + 34).dp.toPx() } else 0f
+                val actionsCount = 2 + if (activeSpace != null && !activeSpace.isDefault) 1 else 0
+                val fallbackHeightPx = (
+                    essentialsHeightPx +
+                        (spacesState.spaces.size + actionsCount) * estimatedRowPx +
+                        with(density) { 44.dp.toPx() }
+                    ).coerceAtMost(maxCapHeightPx)
+
+                val effectiveAnchor = anchorBounds ?: AnchoredRectPx(
+                    left = marginPx,
+                    top = topInsetPx + marginPx + with(density) { 56.dp.toPx() },
+                    right = marginPx + with(density) { 140.dp.toPx() },
+                    bottom = topInsetPx + marginPx + with(density) { 104.dp.toPx() },
+                )
+                val placement = AnchoredMenuGeometry.computePlacement(
+                    anchor = effectiveAnchor,
+                    menuWidthPx = if (measuredWidthPx > 0) measuredWidthPx.toFloat() else menuWidthPx,
+                    estimatedMenuHeightPx = if (measuredHeightPx > 0) measuredHeightPx.toFloat() else fallbackHeightPx,
+                    viewportWidthPx = vpW,
+                    viewportHeightPx = vpH,
+                    preferAbove = false,
+                    alignEndOfAnchor = false,
+                    isRtl = isRtl,
+                    marginPx = marginPx,
+                    gapPx = gapPx,
+                    topInsetPx = topInsetPx,
+                    bottomInsetPx = bottomInsetPx,
+                    maxCapHeightPx = maxCapHeightPx,
+                )
+                val maxHeightDp = with(density) { placement.maxHeightPx.toDp() }
+
+                GlassSurface(
+                    hazeState = backdrop.hazeState,
+                    hasHazeSource = backdrop.hasHazeSource,
+                    backdropSnapshot = backdrop.snapshot,
+                    backdropState = backdrop.backdropState,
+                    glassEnabled = backdrop.glassEnabled,
+                    glassIntensity = backdrop.glassIntensity,
+                    tintOverride = null,
+                    shape = RoundedCornerShape(20.dp),
+                    elevated = true,
+                    modifier = Modifier
+                        .offset { IntOffset(placement.xPx, placement.yPx) }
+                        .width(menuWidthDp)
+                        .onSizeChanged {
+                            measuredWidthPx = it.width
+                            measuredHeightPx = it.height
+                        }
+                        .graphicsLayer {
+                            val p = reveal.value
+                            alpha = p
+                            val s = 0.90f + 0.10f * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(placement.pivotXFraction, placement.pivotYFraction)
+                        },
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = maxHeightDp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    ) {
+                        if (spacesState.essentials.isNotEmpty()) {
+                            Text(
+                                text = "Essentials",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                            )
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                spacesState.essentials.forEach { ess ->
+                                    val tileShape = RoundedCornerShape(14.dp)
+                                    val displayTitle = ess.title.ifBlank {
+                                        UrlParser.displayHost(ess.url).ifBlank { "Essential" }
+                                    }
+                                    val isOpen = tabs.any { !it.isPrivate && it.url == ess.url }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(tileShape)
+                                            .background(tokens.tileFill)
+                                            .semantics(mergeDescendants = true) {
+                                                contentDescription = displayTitle
+                                            }
+                                            .combinedClickable(
+                                                onClickLabel = "Open $displayTitle",
+                                                onLongClickLabel = "Essential options for $displayTitle",
+                                                onClick = {
+                                                    if (!expanded) return@combinedClickable
+                                                    dismissAndRestoreFocus()
+                                                    onOpenEssential(ess)
+                                                },
+                                                onLongClick = {
+                                                    if (!expanded) return@combinedClickable
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    dismissAndRestoreFocus()
+                                                    onEssentialLongPress(ess)
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        TabFaviconBadge(
+                                            icon = faviconForTab(ess.url, false),
+                                            isPrivate = false,
+                                            sizeDp = 30,
+                                            surfaceBackgroundColor = tokens.tileFill,
+                                        )
+                                        if (isOpen) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 4.dp)
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(scheme.primary),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (spacesState.spaces.isNotEmpty()) {
+                            Text(
+                                text = "Spaces",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    start = 14.dp,
+                                    end = 14.dp,
+                                    top = if (spacesState.essentials.isNotEmpty()) 12.dp else 4.dp,
+                                    bottom = 4.dp,
+                                ),
+                            )
+                            spacesState.spaces.forEachIndexed { idx, sp ->
+                                val active = sp.id == spacesState.activeSpaceId
+                                val tabCount = tabCountsBySpace[sp.id] ?: 0
+                                val countLabel = if (tabCount == 1) "1 tab" else "$tabCount tabs"
+                                val rowShape = RoundedCornerShape(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        .clip(rowShape)
+                                        .background(if (active) scheme.primaryContainer else Color.Transparent)
+                                        .then(if (idx == 0) Modifier.focusRequester(menuFocusRequester) else Modifier)
+                                        .semantics(mergeDescendants = true) {
+                                            selected = active
+                                            contentDescription = "Space: ${sp.name}, $countLabel"
+                                        }
+                                        .combinedClickable(
+                                            onClickLabel = "Switch to ${sp.name} space",
+                                            onLongClickLabel = if (!sp.isDefault) "Delete ${sp.name} space" else null,
+                                            onClick = {
+                                                if (!expanded) return@combinedClickable
+                                                dismissAndRestoreFocus()
+                                                if (!active) onSelectSpace(sp.id)
+                                            },
+                                            onLongClick = {
+                                                if (!expanded || sp.isDefault) return@combinedClickable
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dismissAndRestoreFocus()
+                                                onDeleteSpace(sp.id)
+                                            },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SolarIcon(
+                                        icon = SolarIcons.TABS,
+                                        contentDescription = null,
+                                        tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sp.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            ),
+                                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = countLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (active) {
+                                                scheme.onPrimaryContainer.copy(alpha = 0.80f)
+                                            } else {
+                                                scheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (active) {
+                                        SolarIcon(
+                                            icon = SolarIcons.CHECK,
+                                            contentDescription = "Active space",
+                                            tint = scheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .etchedClickable(
+                                    RoundedCornerShape(14.dp),
+                                    onClickLabel = "New space",
+                                ) {
+                                    if (!expanded) return@etchedClickable
+                                    dismissAndRestoreFocus()
+                                    onNewSpace()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.OUTLINE_ADD,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "New space",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .etchedClickable(
+                                    RoundedCornerShape(14.dp),
+                                    onClickLabel = "New folder",
+                                ) {
+                                    if (!expanded) return@etchedClickable
+                                    dismissAndRestoreFocus()
+                                    onNewFolder()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SolarIcon(
+                                icon = SolarIcons.OUTLINE_ADD,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "New folder",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (activeSpace != null && !activeSpace.isDefault) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .etchedClickable(
+                                        RoundedCornerShape(14.dp),
+                                        onClickLabel = "Delete ${activeSpace.name}",
+                                    ) {
+                                        if (!expanded) return@etchedClickable
+                                        dismissAndRestoreFocus()
+                                        onDeleteSpace(activeSpace.id)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SolarIcon(
+                                    icon = SolarIcons.OUTLINE_TRASH,
+                                    contentDescription = null,
+                                    tint = scheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Delete ${activeSpace.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val currentBody by rememberUpdatedState(overlayBody)
+    if (portal != null) {
+        DisposableEffect(portal, layerId, entry.zOrder, entry.sequence) {
+            portal.upsert(PortalEntry(layerId, entry.zOrder, entry.sequence) { currentBody() })
+            onDispose { portal.remove(layerId) }
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) { currentBody() }
+    }
+}
+
 @Composable
 private fun TabFaviconBadge(
     icon: Bitmap?,
     isPrivate: Boolean,
     sizeDp: Int,
+    surfaceBackgroundColor: Color = EtchedThemeTokens.colors.tileFill,
 ) {
     val scheme = MaterialTheme.colorScheme
     if (icon != null && !icon.isRecycled) {
         val iconBitmap = remember(icon) { icon.asImageBitmap() }
-        Image(
-            bitmap = iconBitmap,
-            contentDescription = null,
-            filterQuality = FilterQuality.High,
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(RoundedCornerShape((sizeDp / 4).coerceAtLeast(4).dp)),
-        )
+        val pixelStats = remember(icon) { sampleBitmapPixelStats(icon) }
+        val needsLightTile = needsLightFaviconTile(pixelStats, surfaceBackgroundColor.luminance())
+        val cornerRadius = (sizeDp / 4).coerceAtLeast(4).dp
+        if (needsLightTile) {
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .clip(RoundedCornerShape((sizeDp / 3.5f).coerceAtLeast(5f).dp))
+                    .background(scheme.onSurface.copy(alpha = 0.90f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .size((sizeDp - 6).coerceAtLeast(12).dp)
+                        .clip(RoundedCornerShape(cornerRadius)),
+                )
+            }
+        } else {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .clip(RoundedCornerShape(cornerRadius)),
+            )
+        }
     } else {
         Box(
             modifier = Modifier

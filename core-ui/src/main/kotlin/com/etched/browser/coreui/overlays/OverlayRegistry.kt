@@ -40,6 +40,7 @@ object OverlayRegistry {
         RegisteredOverlay("find_bar", "FindInPageBar", "BottomBar", "Shell", "components/FindInPageBar.kt", BackdropLayerKind.BROWSER_PAGE),
         RegisteredOverlay("tab_search_cluster", "TabSwitcherSearchCluster", "BottomBar", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
         RegisteredOverlay("tab_style_switcher", "TabStyleSwitcherButton", "HeaderControl", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
+        RegisteredOverlay("space_switcher_menu", "SpaceAnchoredMenu", "Menu", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.POPUP),
         RegisteredOverlay("translate_sheet", "TranslateSheet", "BottomSheet", "Browser", "screens/TranslateSheet.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("translate_offer_banner", "TranslateOfferBanner", "Banner", "Browser", "screens/TranslateOfferBanner.kt", BackdropLayerKind.BANNER),
         RegisteredOverlay("update_sheet", "UpdateSheet", "BottomSheet", "Browser", "screens/UpdateSheet.kt", BackdropLayerKind.SHEET),

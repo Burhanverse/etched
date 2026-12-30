@@ -101,4 +101,47 @@ class AnchoredMenuGeometryTest {
         assertTrue(p.xPx + 640 <= 2400 - 32)
         assertTrue(p.maxHeightPx <= 528)
     }
+
+    @Test
+    fun spaceChipMenuStaysBoundedInPortraitAndLandscape() {
+        val spaceChipPortrait = AnchoredRectPx(left = 32f, top = 232f, right = 280f, bottom = 328f)
+        val portrait = AnchoredMenuGeometry.computePlacement(
+            anchor = spaceChipPortrait,
+            menuWidthPx = 608f,
+            estimatedMenuHeightPx = 760f,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 2400f,
+            preferAbove = false,
+            alignEndOfAnchor = false,
+            isRtl = false,
+            marginPx = 32f,
+            gapPx = 16f,
+            topInsetPx = 80f,
+            bottomInsetPx = 60f,
+            maxCapHeightPx = 920f,
+        )
+        assertFalse(portrait.openedAbove)
+        assertEquals(32, portrait.xPx)
+        assertEquals(344, portrait.yPx)
+
+        val spaceChipLandscape = AnchoredRectPx(left = 32f, top = 190f, right = 280f, bottom = 286f)
+        val landscape = AnchoredMenuGeometry.computePlacement(
+            anchor = spaceChipLandscape,
+            menuWidthPx = 608f,
+            estimatedMenuHeightPx = 900f,
+            viewportWidthPx = 2400f,
+            viewportHeightPx = 1080f,
+            preferAbove = false,
+            alignEndOfAnchor = false,
+            isRtl = false,
+            marginPx = 32f,
+            gapPx = 16f,
+            topInsetPx = 24f,
+            bottomInsetPx = 24f,
+            maxCapHeightPx = 920f,
+        )
+        assertFalse(landscape.openedAbove)
+        assertTrue(landscape.yPx >= 302)
+        assertTrue(landscape.maxHeightPx <= 722)
+    }
 }
