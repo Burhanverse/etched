@@ -43,7 +43,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -94,17 +96,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -114,6 +118,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -136,6 +141,7 @@ import com.etched.browser.coreui.theme.etchedSoftShadow
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.engineapi.ArchivedTabRecord
 import com.etched.browser.engineapi.ClosedTabRecord
+import com.etched.browser.engineapi.EssentialRecord
 import com.etched.browser.engineapi.TabRecord
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.HazeState
@@ -218,6 +224,15 @@ fun TabSwitcherScreen(
     var showRecentlyClosed by remember { mutableStateOf(false) }
     var showArchive by remember(initialShowArchive) { mutableStateOf(initialShowArchive) }
     var actionMenuTab by remember { mutableStateOf<TabRecord?>(null) }
+    var essentialMenuTarget by remember { mutableStateOf<EssentialRecord?>(null) }
+    val openEssential: (EssentialRecord) -> Unit = { ess ->
+        val match = tabs.firstOrNull { !it.isPrivate && it.url == ess.url }
+        if (match != null) {
+            onSelectTab(match.id)
+        } else {
+            onNewTab(false)
+        }
+    }
     var selectedFolderFilterId by remember(spacesState.activeSpaceId, privateFilter) { mutableStateOf<String?>(null) }
     var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var newSpaceDraft by remember { mutableStateOf("") }
@@ -226,13 +241,15 @@ fun TabSwitcherScreen(
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.TAB_OVERVIEW,
-        enabled = actionMenuTab != null || showCreateSpaceDialog || showCreateFolderDialog ||
+        enabled = actionMenuTab != null || essentialMenuTarget != null ||
+            showCreateSpaceDialog || showCreateFolderDialog ||
             showProfileSheet || showRecentlyClosed || showArchive || searchExpanded,
     ) {
         when {
             showCreateSpaceDialog -> showCreateSpaceDialog = false
             showCreateFolderDialog -> showCreateFolderDialog = false
             actionMenuTab != null -> actionMenuTab = null
+            essentialMenuTarget != null -> essentialMenuTarget = null
             showProfileSheet -> showProfileSheet = false
             searchExpanded -> collapseSearch()
             else -> {
@@ -483,101 +500,178 @@ fun TabSwitcherScreen(
                     )
                 }
 
+            val stripHaptic = LocalHapticFeedback.current
+            val stripAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+
             if (!privateFilter && !showRecentlyClosed && !showArchive &&
-                (spacesState.essentials.isNotEmpty() || spacesState.spaces.size > 1 || spacesState.folders.isNotEmpty())
+                (spacesState.spaces.size > 1 || spacesState.essentials.isNotEmpty() || spacesState.folders.isNotEmpty())
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (spacesState.essentials.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            spacesState.essentials.forEach { ess ->
-                                val chipShape = RoundedCornerShape(14.dp)
-                                GlassSurface(
-                                    hazeState = effectiveHazeState,
-                                    glassEnabled = glassEnabled,
-                                    shape = chipShape,
-                                    preBlurredBackdrop = true,
-                                    innerModifier = Modifier.combinedClickable(
-                                        onClick = {
-                                            val match = tabs.firstOrNull { !it.isPrivate && it.url == ess.url }
-                                            if (match != null) {
-                                                onSelectTab(match.id)
-                                            } else {
-                                                onNewTab(false)
-                                            }
-                                        },
-                                        onLongClick = { onRemoveEssential(ess.id) },
-                                    ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        SolarIcon(SolarIcons.OUTLINE_PIN, null, tint = scheme.primary, modifier = Modifier.size(13.dp))
-                                        Text(
-                                            text = ess.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                    if (spacesState.spaces.size > 1) {
+                        val spacesListState = rememberLazyListState()
+                        val activeSpaceIndex = remember(spacesState.spaces, spacesState.activeSpaceId) {
+                            spacesState.spaces.indexOfFirst { it.id == spacesState.activeSpaceId }
+                        }
+                        LaunchedEffect(activeSpaceIndex, spacesState.spaces.size) {
+                            if (activeSpaceIndex >= 0) {
+                                if (stripAnimations) {
+                                    spacesListState.animateScrollToItem(activeSpaceIndex)
+                                } else {
+                                    spacesListState.scrollToItem(activeSpaceIndex)
                                 }
                             }
                         }
-                    }
-                    if (spacesState.spaces.size > 1) {
-                        Row(
+                        LazyRow(
+                            state = spacesListState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .horizontalEdgeFade(
+                                    showStart = spacesListState.canScrollBackward,
+                                    showEnd = spacesListState.canScrollForward,
+                                    maskColor = scheme.onSurface,
+                                ),
                         ) {
-                            spacesState.spaces.forEach { sp ->
+                            items(spacesState.spaces, key = { it.id }) { sp ->
                                 val active = sp.id == spacesState.activeSpaceId
-                                val chipShape = RoundedCornerShape(14.dp)
+                                val chipShape = RoundedCornerShape(16.dp)
                                 GlassSurface(
                                     hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
                                     shape = chipShape,
                                     preBlurredBackdrop = true,
                                     tintOverride = if (active) scheme.primaryContainer else null,
-                                    innerModifier = Modifier.combinedClickable(
-                                        onClick = { onSelectSpace(sp.id) },
-                                        onLongClick = { if (!sp.isDefault) onDeleteSpace(sp.id) },
-                                    ),
-                                ) {
-                                    Text(
-                                        text = sp.name,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    innerModifier = Modifier
+                                        .defaultMinSize(minHeight = 40.dp)
+                                        .semantics(mergeDescendants = true) {
+                                            selected = active
+                                            contentDescription = sp.name
+                                        }
+                                        .combinedClickable(
+                                            onClickLabel = "Switch to ${sp.name} space",
+                                            onLongClickLabel = if (!sp.isDefault) "Delete ${sp.name} space" else null,
+                                            onClick = { onSelectSpace(sp.id) },
+                                            onLongClick = {
+                                                if (!sp.isDefault) {
+                                                    stripHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onDeleteSpace(sp.id)
+                                                }
+                                            },
                                         ),
-                                        color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (active) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(scheme.primary),
+                                            )
+                                        }
+                                        Text(
+                                            text = sp.name,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 156.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (spacesState.essentials.isNotEmpty()) {
+                        val essentialsListState = rememberLazyListState()
+                        LazyRow(
+                            state = essentialsListState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalEdgeFade(
+                                    showStart = essentialsListState.canScrollBackward,
+                                    showEnd = essentialsListState.canScrollForward,
+                                    maskColor = scheme.onSurface,
+                                ),
+                        ) {
+                            items(spacesState.essentials, key = { it.id }) { ess ->
+                                val tileShape = RoundedCornerShape(16.dp)
+                                val displayTitle = ess.title.ifBlank {
+                                    UrlParser.displayHost(ess.url).ifBlank { "Essential" }
+                                }
+                                val isOpen = tabs.any { !it.isPrivate && it.url == ess.url }
+                                GlassSurface(
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    shape = tileShape,
+                                    preBlurredBackdrop = true,
+                                    innerModifier = Modifier
+                                        .size(52.dp)
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = displayTitle
+                                        }
+                                        .combinedClickable(
+                                            onClickLabel = "Open $displayTitle",
+                                            onLongClickLabel = "Essential options for $displayTitle",
+                                            onClick = { openEssential(ess) },
+                                            onLongClick = {
+                                                stripHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                essentialMenuTarget = ess
+                                            },
+                                        ),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        TabFaviconBadge(
+                                            icon = faviconForTab(ess.url, false),
+                                            isPrivate = false,
+                                            sizeDp = 28,
+                                        )
+                                        if (isOpen) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 5.dp)
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(scheme.primary),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                     if (spacesState.folders.isNotEmpty()) {
-                        Row(
+                        val foldersListState = rememberLazyListState()
+                        LazyRow(
+                            state = foldersListState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .horizontalEdgeFade(
+                                    showStart = foldersListState.canScrollBackward,
+                                    showEnd = foldersListState.canScrollForward,
+                                    maskColor = scheme.onSurface,
+                                ),
                         ) {
-                            spacesState.folders.forEach { fld ->
+                            items(spacesState.folders, key = { it.id }) { fld ->
                                 val active = selectedFolderFilterId == fld.id
                                 val chipShape = RoundedCornerShape(12.dp)
                                 GlassSurface(
@@ -586,22 +680,27 @@ fun TabSwitcherScreen(
                                     shape = chipShape,
                                     preBlurredBackdrop = true,
                                     tintOverride = if (active) scheme.secondaryContainer else null,
-                                    innerModifier = Modifier.combinedClickable(
-                                        onClick = {
-                                            selectedFolderFilterId = if (active) null else fld.id
-                                        },
-                                        onLongClick = {
-                                            if (active) selectedFolderFilterId = null
-                                            onDeleteFolder(fld.id)
-                                        },
-                                    ),
+                                    innerModifier = Modifier
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .combinedClickable(
+                                            onClick = {
+                                                selectedFolderFilterId = if (active) null else fld.id
+                                            },
+                                            onLongClick = {
+                                                if (active) selectedFolderFilterId = null
+                                                onDeleteFolder(fld.id)
+                                            },
+                                        ),
                                 ) {
                                     Text(
                                         text = fld.name,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .widthIn(max = 156.dp)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
                                     )
                                 }
                             }
@@ -788,7 +887,8 @@ fun TabSwitcherScreen(
                             val density = LocalDensity.current
                             val containerWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                             val containerHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-                            val labelHPx = with(density) { 28.dp.toPx() }
+                            val labelHeightDp = (30f * density.fontScale.coerceAtLeast(1f)).coerceAtLeast(30f).dp
+                            val labelHPx = with(density) { (labelHeightDp + 6.dp).toPx() }
                             val (cardWPx, cardHPx) = CoverCarouselLayout.focusedCardSizePx(
                                 containerWidthPx = containerWPx,
                                 containerHeightPx = containerHPx,
@@ -1115,6 +1215,7 @@ fun TabSwitcherScreen(
                                             config = controller.config,
                                             cardWidth = cardW,
                                             cardHeight = cardH,
+                                            labelHeight = labelHeightDp,
                                             dismissThresholdPx = dismissThresholdPx,
                                             thumbnail = thumbnailProvider(tab.id),
                                             blurredThumbnail = blurredThumbnailProvider(tab.id),
@@ -1503,6 +1604,49 @@ fun TabSwitcherScreen(
                 },
             )
         }
+        essentialMenuTarget?.let { ess ->
+            val displayTitle = ess.title.ifBlank { UrlParser.displayHost(ess.url).ifBlank { "Essential" } }
+            val host = UrlParser.displayHost(ess.url).takeIf { it.isNotBlank() && it != displayTitle }
+            com.etched.browser.coreui.overlays.EtchedSheet(
+                title = displayTitle,
+                subtitle = host,
+                icon = SolarIcons.OUTLINE_PIN,
+                onDismiss = { essentialMenuTarget = null },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Open") {
+                            essentialMenuTarget = null
+                            openEssential(ess)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SolarIcon(SolarIcons.GLOBE, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Text("Open", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Remove from Essentials") {
+                            essentialMenuTarget = null
+                            onRemoveEssential(ess.id)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SolarIcon(SolarIcons.OUTLINE_TRASH, null, tint = scheme.error, modifier = Modifier.size(20.dp))
+                    Text("Remove from Essentials", style = MaterialTheme.typography.bodyLarge, color = scheme.error)
+                }
+            }
+        }
     }
     }
     if (privateFilter) {
@@ -1537,6 +1681,7 @@ private fun RecentsCoverCard(
     config: CoverPagingConfig,
     cardWidth: androidx.compose.ui.unit.Dp,
     cardHeight: androidx.compose.ui.unit.Dp,
+    labelHeight: Dp = 30.dp,
     dismissThresholdPx: Float,
     thumbnail: Bitmap?,
     blurredThumbnail: Bitmap? = null,
@@ -1547,12 +1692,9 @@ private fun RecentsCoverCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
     val shape = RoundedCornerShape(CoverCarouselLayout.CORNER_RADIUS_DP.dp)
     val titleText = tab.title.ifBlank { UrlParser.displayHost(tab.url).ifBlank { "New Tab" } }
-    val faviconPlusGapPx = with(density) { 30.dp.toPx() }
     val layerPose = remember { CoverCarouselLayout.MutablePose() }
-    val labelPose = remember { CoverCarouselLayout.MutablePose() }
     val frostLayerPose = remember { CoverFrostCurve.MutableFrostVisuals() }
     val frostBlurPose = remember { CoverFrostCurve.MutableFrostVisuals() }
     val frostTintPose = remember { CoverFrostCurve.MutableFrostVisuals() }
@@ -1632,49 +1774,10 @@ private fun RecentsCoverCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(labelHeight)
                 .padding(start = 2.dp, bottom = 6.dp)
                 .graphicsLayer {
-                    val pos = scrollPosProvider()
-                    CoverCarouselLayout.computePoseInto(
-                        index = index,
-                        scrollPosition = pos,
-                        focusedWidthPx = focusedWidthPx,
-                        cardPitchPx = cardPitchPx,
-                        rtl = rtl,
-                        reduceMotion = reduceMotion,
-                        out = labelPose,
-                        config = config,
-                    )
-                    val stripLocalPx = if (labelPose.scale > 0f) labelPose.visibleStripPx / labelPose.scale else 0f
-                    alpha = when {
-                        isFocused -> 1f
-                        stripLocalPx < faviconPlusGapPx -> 0f
-                        else -> (stripLocalPx / faviconPlusGapPx).coerceIn(0f, 1f)
-                    }
-                }
-                .drawWithContent {
-                    if (isFocused) {
-                        drawContent()
-                    } else {
-                        val pos = scrollPosProvider()
-                        CoverCarouselLayout.computePoseInto(
-                            index = index,
-                            scrollPosition = pos,
-                            focusedWidthPx = focusedWidthPx,
-                            cardPitchPx = cardPitchPx,
-                            rtl = rtl,
-                            reduceMotion = reduceMotion,
-                            out = labelPose,
-                            config = config,
-                        )
-                        val stripLocalPx = if (labelPose.scale > 0f) labelPose.visibleStripPx / labelPose.scale else 0f
-                        if (stripLocalPx >= faviconPlusGapPx) {
-                            clipRect(right = stripLocalPx.coerceAtMost(size.width)) {
-                                this@drawWithContent.drawContent()
-                            }
-                        }
-                    }
+                    alpha = CoverCarouselLayout.labelAlpha(index, scrollPosProvider())
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2384,4 +2487,44 @@ private fun TabSearchFieldRow(
             }
         }
     }
+}
+
+private fun Modifier.horizontalEdgeFade(
+    showStart: Boolean,
+    showEnd: Boolean,
+    maskColor: Color,
+    edgeWidth: Dp = 24.dp,
+): Modifier {
+    if (!showStart && !showEnd) return this
+    return graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
+            if (fadePx <= 0f) return@drawWithContent
+            val transparentMask = maskColor.copy(alpha = 0f)
+            if (showStart) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(transparentMask, maskColor),
+                        startX = 0f,
+                        endX = fadePx,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(fadePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (showEnd) {
+                val startX = size.width - fadePx
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(maskColor, transparentMask),
+                        startX = startX,
+                        endX = size.width,
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset(startX, 0f),
+                    size = androidx.compose.ui.geometry.Size(fadePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 }

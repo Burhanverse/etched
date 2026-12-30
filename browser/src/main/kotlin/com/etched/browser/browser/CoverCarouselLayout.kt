@@ -18,6 +18,16 @@ object CoverCarouselLayout {
     const val COLUMN_HEIGHT_FRACTION = 0.90f
     const val MAX_WIDTH_FRACTION = 0.74f
     const val VISIBLE_RANGE = 2.6f
+    const val LABEL_FADE_END_DISTANCE = 0.35f
+
+    /**
+     * Only the focused front card displays its favicon and title; back cards fade out
+     * quickly as they move away from [scrollPosition] so adjacent labels never overlap.
+     */
+    fun labelAlpha(index: Int, scrollPosition: Float): Float {
+        val ad = abs(index.toFloat() - scrollPosition)
+        return (1f - ad / LABEL_FADE_END_DISTANCE).coerceIn(0f, 1f)
+    }
 
     data class Pose(
         val translationXPx: Float,

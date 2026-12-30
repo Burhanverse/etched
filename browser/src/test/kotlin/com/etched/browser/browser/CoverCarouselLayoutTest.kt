@@ -169,4 +169,17 @@ class CoverCarouselLayoutTest {
         assertEquals(0f, pose.translationXPx, 0.001f)
         assertEquals(0, CoverCarouselLayout.nearestIndex(0.4f, 1))
     }
+
+    @Test
+    fun labelAlphaShowsOnlyFrontCardAndFadesNeighborsSmoothly() {
+        assertEquals(1f, CoverCarouselLayout.labelAlpha(2, 2f), 0.001f)
+        assertEquals(0.5f, CoverCarouselLayout.labelAlpha(2, 2f + CoverCarouselLayout.LABEL_FADE_END_DISTANCE * 0.5f), 0.001f)
+        assertEquals(0f, CoverCarouselLayout.labelAlpha(2, 2f + CoverCarouselLayout.LABEL_FADE_END_DISTANCE), 0.001f)
+        assertEquals(0f, CoverCarouselLayout.labelAlpha(1, 2f), 0.001f)
+        assertEquals(0f, CoverCarouselLayout.labelAlpha(3, 2f), 0.001f)
+        assertEquals(0f, CoverCarouselLayout.labelAlpha(0, 2f), 0.001f)
+        assertEquals(1f, CoverCarouselLayout.labelAlpha(0, 0f), 0.001f)
+        assertEquals(1f, CoverCarouselLayout.labelAlpha(14, 14f), 0.001f)
+        assertEquals(0f, CoverCarouselLayout.labelAlpha(13, 14f), 0.001f)
+    }
 }
