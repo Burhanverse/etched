@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Etched</string>
+    <string name="widget_search_hint">Search or enter address</string>
+    <string name="widget_new_private_tab">New private tab</string>
 </resources>

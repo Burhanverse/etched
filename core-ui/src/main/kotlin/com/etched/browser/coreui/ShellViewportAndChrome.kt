@@ -143,7 +143,6 @@ import com.etched.browser.coreui.overlays.GlassToastHost
 import com.etched.browser.coreui.overlays.GlassToastKind
 import com.etched.browser.coreui.overlays.OverlayBackdropContext
 import com.etched.browser.coreui.overlays.WebPromptOverlay
-import com.etched.browser.coreui.screens.ClearDataScreen
 import com.etched.browser.coreui.screens.CommandSheet
 import com.etched.browser.coreui.screens.DownloadConfirmSheet
 import com.etched.browser.coreui.screens.DownloadOptionsSheet
