@@ -21,7 +21,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,7 +92,10 @@ fun MozillaSignInScreen(
     var activePort by remember { mutableStateOf<WebMessagePort?>(null) }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
 
-    BackHandler(enabled = true) {
+    com.etched.browser.coreui.theme.RegisterBackHandler(
+        com.etched.browser.browser.BackPriority.FULLSCREEN,
+        enabled = true,
+    ) {
         if (!finishing) onCancel()
     }
 

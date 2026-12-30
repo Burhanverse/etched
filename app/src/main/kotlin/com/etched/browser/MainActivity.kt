@@ -1569,6 +1569,11 @@ class MainActivity : ComponentActivity() {
         pipController.reconcileOnResume(tabManager.selectedTabId.value)
         engine.onActivityResume()
         settingsViewModel.onHostResumed()
+        BgExecutors.io.execute {
+            if (appContainer.isZenSyncConfigured) {
+                appContainer.zenSyncManager.onAppForeground()
+            }
+        }
         backdropLifecycle.onResume()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         maybeDispatchResumeBackdropCapture()
@@ -1713,6 +1718,16 @@ class MainActivity : ComponentActivity() {
             tabManager.attachSplitSecondary(null)
             engine.detachSession()
             tabManager.selectTab(primaryId)
+            tabManager.attachSplitSecondary(secondaryId)
+        }
+    }
+
+    internal fun openSplitUrls(url1: String, url2: String) {
+        if (!url1.startsWith("http") || !url2.startsWith("http")) return
+        val primaryId = tabManager.openNewTab(url = url1, isPrivate = false)
+        val secondaryId = tabManager.openNewTab(url = url2, isPrivate = false)
+        tabManager.selectTab(primaryId)
+        if (splitViewController.enter(primaryId, secondaryId)) {
             tabManager.attachSplitSecondary(secondaryId)
         }
     }

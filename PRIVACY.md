@@ -41,6 +41,7 @@ Unless you turn on **Etched Sync**, all browser data stays in Android's private,
 | **Favicons & web app icons** | The website's own HTTPS origin | When loading a site (no cookies, Auth, or Referer) or adding a site to Home screen | On (direct to site origin) |
 | **Etched Sync — Folder** | None by Etched | Etched writes encrypted files to a local folder; any network transfer is handled by your chosen sync app (e.g., Syncthing, Nextcloud) | **Off** |
 | **Etched Sync — WebDAV** | Your configured HTTPS WebDAV server | On sync triggers when WebDAV sync is enabled | **Off** |
+| **Zen & Mozilla Sync (Experimental)** | Mozilla Accounts & Firefox Sync servers (`accounts.firefox.com`, `api.accounts.firefox.com`, `oauth.accounts.firefox.com`, `token.services.mozilla.com`, assigned Sync storage node) | Only when you sign in and sync | **Off** |
 | **GeckoView background services** | Mozilla / Safe Browsing / Certificate Authorities | Safe Browsing list/phishing checks, Remote Settings (ETP lists, blocklists), TLS OCSP/CRLite | Active in GeckoView Lite |
 
 ### Built-in Privacy Defaults
@@ -62,6 +63,7 @@ Unless you turn on **Etched Sync**, all browser data stays in Android's private,
 
 - **End-to-end encryption:** Synced data (Default profile bookmarks, folders, shortcuts, history, allowlisted settings, open tabs, Send to device, and restore snapshot) is compressed and encrypted on your device using **AES-256-GCM** with per-collection subkeys derived from your passphrase via **PBKDF2-HMAC-SHA256 (600,000 iterations)** and **HKDF-SHA256**. Passwords, cookies, private tabs, and non-default profiles are **never** synced.
 - **Device recognition (`ANDROID_ID`):** To recognize your phone after an uninstall/reinstall without asking you to re-pick from scratch, Etched computes a keyed **HMAC-SHA256** of Android's `ANDROID_ID` using your vault key and stores that hash inside the **encrypted** device manifest. Your raw `ANDROID_ID` is never stored in plain text or logged.
+- **Zen & Mozilla Sync (Experimental, opt-in):** Uses Mozilla's end-to-end encrypted Firefox Sync protocol and an isolated `accounts.firefox.com` WebView sign-in page (Etched never reads or stores your password). Session tokens, account keys, and Send Tab state are encrypted with non-exportable AES-256-GCM keys in Android KeyStore. Remote writes default to **Off** (read-only preview first), a local backup is created before importing, private tabs are never synced, and signing out wipes local tokens, keys, caches, and isolated sign-in session data. WebDAV and Zen sync never write the same data concurrently.
 
 ---
 

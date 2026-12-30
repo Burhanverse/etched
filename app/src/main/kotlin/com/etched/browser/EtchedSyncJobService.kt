@@ -13,10 +13,21 @@ import android.content.Context
 import com.etched.browser.browser.sync.EtchedSyncManager
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncTriggerPolicy
+import com.etched.browser.syncmozilla.ZenSyncManager
+import com.etched.browser.syncmozilla.ZenSyncRetryPolicy
 
 class EtchedSyncJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == ZenSyncRetryPolicy.JOB_ID_ZEN_SYNC) {
+            val zen = activeZenManager
+                ?: (applicationContext as? EtchedApp)?.container?.let { container ->
+                    if (container.isZenSyncConfigured) container.zenSyncManager else null
+                }
+                ?: return false
+            zen.syncFromJob { jobFinished(params, false) }
+            return true
+        }
         val manager = activeManager
             ?: (applicationContext as? EtchedApp)?.container?.syncManager
             ?: return false
@@ -35,11 +46,20 @@ class EtchedSyncJobService : JobService() {
         @Volatile
         var activeManager: EtchedSyncManager? = null
 
+        @Volatile
+        var activeZenManager: ZenSyncManager? = null
+
         fun updateSchedule(context: Context, folderEnabled: Boolean, webDavEnabled: Boolean) {
             val app = context.applicationContext
             val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
             scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_FOLDER, folderEnabled, requiresNetwork = false)
             scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_WEBDAV, webDavEnabled, requiresNetwork = true)
+        }
+
+        fun updateZenSchedule(context: Context, enabled: Boolean) {
+            val app = context.applicationContext
+            val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
+            scheduleOne(app, scheduler, ZenSyncRetryPolicy.JOB_ID_ZEN_SYNC, enabled, requiresNetwork = true)
         }
 
         private fun scheduleOne(

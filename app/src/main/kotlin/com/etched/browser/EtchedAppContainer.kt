@@ -1108,6 +1108,72 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    @Volatile
+    private var zenSyncManagerInstance: com.etched.browser.syncmozilla.ZenSyncManager? = null
+
+    val zenSyncManagerOrNull: com.etched.browser.syncmozilla.ZenSyncManager?
+        get() = zenSyncManagerInstance
+
+    val isZenSyncConfigured: Boolean
+        get() = zenSyncManagerInstance != null ||
+            appContext.getSharedPreferences("etched_mozilla_account", Context.MODE_PRIVATE).all.isNotEmpty()
+
+    fun refreshZenConflictFlagsIfLoaded() {
+        zenSyncManagerInstance?.refreshConflictFlags()
+    }
+
+    val zenSyncManager: com.etched.browser.syncmozilla.ZenSyncManager by lazy {
+        com.etched.browser.syncmozilla.ZenSyncManager(
+            context = appContext,
+            spacesStore = spacesStore,
+            nonPrivateTabsProvider = {
+                tabManager.tabs.value.filter { !it.isPrivate && it.profileId == DEFAULT_PROFILE_ID }
+            },
+            defaultBookmarksProvider = {
+                placesDb.listBookmarksForProfile(DEFAULT_PROFILE_ID)
+            },
+            onImportTabs = { records ->
+                val toRestore = records.map {
+                    SyncOpenTab(
+                        url = it.url,
+                        title = it.title,
+                        lastActiveMs = it.lastActiveEpochMs,
+                    )
+                }
+                runOnMain { tabManager.restoreTabsLazily(toRestore) }
+            },
+            webDavFlagsProvider = {
+                val st = syncManager.uiState.value
+                com.etched.browser.syncmozilla.WebDavSyncFlags(
+                    enabled = st.anyEnabled,
+                    syncBookmarks = st.syncBookmarks,
+                    syncOpenTabs = st.syncOpenTabs,
+                )
+            },
+            hasNetwork = {
+                val cm = appContext.getSystemService(ConnectivityManager::class.java)
+                val net = cm?.activeNetwork
+                val caps = net?.let { cm.getNetworkCapabilities(it) }
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            },
+            onSchedulePeriodic = { on ->
+                EtchedSyncJobService.updateZenSchedule(appContext, enabled = on)
+            },
+            onWipeSignInWebSession = {
+                MozillaSignInWebSession.wipe()
+            },
+            onIncomingTabs = { fresh ->
+                if (fresh.isNotEmpty()) {
+                    val label = if (fresh.size == 1) "Received 1 tab from Mozilla Sync" else "Received ${fresh.size} tabs from Mozilla Sync"
+                    runOnMain { uiBridge?.onToast(label, kind = GlassToastKind.INFO) }
+                }
+            },
+        ).also { mgr ->
+            zenSyncManagerInstance = mgr
+            EtchedSyncJobService.activeZenManager = mgr
+        }
+    }
+
     /** Trim caches under memory pressure without destroying the live runtime. */
     fun onTrimMemory(level: Int) {
         if (level >= Application.TRIM_MEMORY_UI_HIDDEN) {

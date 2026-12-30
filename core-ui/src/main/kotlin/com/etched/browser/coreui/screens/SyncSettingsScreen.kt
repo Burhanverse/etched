@@ -99,6 +99,9 @@ data class ShellSyncCallbacks(
     val onTurnOff: (deleteRemote: Boolean, onDone: (String?) -> Unit) -> Unit = { _, cb -> cb(null) },
     val pendingFolderInspect: SyncFolderInspectResult? = null,
     val onClearPendingFolder: () -> Unit = {},
+    val zenSyncState: ZenSyncUiState = ZenSyncUiState(),
+    val zenSyncCallbacks: ShellZenSyncCallbacks = ShellZenSyncCallbacks(),
+    val zenSignInOverlaySlot: (@Composable () -> Unit)? = null,
 )
 
 @Composable
@@ -107,6 +110,8 @@ fun SyncSettingsScreen(
     callbacks: ShellSyncCallbacks,
     glassEnabled: Boolean,
     onOpenUrlInNewTab: (String) -> Unit,
+    zenSyncSignedIn: Boolean = false,
+    onOpenZenSync: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -257,6 +262,17 @@ fun SyncSettingsScreen(
             onDisconnect = { disconnectTarget = SyncBackendKind.WEBDAV },
             onDeleteRemote = { deleteRemoteTarget = SyncBackendKind.WEBDAV },
         )
+
+        SettingsCategoryLabel("Other sync services")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupRow(
+                icon = SolarIcons.GLOBE,
+                title = "Zen & Mozilla Sync (Experimental)",
+                summary = if (zenSyncSignedIn) "Signed in" else "Off",
+                showChevron = true,
+                onClick = onOpenZenSync,
+            )
+        }
 
         if (anyEnabled) {
             // Shared data toggles (history and open tabs off by default)

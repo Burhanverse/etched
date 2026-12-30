@@ -96,6 +96,7 @@ enum class SettingsDestination {
     PROFILES,
     WEB_APPS,
     SYNC,
+    ZEN_SYNC,
     SITE_SETTINGS,
     DATA_STORAGE,
     ETCHED_SHIELD,
@@ -166,6 +167,8 @@ fun SettingsScreen(
     updaterCallbacks: com.etched.browser.coreui.ShellUpdaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(),
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
+    zenSyncState: ZenSyncUiState = ZenSyncUiState(),
+    zenSyncCallbacks: ShellZenSyncCallbacks = ShellZenSyncCallbacks(),
     profilesState: ShellProfilesState = ShellProfilesState(),
     profilesCallbacks: ShellProfilesCallbacks = ShellProfilesCallbacks(),
     webAppsState: ShellWebAppsState = ShellWebAppsState(),
@@ -203,6 +206,7 @@ fun SettingsScreen(
             downloadsCount = downloads.size,
             hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
             syncState = syncState,
+            zenSyncSignedIn = zenSyncState.signedIn,
             profilesState = profilesState,
             webAppsCount = webAppsState.installedApps.size,
             onNavigate = navigateTo,
@@ -322,6 +326,15 @@ fun SettingsScreen(
             callbacks = syncCallbacks,
             glassEnabled = settings.glassEnabled,
             onOpenUrlInNewTab = onOpenUrlInNewTab,
+            zenSyncSignedIn = zenSyncState.signedIn,
+            onOpenZenSync = { navigateTo(SettingsDestination.ZEN_SYNC) },
+            onBack = navigateBack,
+        )
+        SettingsDestination.ZEN_SYNC -> ZenSyncSettingsScreen(
+            state = zenSyncState,
+            callbacks = zenSyncCallbacks,
+            glassEnabled = settings.glassEnabled,
+            onOpenUrlInNewTab = onOpenUrlInNewTab,
             onBack = navigateBack,
         )
         SettingsDestination.ETCHED_SHIELD -> EtchedShieldPage(
@@ -397,6 +410,7 @@ private fun SettingsMainPage(
     downloadsCount: Int,
     hasPendingUpdate: Boolean = false,
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
+    zenSyncSignedIn: Boolean = false,
     profilesState: ShellProfilesState = ShellProfilesState(),
     webAppsCount: Int = 0,
     onNavigate: (SettingsDestination) -> Unit,
@@ -523,7 +537,7 @@ private fun SettingsMainPage(
             SettingsGroupRow(
                 icon = SolarIcons.RELOAD,
                 title = "Sync",
-                summary = if (syncState.enabled) "On" else "Off",
+                summary = if (syncState.enabled || zenSyncSignedIn) "On" else "Off",
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.SYNC) },
             )

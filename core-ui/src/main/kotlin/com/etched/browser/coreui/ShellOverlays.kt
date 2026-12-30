@@ -627,6 +627,8 @@ internal fun ShellOverlayScreensLayer(
             glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         )
     }
+
+    syncCallbacks.zenSignInOverlaySlot?.invoke()
 }
 
 @Composable
@@ -863,6 +865,8 @@ internal fun ShellSettingsOverlay(
         updaterCallbacks = updaterCallbacks,
         syncState = syncState,
         syncCallbacks = syncCallbacks,
+        zenSyncState = syncCallbacks.zenSyncState,
+        zenSyncCallbacks = syncCallbacks.zenSyncCallbacks,
         profilesState = profilesState,
         profilesCallbacks = profilesCallbacks,
         webAppsState = webAppsState,

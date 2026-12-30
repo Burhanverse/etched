@@ -561,6 +561,27 @@ internal fun MainActivity.MainBrowserRoute() {
 
         val syncUiState by syncViewModel.uiState.collectAsStateWithLifecycle()
         val syncPendingFolder by syncViewModel.pendingFolder.collectAsStateWithLifecycle()
+        var showMozillaSignIn by remember { mutableStateOf(false) }
+        var zenSyncLoaded by remember { mutableStateOf(appContainer.zenSyncManagerOrNull != null) }
+        LaunchedEffect(Unit) {
+            if (!zenSyncLoaded) {
+                val configured = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    appContainer.isZenSyncConfigured.also { if (it) appContainer.zenSyncManager }
+                }
+                if (configured) zenSyncLoaded = true
+            }
+        }
+        val zenRawState by (
+            if (zenSyncLoaded) appContainer.zenSyncManager.state
+            else remember { MutableStateFlow(com.etched.browser.syncmozilla.ZenSyncState()) }
+            ).collectAsStateWithLifecycle()
+        val zenSyncUiState = remember(zenRawState, currentState.url, currentState.title, currentState.isPrivate) {
+            zenRawState.toZenSyncUiState(
+                currentTabUrl = currentState.url,
+                currentTabTitle = currentState.title,
+                currentTabIsPrivate = currentState.isPrivate,
+            )
+        }
         val debugOpenSync = remember {
             BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
         }
@@ -707,8 +728,38 @@ internal fun MainActivity.MainBrowserRoute() {
             securityCallbacks = securityCallbacks,
             mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
             syncState = syncUiState,
-            syncCallbacks = remember(syncPendingFolder.inspect) {
-                buildSyncCallbacks(pendingFolderInspect = syncPendingFolder.inspect)
+            syncCallbacks = remember(
+                syncPendingFolder.inspect,
+                zenSyncUiState,
+                showMozillaSignIn,
+                settings.glassEnabled,
+            ) {
+                buildSyncCallbacks(
+                    pendingFolderInspect = syncPendingFolder.inspect,
+                    zenSyncState = zenSyncUiState,
+                    zenSyncCallbacks = buildZenSyncCallbacks(
+                        onOpenSignIn = {
+                            zenSyncLoaded = true
+                            showMozillaSignIn = true
+                        },
+                    ),
+                    zenSignInOverlaySlot = if (showMozillaSignIn) {
+                        {
+                            MozillaSignInScreen(
+                                glassEnabled = settings.glassEnabled,
+                                onFinishLogin = { login ->
+                                    zenSyncLoaded = true
+                                    appContainer.zenSyncManager.completeSignIn(login).also { err ->
+                                        if (err == null) showMozillaSignIn = false
+                                    }
+                                },
+                                onCancel = { showMozillaSignIn = false },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
             },
             profilesState = remember(profilesUi.profiles, settings.activeProfileId, settings.singleProfileMode) {
                 com.etched.browser.coreui.screens.ShellProfilesState(

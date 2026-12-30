@@ -4,6 +4,7 @@
 package com.etched.browser
 
 import android.net.Uri
+import androidx.compose.runtime.Composable
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.SiteShortcutDomainPolicy
 import com.etched.browser.browser.WebAppIconFetcher
@@ -17,7 +18,20 @@ import com.etched.browser.coreui.screens.PendingHomeShortcut
 import com.etched.browser.coreui.screens.ShellProfilesCallbacks
 import com.etched.browser.coreui.screens.ShellSyncCallbacks
 import com.etched.browser.coreui.screens.ShellWebAppsCallbacks
+import com.etched.browser.coreui.screens.ShellZenSyncCallbacks
 import com.etched.browser.coreui.screens.SyncWebDavTestUiResult
+import com.etched.browser.coreui.screens.ZenIncomingTabUi
+import com.etched.browser.coreui.screens.ZenPreviewBookmarkUi
+import com.etched.browser.coreui.screens.ZenPreviewFolderUi
+import com.etched.browser.coreui.screens.ZenPreviewSpaceUi
+import com.etched.browser.coreui.screens.ZenPreviewSplitUi
+import com.etched.browser.coreui.screens.ZenPreviewTabUi
+import com.etched.browser.coreui.screens.ZenSendTabDeviceUi
+import com.etched.browser.coreui.screens.ZenSyncUiState
+import com.etched.browser.syncmozilla.BookmarkNode
+import com.etched.browser.syncmozilla.BookmarkNodeKind
+import com.etched.browser.syncmozilla.ZenSpaces
+import com.etched.browser.syncmozilla.ZenSyncState
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.ProfileInfo
 import com.etched.browser.engineapi.ValidatedWebAppManifest
@@ -36,6 +50,9 @@ import java.net.URI
  */
 internal fun MainActivity.buildSyncCallbacks(
     pendingFolderInspect: SyncFolderInspectResult?,
+    zenSyncState: ZenSyncUiState = ZenSyncUiState(),
+    zenSyncCallbacks: ShellZenSyncCallbacks = ShellZenSyncCallbacks(),
+    zenSignInOverlaySlot: (@Composable () -> Unit)? = null,
 ): ShellSyncCallbacks = ShellSyncCallbacks(
     onSetBackendKind = { kind ->
         syncViewModel.setBackendKind(kind)
@@ -291,6 +308,7 @@ internal fun MainActivity.buildSyncCallbacks(
                 if (kind != SyncBackendKind.FOLDER) {
                     pendingWebDavConfig = null
                 }
+                appContainer.refreshZenConflictFlagsIfLoaded()
                 cb(res.exceptionOrNull()?.message)
             }
         }
@@ -301,7 +319,10 @@ internal fun MainActivity.buildSyncCallbacks(
         }
     },
     onSyncNow = { syncViewModel.syncNow() },
-    onSetToggle = { k, v -> syncViewModel.setToggle(k, v) },
+    onSetToggle = { k, v ->
+        syncViewModel.setToggle(k, v)
+        appContainer.refreshZenConflictFlagsIfLoaded()
+    },
     onSetDeviceName = { name -> syncViewModel.setDeviceName(name) },
     onSendTabToDevice = { devId ->
         val st = tabManager.currentState()
@@ -320,11 +341,135 @@ internal fun MainActivity.buildSyncCallbacks(
     onDismissIncomingTab = { id -> syncViewModel.dismissIncomingTab(id) },
     onTurnOff = { deleteRemote, cb ->
         syncViewModel.turnOff(deleteRemote) { res ->
-            runOnUiThread { cb(res.exceptionOrNull()?.message) }
+            runOnUiThread {
+                appContainer.refreshZenConflictFlagsIfLoaded()
+                cb(res.exceptionOrNull()?.message)
+            }
         }
     },
     pendingFolderInspect = pendingFolderInspect,
     onClearPendingFolder = { syncViewModel.clearPendingFolder() },
+    zenSyncState = zenSyncState,
+    zenSyncCallbacks = zenSyncCallbacks,
+    zenSignInOverlaySlot = zenSignInOverlaySlot,
+)
+
+internal fun ZenSyncState.toZenSyncUiState(
+    currentTabUrl: String?,
+    currentTabTitle: String,
+    currentTabIsPrivate: Boolean,
+): ZenSyncUiState = ZenSyncUiState(
+    signedIn = signedIn,
+    email = email,
+    syncing = syncing,
+    lastSyncMs = lastSyncMs,
+    lastBackupMs = lastBackupMs,
+    writesEnabled = writesEnabled,
+    syncBookmarks = syncBookmarks,
+    autoSync = autoSync,
+    webDavBookmarkConflict = webDavBookmarkConflict,
+    webDavTabConflict = webDavTabConflict,
+    spaces = snapshot?.let { snap ->
+        snap.spaces.map { sp ->
+            ZenPreviewSpaceUi(
+                id = sp.id,
+                name = sp.name,
+                colorHex = sp.themeColors.firstOrNull(),
+                essentials = snap.essentialsFor(sp).map { it.toZenPreviewTabUi(pinned = true) },
+                pinnedTabs = sp.pinned.filterIsInstance<ZenSpaces.ZenItem.Tab>().map { it.tab.toZenPreviewTabUi(pinned = true) },
+                normalTabs = sp.tabs.filterIsInstance<ZenSpaces.ZenItem.Tab>().map { it.tab.toZenPreviewTabUi(pinned = false) },
+                folders = (sp.pinned + sp.tabs).filterIsInstance<ZenSpaces.ZenItem.Folder>().map { it.folder.toZenPreviewFolderUi() },
+                splits = (sp.pinned + sp.tabs).filterIsInstance<ZenSpaces.ZenItem.Split>().map { splitItem ->
+                    ZenPreviewSplitUi(
+                        id = splitItem.split.id,
+                        gridType = splitItem.split.gridType,
+                        tabs = splitItem.split.tabs.map { it.toZenPreviewTabUi(pinned = false) },
+                    )
+                },
+            )
+        }
+    }.orEmpty(),
+    bookmarks = bookmarkTree.map { it.toZenPreviewBookmarkUi() },
+    bookmarksWritable = bookmarksWritable,
+    sendTabDevices = sendTabDevices.map { ZenSendTabDeviceUi(id = it.id, name = it.name, type = it.type) },
+    incomingTabs = incomingTabs.map {
+        ZenIncomingTabUi(index = it.index, url = it.url, title = it.title.orEmpty(), fromDeviceName = it.fromDeviceName)
+    },
+    currentTabUrl = currentTabUrl,
+    currentTabTitle = currentTabTitle,
+    currentTabIsPrivate = currentTabIsPrivate,
+    statusMessage = statusMessage,
+    errorMessage = errorMessage,
+    sessionExpiredNotice = sessionExpiredNotice,
+)
+
+private fun ZenSpaces.ZenTab.toZenPreviewTabUi(pinned: Boolean): ZenPreviewTabUi = ZenPreviewTabUi(
+    id = id,
+    url = url,
+    title = displayTitle,
+    pinned = pinned,
+)
+
+private fun ZenSpaces.ZenFolder.toZenPreviewFolderUi(): ZenPreviewFolderUi = ZenPreviewFolderUi(
+    id = id,
+    name = name,
+    tabs = tabs.map { it.toZenPreviewTabUi(pinned = true) },
+    subfolders = subfolders.orEmpty().map { it.toZenPreviewFolderUi() },
+    liveType = live?.type,
+    liveSourceUrl = live?.sourceURL,
+)
+
+private fun BookmarkNode.toZenPreviewBookmarkUi(): ZenPreviewBookmarkUi = ZenPreviewBookmarkUi(
+    id = id,
+    title = title,
+    url = url,
+    isFolder = kind == BookmarkNodeKind.FOLDER,
+    isSeparator = kind == BookmarkNodeKind.SEPARATOR,
+    isSynthetic = isSynthetic,
+    children = children.map { it.toZenPreviewBookmarkUi() },
+)
+
+internal fun MainActivity.buildZenSyncCallbacks(
+    onOpenSignIn: () -> Unit,
+): ShellZenSyncCallbacks = ShellZenSyncCallbacks(
+    onOpenSignIn = onOpenSignIn,
+    onSignOut = { appContainer.zenSyncManager.signOut() },
+    onSyncNow = { appContainer.zenSyncManager.syncNow(manual = true) },
+    onImportIntoEtched = { appContainer.zenSyncManager.applySnapshotToEtched() },
+    onSetWritesEnabled = { enabled -> appContainer.zenSyncManager.setWritesEnabled(enabled) },
+    onSetSyncBookmarks = { enabled -> appContainer.zenSyncManager.setSyncBookmarks(enabled) },
+    onSetAutoSync = { enabled -> appContainer.zenSyncManager.setAutoSync(enabled) },
+    onAddCurrentTabToSpace = { spaceId ->
+        val st = tabManager.currentState()
+        if (st != null) {
+            appContainer.zenSyncManager.addTabToSpace(st.url, st.title, spaceId, isPrivate = st.isPrivate)
+        }
+    },
+    onDeleteSyncedTab = { tabId -> appContainer.zenSyncManager.deleteSyncedTab(tabId) },
+    onAddCurrentBookmark = {
+        val st = tabManager.currentState()
+        if (st != null) {
+            appContainer.zenSyncManager.addSyncedBookmark(st.url, st.title, isPrivate = st.isPrivate)
+        }
+    },
+    onDeleteSyncedBookmark = { id, url -> appContainer.zenSyncManager.deleteSyncedBookmark(id, url) },
+    onSendCurrentTab = { deviceId ->
+        val st = tabManager.currentState()
+        appContainer.zenSyncManager.sendCurrentTab(
+            deviceId = deviceId,
+            url = st?.url,
+            title = st?.title.orEmpty(),
+            isPrivate = st?.isPrivate ?: false,
+        )
+    },
+    onOpenIncomingTab = { index ->
+        appContainer.zenSyncManager.consumeIncomingTab(index)?.let { tab ->
+            tabManager.openNewTab(url = tab.url, isPrivate = false)
+        }
+    },
+    onDismissIncomingTab = { index -> appContainer.zenSyncManager.dismissIncomingTab(index) },
+    onOpenSplitTabs = { url1, url2 -> openSplitUrls(url1, url2) },
+    onClearMessages = { appContainer.zenSyncManagerOrNull?.clearMessages() },
 )
 
 internal fun MainActivity.buildProfilesCallbacks(): ShellProfilesCallbacks = ShellProfilesCallbacks(
