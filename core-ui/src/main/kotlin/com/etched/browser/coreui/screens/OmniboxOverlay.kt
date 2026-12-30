@@ -8,7 +8,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -575,8 +578,19 @@ fun OmniboxOverlay(
                         .padding(horizontal = EtchedUiTokens.CompactCapsuleInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val scheme = MaterialTheme.colorScheme
+                    val engineChipBg = if (chipTappable) {
+                        scheme.surfaceContainerHighest
+                    } else {
+                        scheme.surfaceContainerHigh
+                    }
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (showEngineMenu) 180f else 0f,
+                        animationSpec = tween(durationMillis = if (animationsEnabled) 180 else 0),
+                        label = "engineChipChevron",
+                    )
                     val engineModifier = Modifier
-                        .size(EtchedUiTokens.ControlHeight)
+                        .heightIn(min = EtchedUiTokens.TouchTargetSize)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInRoot()
                             engineAnchorBounds = AnchoredRectPx(b.left, b.top, b.right, b.bottom)
@@ -585,7 +599,7 @@ fun OmniboxOverlay(
                             if (chipTappable) {
                                 Modifier.etchedCombinedClickable(
                                     shape = CircleShape,
-                                    onClickLabel = "Search engine: ${effectiveEngine.name}, double tap to change",
+                                    onClickLabel = "Search engine: ${effectiveEngine.name}, tap to change",
                                     onClick = { showEngineMenu = !showEngineMenu },
                                 )
                             } else {
@@ -594,6 +608,7 @@ fun OmniboxOverlay(
                                 }
                             },
                         )
+                        .padding(horizontal = if (chipTappable) 2.dp else 0.dp)
                     Box(
                         modifier = engineModifier,
                         contentAlignment = Alignment.Center,
@@ -604,21 +619,48 @@ fun OmniboxOverlay(
                         } else {
                             FaviconLoadState.None
                         }
-                        FaviconImage(
-                            state = engineIconState,
-                            size = OmniboxLayout.ICON_SIZE,
-                            chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            animationsEnabled = animationsEnabled,
+                        Row(
+                            modifier = Modifier
+                                .height(EtchedUiTokens.MediumControlHeight)
+                                .then(
+                                    if (chipTappable) {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(engineChipBg)
+                                            .padding(start = 8.dp, end = 6.dp)
+                                    } else {
+                                        Modifier.padding(horizontal = 8.dp)
+                                    },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            SolarIcon(
-                                SolarIcons.SEARCH,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
-                            )
+                            FaviconImage(
+                                state = engineIconState,
+                                size = OmniboxLayout.ICON_SIZE,
+                                chipBackgroundColor = engineChipBg,
+                                animationsEnabled = animationsEnabled,
+                            ) {
+                                SolarIcon(
+                                    SolarIcons.SEARCH,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                                )
+                            }
+                            if (chipTappable) {
+                                SolarIcon(
+                                    icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .size(EtchedUiTokens.InlineIndicatorSize)
+                                        .graphicsLayer { rotationZ = chevronRotation },
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(8.dp))
                     val fieldTextStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -685,12 +727,54 @@ fun OmniboxOverlay(
         }
 
         if (chipTappable && showEngineMenu) {
+            val scheme = MaterialTheme.colorScheme
             val menuItems = availableEngines.map { engine ->
+                val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(engine)
+                val engineIconState = if (engineIconUrl != null) {
+                    faviconStateFor(engineIconUrl, false)
+                } else {
+                    FaviconLoadState.None
+                }
                 EtchedMenuOption(
                     id = engine.id,
                     label = engine.name,
-                    icon = if (engine.id == "custom") null else SolarIcons.SEARCH,
-                    leadingLetter = if (engine.id == "custom") engine.name else null,
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier.size(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            FaviconImage(
+                                state = engineIconState,
+                                size = OmniboxLayout.ICON_SIZE,
+                                chipBackgroundColor = scheme.surfaceContainerHigh,
+                                animationsEnabled = animationsEnabled,
+                            ) {
+                                if (engine.id == "custom") {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(scheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = engine.name.take(1).uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = scheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                } else {
+                                    SolarIcon(
+                                        icon = SolarIcons.SEARCH,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
+                                    )
+                                }
+                            }
+                        }
+                    },
                     selected = engine.id == effectiveEngine.id,
                     trailing = if (engine.id != searchEngine.id) {
                         {

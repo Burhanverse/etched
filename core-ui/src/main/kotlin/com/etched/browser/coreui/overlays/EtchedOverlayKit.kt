@@ -618,6 +618,8 @@ data class EtchedMenuOption(
     val isDestructive: Boolean = false,
     /** Shows a Solar check trailing the label and marks the row selected for TalkBack. */
     val selected: Boolean = false,
+    /** Optional custom leading visual shown instead of [leadingLetter] and [icon]. */
+    val leadingContent: (@Composable () -> Unit)? = null,
     /** Letter tile shown instead of [icon] (e.g. custom search engine fallback). */
     val leadingLetter: String? = null,
     /** Optional trailing control (e.g. "Set default"); consumes its own taps. */
@@ -771,7 +773,9 @@ fun EtchedAnchoredMenu(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (item.leadingLetter != null) {
+                            if (item.leadingContent != null) {
+                                item.leadingContent.invoke()
+                            } else if (item.leadingLetter != null) {
                                 Box(
                                     modifier = Modifier
                                         .size(28.dp)
