@@ -414,4 +414,25 @@ object SpacesSyncService {
 
     internal fun normalizedStaticLabel(raw: String?): String? =
         raw?.trim()?.ifEmpty { null }
+
+    suspend fun addTab(
+        client: SyncClient,
+        url: String,
+        title: String,
+        spaceId: String,
+        folderId: String? = null,
+        kind: ZenSaveKind = ZenSaveKind.PINNED,
+    ): ZenAddTabOutcome = SpacesSyncEdits.addTabSafe(client, url, title, spaceId, folderId, kind)
+
+    suspend fun deleteTab(client: SyncClient, id: String): String? =
+        SpacesSyncEdits.deleteTabSafe(client, id)
+
+    suspend fun renameTab(client: SyncClient, id: String, label: String?) =
+        SpacesSyncEdits.renameTabSafe(client, id, label)
+
+    suspend fun moveTab(client: SyncClient, id: String, spaceId: String, folderId: String?): Boolean =
+        SpacesSyncEdits.moveTabSafe(client, id, spaceId, folderId)
+
+    suspend fun pinTab(client: SyncClient, id: String, spaceId: String): Boolean =
+        SpacesSyncEdits.pinTabSafe(client, id, spaceId)
 }
