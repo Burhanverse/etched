@@ -1543,10 +1543,11 @@ fun TabSwitcherScreen(
         essentialMenuTarget?.let { ess ->
             val displayTitle = ess.title.ifBlank { UrlParser.displayHost(ess.url).ifBlank { "Essential" } }
             val host = UrlParser.displayHost(ess.url).takeIf { it.isNotBlank() && it != displayTitle }
-            com.etched.browser.coreui.overlays.EtchedSheet(
+            com.etched.browser.coreui.overlays.EtchedDialog(
                 title = displayTitle,
-                subtitle = host,
+                message = host,
                 icon = SolarIcons.OUTLINE_PIN,
+                showActions = false,
                 onDismiss = { essentialMenuTarget = null },
             ) {
                 Row(

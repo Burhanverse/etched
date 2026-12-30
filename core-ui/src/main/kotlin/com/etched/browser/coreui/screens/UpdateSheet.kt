@@ -57,12 +57,17 @@ import com.etched.browser.browser.BackPriority
 import com.etched.browser.browser.updater.UpdateRelease
 import com.etched.browser.browser.updater.UpdateState
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
 import com.etched.browser.coreui.theme.BackdropLayerKind
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.BackdropLayerSource
 import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedThemeTokens
@@ -362,14 +367,15 @@ fun UpdateSheet(
                         }
                     }
 
-                    TextButton(
+                    EtchedActionPill(
+                        label = stringResource(R.string.updater_view_github),
+                        tier = ControlTier.SMALL,
+                        style = EtchedPillStyle.SECONDARY,
                         onClick = {
                             onDismiss()
                             onOpenUrl(release.htmlUrl)
                         },
-                    ) {
-                        Text(stringResource(R.string.updater_view_github))
-                    }
+                    )
                 }
 
                 when (state) {
@@ -389,40 +395,34 @@ fun UpdateSheet(
                         }
                     }
                     is UpdateState.Available -> {
-                        Row(
+                        EtchedControlRow(
+                            tier = ControlTier.SMALL,
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                         ) {
-                            Button(
+                            EtchedActionPill(
+                                label = stringResource(R.string.updater_action_later),
+                                style = EtchedPillStyle.SECONDARY,
+                                modifier = Modifier.weight(1f),
                                 onClick = onDismiss,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.secondaryContainer,
-                                    contentColor = scheme.onSecondaryContainer,
-                                ),
+                            )
+                            EtchedActionPill(
+                                label = stringResource(R.string.updater_action_update),
+                                style = EtchedPillStyle.PRIMARY,
                                 modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.updater_action_later))
-                            }
-                            Button(
                                 onClick = { onStartDownload(state.release) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.primary,
-                                    contentColor = scheme.onPrimary,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.updater_action_update))
-                            }
+                            )
                         }
-                        TextButton(
+                        EtchedActionPill(
+                            label = stringResource(R.string.updater_action_skip),
+                            tier = ControlTier.SMALL,
+                            style = EtchedPillStyle.TONAL,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
                             onClick = {
                                 onSkipVersion(state.release)
                                 onDismiss()
                             },
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                        ) {
-                            Text(stringResource(R.string.updater_action_skip))
-                        }
+                        )
                     }
                     is UpdateState.Downloading -> {
                         val doneStr = Formatter.formatShortFileSize(context, state.bytesDownloaded)
@@ -439,16 +439,13 @@ fun UpdateSheet(
                                 color = scheme.onSurfaceVariant,
                             )
                         }
-                        Button(
-                            onClick = onCancelDownload,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.errorContainer,
-                                contentColor = scheme.onErrorContainer,
-                            ),
+                        EtchedActionPill(
+                            label = stringResource(R.string.updater_action_cancel),
+                            tier = ControlTier.SMALL,
+                            style = EtchedPillStyle.DESTRUCTIVE,
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.updater_action_cancel))
-                        }
+                            onClick = onCancelDownload,
+                        )
                     }
                     is UpdateState.Verifying -> {
                         Row(
@@ -466,25 +463,23 @@ fun UpdateSheet(
                         }
                     }
                     is UpdateState.ReadyToInstall -> {
-                        Button(
-                            onClick = onInstallReady,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.primary,
-                                contentColor = scheme.onPrimary,
-                            ),
+                        EtchedActionPill(
+                            label = stringResource(R.string.updater_action_install),
+                            tier = ControlTier.SMALL,
+                            style = EtchedPillStyle.PRIMARY,
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.updater_action_install))
-                        }
+                            onClick = onInstallReady,
+                        )
                     }
                     is UpdateState.Installing -> {
-                        Button(
-                            onClick = {},
+                        EtchedActionPill(
+                            label = stringResource(R.string.updater_action_installing),
+                            tier = ControlTier.SMALL,
+                            style = EtchedPillStyle.PRIMARY,
                             enabled = false,
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.updater_action_installing))
-                        }
+                            onClick = {},
+                        )
                     }
                     is UpdateState.Error -> {
                         Text(
@@ -492,35 +487,28 @@ fun UpdateSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.error,
                         )
-                        Row(
+                        EtchedControlRow(
+                            tier = ControlTier.SMALL,
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                         ) {
-                            Button(
+                            EtchedActionPill(
+                                label = stringResource(R.string.updater_open_release_page),
+                                style = EtchedPillStyle.SECONDARY,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     onDismiss()
                                     onOpenUrl(state.releasePageUrl)
                                 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.secondaryContainer,
-                                    contentColor = scheme.onSecondaryContainer,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.updater_open_release_page))
-                            }
+                            )
                             val errRelease = state.release
                             if (errRelease != null) {
-                                Button(
-                                    onClick = { onStartDownload(errRelease) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = scheme.primary,
-                                        contentColor = scheme.onPrimary,
-                                    ),
+                                EtchedActionPill(
+                                    label = stringResource(R.string.updater_action_retry),
+                                    style = EtchedPillStyle.PRIMARY,
                                     modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(stringResource(R.string.updater_action_retry))
-                                }
+                                    onClick = { onStartDownload(errRelease) },
+                                )
                             }
                         }
                     }

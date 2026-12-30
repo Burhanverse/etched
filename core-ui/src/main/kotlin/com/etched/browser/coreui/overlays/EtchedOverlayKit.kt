@@ -248,13 +248,16 @@ fun EtchedDialog(
     icon: SolarIcons? = null,
     confirmLabel: String = "OK",
     dismissLabel: String? = "Cancel",
+    confirmEnabled: Boolean = true,
+    showActions: Boolean = true,
     isDestructive: Boolean = false,
     dismissOnScrim: Boolean = true,
-    onConfirm: () -> Unit,
+    onConfirm: () -> Unit = {},
     onDismiss: () -> Unit,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
     val depth = LocalOverlayStackDepth.current
     val layerId = remember { "dialog_${UUID.randomUUID()}" }
     val dialogHaze = rememberHazeState()
@@ -316,6 +319,7 @@ fun EtchedDialog(
                     .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin)
                     .imePadding()
                     .widthIn(max = 420.dp)
+                    .heightIn(max = maxDialogHeight)
                     .fillMaxWidth()
                     .graphicsLayer {
                         scaleX = scale.value
@@ -357,39 +361,49 @@ fun EtchedDialog(
                         )
                     }
 
-                    if (!message.isNullOrBlank()) {
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-
-                    content?.invoke(this)
-
-                    com.etched.browser.coreui.components.EtchedControlRow(
-                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (dismissLabel != null) {
-                            com.etched.browser.coreui.components.EtchedActionPill(
-                                label = dismissLabel,
-                                style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
-                                modifier = Modifier.weight(1f),
-                                onClick = onDismiss,
+                        if (!message.isNullOrBlank()) {
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
-                        com.etched.browser.coreui.components.EtchedActionPill(
-                            label = confirmLabel,
-                            style = if (isDestructive) {
-                                com.etched.browser.coreui.components.EtchedPillStyle.DESTRUCTIVE
-                            } else {
-                                com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY
-                            },
-                            modifier = Modifier.weight(1f),
-                            onClick = onConfirm,
-                        )
+
+                        content?.invoke(this)
+                    }
+
+                    if (showActions) {
+                        com.etched.browser.coreui.components.EtchedControlRow(
+                            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
+                        ) {
+                            if (dismissLabel != null) {
+                                com.etched.browser.coreui.components.EtchedActionPill(
+                                    label = dismissLabel,
+                                    style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onDismiss,
+                                )
+                            }
+                            com.etched.browser.coreui.components.EtchedActionPill(
+                                label = confirmLabel,
+                                style = if (isDestructive) {
+                                    com.etched.browser.coreui.components.EtchedPillStyle.DESTRUCTIVE
+                                } else {
+                                    com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY
+                                },
+                                enabled = confirmEnabled,
+                                modifier = Modifier.weight(1f),
+                                onClick = onConfirm,
+                            )
+                        }
                     }
                 }
             }
@@ -872,10 +886,16 @@ fun <T> EtchedChoiceSheet(
     val scheme = MaterialTheme.colorScheme
     var currentSelection by remember(selectedIds) { mutableStateOf(selectedIds) }
 
-    EtchedSheet(
+    EtchedDialog(
         title = title,
+        confirmLabel = "Done",
+        dismissLabel = if (multiSelect) "Cancel" else null,
+        showActions = multiSelect,
+        onConfirm = {
+            onConfirm(currentSelection.toList())
+            onDismiss()
+        },
         onDismiss = onDismiss,
-        maxHeightFraction = 0.72f,
     ) {
         options.forEach { (value, label) ->
             val isSelected = value in currentSelection
@@ -927,17 +947,6 @@ fun <T> EtchedChoiceSheet(
                         modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                     )
                 }
-            }
-        }
-        if (multiSelect) {
-            com.etched.browser.coreui.components.EtchedActionPill(
-                label = "Done",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                onConfirm(currentSelection.toList())
-                onDismiss()
             }
         }
     }
@@ -1100,9 +1109,12 @@ fun AppLinkPromptSheet(
         mutableStateOf(false)
     }
     val resolvedName = appName?.takeIf { it.isNotBlank() } ?: "External app"
-    EtchedSheet(
+    EtchedDialog(
         title = "Open in $resolvedName?",
         icon = SolarIcons.SHARE,
+        confirmLabel = "Open",
+        dismissLabel = "Stay",
+        onConfirm = { onConfirm(rememberChoice) },
         onDismiss = { onDismiss(rememberChoice) },
     ) {
         Row(
@@ -1160,7 +1172,6 @@ fun AppLinkPromptSheet(
         }
 
         if (!isPrivate && !rememberHost.isNullOrBlank()) {
-            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1182,31 +1193,10 @@ fun AppLinkPromptSheet(
                 )
             }
         } else if (isPrivate) {
-            Spacer(Modifier.height(10.dp))
             Text(
                 text = "Private tab — choice won't be saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-        com.etched.browser.coreui.components.EtchedControlRow(
-            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
-        ) {
-            com.etched.browser.coreui.components.EtchedActionPill(
-                label = "Stay",
-                style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
-                modifier = Modifier.weight(1f),
-                onClick = { onDismiss(rememberChoice) },
-            )
-            com.etched.browser.coreui.components.EtchedActionPill(
-                label = "Open",
-                style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
-                modifier = Modifier.weight(1f),
-                onClick = { onConfirm(rememberChoice) },
             )
         }
     }

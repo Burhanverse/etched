@@ -489,17 +489,20 @@ fun ExtensionInstallPromptDialog(
             .map { ExtensionPermissionLabels.describeDataCollection(it) }
     }
 
-    EtchedSheet(
+    com.etched.browser.coreui.overlays.EtchedDialog(
         title = titleText,
-        subtitle = prompt.creatorName?.let { "By $it" },
+        message = buildString {
+            prompt.creatorName?.let { append("By $it") }
+            if (prompt.version.isNotBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append("v${prompt.version}")
+            }
+        }.ifBlank { null },
         icon = SolarIcons.EXTENSIONS,
-        trailingHeader = if (prompt.version.isNotBlank()) {
-            { EtchedStatusChip(text = "v${prompt.version}", tone = EtchedChipTone.NEUTRAL) }
-        } else {
-            null
-        },
+        confirmLabel = confirmLabel,
+        dismissLabel = "Cancel",
+        onConfirm = { prompt.onResult(true, allowPrivate) },
         onDismiss = { prompt.onResult(false, false) },
-        maxHeightFraction = 0.78f,
     ) {
         if (allPerms.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -552,24 +555,6 @@ fun ExtensionInstallPromptDialog(
                 summary = if (allowPrivate) "Extension will run in private tabs" else "Blocked in private tabs",
                 checked = allowPrivate,
                 onCheckedChange = { allowPrivate = it },
-            )
-        }
-
-        EtchedControlRow(
-            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            EtchedActionPill(
-                label = "Cancel",
-                style = EtchedPillStyle.TONAL,
-                modifier = Modifier.weight(1f),
-                onClick = { prompt.onResult(false, false) },
-            )
-            EtchedActionPill(
-                label = confirmLabel,
-                style = EtchedPillStyle.PRIMARY,
-                modifier = Modifier.weight(1f),
-                onClick = { prompt.onResult(true, allowPrivate) },
             )
         }
     }

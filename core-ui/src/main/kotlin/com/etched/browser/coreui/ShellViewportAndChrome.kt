@@ -1105,10 +1105,15 @@ internal fun BoxScope.ShellChromeAndFindLayer(
 
     visualState.safeModeNotice?.let { safeNotice ->
         if (!hideChrome && ui.overlay == EtchedOverlay.NONE) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 4.dp,
+            com.etched.browser.coreui.theme.GlassSurface(
+                hazeState = if (isStartPage) pillHaze else null,
+                hasHazeSource = isStartPage,
+                backdropSnapshot = if (isStartPage) null else visualState.backdropSnapshots.pillBackdropSnapshot,
+                backdropState = visualState.pillBackdropState,
+                glassEnabled = settings.glassEnabled,
+                glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
+                shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardRowCornerRadius),
+                elevated = true,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -1174,9 +1179,11 @@ internal fun BoxScope.ShellChromeAndFindLayer(
     if (!hideChrome && settings.showDebugOverlay && ui.overlay == EtchedOverlay.NONE) {
         val rt = Runtime.getRuntime()
         val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L))
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        com.etched.browser.coreui.theme.GlassSurface(
+            hazeState = null,
+            glassEnabled = settings.glassEnabled,
+            shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardRowCornerRadius),
+            elevated = true,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()

@@ -769,8 +769,12 @@ internal fun ShortcutEditorSheet(
     var url by remember(editing?.id) { mutableStateOf(editing?.url ?: "") }
     val normalized = remember(url) { com.etched.browser.engineapi.ShortcutRules.normalizeUrl(url) }
     val valid = normalized != null && title.isNotBlank()
-    com.etched.browser.coreui.overlays.EtchedSheet(
+    com.etched.browser.coreui.overlays.EtchedDialog(
         title = if (editing != null) "Edit shortcut" else "Add shortcut",
+        confirmLabel = if (editing != null) "Save" else "Add",
+        dismissLabel = "Cancel",
+        confirmEnabled = valid,
+        onConfirm = { onSave(title.trim(), normalized.orEmpty(), editing?.colorArgb) },
         onDismiss = onDismiss,
     ) {
         Column(
@@ -784,17 +788,6 @@ internal fun ShortcutEditorSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    enabled = valid,
-                    onClick = { onSave(title.trim(), normalized.orEmpty(), editing?.colorArgb) },
-                ) { Text(if (editing != null) "Save" else "Add") }
             }
             if (editing == null) {
                 fun valid(entries: List<Pair<String, String>>) =

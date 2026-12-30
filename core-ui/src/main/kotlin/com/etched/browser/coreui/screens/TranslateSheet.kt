@@ -59,8 +59,12 @@ import com.etched.browser.browser.TranslationSession
 import com.etched.browser.browser.TranslationSessionReducer
 import com.etched.browser.browser.WebTranslationLanguages
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.components.etchedClickable
@@ -517,52 +521,41 @@ fun TranslateSheet(
                             availability = currentAvail,
                         )
                     }
-                    Row(
+                    EtchedControlRow(
+                        tier = ControlTier.SMALL,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                     ) {
                         if (actions.showOriginalButton) {
-                            Button(
+                            EtchedActionPill(
+                                label = stringResource(R.string.translate_show_original),
+                                style = EtchedPillStyle.TONAL,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     liveAnnouncement = context.getString(R.string.translate_showing_original)
                                     onShowOriginal()
                                     onDismiss()
                                 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.secondaryContainer,
-                                    contentColor = scheme.onSecondaryContainer,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.translate_show_original))
-                            }
+                            )
                         }
                         if (actions.showCancelButton) {
-                            Button(
-                                onClick = onCancelTranslation,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.errorContainer,
-                                    contentColor = scheme.onErrorContainer,
-                                ),
+                            EtchedActionPill(
+                                label = stringResource(R.string.translate_cancel),
+                                style = EtchedPillStyle.DESTRUCTIVE,
                                 modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.translate_cancel))
-                            }
+                                onClick = onCancelTranslation,
+                            )
                         } else if (actions.showTranslateButton) {
-                            Button(
+                            EtchedActionPill(
+                                label = actions.translateLabel,
+                                style = EtchedPillStyle.PRIMARY,
+                                enabled = actions.translateEnabled,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     val effectiveFrom = if (fromCode.isBlank()) "auto" else fromCode
                                     onTranslate(selectedProvider, effectiveFrom, toCode)
                                 },
-                                enabled = actions.translateEnabled,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.primary,
-                                    contentColor = scheme.onPrimary,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(text = actions.translateLabel)
-                            }
+                            )
                         }
                     }
 
@@ -608,16 +601,13 @@ fun TranslateSheet(
             onDismiss = onCancelConsent,
         ) {
             Spacer(Modifier.height(6.dp))
-            Button(
-                onClick = { onConfirmConsent(true) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer,
-                ),
+            EtchedActionPill(
+                label = stringResource(R.string.translate_always_allow),
+                tier = ControlTier.SMALL,
+                style = EtchedPillStyle.TONAL,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.translate_always_allow))
-            }
+                onClick = { onConfirmConsent(true) },
+            )
         }
     }
 

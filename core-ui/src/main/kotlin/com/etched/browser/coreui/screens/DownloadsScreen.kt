@@ -129,18 +129,24 @@ fun DownloadConfirmSheet(
     val scheme = MaterialTheme.colorScheme
     var name by remember(request.requestId) { mutableStateOf(request.filename) }
     var tapped by remember(request.requestId) { mutableStateOf(false) }
-    EtchedSheet(
+    EtchedDialog(
         title = "Download file?",
-        subtitle = listOfNotNull(
+        message = listOfNotNull(
             hostOf(request).takeIf { it.isNotBlank() },
             request.totalBytes.takeIf { it > 0L }?.let { formatDownloadBytes(it) },
             request.mimeType,
             if (request.isPrivate) "Private tab" else null,
         ).joinToString(" · "),
         icon = SolarIcons.DOWNLOAD,
+        confirmLabel = "Download",
+        dismissLabel = "Cancel",
+        confirmEnabled = !tapped,
+        onConfirm = {
+            tapped = true
+            onConfirm(name)
+        },
         onDismiss = onDismiss,
     ) {
-        Spacer(Modifier.height(12.dp))
         BasicTextField(
             value = name,
             onValueChange = { name = it },
@@ -155,30 +161,6 @@ fun DownloadConfirmSheet(
                 .padding(horizontal = 14.dp, vertical = 14.dp)
                 .semantics { contentDescription = "File name" },
         )
-        Spacer(Modifier.height(14.dp))
-        EtchedControlRow(
-            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            EtchedActionPill(
-                label = "Cancel",
-                style = EtchedPillStyle.TONAL,
-                modifier = Modifier.weight(1f),
-                onClick = onDismiss,
-            )
-            EtchedActionPill(
-                label = "Download",
-                leadingIcon = SolarIcons.DOWNLOAD,
-                style = EtchedPillStyle.PRIMARY,
-                enabled = !tapped,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    tapped = true
-                    onConfirm(name)
-                },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -189,13 +171,13 @@ fun DuplicateDownloadSheet(
     onDownloadAgain: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    EtchedSheet(
+    EtchedDialog(
         title = "File already exists",
-        subtitle = "\"$existingName\" is already in your downloads.",
+        message = "\"$existingName\" is already in your downloads.",
         icon = SolarIcons.DOWNLOAD,
+        showActions = false,
         onDismiss = onCancel,
     ) {
-        Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap)) {
             EtchedActionPill(
                 label = "Open existing",
@@ -214,12 +196,11 @@ fun DuplicateDownloadSheet(
             EtchedActionPill(
                 label = "Cancel",
                 tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                style = EtchedPillStyle.TONAL,
+                style = EtchedPillStyle.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onCancel,
             )
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 

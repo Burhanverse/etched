@@ -31,6 +31,7 @@ import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedUiTokens
+import com.etched.browser.coreui.theme.GlassSurface
 
 /**
  * Etched chrome wrapping the isolated Mozilla Accounts sign-in WebView hosted in `:app`.
@@ -93,10 +94,11 @@ fun MozillaSignInChrome(
             content()
 
             if (finishing) {
-                Surface(
+                GlassSurface(
+                    hazeState = null,
+                    glassEnabled = glassEnabled,
                     shape = CircleShape,
-                    color = if (glassEnabled) scheme.surfaceContainerHigh.copy(alpha = 0.92f) else scheme.surfaceContainerHigh,
-                    shadowElevation = 4.dp,
+                    elevated = true,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
@@ -135,6 +137,7 @@ fun MozillaSignInChrome(
                     if (unverifiedHint) {
                         SignInNoticePill(
                             text = "Confirm your Mozilla account from the email Mozilla sent you to finish connecting.",
+                            glassEnabled = glassEnabled,
                             containerColor = scheme.secondaryContainer,
                             contentColor = scheme.onSecondaryContainer,
                             onDismiss = onDismissUnverified,
@@ -143,6 +146,7 @@ fun MozillaSignInChrome(
                     errorMessage?.let { msg ->
                         SignInNoticePill(
                             text = msg,
+                            glassEnabled = glassEnabled,
                             containerColor = scheme.errorContainer,
                             contentColor = scheme.onErrorContainer,
                             onDismiss = onDismissError,
@@ -157,14 +161,17 @@ fun MozillaSignInChrome(
 @Composable
 private fun SignInNoticePill(
     text: String,
+    glassEnabled: Boolean,
     containerColor: Color,
     contentColor: Color,
     onDismiss: () -> Unit,
 ) {
-    Surface(
+    GlassSurface(
+        hazeState = null,
+        glassEnabled = glassEnabled,
+        tintOverride = containerColor,
         shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius),
-        color = containerColor,
-        shadowElevation = 4.dp,
+        elevated = true,
     ) {
         EtchedControlRow(
             tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
