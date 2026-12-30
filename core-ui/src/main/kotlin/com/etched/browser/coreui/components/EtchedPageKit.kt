@@ -37,7 +37,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -52,8 +59,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,8 +81,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -677,32 +684,51 @@ fun EtchedTonalField(
             )
             Spacer(Modifier.width(10.dp))
         }
+        val textState = rememberSyncedTextFieldState(value = value, onValueChange = onValueChange)
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            val decorator = @Composable { innerTextField: @Composable () -> Unit ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (textState.text.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+            if (isPassword) {
+                BasicSecureTextField(
+                    state = textState,
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorator = { inner -> decorator(inner) },
+                )
+            } else {
+                BasicTextField(
+                    state = textState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorator = { inner -> decorator(inner) },
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(scheme.primary),
-                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-        if (value.isNotEmpty()) {
+        if (textState.text.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .etchedClickable(CircleShape, onClickLabel = "Clear input") { onValueChange("") },
+                    .etchedClickable(CircleShape, onClickLabel = "Clear input") {
+                        textState.clearText()
+                        onValueChange("")
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 SolarIcon(
@@ -714,4 +740,46 @@ fun EtchedTonalField(
             }
         }
     }
+}
+
+internal object SyncedTextFieldPolicy {
+    fun shouldApplyExternalValue(
+        incomingValue: String,
+        lastEmittedValue: String,
+        currentStateText: String,
+    ): Boolean = incomingValue != lastEmittedValue && currentStateText != incomingValue
+}
+
+@Composable
+internal fun rememberSyncedTextFieldState(
+    value: String,
+    onValueChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText = value)
+    var lastEmittedValue by remember { mutableStateOf(value) }
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (
+            SyncedTextFieldPolicy.shouldApplyExternalValue(
+                incomingValue = value,
+                lastEmittedValue = lastEmittedValue,
+                currentStateText = state.text.toString(),
+            )
+        ) {
+            lastEmittedValue = value
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .distinctUntilChanged()
+            .collect { text ->
+                lastEmittedValue = text
+                if (text != latestValue) {
+                    latestOnValueChange(text)
+                }
+            }
+    }
+    return state
 }

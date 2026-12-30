@@ -447,7 +447,7 @@ fun GlassToast(
                             com.etched.browser.coreui.components.EtchedPillStyle.TONAL
                         },
                         onClick = {
-                            spec.onAction?.invoke()
+                            spec.onAction.invoke()
                             onDismiss()
                         },
                     )

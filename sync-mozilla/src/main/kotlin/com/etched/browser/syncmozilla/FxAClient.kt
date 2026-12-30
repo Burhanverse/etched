@@ -199,7 +199,7 @@ class FxAClient(
         val obj = runCatching { JSONObject(text) }.getOrElse {
             throw SyncError.Auth("Incomplete token server response.")
         }
-        val uid = when (val u = obj.opt("uid")) {
+        val uid = when (val u: Any? = obj.opt("uid")) {
             is String -> u
             is Int -> u.toString()
             is Long -> u.toString()

@@ -93,7 +93,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -725,6 +728,12 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     }
 }
 
+internal fun pullRefreshAnnouncement(phase: PullRefreshPhase): String = when (phase) {
+    PullRefreshPhase.REFRESHING -> "Refreshing"
+    PullRefreshPhase.FINISHING -> "Refreshed"
+    else -> ""
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BoxScope.ShellChromeAndFindLayer(
@@ -789,6 +798,23 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 (activePhase || pullVisual.offsetPx.value > 1f)
         }
     }
+    val pullAnnouncement by androidx.compose.runtime.remember(pullVisual) {
+        androidx.compose.runtime.derivedStateOf {
+            pullRefreshAnnouncement(pullVisual.phase.value)
+        }
+    }
+    // Keep the live-region node mounted outside showPullIndicator so TalkBack
+    // receives "Refreshing" / "Refreshed" reliably across chrome/overlay changes.
+    Box(
+        modifier = Modifier
+            .size(0.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (pullAnnouncement.isNotEmpty()) {
+                    contentDescription = pullAnnouncement
+                }
+            },
+    )
     if (showPullIndicator) {
         val isIndeterminate by androidx.compose.runtime.remember(pullVisual) {
             androidx.compose.runtime.derivedStateOf {

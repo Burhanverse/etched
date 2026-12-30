@@ -366,7 +366,7 @@ internal class AppLinkHandler(
 
     private fun toResolvedTarget(pm: PackageManager, info: ResolveInfo): ResolvedAppTarget? {
         val pkg = info.activityInfo?.packageName ?: return null
-        val label = runCatching { info.loadLabel(pm)?.toString()?.trim() }
+        val label = runCatching { info.loadLabel(pm).toString().trim() }
             .getOrNull()
             ?.takeIf { it.isNotEmpty() }
             ?: runCatching {

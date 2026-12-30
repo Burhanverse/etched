@@ -132,8 +132,7 @@ internal class GeckoTranslationEngine(
                 .operationLevel(TranslationsController.RuntimeTranslation.LANGUAGE)
                 .build()
             TranslationsController.RuntimeTranslation.manageLanguageModel(options).awaitResult()
-            Unit
-        }
+        }.map { }
     }
 
     override suspend fun deleteLanguageModel(code: String): Result<Unit> {
@@ -145,8 +144,7 @@ internal class GeckoTranslationEngine(
                 .operationLevel(TranslationsController.RuntimeTranslation.LANGUAGE)
                 .build()
             TranslationsController.RuntimeTranslation.manageLanguageModel(options).awaitResult()
-            Unit
-        }
+        }.map { }
     }
 
     override suspend fun deleteAllModels(): Result<Unit> {
@@ -157,8 +155,7 @@ internal class GeckoTranslationEngine(
                 .operationLevel(TranslationsController.RuntimeTranslation.ALL)
                 .build()
             TranslationsController.RuntimeTranslation.manageLanguageModel(options).awaitResult()
-            Unit
-        }
+        }.map { }
     }
 
     override suspend fun getLanguageSetting(code: String): TranslationLanguageSetting {
@@ -186,8 +183,7 @@ internal class GeckoTranslationEngine(
                 TranslationLanguageSetting.NEVER -> TranslationsController.RuntimeTranslation.NEVER
             }
             TranslationsController.RuntimeTranslation.setLanguageSettings(code, value).awaitResult()
-            Unit
-        }
+        }.map { }
     }
 
     override suspend fun getNeverTranslateSites(): List<String> {
@@ -201,8 +197,7 @@ internal class GeckoTranslationEngine(
         if (!isRuntimeStarted()) return Result.failure(IllegalStateException("Engine not started"))
         return runCatchingCancellable {
             TranslationsController.RuntimeTranslation.setNeverTranslateSpecifiedSite(never, host).awaitResult()
-            Unit
-        }
+        }.map { }
     }
 
     private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
@@ -313,9 +308,9 @@ internal class GeckoSessionPageTranslationController(
             },
             { throwable ->
                 val kind = (throwable as? TranslationsController.TranslationsException)?.code.toTranslationErrorKind()
-                val msg = throwable?.message ?: kind.toUserMessage()
+                val msg = throwable.message ?: kind.toUserMessage()
                 updateState { it.copy(isTranslating = false, error = kind, errorMessage = msg) }
-                onResult(Result.failure(throwable ?: IllegalStateException(msg)))
+                onResult(Result.failure(throwable))
                 null
             },
         )
@@ -344,9 +339,9 @@ internal class GeckoSessionPageTranslationController(
             },
             { throwable ->
                 val kind = (throwable as? TranslationsController.TranslationsException)?.code.toTranslationErrorKind()
-                val msg = throwable?.message ?: kind.toUserMessage()
+                val msg = throwable.message ?: kind.toUserMessage()
                 updateState { it.copy(error = kind, errorMessage = msg) }
-                onResult(Result.failure(throwable ?: IllegalStateException(msg)))
+                onResult(Result.failure(throwable))
                 null
             },
         )
@@ -371,7 +366,7 @@ internal class GeckoSessionPageTranslationController(
                 null
             },
             { throwable ->
-                onResult(Result.failure(throwable ?: IllegalStateException("Failed to update site setting")))
+                onResult(Result.failure(throwable))
                 null
             },
         )
@@ -453,7 +448,7 @@ private suspend fun <T> GeckoResult<T>.awaitResult(): T? = suspendCancellableCor
             null
         },
         { throwable ->
-            if (cont.isActive) cont.resumeWithException(throwable ?: RuntimeException("GeckoResult failed"))
+            if (cont.isActive) cont.resumeWithException(throwable)
             null
         },
     )

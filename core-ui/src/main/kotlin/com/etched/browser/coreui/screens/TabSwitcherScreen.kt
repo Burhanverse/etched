@@ -71,6 +71,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -2516,7 +2518,7 @@ internal fun TabPreviewContent(
 ) {
     val isNewTab = tab.url == "about:blank" || tab.url == "about:empty"
     val showThumb = !isNewTab && thumbnail != null && !thumbnail.isRecycled
-    if (showThumb && thumbnail != null) {
+    if (showThumb) {
         val thumbBitmap = remember(thumbnail) { thumbnail.asImageBitmap() }
         val fillColor = pageColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceContainerHigh
         Box(
@@ -2692,7 +2694,7 @@ private fun TabListRow(
         ) {
             val showThumb = tab.url != "about:blank" && thumbImage != null
             val thumbClip = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
-            if (showThumb && thumbImage != null) {
+            if (showThumb) {
                 Box(
                     modifier = Modifier
                         .size(EtchedUiTokens.ListThumbSize)
@@ -2849,18 +2851,18 @@ private fun TabSearchFieldRow(
                     modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
                 Spacer(Modifier.width(EtchedUiTokens.ControlIconTextGap))
+                val queryState = rememberSyncedTextFieldState(value = query, onValueChange = onQueryChange)
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
+                    state = queryState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                     cursorBrush = SolidColor(scheme.primary),
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focusRequester),
-                    decorationBox = { inner ->
+                    decorator = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
+                            if (queryState.text.isEmpty()) {
                                 Text("Search tabs", color = scheme.onSurfaceVariant, maxLines = 1)
                             }
                             inner()

@@ -7,6 +7,17 @@ package com.etched.browser.browser
 
 import android.content.ComponentCallbacks2
 
+/**
+ * Legacy [ComponentCallbacks2] trim levels deprecated in API 34.
+ * Kept as integer constants so pre-API 34 memory pressure signals preserve exact behavior.
+ */
+object MemoryTrimLevels {
+    const val LEGACY_RUNNING_LOW: Int = 10
+    const val LEGACY_RUNNING_CRITICAL: Int = 15
+    const val LEGACY_MODERATE: Int = 60
+    const val LEGACY_COMPLETE: Int = 80
+}
+
 internal data class MemoryProfile(
     val name: String,
     val foreground: Int,
@@ -50,8 +61,8 @@ internal class MemoryBudgetPolicy(
         if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             visible = false
         }
-        if (level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (level in MemoryTrimLevels.LEGACY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= MemoryTrimLevels.LEGACY_MODERATE
         ) {
             constrainedUntilMs = nowMs() + PRESSURE_COOLDOWN_MS
         }
@@ -63,7 +74,7 @@ internal class MemoryBudgetPolicy(
         fun shouldClearBrowserMemory(level: Int): Boolean =
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-                level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+                level in MemoryTrimLevels.LEGACY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
 
         /**
          * Returns oldest-active unprotected tab IDs to suspend so live count stays within [maxLive].

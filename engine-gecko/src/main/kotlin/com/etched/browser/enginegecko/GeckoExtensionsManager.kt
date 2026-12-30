@@ -156,7 +156,7 @@ class GeckoExtensionsManager(
                 _pendingPrompt.value = ExtensionInstallPrompt(
                     extensionId = extension.id,
                     name = extension.metaData.name ?: extension.id,
-                    version = extension.metaData.version ?: "",
+                    version = extension.metaData.version,
                     permissions = permissions.toList(),
                     origins = origins.toList(),
                     kind = ExtensionPromptKind.INSTALL,
@@ -191,7 +191,7 @@ class GeckoExtensionsManager(
                 _pendingPrompt.value = ExtensionInstallPrompt(
                     extensionId = extension.id,
                     name = extension.metaData.name ?: extension.id,
-                    version = extension.metaData.version ?: "",
+                    version = extension.metaData.version,
                     permissions = newPermissions.toList(),
                     origins = newOrigins.toList(),
                     kind = ExtensionPromptKind.UPDATE,
@@ -215,7 +215,7 @@ class GeckoExtensionsManager(
                 _pendingPrompt.value = ExtensionInstallPrompt(
                     extensionId = extension.id,
                     name = extension.metaData.name ?: extension.id,
-                    version = extension.metaData.version ?: "",
+                    version = extension.metaData.version,
                     permissions = permissions.toList(),
                     origins = origins.toList(),
                     kind = ExtensionPromptKind.OPTIONAL,
@@ -341,7 +341,7 @@ class GeckoExtensionsManager(
         onExtensionWired(ext)
         if (!_extensionIcons.value.containsKey(ext.id)) {
             runCatching {
-                ext.metaData.icon?.getBitmap(64)?.accept(
+                ext.metaData.icon.getBitmap(64).accept(
                     { bmp ->
                         if (bmp != null && !bmp.isRecycled) {
                             _extensionIcons.value = _extensionIcons.value + (ext.id to bmp)
@@ -704,7 +704,7 @@ class GeckoExtensionsManager(
         val s = GeckoSession(settings)
         wirePopupDelegates(
             session = s,
-            extensionOrigin = extension.metaData.baseUrl?.let { UrlParser.extensionOrigin(it) },
+            extensionOrigin = UrlParser.extensionOrigin(extension.metaData.baseUrl),
             isPrivate = spec.usePrivateMode,
             contextId = spec.contextId,
         )
@@ -792,7 +792,7 @@ class GeckoExtensionsManager(
             ExtensionInfo(
                 id = ext.id,
                 name = meta.name ?: ext.id,
-                version = meta.version ?: "",
+                version = meta.version,
                 description = meta.description ?: "",
                 enabled = enabled,
                 allowedInPrivate = allowedInPrivate,
@@ -804,10 +804,10 @@ class GeckoExtensionsManager(
                 installError = builtInErrors[ext.id],
                 baseUrl = meta.baseUrl,
                 openOptionsPageInTab = meta.openOptionsPageInTab,
-                permissions = meta.requiredPermissions?.toList().orEmpty(),
-                origins = meta.requiredOrigins?.toList().orEmpty(),
-                optionalPermissions = meta.optionalPermissions?.toList().orEmpty(),
-                grantedOptionalPermissions = meta.grantedOptionalPermissions?.toList().orEmpty(),
+                permissions = meta.requiredPermissions.toList(),
+                origins = meta.requiredOrigins.toList(),
+                optionalPermissions = meta.optionalPermissions.toList(),
+                grantedOptionalPermissions = meta.grantedOptionalPermissions.toList(),
                 amoListingUrl = meta.amoListingUrl,
                 actionTitle = action?.title,
                 badgeBackgroundColor = action?.badgeBackgroundColor,
@@ -847,7 +847,7 @@ class GeckoExtensionsManager(
                     wireExtension(ext)
                     publishSnapshot()
                     val info = _extensions.value.firstOrNull { it.id == ext.id }
-                        ?: ExtensionInfo(ext.id, ext.metaData.name ?: ext.id, ext.metaData.version ?: "")
+                        ?: ExtensionInfo(ext.id, ext.metaData.name ?: ext.id, ext.metaData.version)
                     onComplete(Result.success(info))
                 } else {
                     onComplete(Result.failure(IllegalStateException("Install returned null")))

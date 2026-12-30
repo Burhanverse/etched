@@ -226,11 +226,6 @@ class GeckoEngine(
                 return@Runnable
             }
             rt.activityDelegate = GeckoRuntime.ActivityDelegate { pendingIntent ->
-                if (pendingIntent == null) {
-                    return@ActivityDelegate GeckoResult.fromException(
-                        IllegalArgumentException("Missing PendingIntent"),
-                    )
-                }
                 val launcher = activityLauncher ?: return@ActivityDelegate GeckoResult.fromException(
                     IllegalStateException("No active Activity"),
                 )
@@ -1264,7 +1259,7 @@ class GeckoEngine(
         val target = (session as? GeckoSessionWrapper)?.session
         if (target != null) {
             view.setSession(target)
-            if (!(session is GeckoSessionWrapper && session.hasPaintedFirstFrame)) {
+            if (!session.hasPaintedFirstFrame) {
                 view.coverUntilFirstPaint(surfaceCoverColorArgb)
             }
         }
@@ -1279,7 +1274,7 @@ class GeckoEngine(
         } else if (gv.session !== target) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(target)
-            if (!(session is GeckoSessionWrapper && session.hasPaintedFirstFrame)) {
+            if (!session.hasPaintedFirstFrame) {
                 gv.coverUntilFirstPaint(surfaceCoverColorArgb)
             }
         }
@@ -2052,7 +2047,7 @@ class GeckoEngine(
             releaseGeckoSessionFromView(view)
             return
         }
-        bindGeckoSessionToView(view, gecko, coverIfUnpainted = !(wrapper?.hasPaintedFirstFrame == true))
+        bindGeckoSessionToView(view, gecko, coverIfUnpainted = !wrapper.hasPaintedFirstFrame)
         replaySafeAreaOnView(view)
         view.post { replaySafeAreaOnView(view) }
         onActiveScrollChanged?.invoke(0, wrapper.currentScrollY)
@@ -2101,7 +2096,7 @@ class GeckoEngine(
         activeSession?.setActive(false)
         val sec = secondarySession
         if (sec != null && !sec.isClosed && sec !== activeSession) {
-            val secPlaying = nonPrivateMediaPlaying && cur?.tabId == sec.tabId
+            val secPlaying = nonPrivateMediaPlaying && cur.tabId == sec.tabId
             if (!secPlaying) {
                 sec.setActive(false)
             }

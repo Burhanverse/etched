@@ -328,7 +328,6 @@ private fun buildInlineAnnotatedString(
                                     is MarkdownInlineToken.Bold -> inner.text
                                     is MarkdownInlineToken.Italic -> inner.text
                                     is MarkdownInlineToken.Link -> inner.label
-                                    else -> ""
                                 },
                             )
                         }

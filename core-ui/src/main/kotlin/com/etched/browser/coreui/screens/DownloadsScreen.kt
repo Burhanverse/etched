@@ -21,11 +21,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +54,7 @@ import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
@@ -127,8 +132,13 @@ fun DownloadConfirmSheet(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var name by remember(request.requestId) { mutableStateOf(request.filename) }
+    val nameState = rememberTextFieldState(initialText = request.filename)
     var tapped by remember(request.requestId) { mutableStateOf(false) }
+    LaunchedEffect(request.requestId, request.filename) {
+        if (nameState.text.toString() != request.filename) {
+            nameState.edit { replace(0, length, request.filename) }
+        }
+    }
     EtchedDialog(
         title = "Download file?",
         message = listOfNotNull(
@@ -143,14 +153,13 @@ fun DownloadConfirmSheet(
         confirmEnabled = !tapped,
         onConfirm = {
             tapped = true
-            onConfirm(name)
+            onConfirm(nameState.text.toString())
         },
         onDismiss = onDismiss,
     ) {
         BasicTextField(
-            value = name,
-            onValueChange = { name = it },
-            singleLine = true,
+            state = nameState,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
             cursorBrush = SolidColor(scheme.primary),
             modifier = Modifier
@@ -347,10 +356,10 @@ fun DownloadsDrawerContent(
     Spacer(Modifier.height(10.dp))
 
     // Search + manual URL (borderless glass fields)
+    val queryState = rememberSyncedTextFieldState(value = query, onValueChange = { query = it })
     BasicTextField(
-        value = query,
-        onValueChange = { query = it },
-        singleLine = true,
+        state = queryState,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         modifier = Modifier
@@ -360,8 +369,8 @@ fun DownloadsDrawerContent(
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = "Search downloads" },
-        decorationBox = { inner ->
-            if (query.isEmpty()) {
+        decorator = { inner ->
+            if (queryState.text.isEmpty()) {
                 Text("Search downloads", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
             inner()
@@ -373,10 +382,10 @@ fun DownloadsDrawerContent(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val manualUrlState = rememberSyncedTextFieldState(value = manualUrl, onValueChange = { manualUrl = it })
         BasicTextField(
-            value = manualUrl,
-            onValueChange = { manualUrl = it },
-            singleLine = true,
+            state = manualUrlState,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface),
             cursorBrush = SolidColor(scheme.primary),
             modifier = Modifier
@@ -386,8 +395,8 @@ fun DownloadsDrawerContent(
                 .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .semantics { contentDescription = "Download URL" },
-            decorationBox = { inner ->
-                if (manualUrl.isEmpty()) {
+            decorator = { inner ->
+                if (manualUrlState.text.isEmpty()) {
                     Text("Paste a download URL", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 inner()
@@ -399,8 +408,10 @@ fun DownloadsDrawerContent(
             containerColor = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
             onClick = {
-                if (manualUrl.isNotBlank()) {
-                    onManualUrl(manualUrl.trim())
+                val url = manualUrlState.text.toString()
+                if (url.isNotBlank()) {
+                    onManualUrl(url.trim())
+                    manualUrlState.clearText()
                     manualUrl = ""
                 }
             },
@@ -534,10 +545,13 @@ private fun DownloadRow(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     if (isRenaming) {
-                        BasicTextField(
+                        val renameState = rememberSyncedTextFieldState(
                             value = renameText,
                             onValueChange = onRenameTextChange,
-                            singleLine = true,
+                        )
+                        BasicTextField(
+                            state = renameState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier

@@ -22,8 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -227,10 +228,13 @@ fun FindInPageBar(
                             .background(tonalCircleBg, CircleShape),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        BasicTextField(
+                        val queryState = rememberSyncedTextFieldState(
                             value = query,
                             onValueChange = onQueryChange,
-                            singleLine = true,
+                        )
+                        BasicTextField(
+                            state = queryState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = scheme.onSurface,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -241,12 +245,16 @@ fun FindInPageBar(
                                 autoCorrectEnabled = false,
                                 imeAction = ImeAction.Search,
                             ),
-                            keyboardActions = KeyboardActions(onSearch = { if (canNavigate) onNext() }),
+                            onKeyboardAction = {
+                                val current = queryState.text.toString()
+                                if (current != query) onQueryChange(current)
+                                if (canNavigate || current.isNotEmpty()) onNext()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
                                     start = EtchedUiTokens.ControlPaddingHorizontal,
-                                    end = if (query.isNotEmpty()) EtchedUiTokens.ControlHeight else EtchedUiTokens.ControlPaddingHorizontal,
+                                    end = if (queryState.text.isNotEmpty()) EtchedUiTokens.ControlHeight else EtchedUiTokens.ControlPaddingHorizontal,
                                 )
                                 .focusRequester(focusRequester)
                                 .onFocusChanged { focus ->
@@ -255,9 +263,9 @@ fun FindInPageBar(
                                     }
                                 }
                                 .semantics { contentDescription = "Find on page" },
-                            decorationBox = { inner ->
+                            decorator = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (query.isEmpty()) {
+                                    if (queryState.text.isEmpty()) {
                                         Text(
                                             text = "Find in page",
                                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -272,13 +280,16 @@ fun FindInPageBar(
                                 }
                             },
                         )
-                        if (query.isNotEmpty()) {
+                        if (queryState.text.isNotEmpty()) {
                             EtchedRoundButton(
                                 icon = SolarIcons.OUTLINE_CLOSE,
                                 contentDescription = "Clear find query",
                                 contentColor = scheme.onSurfaceVariant,
                                 modifier = Modifier.align(Alignment.CenterEnd),
-                                onClick = { onQueryChange("") },
+                                onClick = {
+                                    queryState.clearText()
+                                    onQueryChange("")
+                                },
                             )
                         }
                     }

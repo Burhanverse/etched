@@ -30,9 +30,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -40,6 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -214,17 +219,30 @@ fun SettingsSliderRow(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = scheme.primary,
-                activeTrackColor = scheme.primary,
-                inactiveTrackColor = scheme.surfaceContainerHighest,
-            ),
-        )
+        @OptIn(ExperimentalMaterial3Api::class)
+        run {
+            val sliderState = remember(valueRange) {
+                SliderState(
+                    value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                    trackRange = valueRange,
+                )
+            }
+            val latestOnValueChange by rememberUpdatedState(onValueChange)
+            val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
+            if (sliderState.value != coerced) {
+                sliderState.value = coerced
+            }
+            Slider(
+                state = sliderState,
+                onValueChange = { latestOnValueChange(it) },
+                enabled = enabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = scheme.primary,
+                    activeTrackColor = scheme.primary,
+                    inactiveTrackColor = scheme.surfaceContainerHighest,
+                ),
+            )
+        }
     }
 }
 

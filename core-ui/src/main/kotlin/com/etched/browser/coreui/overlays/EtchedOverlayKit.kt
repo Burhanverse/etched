@@ -41,7 +41,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,7 +86,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -1013,7 +1014,7 @@ fun WebPromptOverlay(
         }
         is WebPromptKind.Auth -> {
             var user by remember(prompt.id) { mutableStateOf(kind.usernameDefault) }
-            var pass by remember(prompt.id) { mutableStateOf("") }
+            val passState = key(prompt.id) { rememberTextFieldState(initialText = "") }
             EtchedDialog(
                 title = prompt.title.ifBlank { "Sign in required" },
                 message = kind.message,
@@ -1024,7 +1025,7 @@ fun WebPromptOverlay(
                     onComplete(
                         WebPromptOutcome.AuthCredentials(
                             username = if (kind.passwordOnly) null else user,
-                            password = pass,
+                            password = passState.text.toString(),
                         ),
                     )
                 },
@@ -1044,21 +1045,24 @@ fun WebPromptOverlay(
                         .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                 ) {
-                    if (pass.isEmpty()) {
-                        Text(
-                            text = "Password",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    BasicTextField(
-                        value = pass,
-                        onValueChange = { pass = it },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                    BasicSecureTextField(
+                        state = passState,
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         modifier = Modifier.fillMaxWidth(),
+                        decorator = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (passState.text.isEmpty()) {
+                                    Text(
+                                        text = "Password",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
                     )
                 }
             }

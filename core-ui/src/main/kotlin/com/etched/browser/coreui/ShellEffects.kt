@@ -607,7 +607,6 @@ internal fun rememberShellPullRefreshState(
                 if (triggered) {
                     refreshObservedLoading = false
                     navCallbacks.onReloadOrStop()
-                    shellView.announceForAccessibility("Refreshing")
                 }
             }
 
@@ -670,7 +669,6 @@ internal fun rememberShellPullRefreshState(
                 }
             }
             PullRefreshPhase.FINISHING -> {
-                shellView.announceForAccessibility("Refreshed")
                 delay(PullRefreshLayout.FINISH_FADE_MS)
                 publishPullState(pullStateMachine.onFinished())
             }

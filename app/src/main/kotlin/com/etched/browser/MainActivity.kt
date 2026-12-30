@@ -66,7 +66,7 @@ import com.etched.browser.browser.download.MediaStoreDownloadStorage
 import com.etched.browser.browser.download.toDownloadManagerSettings
 import com.etched.browser.browser.FilterRuleStore
 import com.etched.browser.browser.HistoryBookmarkDb
-import com.etched.browser.browser.HttpSuggestionTransport
+import com.etched.browser.browser.MemoryTrimLevels
 import com.etched.browser.browser.RemoteSuggestionProvider
 import com.etched.browser.browser.TabManager
 import com.etched.browser.browser.TabStore
@@ -539,7 +539,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun ensureSuggestionProvider(): RemoteSuggestionProvider =
         suggestionProvider ?: RemoteSuggestionProvider(
-            engine.suggestionTransport ?: HttpSuggestionTransport { engine.currentUserAgent() },
+            engine.suggestionTransport,
         ).also { suggestionProvider = it }
 
     /** Hardware-keyboard Ctrl+F requests the find bar (nonce per press). */
@@ -1919,7 +1919,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+        if (level >= MemoryTrimLevels.LEGACY_RUNNING_CRITICAL) {
             if (backdropSourceCreated) backdropSource.clear()
             thumbnailStore.trimMemory(aggressive = true)
             blurredThumbnailCache.trimMemory(aggressive = true)
@@ -1937,7 +1937,7 @@ class MainActivity : ComponentActivity() {
                 backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
             }
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= MemoryTrimLevels.LEGACY_RUNNING_LOW) {
             thumbnailStore.trimMemory(aggressive = false)
             blurredThumbnailCache.trimMemory(aggressive = false)
             faviconStore.trimMemory(aggressive = false)

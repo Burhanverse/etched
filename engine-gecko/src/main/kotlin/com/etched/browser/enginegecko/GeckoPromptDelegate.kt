@@ -175,13 +175,13 @@ internal fun buildGeckoPromptDelegate(
         prompt: GeckoSession.PromptDelegate.AuthPrompt,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
         val opts = prompt.authOptions
-        val passwordOnly = ((opts?.flags ?: 0) and
+        val passwordOnly = (opts.flags and
             GeckoSession.PromptDelegate.AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD) != 0
         return enqueuePrompt(
             prompt,
             WebPromptKind.Auth(
                 message = prompt.message.orEmpty(),
-                usernameDefault = opts?.username.orEmpty(),
+                usernameDefault = opts.username.orEmpty(),
                 passwordOnly = passwordOnly,
             ),
         ) { outcome ->

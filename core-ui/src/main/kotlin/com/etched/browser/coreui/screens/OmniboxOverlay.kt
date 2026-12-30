@@ -42,8 +42,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -126,6 +128,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+internal object OmniboxFieldSyncPolicy {
+    fun shouldApplyStateTransform(
+        targetText: String,
+        targetSelectionStart: Int,
+        targetSelectionEnd: Int,
+        lastEmittedText: String,
+        lastEmittedSelectionStart: Int,
+        lastEmittedSelectionEnd: Int,
+        currentText: String,
+        currentSelectionStart: Int,
+        currentSelectionEnd: Int,
+        isComposing: Boolean,
+    ): Boolean {
+        if (isComposing) return false
+        val userMovedPast = currentText != lastEmittedText ||
+            currentSelectionStart != lastEmittedSelectionStart ||
+            currentSelectionEnd != lastEmittedSelectionEnd
+        if (userMovedPast) return false
+        return targetText != currentText ||
+            targetSelectionStart != currentSelectionStart ||
+            targetSelectionEnd != currentSelectionEnd
+    }
+}
+
 internal enum class OmniboxTrailingAction {
     CLEAR,
     CLOSE,
@@ -203,6 +229,23 @@ fun OmniboxOverlay(
     val initialText = if (initialUrl == "about:blank") "" else initialUrl
     var field by remember {
         mutableStateOf(TextFieldValue(initialText, selection = TextRange(0, initialText.length)))
+    }
+    val omniboxState = rememberTextFieldState(
+        initialText = field.text,
+        initialSelection = field.selection,
+    )
+    var lastEmittedField by remember { mutableStateOf(field) }
+    fun applyProgrammaticField(next: TextFieldValue) {
+        field = next
+        lastEmittedField = next
+        omniboxState.edit {
+            replace(0, length, next.text)
+            val maxLen = length
+            selection = TextRange(
+                next.selection.start.coerceIn(0, maxLen),
+                next.selection.end.coerceIn(0, maxLen),
+            )
+        }
     }
     // Lazily created on first omnibox composition (first focus); never at cold start.
     val provider = remember(suggestionProviderFactory) { suggestionProviderFactory?.invoke() }
@@ -347,7 +390,7 @@ fun OmniboxOverlay(
         }
     }
 
-    fun handleValueChange(newValue: TextFieldValue) {
+    fun handleValueChange(newValue: TextFieldValue, isComposing: Boolean = false) {
         val previous = field
         val prevSelection = previous.selection
         val hadCompletionSelection = prevSelection.end > prevSelection.start &&
@@ -388,7 +431,7 @@ fun OmniboxOverlay(
                 }
             }
         }
-        if (collapsedAtEnd && effectiveSettings.inlineAutocompleteEnabled) {
+        if (!isComposing && collapsedAtEnd && effectiveSettings.inlineAutocompleteEnabled) {
             val completion = InlineAutocomplete.completion(typed, completionHosts, enabled = true)
             if (completion != null && completion != dismissedCompletion) {
                 field = TextFieldValue(completion, TextRange(typed.length, completion.length))
@@ -532,7 +575,7 @@ fun OmniboxOverlay(
                                         }
                                     },
                                     onFill = {
-                                        field = TextFieldValue(row.fillText, TextRange(row.fillText.length))
+                                        applyProgrammaticField(TextFieldValue(row.fillText, TextRange(row.fillText.length)))
                                     },
                                     onRemoveHistory = row.historyUrl?.let { url ->
                                         {
@@ -677,19 +720,63 @@ fun OmniboxOverlay(
                             .heightIn(min = OmniboxLayout.FIELD_HEIGHT),
                         contentAlignment = Alignment.CenterStart,
                     ) {
+                        val latestField by androidx.compose.runtime.rememberUpdatedState(field)
+                        val latestHandleValueChange by androidx.compose.runtime.rememberUpdatedState(::handleValueChange)
+                        LaunchedEffect(field) {
+                            if (
+                                OmniboxFieldSyncPolicy.shouldApplyStateTransform(
+                                    targetText = field.text,
+                                    targetSelectionStart = field.selection.start,
+                                    targetSelectionEnd = field.selection.end,
+                                    lastEmittedText = lastEmittedField.text,
+                                    lastEmittedSelectionStart = lastEmittedField.selection.start,
+                                    lastEmittedSelectionEnd = lastEmittedField.selection.end,
+                                    currentText = omniboxState.text.toString(),
+                                    currentSelectionStart = omniboxState.selection.start,
+                                    currentSelectionEnd = omniboxState.selection.end,
+                                    isComposing = omniboxState.composition != null,
+                                )
+                            ) {
+                                omniboxState.edit {
+                                    replace(0, length, field.text)
+                                    val maxLen = length
+                                    selection = TextRange(
+                                        field.selection.start.coerceIn(0, maxLen),
+                                        field.selection.end.coerceIn(0, maxLen),
+                                    )
+                                }
+                                lastEmittedField = TextFieldValue(omniboxState.text.toString(), omniboxState.selection)
+                            }
+                        }
+                        LaunchedEffect(omniboxState) {
+                            androidx.compose.runtime.snapshotFlow {
+                                Triple(
+                                    omniboxState.text.toString(),
+                                    omniboxState.selection,
+                                    omniboxState.composition != null,
+                                )
+                            }
+                                .distinctUntilChanged()
+                                .collect { (text, selection, isComposing) ->
+                                    val incoming = TextFieldValue(text, selection)
+                                    lastEmittedField = incoming
+                                    if (incoming.text != latestField.text || incoming.selection != latestField.selection) {
+                                        latestHandleValueChange(incoming, isComposing)
+                                    }
+                                }
+                        }
                         BasicTextField(
-                            value = field,
-                            onValueChange = { handleValueChange(it) },
-                            singleLine = true,
+                            state = omniboxState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = fieldTextStyle,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = { submitText(field.text) }),
+                            onKeyboardAction = { submitText(omniboxState.text.toString()) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
-                            decorationBox = { inner ->
-                                if (field.text.isEmpty()) {
+                            decorator = { inner ->
+                                if (omniboxState.text.isEmpty()) {
                                     Text(
                                         "Search ${effectiveEngine.name} or enter URL",
                                         style = fieldTextStyle.copy(
@@ -710,7 +797,7 @@ fun OmniboxOverlay(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    val trailingAction = omniboxTrailingAction(field.text)
+                    val trailingAction = omniboxTrailingAction(omniboxState.text.toString())
                     EtchedRoundButton(
                         icon = if (trailingAction == OmniboxTrailingAction.CLEAR) {
                             SolarIcons.OUTLINE_CLOSE
@@ -722,7 +809,7 @@ fun OmniboxOverlay(
                         onClick = {
                             if (trailingAction == OmniboxTrailingAction.CLEAR) {
                                 dismissedCompletion = null
-                                field = TextFieldValue("")
+                                applyProgrammaticField(TextFieldValue(""))
                             } else {
                                 onDismiss()
                             }

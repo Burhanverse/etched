@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthReject
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -231,16 +235,23 @@ fun AddToHomeScreenSheet(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (name.isEmpty()) {
-                        Text("Shortcut name", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    }
-                    BasicTextField(
+                    val nameState = rememberSyncedTextFieldState(
                         value = name,
                         onValueChange = { if (it.length <= 64) name = it },
-                        singleLine = true,
+                    )
+                    BasicTextField(
+                        state = nameState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        inputTransformation = InputTransformation.maxLengthReject(64),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                         cursorBrush = SolidColor(scheme.primary),
                         modifier = Modifier.fillMaxWidth(),
+                        decorator = { inner ->
+                            if (nameState.text.isEmpty()) {
+                                Text("Shortcut name", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                            }
+                            inner()
+                        },
                     )
                 }
             }
@@ -291,11 +302,14 @@ fun AddToHomeScreenSheet(
                             .background(tokens.dockFill)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
-                        BasicTextField(
+                        val domainsState = rememberSyncedTextFieldState(
                             value = domains,
                             onValueChange = { if (it.length <= 512) domains = it },
-                            singleLine = false,
-                            maxLines = 3,
+                        )
+                        BasicTextField(
+                            state = domainsState,
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                            inputTransformation = InputTransformation.maxLengthReject(512),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier.fillMaxWidth(),

@@ -118,9 +118,9 @@ class TabManager(
     fun onTrimMemory(level: Int, splitSecondaryTabId: String? = activeSplitSecondaryTabId): Int {
         activeSplitSecondaryTabId = splitSecondaryTabId
         memoryBudgetPolicy.onTrimMemory(level)
-        val critical = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+        val critical = level >= MemoryTrimLevels.LEGACY_RUNNING_CRITICAL &&
             level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+            level >= MemoryTrimLevels.LEGACY_COMPLETE
         return if (critical) {
             suspendIdleBackgroundTabs(maxLiveOverride = 1)
         } else if (MemoryBudgetPolicy.shouldClearBrowserMemory(level)) {

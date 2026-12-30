@@ -110,7 +110,7 @@ object ZenSpaces {
                     }
                     is JSONObject -> {
                         var resolved = ZenColorValue(0.5, 0.5, 0.5)
-                        when (val c = value.opt("c")) {
+                        when (val c: Any? = value.opt("c")) {
                             is JSONArray -> if (c.length() >= 3) {
                                 resolved = ZenColorValue.from255(c.getDouble(0), c.getDouble(1), c.getDouble(2))
                             }
@@ -122,7 +122,7 @@ object ZenSpaces {
                         val custom = value.optBoolean("isCustom", false)
                         val primary = value.optBoolean("isPrimary", false)
                         val algo = optStringOrNull(value, "algorithm")
-                        val light = when (val l = value.opt("lightness")) {
+                        val light = when (val l: Any? = value.opt("lightness")) {
                             is Number -> l.toDouble()
                             is String -> l.toDoubleOrNull()
                             else -> null
@@ -446,7 +446,7 @@ object ZenSpaces {
     }
 
     internal fun parseFlag(obj: JSONObject, key: String): Boolean? =
-        when (val value = obj.opt(key)) {
+        when (val value: Any? = obj.opt(key)) {
             is Boolean -> value
             is String -> when (value) {
                 "true", "1" -> true
@@ -531,7 +531,7 @@ object ZenSpaces {
 
     internal fun optDoubleOrNull(obj: JSONObject, key: String): Double? {
         if (!obj.has(key) || obj.isNull(key)) return null
-        return when (val v = obj.opt(key)) {
+        return when (val v: Any? = obj.opt(key)) {
             is Number -> v.toDouble()
             is String -> v.toDoubleOrNull()
             else -> null

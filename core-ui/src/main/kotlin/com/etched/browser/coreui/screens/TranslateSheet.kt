@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -312,15 +314,18 @@ fun TranslateSheet(
                             modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                         )
                         Spacer(Modifier.width(8.dp))
-                        BasicTextField(
+                        val searchState = rememberSyncedTextFieldState(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            singleLine = true,
+                        )
+                        BasicTextField(
+                            state = searchState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier.weight(1f),
-                            decorationBox = { inner ->
-                                if (searchQuery.isEmpty()) {
+                            decorator = { inner ->
+                                if (searchState.text.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.translate_search_languages),
                                         style = MaterialTheme.typography.bodyMedium,

@@ -31,6 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLengthTrim
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -736,20 +741,27 @@ private fun ProfileEditorDialog(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (name.isEmpty()) {
-                            Text(
-                                "Profile name (e.g. Work)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
+                        val nameState = rememberSyncedTextFieldState(
                             value = name,
                             onValueChange = { name = it.take(32) },
-                            singleLine = true,
+                        )
+                        BasicTextField(
+                            state = nameState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            inputTransformation = InputTransformation.maxLengthTrim(32),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                             cursorBrush = SolidColor(scheme.primary),
                             modifier = Modifier.fillMaxWidth(),
+                            decorator = { inner ->
+                                if (nameState.text.isEmpty()) {
+                                    Text(
+                                        "Profile name (e.g. Work)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            },
                         )
                     }
                 }
@@ -761,6 +773,16 @@ private fun ProfileEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val emojiState = rememberSyncedTextFieldState(
+                            value = emoji,
+                            onValueChange = { raw ->
+                                emoji = if (raw.isEmpty()) {
+                                    ""
+                                } else {
+                                    ProfileIdentityValidator.pickSingleEmojiFromInput(raw)
+                                }
+                            },
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -770,40 +792,46 @@ private fun ProfileEditorDialog(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            if (emoji.isEmpty()) {
-                                Text(
-                                    "Custom emoji (optional)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
                             BasicTextField(
-                                value = emoji,
-                                onValueChange = { raw ->
+                                state = emojiState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                inputTransformation = InputTransformation {
+                                    val raw = asCharSequence().toString()
                                     if (raw.isEmpty()) {
-                                        emoji = ""
                                         emojiFeedback = null
                                     } else {
                                         val picked = ProfileIdentityValidator.pickSingleEmojiFromInput(raw)
                                         if (picked.isNotEmpty()) {
-                                            emoji = picked
+                                            if (picked != raw) {
+                                                replace(0, length, picked)
+                                            }
                                             emojiFeedback = if (!ProfileIdentityValidator.isSingleEmoji(raw)) {
                                                 "Using one emoji"
                                             } else {
                                                 null
                                             }
                                         } else {
+                                            revertAllChanges()
                                             emojiFeedback = "Enter a single emoji"
                                         }
                                     }
                                 },
-                                singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                                 cursorBrush = SolidColor(scheme.primary),
                                 modifier = Modifier.fillMaxWidth(),
+                                decorator = { inner ->
+                                    if (emojiState.text.isEmpty()) {
+                                        Text(
+                                            "Custom emoji (optional)",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    inner()
+                                },
                             )
                         }
-                        if (emoji.isNotEmpty()) {
+                        if (emojiState.text.isNotEmpty()) {
                             EtchedRoundButton(
                                 icon = SolarIcons.CLOSE,
                                 contentDescription = "Clear emoji",
@@ -811,6 +839,7 @@ private fun ProfileEditorDialog(
                                 containerColor = tokens.dockFill,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = {
+                                    emojiState.clearText()
                                     emoji = ""
                                     emojiFeedback = null
                                 },

@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -82,31 +85,37 @@ private fun ShieldTonalTextField(
             )
             Spacer(Modifier.width(10.dp))
         }
+        val textState = rememberSyncedTextFieldState(value = value, onValueChange = onValueChange)
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
+                state = textState,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                 cursorBrush = SolidColor(scheme.primary),
                 modifier = Modifier.fillMaxWidth(),
+                decorator = { inner ->
+                    if (textState.text.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                },
             )
         }
-        if (value.isNotEmpty()) {
+        if (textState.text.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .etchedClickable(CircleShape, onClickLabel = "Clear input") { onValueChange("") },
+                    .etchedClickable(CircleShape, onClickLabel = "Clear input") {
+                        textState.clearText()
+                        onValueChange("")
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 SolarIcon(

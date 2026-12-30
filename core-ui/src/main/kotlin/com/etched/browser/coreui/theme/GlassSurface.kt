@@ -511,7 +511,7 @@ fun GlassSurface(
                         .background(sheenBrush),
                 )
             }
-            allowHazeBlur && hazeState != null -> {
+            allowHazeBlur -> {
                 val baseFill = effectiveTint.copy(alpha = clampedBaseAlpha)
                 val tintBase = baseFill.copy(alpha = 1f)
                 val renderGrain = shouldRenderBackdropGrain(
@@ -558,7 +558,7 @@ fun GlassSurface(
                         .background(sheenBrush),
                 )
             }
-            allowSnapshotBlur && backdropSnapshot != null -> {
+            allowSnapshotBlur -> {
                 // Solid fallback underneath; blurred GPU RenderEffect backdrop fades in over it
                 // inside the exact clipped shape, topped by optional backdrop grain and the 66-78% tint.
                 Box(
@@ -927,7 +927,7 @@ fun SnapshotBlurBackdrop(
     }
 
     val cachedBlurred = remember(snapshot, blurFullScreen, hasSnapshot, useGpuRenderEffect) {
-        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect && snapshot != null) {
+        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect) {
             SnapshotBlurCache.get(snapshot)
         } else {
             null
@@ -937,7 +937,7 @@ fun SnapshotBlurBackdrop(
         mutableStateOf(cachedBlurred)
     }
     LaunchedEffect(snapshot, blurFullScreen, hasSnapshot, useGpuRenderEffect) {
-        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect && snapshot != null && blurredBitmap == null) {
+        if (blurFullScreen && hasSnapshot && !useGpuRenderEffect && blurredBitmap == null) {
             BgExecutors.io.execute {
                 val computed = SnapshotBlurCache.getOrCompute(snapshot)
                 if (computed != null) {
@@ -1007,7 +1007,7 @@ fun SnapshotBlurBackdrop(
                         .glassFilmGrain(effectiveGrainAlpha),
                 )
             }
-        } else if (!blurFullScreen && hasSnapshot && snapshot != null) {
+        } else if (!blurFullScreen && hasSnapshot) {
             val rawImage = remember(snapshot) {
                 snapshot.takeIf { !it.isRecycled }?.asImageBitmap()
             }

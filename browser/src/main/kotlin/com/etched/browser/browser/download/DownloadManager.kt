@@ -1118,12 +1118,12 @@ class DownloadManager(
         val sinkUri: Uri
         val sink: DownloadSink
         val effectiveOffset: Long
-        if (useExisting && existingUri != null) {
+        if (useExisting) {
             sinkUri = existingUri
             sink = checkNotNull(storage.openFdSink(sinkUri)) { "seekable sink vanished" }
             effectiveOffset = startOffset
         } else {
-            if (existingUri != null && !useExisting) storage.delete(existingUri)
+            if (existingUri != null) storage.delete(existingUri)
             val name = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
             sinkUri = checkNotNull(storage.createPending(name, current.mimeType)) { "MediaStore create failed" }
             trackPendingUri(id, sinkUri)

@@ -79,24 +79,37 @@ class TranslationViewModel(
     val state: StateFlow<ShellTranslationState> = _state.asStateFlow()
 
     init {
+        val coreState = combine(
+            settingsStore.state
+                .map { it.translationDefaultProvider to it.translationTargetLanguage }
+                .distinctUntilChanged(),
+            tabPort.selectedTabId,
+            translation.tabStates,
+            translation.isOnDeviceSupported,
+        ) { _, selectedId, tabStates, onDeviceSupported ->
+            TranslationCoreSnapshot(
+                selectedTabId = selectedId,
+                tabStates = tabStates,
+                isOnDeviceSupported = onDeviceSupported,
+            )
+        }
+        val modelState = combine(
+            translation.onDeviceLanguages,
+            translation.models,
+            translation.languageSettings,
+            translation.neverTranslateSites,
+        ) { onDeviceLanguages, models, languageSettings, neverTranslateSites ->
+            TranslationModelSnapshot(
+                onDeviceLanguages = onDeviceLanguages,
+                models = models,
+                languageSettings = languageSettings,
+                neverTranslateSites = neverTranslateSites,
+            )
+        }
         viewModelScope.launch(collectorDispatcher) {
-            combine(
-                settingsStore.state
-                    .map { it.translationDefaultProvider to it.translationTargetLanguage }
-                    .distinctUntilChanged(),
-                tabPort.selectedTabId,
-                translation.tabStates,
-                translation.isOnDeviceSupported,
-                translation.onDeviceLanguages,
-                translation.models,
-                translation.languageSettings,
-                translation.neverTranslateSites,
-            ) { values ->
-                @Suppress("UNCHECKED_CAST")
-                val selectedId = values[1] as String?
-                val tabStates = values[2] as Map<String, TranslationSession>
+            combine(coreState, modelState) { core, model ->
                 val current = tabPort.currentState() ?: TabRuntimeState(tabId = "init")
-                val tabState = selectedId?.let { tabStates[it] }
+                val tabState = core.selectedTabId?.let { core.tabStates[it] }
                     ?: TranslationSession(
                         isPrivate = current.isPrivate,
                         originalUrl = current.url,
@@ -104,17 +117,30 @@ class TranslationViewModel(
                     )
                 ShellTranslationState(
                     tabState = tabState,
-                    isOnDeviceSupported = values[3] as Boolean,
+                    isOnDeviceSupported = core.isOnDeviceSupported,
                     defaultProvider = translation.defaultProvider(),
                     defaultTargetLang = translation.defaultTargetLanguage(),
-                    onDeviceLanguages = values[4] as TranslationLanguageSupport,
-                    models = values[5] as List<TranslationModel>,
-                    languageSettings = values[6] as Map<String, TranslationLanguageSetting>,
-                    neverTranslateSites = values[7] as List<String>,
+                    onDeviceLanguages = model.onDeviceLanguages,
+                    models = model.models,
+                    languageSettings = model.languageSettings,
+                    neverTranslateSites = model.neverTranslateSites,
                 )
             }.collect { _state.value = it }
         }
     }
+
+    private data class TranslationCoreSnapshot(
+        val selectedTabId: String?,
+        val tabStates: Map<String, TranslationSession>,
+        val isOnDeviceSupported: Boolean,
+    )
+
+    private data class TranslationModelSnapshot(
+        val onDeviceLanguages: TranslationLanguageSupport,
+        val models: List<TranslationModel>,
+        val languageSettings: Map<String, TranslationLanguageSetting>,
+        val neverTranslateSites: List<String>,
+    )
 
     fun providerAvailability(provider: TranslationProvider): ProviderAvailability {
         val s = state.value
