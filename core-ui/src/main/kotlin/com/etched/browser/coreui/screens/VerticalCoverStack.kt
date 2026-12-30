@@ -650,8 +650,8 @@ private fun VerticalCoverCard(
             }
             .etchedCachedSoftShadow(
                 cornerRadius = cornerDp,
-                elevation = if (isFocused) 12.dp else 6.dp,
-                yOffset = if (isFocused) 4.dp else 2.dp,
+                elevation = 10.dp,
+                yOffset = 3.dp,
             )
             .clip(shape)
             .background(scheme.surfaceContainerHigh)

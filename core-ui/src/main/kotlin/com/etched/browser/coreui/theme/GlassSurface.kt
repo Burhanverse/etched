@@ -181,6 +181,15 @@ fun Modifier.etchedSoftShadow(
     }
 }
 
+internal data class CachedShadowKey(
+    val widthPx: Int,
+    val heightPx: Int,
+    val cornerPx: Int,
+    val blurPx: Int,
+    val dyPx: Int,
+    val colorArgb: Int,
+)
+
 /**
  * Pre-renders a 1/4-scale soft outer drop shadow with interior cutout once per
  * card size/theme and draws it as a cached [ImageBitmap] — zero per-frame
@@ -200,17 +209,24 @@ fun Modifier.etchedCachedSoftShadow(
     val cornerPx = with(density) { cornerRadius.toPx() }
     val blurPx = with(density) { elevation.toPx().coerceAtLeast(1f) }
     val dyPx = with(density) { yOffset.toPx() }
-    val cacheHolder = remember { arrayOfNulls<Pair<Long, androidx.compose.ui.graphics.ImageBitmap>>(1) }
+    val cacheHolder = remember { arrayOfNulls<Pair<CachedShadowKey, androidx.compose.ui.graphics.ImageBitmap>>(1) }
     val shadowRecycleHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     this.drawWithCache {
         val w = size.width
         val h = size.height
         val pad = (blurPx * 2.2f + kotlin.math.abs(dyPx)).coerceAtLeast(4f)
-        val key = (w.roundToInt().toLong() shl 32) xor
-            (h.roundToInt().toLong() shl 16) xor
-            resolvedColor.toLong()
-        val cached = cacheHolder[0]?.takeIf { it.first == key }?.second ?: run {
+        val key = CachedShadowKey(
+            widthPx = w.roundToInt(),
+            heightPx = h.roundToInt(),
+            cornerPx = cornerPx.roundToInt(),
+            blurPx = blurPx.roundToInt(),
+            dyPx = dyPx.roundToInt(),
+            colorArgb = resolvedColor,
+        )
+        val cached = cacheHolder[0]?.takeIf {
+            it.first == key && !it.second.asAndroidBitmap().isRecycled
+        }?.second ?: run {
             val scale = 0.25f
             val totalW = ((w + pad * 2f) * scale).roundToInt().coerceAtLeast(8)
             val totalH = ((h + pad * 2f) * scale).roundToInt().coerceAtLeast(8)
@@ -232,7 +248,9 @@ fun Modifier.etchedCachedSoftShadow(
             val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
             }
-            c.drawRoundRect(sx, sy, sx + sw, sy + sh, sr, sr, clearPaint)
+            val inset = 0.5f
+            val clearR = (sr - inset).coerceAtLeast(0f)
+            c.drawRoundRect(sx + inset, sy + inset, sx + sw - inset, sy + sh - inset, clearR, clearR, clearPaint)
             val img = bmp.asImageBitmap()
             val replaced = cacheHolder[0]?.second
             cacheHolder[0] = key to img
