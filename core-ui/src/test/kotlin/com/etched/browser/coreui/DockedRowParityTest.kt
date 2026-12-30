@@ -47,11 +47,11 @@ class DockedRowParityTest {
         val pill = read(
             "core-ui/src/main/kotlin/com/etched/browser/coreui/components/FloatingPillBar.kt",
         )
-        // Plus, tab-counter and menu buttons share the 48dp circle size;
-        // the center capsule matches (height 48dp).
-        val circleSizes = Regex("""Modifier\.size\(48\.dp\)""").findAll(pill).count()
-        assertTrue("expected >=3 shared 48dp circles, found $circleSizes", circleSizes >= 3)
-        assertTrue(pill.contains(".height(48.dp)"))
+        // Plus, tab-counter and menu buttons share the control height token;
+        // the center capsule matches.
+        val circleSizes = Regex("""Modifier\.size\(EtchedUiTokens\.ControlHeight\)""").findAll(pill).count()
+        assertTrue("expected >=3 shared ControlHeight circles, found $circleSizes", circleSizes >= 3)
+        assertTrue(pill.contains(".height(EtchedUiTokens.ControlHeight)"))
     }
 
     @Test

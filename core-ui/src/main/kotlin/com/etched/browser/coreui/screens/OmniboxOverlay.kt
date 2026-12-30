@@ -80,6 +80,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.coreui.components.EtchedFrostedCard
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.FaviconImage
 import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.SegmentPosition
@@ -89,6 +90,7 @@ import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.components.segmentShape
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
@@ -141,19 +143,18 @@ internal fun omniboxGroupSegmentPosition(reverseIndex: Int, totalCount: Int): Se
  * suggestions stack upward above the bottom-docked bar.
  */
 object OmniboxLayout {
-    val SCREEN_INSET = 16.dp
-    val FIELD_HEIGHT = 56.dp
+    val SCREEN_INSET = EtchedUiTokens.ScreenMargin
+    val FIELD_HEIGHT = EtchedUiTokens.CapsuleHeight
     val HEADER_HEIGHT = FIELD_HEIGHT
     val CLOSE_DIAMETER = FIELD_HEIGHT
-    /** 48dp = FIELD_HEIGHT − 8; also the chip's minimum touch target. */
-    val CHIP_HEIGHT = 48.dp
-    val CONTENT_INSET = 16.dp
-    val TRAILING_INSET = 8.dp
-    val ICON_BOX = 24.dp
-    val ICON_SIZE = 20.dp
-    val ICON_TEXT_GAP = 8.dp
-    val GAP_AFTER_HEADER = 8.dp
-    val GAP_FIELD_LIST = 16.dp
+    val CHIP_HEIGHT = EtchedUiTokens.ControlHeight
+    val CONTENT_INSET = EtchedUiTokens.ScreenMargin
+    val TRAILING_INSET = EtchedUiTokens.ControlGap
+    val ICON_BOX = EtchedUiTokens.ControlIconSize
+    val ICON_SIZE = EtchedUiTokens.ControlIconSize
+    val ICON_TEXT_GAP = EtchedUiTokens.ControlIconTextGap
+    val GAP_AFTER_HEADER = EtchedUiTokens.ControlGap
+    val GAP_FIELD_LIST = EtchedUiTokens.SectionGap
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -479,7 +480,7 @@ fun OmniboxOverlay(
                                             SolarIcons.LINEAR_FORWARD,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -544,7 +545,7 @@ fun OmniboxOverlay(
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 glassIntensity = glassIntensity,
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(EtchedUiTokens.SheetCornerRadius),
                 preBlurredBackdrop = true,
                 blurRadius = 40.dp,
                 elevated = true,
@@ -571,11 +572,11 @@ fun OmniboxOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = OmniboxLayout.FIELD_HEIGHT)
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = EtchedUiTokens.CompactCapsuleInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val engineModifier = Modifier
-                        .size(48.dp)
+                        .size(EtchedUiTokens.ControlHeight)
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInRoot()
                             engineAnchorBounds = AnchoredRectPx(b.left, b.top, b.right, b.bottom)
@@ -662,33 +663,23 @@ fun OmniboxOverlay(
                         Spacer(Modifier.width(4.dp))
                     }
                     val trailingAction = omniboxTrailingAction(field.text)
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .etchedClickable(
-                                CircleShape,
-                                onClickLabel = if (trailingAction == OmniboxTrailingAction.CLEAR) "Clear" else "Close",
-                            ) {
-                                if (trailingAction == OmniboxTrailingAction.CLEAR) {
-                                    dismissedCompletion = null
-                                    field = TextFieldValue("")
-                                } else {
-                                    onDismiss()
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = if (trailingAction == OmniboxTrailingAction.CLEAR) {
-                                SolarIcons.OUTLINE_CLOSE
+                    EtchedRoundButton(
+                        icon = if (trailingAction == OmniboxTrailingAction.CLEAR) {
+                            SolarIcons.OUTLINE_CLOSE
+                        } else {
+                            SolarIcons.CLOSE
+                        },
+                        contentDescription = if (trailingAction == OmniboxTrailingAction.CLEAR) "Clear" else "Close",
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            if (trailingAction == OmniboxTrailingAction.CLEAR) {
+                                dismissedCompletion = null
+                                field = TextFieldValue("")
                             } else {
-                                SolarIcons.CLOSE
-                            },
-                            contentDescription = if (trailingAction == OmniboxTrailingAction.CLEAR) "Clear" else "Close",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                                onDismiss()
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -851,8 +842,8 @@ private fun SuggestionRowItem(
             ) {
                 FaviconImage(
                     state = cachedFaviconState,
-                    size = 18.dp,
-                    cornerRadius = 4.dp,
+                    size = EtchedUiTokens.ControlIconSize,
+                    cornerRadius = EtchedUiTokens.FaviconCornerRadius,
                     chipBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     animationsEnabled = animationsEnabled,
                 ) {
@@ -860,7 +851,7 @@ private fun SuggestionRowItem(
                         iconFor(row.kind),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                 }
             } else {
@@ -868,7 +859,7 @@ private fun SuggestionRowItem(
                     iconFor(row.kind),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -900,19 +891,13 @@ private fun SuggestionRowItem(
                 Spacer(Modifier.width(4.dp))
             }
             if (row.kind != SuggestionKind.PRIMARY_SEARCH && row.kind != SuggestionKind.PRIMARY_GOTO) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(CircleShape, onClickLabel = "Fill suggestion") { onFill() }
-                        .semantics { contentDescription = "Fill suggestion: ${row.fillText}" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        SolarIcons.LINEAR_FORWARD,
-                        contentDescription = "Fill",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                EtchedRoundButton(
+                    icon = SolarIcons.LINEAR_FORWARD,
+                    contentDescription = "Fill",
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { contentDescription = "Fill suggestion: ${row.fillText}" },
+                    onClick = onFill,
+                )
             }
         }
     }

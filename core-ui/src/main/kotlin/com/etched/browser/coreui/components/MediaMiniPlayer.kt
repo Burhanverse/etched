@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import dev.chrisbanes.haze.hazeSource
 import com.etched.browser.coreui.theme.GlassBlurState
 import com.etched.browser.coreui.theme.GlassSurface
@@ -118,12 +118,10 @@ fun VideoMiniPlayerChrome(
                     .padding(6.dp)
                     .graphicsLayer { alpha = controlsAlpha },
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                EtchedControlRow(
+                    modifier = Modifier.padding(EtchedUiTokens.CompactCapsuleInset),
                 ) {
-                    MiniPlayerCompactIconButton(
+                    EtchedRoundButton(
                         icon = if (state.isPlaying) SolarIcons.PAUSE else SolarIcons.PLAY,
                         contentDescription = if (state.isPlaying) "Pause" else "Play",
                         onClick = {
@@ -131,12 +129,12 @@ fun VideoMiniPlayerChrome(
                             onTogglePlayPause()
                         },
                     )
-                    MiniPlayerCompactIconButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.PIP,
                         contentDescription = "Picture-in-Picture",
                         onClick = onEnterPip,
                     )
-                    MiniPlayerCompactIconButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.OUTLINE_CLOSE,
                         contentDescription = "Stop media",
                         onClick = onStop,
@@ -144,27 +142,6 @@ fun VideoMiniPlayerChrome(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MiniPlayerCompactIconButton(
-    icon: SolarIcons,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .etchedClickable(CircleShape, onClickLabel = contentDescription, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }
 
@@ -203,61 +180,38 @@ fun MediaMiniPlayer(
         elevated = true,
         modifier = modifier.wrapContentWidth(),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        EtchedControlRow(
+            modifier = Modifier.padding(EtchedUiTokens.CompactCapsuleInset),
         ) {
-            MiniPlayerButton(
+            EtchedRoundButton(
                 icon = if (state.isPlaying) SolarIcons.PAUSE else SolarIcons.PLAY,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
                 onClick = onTogglePlayPause,
             )
             if (state.hasVideo) {
-                MiniPlayerButton(
+                EtchedRoundButton(
                     icon = SolarIcons.PIP,
                     contentDescription = "Picture-in-Picture",
                     onClick = onEnterPip,
                 )
             } else {
-                MiniPlayerButton(
+                EtchedRoundButton(
                     icon = SolarIcons.SKIP_NEXT,
                     contentDescription = "Next track",
                     onClick = onNextTrack,
                 )
             }
-            MiniPlayerButton(
+            EtchedRoundButton(
                 icon = SolarIcons.CAST,
                 contentDescription = "Cast to device",
                 onClick = onOpenCast,
             )
-            MiniPlayerButton(
+            EtchedRoundButton(
                 icon = SolarIcons.OUTLINE_CLOSE,
                 contentDescription = "Stop media",
                 onClick = onStop,
             )
         }
-    }
-}
-
-@Composable
-private fun MiniPlayerButton(
-    icon: SolarIcons,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .etchedClickable(CircleShape, onClickLabel = contentDescription, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }
 
@@ -284,7 +238,7 @@ fun CastRouteSheet(
         zOrder = layerEntry.zOrder,
         sequence = layerEntry.sequence,
     )
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetShape = RoundedCornerShape(topStart = EtchedUiTokens.SheetCornerRadius, topEnd = EtchedUiTokens.SheetCornerRadius)
 
     Box(
         modifier = Modifier
@@ -320,28 +274,25 @@ fun CastRouteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        .width(36.dp)
-                        .height(4.dp)
+                        .width(EtchedUiTokens.DragHandleWidth)
+                        .height(EtchedUiTokens.DragHandleHeight)
                         .clip(CircleShape)
                         .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Cast to device",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    MiniPlayerButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.LINEAR_RELOAD,
                         contentDescription = "Refresh routes",
                         onClick = onRefresh,
@@ -354,16 +305,17 @@ fun CastRouteSheet(
                         color = scheme.onSurfaceVariant,
                     )
                 } else {
+                    val rowShape = RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius)
                     routes.forEach { route ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(rowShape)
                                 .background(
                                     if (route.isSelected) scheme.primaryContainer
                                     else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
                                 )
-                                .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = route.name) {
+                                .etchedClickable(rowShape, onClickLabel = route.name) {
                                     onSelectRoute(route.id)
                                     onDismiss()
                                 }
@@ -387,21 +339,20 @@ fun CastRouteSheet(
                                     icon = SolarIcons.CHECK,
                                     contentDescription = "Selected",
                                     tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                 )
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onOpenSystemCast()
-                    },
+                EtchedActionPill(
+                    label = "Open System Cast Picker",
+                    style = EtchedPillStyle.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Open System Cast Picker")
+                    onDismiss()
+                    onOpenSystemCast()
                 }
             }
         }

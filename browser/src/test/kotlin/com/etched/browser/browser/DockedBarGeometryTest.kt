@@ -61,7 +61,7 @@ class DockedBarGeometryTest {
     fun `row geometry is invariant across modes`() {
         for (f in fractions) {
             assertEquals(48f, DockedBarGeometry.CONTENT_HEIGHT_DP, 0.001f)
-            assertEquals("fraction $f", 12f, DockedBarGeometry.sideMarginDp(f), 0.001f)
+            assertEquals("fraction $f", 16f, DockedBarGeometry.sideMarginDp(f), 0.001f)
             assertEquals("fraction $f", 1f, DockedBarGeometry.circleGlassAlpha(f), 0.001f)
         }
     }

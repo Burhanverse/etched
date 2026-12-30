@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
@@ -537,10 +538,10 @@ fun FloatingPillBar(
                         bottom = if (isTopToolbar) 10.dp else 0.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
         // 1. Far Left: New Tab (+)
-        Box(modifier = Modifier.size(48.dp)) {
+        Box(modifier = Modifier.size(EtchedUiTokens.ControlHeight)) {
             if (circleGlassAlpha > 0.001f) {
                 GlassSurface(
                     hazeState = hazeState,
@@ -572,7 +573,7 @@ fun FloatingPillBar(
                     icon = SolarIcons.OUTLINE_ADD,
                     contentDescription = "New Tab",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
         }
@@ -642,7 +643,7 @@ fun FloatingPillBar(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp)
+                .height(EtchedUiTokens.ControlHeight)
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
@@ -737,7 +738,7 @@ fun FloatingPillBar(
                         onClickLabel = "Search or enter URL",
                         onLongClickLabel = "Address bar actions",
                     )
-                    .padding(start = 6.dp, end = 14.dp)
+                    .padding(start = EtchedUiTokens.PillBadgeInset, end = 16.dp)
                     .graphicsLayer {
                         translationX = pillOffsetX.value
                         translationY = pillOffsetY.value
@@ -746,7 +747,7 @@ fun FloatingPillBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(EtchedUiTokens.PillInnerBadgeSize)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
                     contentAlignment = Alignment.Center,
@@ -1000,7 +1001,7 @@ fun FloatingPillBar(
 
         // 3. Right-of-center: Tab Count Pill ([1]) with optional non-Default profile tint & corner badge
         Box(
-            modifier = Modifier.size(48.dp)
+            modifier = Modifier.size(EtchedUiTokens.ControlHeight)
                 .onGloballyPositioned { coords ->
                     val b = coords.boundsInRoot()
                     onTabButtonBoundsChanged(AnchoredRectPx(b.left, b.top, b.right, b.bottom))
@@ -1070,7 +1071,7 @@ fun FloatingPillBar(
                     icon = SolarIcons.OUTLINE_TABS,
                     contentDescription = null,
                     tint = counterTint,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
                 Text(
                     text = tabCountLabel.toString(),
@@ -1097,7 +1098,7 @@ fun FloatingPillBar(
         }
 
         // 4. Far Right: Vertical Menu Pill (⋮)
-        Box(modifier = Modifier.size(48.dp)) {
+        Box(modifier = Modifier.size(EtchedUiTokens.ControlHeight)) {
             if (circleGlassAlpha > 0.001f) {
                 GlassSurface(
                     hazeState = hazeState,
@@ -1129,7 +1130,7 @@ fun FloatingPillBar(
                     icon = SolarIcons.OUTLINE_MENU_VERTICAL,
                     contentDescription = "Command sheet",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
             }
         }

@@ -293,12 +293,12 @@ enum class EtchedPillStyle {
 @Composable
 fun EtchedActionPill(
     label: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     style: EtchedPillStyle = EtchedPillStyle.PRIMARY,
     enabled: Boolean = true,
     leadingIcon: SolarIcons? = null,
     onClickLabel: String? = label,
+    onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val inRow = LocalInControlRow.current

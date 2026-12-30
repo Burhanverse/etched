@@ -34,7 +34,7 @@ object DockedBarGeometry {
     const val TOP_PADDING_DP = 8f
 
     /** Side margin in both modes (the pill's inner margin, kept when docked). */
-    const val SIDE_MARGIN_DP = 12f
+    const val SIDE_MARGIN_DP = 16f
 
     /** Pill corner radius (half the control height) in the floating mode. */
     const val PILL_CORNER_DP = 24f

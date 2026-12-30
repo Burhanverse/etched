@@ -11,6 +11,7 @@ import com.etched.browser.coreui.screens.omniboxBottomInsetPx
 import com.etched.browser.coreui.screens.omniboxGroupSegmentPosition
 import com.etched.browser.coreui.screens.omniboxTrailingAction
 import com.etched.browser.coreui.screens.reverseSuggestionSegmentPosition
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,9 +33,10 @@ class OmniboxLayoutTest {
         // Both rows pad with CONTENT_INSET and center the same icon box, so their
         // icon left edges and centers coincide at any density or layout direction
         // (start/end padding mirrors automatically in RTL).
-        assertEquals(16.dp, OmniboxLayout.CONTENT_INSET)
-        assertEquals(16.dp, OmniboxLayout.SCREEN_INSET)
-        assertTrue(OmniboxLayout.ICON_BOX > OmniboxLayout.ICON_SIZE)
+        assertEquals(EtchedUiTokens.ScreenMargin, OmniboxLayout.CONTENT_INSET)
+        assertEquals(EtchedUiTokens.ScreenMargin, OmniboxLayout.SCREEN_INSET)
+        assertEquals(EtchedUiTokens.ControlIconSize, OmniboxLayout.ICON_SIZE)
+        assertTrue(OmniboxLayout.ICON_BOX >= OmniboxLayout.ICON_SIZE)
         assertEquals(
             (OmniboxLayout.ICON_BOX - OmniboxLayout.ICON_SIZE) / 2,
             (OmniboxLayout.ICON_BOX - OmniboxLayout.ICON_SIZE) / 2,
