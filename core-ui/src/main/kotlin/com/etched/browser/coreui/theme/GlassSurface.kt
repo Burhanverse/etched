@@ -307,7 +307,7 @@ internal object GlassFilmGrainGenerator {
             }
         }
 
-        val scale = (2.2f * sqrt((sumSq / gridCount).toFloat())).coerceAtLeast(0.001f)
+        val scale = (2.5f * sqrt((sumSq / gridCount).toFloat())).coerceAtLeast(0.001f)
         val pixels = IntArray(size * size)
         for (y in 0 until size) {
             val gy = (y / CELL_PX).coerceIn(0, grid - 1)
@@ -347,6 +347,12 @@ private fun Modifier.glassFilmGrain(alpha: Float): Modifier = drawWithCache {
     }
 }
 
+internal fun shouldRenderBackdropGrain(
+    includeBackdropGrain: Boolean,
+    hasActiveBlur: Boolean,
+    grainAlpha: Float,
+): Boolean = includeBackdropGrain && hasActiveBlur && grainAlpha > 0f
+
 /**
  * Smart-Launcher-style high-frost glass surface (borderless, soft outer shadow,
  * guaranteed base tint 66-78% + 92% solid `surfaceContainerHigh` fallback whenever blur
@@ -370,6 +376,7 @@ fun GlassSurface(
     @Suppress("UNUSED_PARAMETER") showBorder: Boolean = false,
     tintOverride: Color? = null,
     grainAlphaOverride: Float? = null,
+    includeBackdropGrain: Boolean = false,
     backdropSnapshot: Bitmap? = null,
     backdropState: GlassBlurState = GlassBlurState.READY,
     isCroppedBackdrop: Boolean = false,
@@ -457,15 +464,21 @@ fun GlassSurface(
             allowHazeBlur && hazeState != null -> {
                 val baseFill = effectiveTint.copy(alpha = clampedBaseAlpha)
                 val tintBase = baseFill.copy(alpha = 1f)
+                val renderGrain = shouldRenderBackdropGrain(
+                    includeBackdropGrain = includeBackdropGrain,
+                    hasActiveBlur = true,
+                    grainAlpha = effectiveGrainAlpha,
+                )
                 val hazeStyle = androidx.compose.runtime.remember(
                     tintBase,
                     baseFill,
                     blurRadius,
                     solidFallbackColor,
+                    renderGrain,
                 ) {
                     HazeStyle(
                         backgroundColor = tintBase,
-                        tint = HazeTint(baseFill),
+                        tint = HazeTint(if (renderGrain) Color.Transparent else baseFill),
                         blurRadius = blurRadius,
                         noiseFactor = 0f,
                         fallbackTint = HazeTint(solidFallbackColor),
@@ -479,13 +492,25 @@ fun GlassSurface(
                         .hazeEffect(
                             state = hazeState,
                             style = hazeStyle,
-                        )
+                        ),
+                )
+                if (renderGrain) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .glassFilmGrain(effectiveGrainAlpha),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .then(if (renderGrain) Modifier.background(baseFill) else Modifier)
                         .background(sheenBrush),
                 )
             }
             allowSnapshotBlur && backdropSnapshot != null -> {
                 // Solid fallback underneath; blurred GPU RenderEffect backdrop fades in over it
-                // inside the exact clipped shape, topped by the guaranteed 66-78% base tint.
+                // inside the exact clipped shape, topped by optional backdrop grain and the 66-78% tint.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -494,6 +519,11 @@ fun GlassSurface(
                 val snapImage = remember(backdropSnapshot) {
                     backdropSnapshot.takeIf { !it.isRecycled }?.asImageBitmap()
                 }
+                val renderGrain = snapImage != null && shouldRenderBackdropGrain(
+                    includeBackdropGrain = includeBackdropGrain,
+                    hasActiveBlur = true,
+                    grainAlpha = effectiveGrainAlpha,
+                )
                 if (snapImage != null) {
                     val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
                     val geom = computeSnapshotLayerGeometry(
@@ -538,6 +568,14 @@ fun GlassSurface(
                                 },
                         )
                     }
+                    if (renderGrain) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer { alpha = snapshotFadeAlpha }
+                                .glassFilmGrain(effectiveGrainAlpha),
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -554,14 +592,6 @@ fun GlassSurface(
                         .then(if (glassEnabled) Modifier.background(sheenBrush) else Modifier),
                 )
             }
-        }
-
-        if (effectiveGrainAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .glassFilmGrain(effectiveGrainAlpha),
-            )
         }
 
         Box(modifier = innerModifier) {
@@ -786,6 +816,7 @@ fun SnapshotBlurBackdrop(
     blurFullScreen: Boolean = false,
     glassEnabled: Boolean = true,
     scrimAlpha: Float? = null,
+    grainAlphaOverride: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -795,6 +826,7 @@ fun SnapshotBlurBackdrop(
         glassEnabled && !isReduceTransparencyOrPowerSave(context)
     }
     val hasSnapshot = snapshot != null && !snapshot.isRecycled && allowBlur
+    val effectiveGrainAlpha = (grainAlphaOverride ?: EtchedThemeTokens.colors.glassGrainAlpha).coerceIn(0f, 0.25f)
 
     if (!allowBlur && blurFullScreen) {
         Box(
@@ -849,6 +881,19 @@ fun SnapshotBlurBackdrop(
                     .fillMaxSize()
                     .graphicsLayer { alpha = backdropAlphaState.value },
             )
+            if (shouldRenderBackdropGrain(
+                    includeBackdropGrain = true,
+                    hasActiveBlur = allowBlur,
+                    grainAlpha = effectiveGrainAlpha,
+                )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = backdropAlphaState.value }
+                        .glassFilmGrain(effectiveGrainAlpha),
+                )
+            }
         } else if (!blurFullScreen && hasSnapshot && snapshot != null) {
             val rawImage = remember(snapshot) {
                 snapshot.takeIf { !it.isRecycled }?.asImageBitmap()

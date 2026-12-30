@@ -260,9 +260,9 @@ private val ProgressCometDarkBright = Color(0xFFD62828)
 private val ProgressCometAmoledDeep = Color(0xFF8A2226)
 private val ProgressCometAmoledBright = Color(0xFFE53232)
 
-const val GLASS_GRAIN_DARK = 0.08f
-const val GLASS_GRAIN_LIGHT = 0.06f
-const val GLASS_GRAIN_AMOLED = 0.06f
+const val GLASS_GRAIN_DARK = 0.07f
+const val GLASS_GRAIN_LIGHT = 0.05f
+const val GLASS_GRAIN_AMOLED = 0.05f
 
 data class EtchedColors(
     val canvas: Color,

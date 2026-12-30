@@ -205,6 +205,7 @@ fun UpdateSheet(
             shape = sheetShape,
             blurRadius = 36.dp,
             elevated = true,
+            includeBackdropGrain = true,
             tintOverride = sheetFill,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

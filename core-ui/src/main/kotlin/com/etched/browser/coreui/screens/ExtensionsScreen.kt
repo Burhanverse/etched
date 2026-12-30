@@ -630,6 +630,7 @@ fun ExtensionPopupSheet(
             glassIntensity = resolvedBackdrop.glassIntensity,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             elevated = true,
+            includeBackdropGrain = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

@@ -43,6 +43,8 @@ import com.etched.browser.coreui.theme.EtchedPalette
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SampleAccentSeed
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.etched.browser.engineapi.WebChoiceItem
 import com.etched.browser.engineapi.WebChoiceMode
 import com.etched.browser.engineapi.WebPromptKind
@@ -126,33 +128,40 @@ fun GlassAuditScreen(
                         )
                     }
 
-                    EtchedSection(title = "Film grain (6% · 8% · 11%)", glassEnabled = settings.glassEnabled) {
+                    EtchedSection(title = "Backdrop grain (5% · 7% · 9%)", glassEnabled = settings.glassEnabled) {
                         val auditScheme = MaterialTheme.colorScheme
-                        val strengths = listOf(0.06f to "6%", 0.08f to "8%", 0.11f to "11%")
+                        val strengths = listOf(0.05f to "5%", 0.07f to "7%", 0.09f to "9%")
+                        val previewHaze = rememberHazeState()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            auditScheme.primaryContainer,
-                                            auditScheme.tertiaryContainer,
-                                            auditScheme.surfaceContainer,
+                                .clip(RoundedCornerShape(18.dp)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .hazeSource(previewHaze)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                auditScheme.primaryContainer,
+                                                auditScheme.tertiaryContainer,
+                                                auditScheme.surfaceContainer,
+                                            ),
                                         ),
                                     ),
-                                )
-                                .padding(10.dp),
-                        ) {
+                            )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 strengths.forEach { (alpha, label) ->
                                     GlassSurface(
-                                        hazeState = null,
+                                        hazeState = previewHaze,
                                         glassEnabled = true,
-                                        preBlurredBackdrop = true,
+                                        includeBackdropGrain = true,
                                         grainAlphaOverride = alpha,
                                         shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier
@@ -170,49 +179,47 @@ fun GlassAuditScreen(
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = auditScheme.onSurface,
                                             )
-                                            Text(
-                                                text = "Glass",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = auditScheme.onSurfaceVariant,
-                                            )
+                                            GlassSurface(
+                                                hazeState = null,
+                                                glassEnabled = true,
+                                                preBlurredBackdrop = true,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = "Clean card",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = auditScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        GlassSurface(
+                            hazeState = null,
+                            glassEnabled = false,
+                            includeBackdropGrain = true,
+                            grainAlphaOverride = 0.09f,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
                         ) {
-                            strengths.forEach { (alpha, label) ->
-                                GlassSurface(
-                                    hazeState = null,
-                                    glassEnabled = false,
-                                    grainAlphaOverride = alpha,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(68.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(10.dp),
-                                        verticalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = auditScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = "Solid fallback",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = auditScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = "Fallback (no blur, no grain)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = auditScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

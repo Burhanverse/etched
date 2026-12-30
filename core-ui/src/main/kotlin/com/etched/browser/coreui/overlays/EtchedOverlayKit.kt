@@ -503,6 +503,7 @@ fun EtchedSheet(
                 glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
                 tintOverride = null,
+                includeBackdropGrain = true,
                 shape = sheetShape,
                 elevated = true,
                 modifier = Modifier

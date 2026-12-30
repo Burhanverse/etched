@@ -352,6 +352,7 @@ fun CommandSheet(
             shape = sheetShape,
             blurRadius = 40.dp,
             elevated = true,
+            includeBackdropGrain = true,
             tintOverride = sheetFill,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

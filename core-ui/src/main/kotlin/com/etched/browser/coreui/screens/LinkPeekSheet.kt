@@ -118,6 +118,7 @@ fun LinkPeekSheet(
             shape = sheetShape,
             blurRadius = 40.dp,
             elevated = true,
+            includeBackdropGrain = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
