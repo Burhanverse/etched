@@ -317,45 +317,51 @@ internal fun <T> SettingsExpandingPill(
                     animationSpec = tween(if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0),
                     label = "pillFg",
                 )
-                Row(
+                Box(
                     modifier = Modifier
                         .weight(weight)
-                        .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(bg)
+                        .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
                         .selectable(
                             selected = isSelected,
                             enabled = enabled,
                             role = Role.RadioButton,
                             onClick = { onSelect(value) },
-                        )
-                        .padding(
-                            horizontal = EtchedUiTokens.ControlPaddingHorizontal,
-                            vertical = EtchedUiTokens.ControlPaddingVertical,
                         ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(fg),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = EtchedUiTokens.SmallControlHeight)
+                            .clip(CircleShape)
+                            .background(bg)
+                            .padding(
+                                horizontal = EtchedUiTokens.SmallPaddingHorizontal,
+                                vertical = EtchedUiTokens.SmallPaddingVertical,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(fg),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.width(6.dp))
                     }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

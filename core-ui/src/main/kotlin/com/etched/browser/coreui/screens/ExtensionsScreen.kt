@@ -159,6 +159,7 @@ fun ExtensionsScreen(
                 Spacer(Modifier.height(10.dp))
                 EtchedActionPill(
                     label = "Restart extensions",
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                     style = EtchedPillStyle.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onRestartExtensionProcess,
@@ -211,6 +212,7 @@ fun ExtensionsScreen(
                 } else {
                     EtchedActionPill(
                         label = "Install",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         style = EtchedPillStyle.PRIMARY,
                         onClick = {
                             installing = true
@@ -236,6 +238,7 @@ fun ExtensionsScreen(
             Spacer(Modifier.height(8.dp))
             EtchedActionPill(
                 label = "Install .xpi",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 enabled = !installing && customXpiUrl.isNotBlank(),
                 onClick = {
@@ -448,6 +451,7 @@ private fun ExtensionDetailPage(
             Spacer(Modifier.height(8.dp))
             EtchedActionPill(
                 label = "Remove extension",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.DESTRUCTIVE,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onRemove,
@@ -551,7 +555,10 @@ fun ExtensionInstallPromptDialog(
             )
         }
 
-        EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+        EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             EtchedActionPill(
                 label = "Cancel",
                 style = EtchedPillStyle.TONAL,
@@ -674,6 +681,7 @@ fun ExtensionPopupSheet(
                     EtchedRoundButton(
                         icon = SolarIcons.CLOSE,
                         contentDescription = "Close",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         containerColor = scheme.surfaceVariant.copy(alpha = 0.55f),
                         contentColor = scheme.onSurfaceVariant,
                         onClick = onDismiss,

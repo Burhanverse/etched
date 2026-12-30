@@ -368,6 +368,7 @@ fun EtchedDialog(
                     content?.invoke(this)
 
                     com.etched.browser.coreui.components.EtchedControlRow(
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
                     ) {
@@ -927,6 +928,7 @@ fun <T> EtchedChoiceSheet(
         if (multiSelect) {
             com.etched.browser.coreui.components.EtchedActionPill(
                 label = "Done",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1186,6 +1188,7 @@ fun AppLinkPromptSheet(
 
         Spacer(Modifier.height(14.dp))
         com.etched.browser.coreui.components.EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
         ) {

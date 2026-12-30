@@ -89,6 +89,7 @@ import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedMotion
@@ -457,9 +458,13 @@ fun CommandSheet(
                         title = label,
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
+                        tier = ControlTier.SMALL,
                         onBack = { drawer = SheetSubDrawer.MAIN },
                         onClose = onDismiss,
                     )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.etched.browser.coreui.components.LocalControlTier provides ControlTier.SMALL,
+                    ) {
                     EtchedFrostedSection {
                         when (drawer) {
                             SheetSubDrawer.BOOKMARKS -> {
@@ -983,12 +988,17 @@ fun CommandSheet(
                             SheetSubDrawer.MAIN -> {}
                         }
                     }
+                    }
                     return@Column
                 }
 
-                // Header (52dp, horizontal margin 20dp): whole row is one button = copy link
+                // Header: title block + Small (32dp/18dp) sheet controls aligned with right margin
+                val isBlankOrStart = isStartPage ||
+                    com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(state.url)
                 val compactDisplay = UrlParser.formatCompactDisplay(state.url, extensions)
-                val host = if (compactDisplay.isExtensionPage) {
+                val host = if (isBlankOrStart) {
+                    state.title.ifBlank { "Start page" }
+                } else if (compactDisplay.isExtensionPage) {
                     compactDisplay.primaryText
                 } else {
                     UrlParser.displayHost(state.url).ifBlank { state.title }
@@ -1005,21 +1015,29 @@ fun CommandSheet(
                 }
 
                 EtchedControlRow(
+                    tier = ControlTier.SMALL,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = EtchedUiTokens.ScreenMargin),
                     horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-                            .etchedClickable(
-                                shape = RoundedCornerShape(EtchedUiTokens.SheetTileCornerRadius),
-                                onClickLabel = "Copy link",
-                                onClick = {
-                                    onCopyLink()
-                                    onDismiss()
+                            .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                            .then(
+                                if (!isBlankOrStart) {
+                                    Modifier.etchedClickable(
+                                        shape = RoundedCornerShape(EtchedUiTokens.SheetTileCornerRadius),
+                                        onClickLabel = "Copy link",
+                                        onClick = {
+                                            onCopyLink()
+                                            onDismiss()
+                                        },
+                                    )
+                                } else {
+                                    Modifier
                                 },
                             )
                             .padding(vertical = 4.dp),
@@ -1045,7 +1063,7 @@ fun CommandSheet(
                                         icon = SolarIcons.EXTENSIONS,
                                         contentDescription = "Extension page",
                                         tint = scheme.onPrimaryContainer,
-                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                                        modifier = Modifier.size(ControlTier.SMALL.iconSize),
                                     )
                                 }
                             } else {
@@ -1072,43 +1090,53 @@ fun CommandSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = when {
-                                    compactDisplay.isExtensionPage -> "Extension page, tap to copy link"
-                                    state.isSecure -> "Secure connection, tap to copy link"
-                                    else -> "Not secure, tap to copy link"
-                                },
-                                fontSize = 12.sp,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (!isBlankOrStart) {
+                                Text(
+                                    text = when {
+                                        compactDisplay.isExtensionPage -> "Extension page, tap to copy link"
+                                        state.isSecure -> "Secure connection, tap to copy link"
+                                        else -> "Not secure, tap to copy link"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                    if (state.url.startsWith("http")) {
-                        EtchedRoundButton(
-                            icon = SolarIcons.FIND,
-                            contentDescription = "Reader view",
-                            containerColor = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
-                            onClick = {
-                                onToggleReader()
-                                onDismiss()
-                            },
-                        )
-                    }
-                    if (!state.isPrivate &&
+                    val showReader = state.url.startsWith("http")
+                    val showShortcut = !state.isPrivate &&
                         (state.url.startsWith("https://") || state.url.startsWith("http://"))
-                    ) {
-                        EtchedRoundButton(
-                            icon = if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
-                            contentDescription = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
-                            containerColor = if (isShortcut) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                            contentColor = if (isShortcut) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                            onLongClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
-                            onLongClick = onToggleShortcut,
-                            onClick = onToggleShortcut,
-                        )
+                    if (showReader || showShortcut) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            if (showReader) {
+                                EtchedRoundButton(
+                                    icon = SolarIcons.FIND,
+                                    contentDescription = "Reader view",
+                                    containerColor = scheme.secondaryContainer,
+                                    contentColor = scheme.onSecondaryContainer,
+                                    onClick = {
+                                        onToggleReader()
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                            if (showShortcut) {
+                                EtchedRoundButton(
+                                    icon = if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
+                                    contentDescription = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                                    containerColor = if (isShortcut) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                    contentColor = if (isShortcut) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                    onLongClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                                    onLongClick = onToggleShortcut,
+                                    onClick = onToggleShortcut,
+                                )
+                            }
+                        }
                     }
                     EtchedGlassChip(
                         label = chipLabel,
@@ -1280,6 +1308,9 @@ fun CommandSheet(
                     it.enabled && (it.hasAction || !it.badgeText.isNullOrBlank())
                 }
                 val dockShape = RoundedCornerShape(EtchedUiTokens.DockCornerRadius)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.etched.browser.coreui.components.LocalControlTier provides ControlTier.LARGE,
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1358,6 +1389,7 @@ fun CommandSheet(
                         },
                         onClick = onToggleBookmark,
                     )
+                }
                 }
             }
         }

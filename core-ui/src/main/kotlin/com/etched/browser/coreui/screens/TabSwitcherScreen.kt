@@ -85,6 +85,7 @@ import com.etched.browser.coreui.overlays.LocalOverlayStackDepth
 import com.etched.browser.coreui.overlays.PortalEntry
 import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.overlays.resolveOverlayBackdrop
 import androidx.compose.runtime.Composable
@@ -407,11 +408,17 @@ fun TabSwitcherScreen(
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                // Header
+                // Header (Medium 40dp/20dp pills & buttons, 48dp touch targets, 16dp visual margin)
                 EtchedControlRow(
+                    tier = ControlTier.MEDIUM,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 10.dp),
+                        .padding(
+                            start = EtchedUiTokens.ScreenMargin,
+                            end = (EtchedUiTokens.ScreenMargin - ControlTier.MEDIUM.touchInset).coerceAtLeast(0.dp),
+                            top = 10.dp,
+                            bottom = 10.dp,
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     when {
@@ -476,52 +483,56 @@ fun TabSwitcherScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    // Single style switcher: shows the CURRENT style icon,
-                    // tap cycles Cover -> Grid -> List -> Stack.
-                    Box(
-                        modifier = Modifier.semantics(mergeDescendants = true) {
-                            liveRegion = LiveRegionMode.Polite
-                            contentDescription = "${layoutMode.label} layout"
-                        },
+                    // Trailing icon buttons share Medium tier inside 48dp touch boxes -> 8dp visual gap.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        val styleHaptic = LocalHapticFeedback.current
-                        val styleAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
-                        AnimatedContent(
-                            targetState = layoutMode,
-                            transitionSpec = {
-                                (fadeIn(tween(if (styleAnimations) 150 else 0)) +
-                                    scaleIn(tween(if (styleAnimations) 150 else 0), initialScale = 0.8f)) togetherWith
-                                    (fadeOut(tween(if (styleAnimations) 150 else 0)) +
-                                        scaleOut(tween(if (styleAnimations) 150 else 0), targetScale = 0.8f))
+                        Box(
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = "${layoutMode.label} layout"
                             },
-                            label = "tabStyleIcon",
-                        ) { mode ->
-                            GlassIconButton(
-                                icon = tabLayoutIcon(mode),
-                                contentDescription = "Tab layout: ${layoutMode.label}. Tap to switch to ${layoutMode.next().label}",
-                                hazeState = effectiveHazeState,
-                                glassEnabled = glassEnabled,
-                                onClick = {
-                                    styleHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onChangeLayoutMode(layoutMode.next())
+                        ) {
+                            val styleHaptic = LocalHapticFeedback.current
+                            val styleAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
+                            AnimatedContent(
+                                targetState = layoutMode,
+                                transitionSpec = {
+                                    (fadeIn(tween(if (styleAnimations) 150 else 0)) +
+                                        scaleIn(tween(if (styleAnimations) 150 else 0), initialScale = 0.8f)) togetherWith
+                                        (fadeOut(tween(if (styleAnimations) 150 else 0)) +
+                                            scaleOut(tween(if (styleAnimations) 150 else 0), targetScale = 0.8f))
                                 },
-                            )
+                                label = "tabStyleIcon",
+                            ) { mode ->
+                                GlassIconButton(
+                                    icon = tabLayoutIcon(mode),
+                                    contentDescription = "Tab layout: ${layoutMode.label}. Tap to switch to ${layoutMode.next().label}",
+                                    hazeState = effectiveHazeState,
+                                    glassEnabled = glassEnabled,
+                                    onClick = {
+                                        styleHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onChangeLayoutMode(layoutMode.next())
+                                    },
+                                )
+                            }
                         }
+                        GlassIconButton(
+                            icon = SolarIcons.MENU,
+                            contentDescription = "More",
+                            hazeState = effectiveHazeState,
+                            glassEnabled = glassEnabled,
+                            onClick = { showOverflow = true },
+                        )
+                        GlassIconButton(
+                            icon = SolarIcons.CLOSE,
+                            contentDescription = "Close Tabs",
+                            hazeState = effectiveHazeState,
+                            glassEnabled = glassEnabled,
+                            onClick = onCloseSwitcher,
+                        )
                     }
-                    GlassIconButton(
-                        icon = SolarIcons.MENU,
-                        contentDescription = "More",
-                        hazeState = effectiveHazeState,
-                        glassEnabled = glassEnabled,
-                        onClick = { showOverflow = true },
-                    )
-                    GlassIconButton(
-                        icon = SolarIcons.CLOSE,
-                        contentDescription = "Close Tabs",
-                        hazeState = effectiveHazeState,
-                        glassEnabled = glassEnabled,
-                        onClick = onCloseSwitcher,
-                    )
                 }
 
             val stripAnimations = com.etched.browser.coreui.theme.rememberAnimationsEnabled()
@@ -546,6 +557,7 @@ fun TabSwitcherScreen(
                         ) {
                             com.etched.browser.coreui.components.EtchedGlassChip(
                                 label = activeSpaceName,
+                                tier = ControlTier.MEDIUM,
                                 hazeState = effectiveHazeState,
                                 glassEnabled = glassEnabled,
                                 preBlurredBackdrop = true,
@@ -587,6 +599,7 @@ fun TabSwitcherScreen(
                                 val active = selectedFolderFilterId == fld.id
                                 com.etched.browser.coreui.components.EtchedGlassChip(
                                     label = fld.name,
+                                    tier = ControlTier.MEDIUM,
                                     hazeState = effectiveHazeState,
                                     glassEnabled = glassEnabled,
                                     preBlurredBackdrop = true,
@@ -1255,6 +1268,7 @@ fun TabSwitcherScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     com.etched.browser.coreui.components.EtchedControlRow(
+                        tier = ControlTier.LARGE,
                         horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -1926,7 +1940,7 @@ private fun GridTabCard(
 
             Box(
                 modifier = Modifier
-                    .size(EtchedUiTokens.ControlHeight)
+                    .size(EtchedUiTokens.TouchTargetSize)
                     .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1937,14 +1951,14 @@ private fun GridTabCard(
                     preBlurredBackdrop = true,
                     blurRadius = 24.dp,
                     tintOverride = pillTint,
-                    modifier = Modifier.size(EtchedUiTokens.PreviewGraphicHeight),
+                    modifier = Modifier.size(ControlTier.SMALL.height),
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         SolarIcon(
                             SolarIcons.CLOSE,
                             "Close tab",
                             tint = pillContentColor,
-                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
+                            modifier = Modifier.size(ControlTier.SMALL.iconSize),
                         )
                     }
                 }
@@ -2750,12 +2764,14 @@ private fun TabListRow(
             com.etched.browser.coreui.components.EtchedRoundButton(
                 icon = SolarIcons.OUTLINE_PIN,
                 contentDescription = if (tab.pinned) "Unpin tab" else "Pin tab",
+                tier = ControlTier.SMALL,
                 contentColor = if (tab.pinned) scheme.primary else scheme.onSurfaceVariant,
                 onClick = onTogglePin,
             )
             com.etched.browser.coreui.components.EtchedRoundButton(
                 icon = SolarIcons.CLOSE,
                 contentDescription = "Close tab",
+                tier = ControlTier.SMALL,
                 contentColor = scheme.onSurfaceVariant,
                 onClick = onClose,
             )

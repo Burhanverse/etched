@@ -569,6 +569,7 @@ fun ProfilesSettingsScreen(
                     EtchedRoundButton(
                         icon = SolarIcons.OUTLINE_EDIT,
                         contentDescription = "Edit ${profile.name}",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         contentColor = scheme.onSurfaceVariant,
                         onClick = { editingProfile = profile },
                     )
@@ -576,6 +577,7 @@ fun ProfilesSettingsScreen(
                         EtchedRoundButton(
                             icon = SolarIcons.TRASH,
                             contentDescription = "Delete ${profile.name}",
+                            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                             contentColor = scheme.error,
                             onClick = { deletingProfile = profile },
                         )
@@ -585,6 +587,7 @@ fun ProfilesSettingsScreen(
             Spacer(Modifier.height(10.dp))
             EtchedActionPill(
                 label = "New profile",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.PRIMARY,
                 onClick = { showCreateDialog = true },
             )
@@ -769,6 +772,7 @@ private fun ProfileEditorDialog(
                             EtchedRoundButton(
                                 icon = SolarIcons.CLOSE,
                                 contentDescription = "Clear emoji",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                                 containerColor = tokens.dockFill,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = {

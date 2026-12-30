@@ -1037,6 +1037,7 @@ private fun AboutAdvancedPage(
 
             EtchedActionPill(
                 label = stringResource(R.string.about_copy_debug_info),
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 leadingIcon = SolarIcons.COPY,
                 style = EtchedPillStyle.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),

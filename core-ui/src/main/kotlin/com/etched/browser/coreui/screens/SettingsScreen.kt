@@ -985,6 +985,7 @@ private fun PrivacyPage(
                     Spacer(Modifier.height(8.dp))
                     EtchedActionPill(
                         label = "Save Custom Resolver",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         style = EtchedPillStyle.PRIMARY,
                         enabled = isValid,
                         modifier = Modifier.fillMaxWidth(),
@@ -1850,6 +1851,7 @@ private fun SiteSettingsPage(
             Spacer(Modifier.height(10.dp))
             EtchedActionPill(
                 label = if (cleared) "Site cookies & data cleared" else "Clear cookies & site data",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.DESTRUCTIVE,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
@@ -1970,6 +1972,7 @@ internal fun DataStoragePage(
             Spacer(Modifier.height(10.dp))
             EtchedActionPill(
                 label = if (clearedFeedback) "Cleared selected data (${timeRange.label})" else "Clear selected data",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.DESTRUCTIVE,
                 enabled = selected.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),

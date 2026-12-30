@@ -70,6 +70,7 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.launch
@@ -147,7 +148,7 @@ internal fun CommandSheetPagedGrid(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
-                EtchedControlRow {
+                EtchedControlRow(tier = ControlTier.SMALL) {
                     Text(
                         text = "Edit tiles",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -402,7 +403,7 @@ internal fun CommandSheetPagedGrid(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
-                EtchedControlRow {
+                EtchedControlRow(tier = ControlTier.SMALL) {
                     Text(
                         text = selBinding.label,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -455,6 +456,7 @@ internal fun CommandSheetPagedGrid(
                 val rows = available.chunked(3)
                 rows.forEach { rowIds ->
                     EtchedControlRow(
+                        tier = ControlTier.SMALL,
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                     ) {

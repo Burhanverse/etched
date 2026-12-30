@@ -257,6 +257,7 @@ fun TranslateSheet(
                     com.etched.browser.coreui.components.EtchedRoundButton(
                         icon = SolarIcons.CLOSE,
                         contentDescription = "Close",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         containerColor = scheme.surfaceVariant.copy(alpha = 0.55f),
                         contentColor = scheme.onSurfaceVariant,
                         onClick = onDismiss,

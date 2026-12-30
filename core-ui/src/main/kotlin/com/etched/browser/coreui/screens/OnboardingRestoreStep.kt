@@ -213,7 +213,7 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill("Continue", style = EtchedPillStyle.PRIMARY, onClick = onStartFresh)
                             EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.MENU }
                         }
@@ -230,7 +230,7 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill("Sign in with Mozilla", style = EtchedPillStyle.PRIMARY) {
                                 callbacks.zenSyncCallbacks.onOpenSignIn()
                             }
@@ -297,7 +297,7 @@ fun OnboardingRestoreStep(
                                 color = scheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
-                            EtchedControlRow {
+                            EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                                 EtchedActionPill("Pick folder", style = EtchedPillStyle.PRIMARY) { callbacks.onPickFolder() }
                                 EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY) { mode = OnboardingRestoreMode.RESTORE_SOURCE }
                             }
@@ -305,7 +305,7 @@ fun OnboardingRestoreStep(
                         inspected.error != null -> {
                             Text(inspected.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             Spacer(Modifier.height(10.dp))
-                            EtchedControlRow {
+                            EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                                 EtchedActionPill("Pick again", style = EtchedPillStyle.PRIMARY) {
                                     callbacks.onClearPendingFolder()
                                     callbacks.onPickFolder()
@@ -323,7 +323,7 @@ fun OnboardingRestoreStep(
                                 color = scheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
-                            EtchedControlRow {
+                            EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                                 EtchedActionPill("Pick again", style = EtchedPillStyle.PRIMARY) {
                                     callbacks.onClearPendingFolder()
                                     callbacks.onPickFolder()
@@ -344,7 +344,7 @@ fun OnboardingRestoreStep(
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                             }
                             Spacer(Modifier.height(10.dp))
-                            EtchedControlRow {
+                            EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                                 EtchedActionPill(
                                     label = if (working) "Unlocking…" else "Unlock backups",
                                     style = EtchedPillStyle.PRIMARY,
@@ -394,7 +394,7 @@ fun OnboardingRestoreStep(
                             color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(10.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill("Try again", style = EtchedPillStyle.PRIMARY) { webDavTestResult = null }
                             EtchedActionPill("Start fresh", style = EtchedPillStyle.SECONDARY, onClick = onStartFresh)
                         }
@@ -411,7 +411,7 @@ fun OnboardingRestoreStep(
                             Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill(
                                 label = if (working) "Unlocking…" else "Unlock backups",
                                 style = EtchedPillStyle.PRIMARY,
@@ -454,7 +454,7 @@ fun OnboardingRestoreStep(
                             Text(tested.message, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill(
                                 label = if (webDavTesting) "Testing…" else "Test connection",
                                 style = EtchedPillStyle.PRIMARY,
@@ -492,7 +492,12 @@ fun OnboardingRestoreStep(
                     errorMsg?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
-                    EtchedActionPill("Back", style = EtchedPillStyle.SECONDARY, enabled = !working) {
+                    EtchedActionPill(
+                        "Back",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        style = EtchedPillStyle.SECONDARY,
+                        enabled = !working,
+                    ) {
                         foundBackups = emptyList()
                         mode = OnboardingRestoreMode.RESTORE_SOURCE
                     }
@@ -549,7 +554,7 @@ fun OnboardingRestoreStep(
                             Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                         }
                         Spacer(Modifier.height(10.dp))
-                        EtchedControlRow {
+                        EtchedControlRow(tier = com.etched.browser.coreui.theme.ControlTier.SMALL) {
                             EtchedActionPill(
                                 label = if (working) "Restoring…" else "Restore backup",
                                 style = EtchedPillStyle.PRIMARY,

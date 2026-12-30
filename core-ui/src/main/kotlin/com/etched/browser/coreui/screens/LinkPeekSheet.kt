@@ -189,6 +189,7 @@ fun LinkPeekSheet(
                     EtchedRoundButton(
                         icon = SolarIcons.OUTLINE_CLOSE,
                         contentDescription = "Close preview",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         contentColor = scheme.onSurface,
                         onClick = onDismiss,
                     )
@@ -333,6 +334,7 @@ private fun PeekDockAction(
 ) {
     com.etched.browser.coreui.components.EtchedGlassChip(
         label = label,
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.0f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         leadingIcon = icon,

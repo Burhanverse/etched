@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
@@ -197,40 +198,40 @@ fun GlassIconButton(
     tint: Color? = null,
     tintOverride: Color? = null,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = EtchedUiTokens.ControlHeight,
+    tier: ControlTier = LocalControlTier.current,
+    size: androidx.compose.ui.unit.Dp = tier.height,
     onClick: () -> Unit,
 ) {
-    val inRow = LocalInControlRow.current
-    val sizeMod = if (inRow) {
-        Modifier
-            .defaultMinSize(minWidth = size, minHeight = size)
-            .fillMaxHeight()
-            .aspectRatio(1f, matchHeightConstraintsFirst = true)
-    } else {
-        Modifier.size(size)
-    }
-    GlassSurface(
-        hazeState = hazeState,
-        glassEnabled = glassEnabled,
-        shape = CircleShape,
-        tintOverride = tintOverride,
-        elevated = false,
-        innerModifier = Modifier.etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
-        modifier = modifier.then(sizeMod),
+    TouchTargetLayout(
+        modifier = modifier.etchedClickable(
+            CircleShape,
+            enabled = enabled,
+            onClickLabel = contentDescription,
+            onClick = onClick,
+        ),
     ) {
-        CompositionLocalProvider(LocalInControlRow provides false) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val resolvedTint = tint ?: if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+        GlassSurface(
+            hazeState = hazeState,
+            glassEnabled = glassEnabled,
+            shape = CircleShape,
+            tintOverride = tintOverride,
+            elevated = false,
+            modifier = Modifier.size(size),
+        ) {
+            CompositionLocalProvider(LocalInControlRow provides false) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val resolvedTint = tint ?: if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    }
+                    SolarIcon(
+                        icon = icon,
+                        contentDescription = contentDescription,
+                        tint = resolvedTint,
+                        modifier = Modifier.size(tier.iconSize),
+                    )
                 }
-                SolarIcon(
-                    icon = icon,
-                    contentDescription = contentDescription,
-                    tint = resolvedTint,
-                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-                )
             }
         }
     }
@@ -241,14 +242,18 @@ fun EtchedHeaderBar(
     title: String,
     hazeState: HazeState? = null,
     glassEnabled: Boolean = true,
+    tier: ControlTier = ControlTier.MEDIUM,
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
+    val startPad = if (onBack != null) (EtchedUiTokens.ScreenMargin - tier.touchInset).coerceAtLeast(0.dp) else EtchedUiTokens.ScreenMargin
+    val endPad = if (onClose != null) (EtchedUiTokens.ScreenMargin - tier.touchInset).coerceAtLeast(0.dp) else EtchedUiTokens.ScreenMargin
     EtchedControlRow(
+        tier = tier,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = EtchedUiTokens.ControlGap),
-        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
+            .padding(start = startPad, end = endPad, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy((EtchedUiTokens.ControlGap - tier.touchInset).coerceAtLeast(0.dp)),
     ) {
         if (onBack != null) {
             GlassIconButton(
@@ -256,6 +261,7 @@ fun EtchedHeaderBar(
                 contentDescription = "Back",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
+                tier = tier,
                 onClick = onBack,
             )
         }
@@ -277,6 +283,7 @@ fun EtchedHeaderBar(
                 contentDescription = "Close",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
+                tier = tier,
                 onClick = onClose,
             )
         }

@@ -438,6 +438,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.RELOAD,
                                 contentDescription = "Refresh ${list.name}",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                                 enabled = !isSyncing,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = { onRefreshRemoteList(list.id) },
@@ -445,6 +446,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.TRASH,
                                 contentDescription = "Remove ${list.name}",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                                 enabled = !isSyncing,
                                 contentColor = scheme.error,
                                 onClick = { onRemoveRemoteList(list.id) },
@@ -569,6 +571,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.TRASH,
                                 contentDescription = "Remove rule",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                                 contentColor = scheme.error,
                                 onClick = { onUpdateConfig { it.copy(customRules = it.customRules - rule) } },
                             )
@@ -610,6 +613,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.OUTLINE_CLOSE,
                                 contentDescription = "Remove allowlist",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = { onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) } },
                             )
@@ -693,6 +697,7 @@ fun EtchedShieldCard(
             Spacer(Modifier.width(8.dp))
             EtchedActionPill(
                 label = if (isAllowlisted) "Resume" else "Pause",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 onClick = onToggleAllowlist,
             )

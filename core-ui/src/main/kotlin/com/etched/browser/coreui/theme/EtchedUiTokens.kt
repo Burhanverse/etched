@@ -7,28 +7,87 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Single source of truth for Etched UI control dimensions, margins, gaps, and concentric corner
- * radii across every surface.
+ * Role-based control sizing tiers. All interactive touch targets remain at least
+ * [EtchedUiTokens.TouchTargetSize] (48dp) via invisible padding.
+ */
+enum class ControlTier(
+    val height: Dp,
+    val iconSize: Dp,
+    val horizontalPadding: Dp,
+    val verticalPadding: Dp,
+    val iconTextGap: Dp,
+) {
+    /** Bottom navigation and primary action circles (48dp / 24dp). */
+    LARGE(
+        height = EtchedUiTokens.LargeControlHeight,
+        iconSize = EtchedUiTokens.LargeControlIconSize,
+        horizontalPadding = EtchedUiTokens.LargePaddingHorizontal,
+        verticalPadding = EtchedUiTokens.LargePaddingVertical,
+        iconTextGap = EtchedUiTokens.LargeIconTextGap,
+    ),
+
+    /** Full-screen header pills and buttons such as tab switcher and settings (40dp / 20dp). */
+    MEDIUM(
+        height = EtchedUiTokens.MediumControlHeight,
+        iconSize = EtchedUiTokens.MediumControlIconSize,
+        horizontalPadding = EtchedUiTokens.MediumPaddingHorizontal,
+        verticalPadding = EtchedUiTokens.MediumPaddingVertical,
+        iconTextGap = EtchedUiTokens.MediumIconTextGap,
+    ),
+
+    /** Controls inside sheets, cards, and rows (32dp / 18dp). */
+    SMALL(
+        height = EtchedUiTokens.SmallControlHeight,
+        iconSize = EtchedUiTokens.SmallControlIconSize,
+        horizontalPadding = EtchedUiTokens.SmallPaddingHorizontal,
+        verticalPadding = EtchedUiTokens.SmallPaddingVertical,
+        iconTextGap = EtchedUiTokens.SmallIconTextGap,
+    );
+
+    /** Invisible side/top/bottom padding added per side to reach [EtchedUiTokens.TouchTargetSize]. */
+    val touchInset: Dp
+        get() = ((EtchedUiTokens.TouchTargetSize - height) / 2f).coerceAtLeast(0.dp)
+}
+
+/**
+ * Single source of truth for Etched UI control tiers, touch targets, margins, gaps, and concentric
+ * corner radii across every surface.
  */
 object EtchedUiTokens {
 
-    /** Unified height for header pills, chips, round buttons, bottom buttons, and bar controls. */
-    val ControlHeight: Dp = 48.dp
+    /** Minimum interactive touch target size for every control tier. */
+    val TouchTargetSize: Dp = 48.dp
 
-    /** Unified icon size for interactive controls, buttons, chips, bars, menus, and rows. */
-    val ControlIconSize: Dp = 24.dp
+    // Tier visual heights and icon sizes
+    val LargeControlHeight: Dp = 48.dp
+    val LargeControlIconSize: Dp = 24.dp
+    val LargePaddingHorizontal: Dp = 16.dp
+    val LargePaddingVertical: Dp = 12.dp
+    val LargeIconTextGap: Dp = 8.dp
+
+    val MediumControlHeight: Dp = 40.dp
+    val MediumControlIconSize: Dp = 20.dp
+    val MediumPaddingHorizontal: Dp = 14.dp
+    val MediumPaddingVertical: Dp = 10.dp
+    val MediumIconTextGap: Dp = 6.dp
+    val MediumTouchInset: Dp = (TouchTargetSize - MediumControlHeight) / 2f
+
+    val SmallControlHeight: Dp = 32.dp
+    val SmallControlIconSize: Dp = 18.dp
+    val SmallPaddingHorizontal: Dp = 12.dp
+    val SmallPaddingVertical: Dp = 7.dp
+    val SmallIconTextGap: Dp = 6.dp
+    val SmallTouchInset: Dp = (TouchTargetSize - SmallControlHeight) / 2f
+
+    /** Large-tier aliases retained for bottom navigation bars and layout parity contracts. */
+    val ControlHeight: Dp = LargeControlHeight
+    val ControlIconSize: Dp = LargeControlIconSize
+    val ControlPaddingHorizontal: Dp = LargePaddingHorizontal
+    val ControlPaddingVertical: Dp = LargePaddingVertical
+    val ControlIconTextGap: Dp = LargeIconTextGap
 
     /** Non-interactive micro-indicators only (dropdown chevrons, inline lock badges, edit remove icon). */
     val InlineIndicatorSize: Dp = 16.dp
-
-    /** Unified inner horizontal padding for pills, chips, and action buttons. */
-    val ControlPaddingHorizontal: Dp = 16.dp
-
-    /** Unified inner vertical padding for pills, chips, and action buttons. */
-    val ControlPaddingVertical: Dp = 12.dp
-
-    /** Gap between icon and text inside pills, chips, and rows. */
-    val ControlIconTextGap: Dp = 8.dp
 
     /** Equal left/right screen margin across all surfaces. */
     val ScreenMargin: Dp = 16.dp

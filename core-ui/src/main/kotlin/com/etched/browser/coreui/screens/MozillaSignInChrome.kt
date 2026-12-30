@@ -56,9 +56,13 @@ fun MozillaSignInChrome(
             .statusBarsPadding(),
     ) {
         EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = EtchedUiTokens.ControlGap),
+                .padding(
+                    horizontal = EtchedUiTokens.ScreenMargin - EtchedUiTokens.MediumTouchInset,
+                    vertical = EtchedUiTokens.ControlGap,
+                ),
         ) {
             EtchedRoundButton(
                 icon = SolarIcons.CLOSE,
@@ -163,9 +167,10 @@ private fun SignInNoticePill(
         shadowElevation = 4.dp,
     ) {
         EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         ) {
             Text(
                 text = text,

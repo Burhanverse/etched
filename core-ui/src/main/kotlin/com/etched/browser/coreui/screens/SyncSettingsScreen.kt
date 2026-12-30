@@ -1365,6 +1365,7 @@ private fun SyncPrimaryPillButton(
 ) {
     com.etched.browser.coreui.components.EtchedActionPill(
         label = label,
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
         enabled = enabled,
         onClick = onClick,
@@ -1378,6 +1379,7 @@ private fun SyncSecondaryPillButton(
 ) {
     com.etched.browser.coreui.components.EtchedActionPill(
         label = label,
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
         onClick = onClick,
     )

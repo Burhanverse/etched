@@ -156,7 +156,10 @@ fun DownloadConfirmSheet(
                 .semantics { contentDescription = "File name" },
         )
         Spacer(Modifier.height(14.dp))
-        EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+        EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             EtchedActionPill(
                 label = "Cancel",
                 style = EtchedPillStyle.TONAL,
@@ -196,18 +199,21 @@ fun DuplicateDownloadSheet(
         Column(verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap)) {
             EtchedActionPill(
                 label = "Open existing",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onOpenExisting,
             )
             EtchedActionPill(
                 label = "Download again",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onDownloadAgain,
             )
             EtchedActionPill(
                 label = "Cancel",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onCancel,
@@ -238,6 +244,7 @@ fun DownloadOptionsSheet(
         Text("Speed limit", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         ) {
             speedOptions.forEach { (value, label) ->
@@ -256,6 +263,7 @@ fun DownloadOptionsSheet(
         Text("Parallel parts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         EtchedControlRow(
+            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         ) {
             partOptions.forEach { (value, label) ->
@@ -323,6 +331,7 @@ fun DownloadsDrawerContent(
 
     // Category chips
     EtchedControlRow(
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     ) {
         DownloadCategory.entries.forEach { cat ->
@@ -338,6 +347,7 @@ fun DownloadsDrawerContent(
     }
     Spacer(Modifier.height(10.dp))
     EtchedControlRow(
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -378,6 +388,7 @@ fun DownloadsDrawerContent(
     )
     Spacer(Modifier.height(10.dp))
     EtchedControlRow(
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -420,6 +431,7 @@ fun DownloadsDrawerContent(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             EtchedActionPill(
                 label = "Clear finished",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 style = EtchedPillStyle.DESTRUCTIVE,
                 onClick = onClearRequest,
             )
@@ -656,6 +668,7 @@ private fun DownloadIconButton(icon: SolarIcons, description: String, onClick: (
     EtchedRoundButton(
         icon = icon,
         contentDescription = description,
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         onClick = onClick,
     )
 }

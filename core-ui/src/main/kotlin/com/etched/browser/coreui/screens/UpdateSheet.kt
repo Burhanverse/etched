@@ -232,7 +232,10 @@ fun UpdateSheet(
                 }
 
                 // Header
-                com.etched.browser.coreui.components.EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+                com.etched.browser.coreui.components.EtchedControlRow(
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     SolarIcon(
                         icon = SolarIcons.DOWNLOAD,
                         contentDescription = null,

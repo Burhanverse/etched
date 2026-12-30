@@ -83,6 +83,7 @@ fun UpdateBanner(
                 .padding(horizontal = EtchedUiTokens.ScreenMargin),
         ) {
             EtchedControlRow(
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = EtchedUiTokens.CardInnerInset, vertical = EtchedUiTokens.CardInnerInset),

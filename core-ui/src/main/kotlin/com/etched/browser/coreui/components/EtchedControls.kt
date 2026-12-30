@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,36 +24,100 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import dev.chrisbanes.haze.HazeState
 
-/**
- * True inside [EtchedControlRow] so sibling pills, chips, and round buttons all grow together
- * when large font scales text, while remaining [EtchedUiTokens.ControlHeight] (48dp) at 1.0x.
- */
+/** True inside [EtchedControlRow] so sibling controls share one tier and grow safely under large font. */
 internal val LocalInControlRow = compositionLocalOf { false }
 
+/** Active role-based control tier inherited by controls inside an [EtchedControlRow]. */
+val LocalControlTier = compositionLocalOf { ControlTier.LARGE }
+
 /**
- * Finite control row whose children share [EtchedUiTokens.ControlGap] and grow to equal height
- * under large font scaling. Never wrap lazy/subcomposed containers inside this row.
+ * Places a visual control centered inside a minimum [EtchedUiTokens.TouchTargetSize] (48dp)
+ * interactive hit box without stretching the visual surface vertically, while still passing
+ * horizontal width constraints through so `fillMaxWidth()` and `weight(1f)` work on pills.
+ */
+@Composable
+internal fun TouchTargetLayout(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val minTouchPx = with(LocalDensity.current) { EtchedUiTokens.TouchTargetSize.roundToPx() }
+    val measurePolicy = object : MeasurePolicy {
+        override fun MeasureScope.measure(
+            measurables: List<Measurable>,
+            constraints: Constraints,
+        ): MeasureResult {
+            val child = measurables.firstOrNull()?.measure(constraints.copy(minHeight = 0))
+                ?: return layout(minTouchPx, minTouchPx) {}
+            val width = maxOf(child.width, minTouchPx, constraints.minWidth)
+                .coerceAtMost(constraints.maxWidth)
+            val height = maxOf(child.height, minTouchPx, constraints.minHeight)
+                .coerceAtMost(constraints.maxHeight)
+            return layout(width, height) {
+                child.placeRelative((width - child.width) / 2, (height - child.height) / 2)
+            }
+        }
+
+        override fun IntrinsicMeasureScope.minIntrinsicWidth(
+            measurables: List<IntrinsicMeasurable>,
+            height: Int,
+        ): Int = maxOf(minTouchPx, measurables.firstOrNull()?.minIntrinsicWidth(height) ?: 0)
+
+        override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+            measurables: List<IntrinsicMeasurable>,
+            height: Int,
+        ): Int = maxOf(minTouchPx, measurables.firstOrNull()?.maxIntrinsicWidth(height) ?: 0)
+
+        override fun IntrinsicMeasureScope.minIntrinsicHeight(
+            measurables: List<IntrinsicMeasurable>,
+            width: Int,
+        ): Int = maxOf(minTouchPx, measurables.firstOrNull()?.minIntrinsicHeight(width) ?: 0)
+
+        override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+            measurables: List<IntrinsicMeasurable>,
+            width: Int,
+        ): Int = maxOf(minTouchPx, measurables.firstOrNull()?.maxIntrinsicHeight(width) ?: 0)
+    }
+    Layout(content = content, modifier = modifier, measurePolicy = measurePolicy)
+}
+
+/**
+ * Finite control row whose children share [tier] and [EtchedUiTokens.ControlGap].
+ * Never wrap lazy/subcomposed containers inside this row.
  */
 @Composable
 fun EtchedControlRow(
     modifier: Modifier = Modifier,
+    tier: ControlTier = LocalControlTier.current,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable RowScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalInControlRow provides true) {
+    CompositionLocalProvider(
+        LocalInControlRow provides true,
+        LocalControlTier provides tier,
+    ) {
         Row(
             modifier = modifier.height(IntrinsicSize.Min),
             horizontalArrangement = horizontalArrangement,
@@ -66,8 +128,8 @@ fun EtchedControlRow(
 }
 
 /**
- * Shared circular 48dp icon button (tonal/flat/surface/bar). When inside [EtchedControlRow],
- * matches sibling pill heights cleanly under large font scaling.
+ * Shared circular icon button sized by [tier] (`48/24`, `40/20`, or `32/18`) with a guaranteed
+ * 48dp touch target via invisible padding.
  */
 @Composable
 fun EtchedRoundButton(
@@ -75,6 +137,7 @@ fun EtchedRoundButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tier: ControlTier = LocalControlTier.current,
     enabled: Boolean = true,
     containerColor: Color? = null,
     contentColor: Color? = null,
@@ -84,19 +147,7 @@ fun EtchedRoundButton(
     onLongClickLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val inRow = LocalInControlRow.current
     val resolvedTint = contentColor ?: if (enabled) scheme.onSurface else scheme.onSurfaceVariant
-    val sizeMod = if (inRow) {
-        Modifier
-            .defaultMinSize(
-                minWidth = EtchedUiTokens.ControlHeight,
-                minHeight = EtchedUiTokens.ControlHeight,
-            )
-            .fillMaxHeight()
-            .aspectRatio(1f, matchHeightConstraintsFirst = true)
-    } else {
-        Modifier.size(EtchedUiTokens.ControlHeight)
-    }
     val bgMod = if (containerColor != null) {
         Modifier.background(containerColor, CircleShape)
     } else {
@@ -119,45 +170,51 @@ fun EtchedRoundButton(
             onClick = onClick,
         )
     }
-    Box(
+    TouchTargetLayout(
         modifier = modifier
-            .then(sizeMod)
             .alpha(if (enabled) 1f else 0.38f)
-            .clip(CircleShape)
-            .then(bgMod)
             .then(clickMod),
-        contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalInControlRow provides false) {
-            SolarIcon(
-                icon = icon,
-                contentDescription = contentDescription,
-                tint = resolvedTint,
-                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-            )
-            if (showBadgeDot) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 10.dp, end = 10.dp)
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor ?: scheme.tertiary),
+        Box(
+            modifier = Modifier
+                .size(tier.height)
+                .clip(CircleShape)
+                .then(bgMod),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalInControlRow provides false) {
+                SolarIcon(
+                    icon = icon,
+                    contentDescription = contentDescription,
+                    tint = resolvedTint,
+                    modifier = Modifier.size(tier.iconSize),
                 )
+                if (showBadgeDot) {
+                    val dotPad = if (tier == ControlTier.SMALL) 6.dp else 10.dp
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = dotPad, end = dotPad)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(badgeColor ?: scheme.tertiary),
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Shared frosted-glass or tonal pill chip (`48dp` min height, `CircleShape`, unified `16/12`
- * padding, `24dp` leading icon, vertically centered text).
+ * Shared frosted-glass or tonal pill chip sized by [tier] (`48/24`, `40/20`, or `32/18`) with a
+ * guaranteed 48dp touch target via invisible padding.
  */
 @Composable
 fun EtchedGlassChip(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tier: ControlTier = LocalControlTier.current,
     hazeState: HazeState? = null,
     glassEnabled: Boolean = true,
     preBlurredBackdrop: Boolean = false,
@@ -174,15 +231,7 @@ fun EtchedGlassChip(
     onLongClickLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val inRow = LocalInControlRow.current
     val resolvedFg = contentColor ?: scheme.onSurface
-    val heightMod = if (inRow) {
-        Modifier
-            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-            .fillMaxHeight()
-    } else {
-        Modifier.defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-    }
     val semanticsMod = if (selected != null) {
         Modifier.semantics { this.selected = selected }
     } else {
@@ -208,13 +257,16 @@ fun EtchedGlassChip(
         CompositionLocalProvider(LocalInControlRow provides false) {
             Row(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                    .defaultMinSize(
+                        minWidth = EtchedUiTokens.TouchTargetSize,
+                        minHeight = tier.height,
+                    )
                     .padding(
-                        horizontal = EtchedUiTokens.ControlPaddingHorizontal,
-                        vertical = EtchedUiTokens.ControlPaddingVertical,
+                        horizontal = tier.horizontalPadding,
+                        vertical = tier.verticalPadding,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlIconTextGap),
+                horizontalArrangement = Arrangement.spacedBy(tier.iconTextGap, Alignment.CenterHorizontally),
             ) {
                 if (leadingContent != null) {
                     leadingContent()
@@ -223,7 +275,7 @@ fun EtchedGlassChip(
                         icon = leadingIcon,
                         contentDescription = null,
                         tint = leadingIconTint ?: resolvedFg,
-                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                        modifier = Modifier.size(tier.iconSize),
                     )
                 }
                 Text(
@@ -249,32 +301,39 @@ fun EtchedGlassChip(
         }
     }
 
-    if (containerColor != null) {
-        Box(
-            modifier = modifier
-                .then(heightMod)
-                .then(semanticsMod)
-                .clip(CircleShape)
-                .background(containerColor)
-                .then(clickMod),
-            contentAlignment = Alignment.Center,
-        ) {
-            chipContent()
-        }
-    } else {
-        GlassSurface(
-            hazeState = hazeState,
-            glassEnabled = glassEnabled,
-            shape = CircleShape,
-            preBlurredBackdrop = preBlurredBackdrop,
-            tintOverride = tintOverride,
-            elevated = false,
-            innerModifier = clickMod,
-            modifier = modifier
-                .then(heightMod)
-                .then(semanticsMod),
-        ) {
-            chipContent()
+    TouchTargetLayout(
+        modifier = modifier
+            .then(semanticsMod)
+            .then(clickMod),
+    ) {
+        if (containerColor != null) {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = EtchedUiTokens.TouchTargetSize,
+                        minHeight = tier.height,
+                    )
+                    .clip(CircleShape)
+                    .background(containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                chipContent()
+            }
+        } else {
+            GlassSurface(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                shape = CircleShape,
+                preBlurredBackdrop = preBlurredBackdrop,
+                tintOverride = tintOverride,
+                elevated = false,
+                modifier = Modifier.defaultMinSize(
+                    minWidth = EtchedUiTokens.TouchTargetSize,
+                    minHeight = tier.height,
+                ),
+            ) {
+                chipContent()
+            }
         }
     }
 }
@@ -287,13 +346,14 @@ enum class EtchedPillStyle {
 }
 
 /**
- * Shared action pill button (`48dp` min height, `CircleShape`, unified `16/12` padding,
- * `24dp` optional leading icon, vertically centered label, uniform growth inside [EtchedControlRow]).
+ * Shared action pill button sized by [tier] (`48/24`, `40/20`, or `32/18`) with a guaranteed
+ * 48dp touch target via invisible padding.
  */
 @Composable
 fun EtchedActionPill(
     label: String,
     modifier: Modifier = Modifier,
+    tier: ControlTier = LocalControlTier.current,
     style: EtchedPillStyle = EtchedPillStyle.PRIMARY,
     enabled: Boolean = true,
     leadingIcon: SolarIcons? = null,
@@ -301,7 +361,6 @@ fun EtchedActionPill(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val inRow = LocalInControlRow.current
     val bg = when {
         !enabled -> scheme.surfaceVariant
         style == EtchedPillStyle.PRIMARY -> scheme.primary
@@ -316,56 +375,56 @@ fun EtchedActionPill(
         style == EtchedPillStyle.DESTRUCTIVE -> scheme.onErrorContainer
         else -> scheme.onSurface
     }
-    val heightMod = if (inRow) {
-        Modifier
-            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-            .fillMaxHeight()
-    } else {
-        Modifier.defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-    }
 
-    Box(
+    TouchTargetLayout(
         modifier = modifier
-            .then(heightMod)
             .alpha(if (enabled) 1f else 0.55f)
-            .clip(CircleShape)
-            .background(bg)
             .then(
                 if (enabled) {
                     Modifier.etchedClickable(CircleShape, onClickLabel = onClickLabel, onClick = onClick)
                 } else {
                     Modifier
                 },
-            )
-            .padding(
-                horizontal = EtchedUiTokens.ControlPaddingHorizontal,
-                vertical = EtchedUiTokens.ControlPaddingVertical,
             ),
-        contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalInControlRow provides false) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlIconTextGap),
-            ) {
-                if (leadingIcon != null) {
-                    SolarIcon(
-                        icon = leadingIcon,
-                        contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+        Box(
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = EtchedUiTokens.TouchTargetSize,
+                    minHeight = tier.height,
+                )
+                .clip(CircleShape)
+                .background(bg)
+                .padding(
+                    horizontal = tier.horizontalPadding,
+                    vertical = tier.verticalPadding,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalInControlRow provides false) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(tier.iconTextGap),
+                ) {
+                    if (leadingIcon != null) {
+                        SolarIcon(
+                            icon = leadingIcon,
+                            contentDescription = null,
+                            tint = fg,
+                            modifier = Modifier.size(tier.iconSize),
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

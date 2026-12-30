@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedChoiceSheet
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
@@ -125,7 +126,7 @@ fun EtchedPage(
                 modifier = baseMod
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = 12.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 24.dp),
                 contentAlignment = Alignment.TopCenter,
@@ -140,15 +141,34 @@ fun EtchedPage(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (showHeader) {
-                        EtchedHeader(
-                            title = title,
-                            glassEnabled = glassEnabled,
-                            hazeState = hazeState,
-                            onBack = onBack,
-                            onClose = onClose,
-                        )
+                        val tier = ControlTier.MEDIUM
+                        val startPad = if (onBack != null) {
+                            (EtchedUiTokens.ScreenMargin - tier.touchInset).coerceAtLeast(0.dp)
+                        } else {
+                            EtchedUiTokens.ScreenMargin
+                        }
+                        val endPad = if (onClose != null && onBack == null) {
+                            (EtchedUiTokens.ScreenMargin - tier.touchInset).coerceAtLeast(0.dp)
+                        } else {
+                            EtchedUiTokens.ScreenMargin
+                        }
+                        Box(modifier = Modifier.padding(start = startPad, end = endPad)) {
+                            EtchedHeader(
+                                title = title,
+                                glassEnabled = glassEnabled,
+                                hazeState = hazeState,
+                                onBack = onBack,
+                                onClose = onClose,
+                            )
+                        }
                     }
-                    content()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = EtchedUiTokens.ScreenMargin),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        content = content,
+                    )
                 }
             }
         }
@@ -164,11 +184,13 @@ fun EtchedHeader(
     onClose: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val tier = ControlTier.MEDIUM
     EtchedControlRow(
+        tier = tier,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
+        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap - tier.touchInset),
     ) {
         if (onBack != null) {
             GlassIconButton(
@@ -176,6 +198,7 @@ fun EtchedHeader(
                 contentDescription = "Back",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
+                tier = tier,
                 onClick = onBack,
             )
         }
@@ -193,6 +216,7 @@ fun EtchedHeader(
                 contentDescription = "Close",
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
+                tier = tier,
                 onClick = onClose,
             )
         }
@@ -514,6 +538,7 @@ fun EtchedEmptyState(
                 Spacer(Modifier.height(12.dp))
                 EtchedActionPill(
                     label = actionLabel,
+                    tier = ControlTier.SMALL,
                     style = EtchedPillStyle.TONAL,
                     onClick = onAction,
                 )

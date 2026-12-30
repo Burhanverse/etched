@@ -426,18 +426,23 @@ fun StartPage(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(EtchedUiTokens.ControlHeight)
+                                        .size(EtchedUiTokens.TouchTargetSize)
                                         .etchedClickable(CircleShape, onClickLabel = "Remove") {
                                             onRemoveClosed(closedId)
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SolarIcon(
-                                        SolarIcons.OUTLINE_CLOSE,
-                                        "Remove",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(EtchedUiTokens.SmallControlHeight),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SolarIcon(
+                                            SolarIcons.OUTLINE_CLOSE,
+                                            "Remove",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(EtchedUiTokens.SmallControlIconSize),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -470,27 +475,35 @@ fun StartPage(
         }
 
         if (!isPrivate && homepageSettings != null) {
-            GlassSurface(
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                shape = CircleShape,
-                blurRadius = 32.dp,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(top = HomepageLayout.CUSTOMIZE_TOP, end = 20.dp)
-                    .size(EtchedUiTokens.ControlHeight)
+                    .padding(
+                        top = HomepageLayout.CUSTOMIZE_TOP - EtchedUiTokens.MediumTouchInset,
+                        end = 20.dp - EtchedUiTokens.MediumTouchInset,
+                    )
+                    .size(EtchedUiTokens.TouchTargetSize)
                     .etchedClickable(CircleShape, onClickLabel = "Customize homepage") {
                         onShowCustomizeSheet()
                     },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SolarIcon(
-                        SolarIcons.TUNING,
-                        "Customize homepage",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-                    )
+                GlassSurface(
+                    hazeState = hazeState,
+                    glassEnabled = glassEnabled,
+                    shape = CircleShape,
+                    blurRadius = 32.dp,
+                    modifier = Modifier.size(EtchedUiTokens.MediumControlHeight),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        SolarIcon(
+                            SolarIcons.TUNING,
+                            "Customize homepage",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                        )
+                    }
                 }
             }
         }
@@ -1095,6 +1108,7 @@ fun OnboardingScreen(
                     GlassIconButton(
                         icon = SolarIcons.LINEAR_BACK,
                         contentDescription = "Back",
+                        tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
                         onClick = { step-- },
@@ -1126,6 +1140,7 @@ fun OnboardingScreen(
                 Box(modifier = Modifier.align(Alignment.CenterEnd)) {
                     EtchedGlassChip(
                         label = "Skip",
+                        tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
                         contentColor = scheme.onSurfaceVariant,

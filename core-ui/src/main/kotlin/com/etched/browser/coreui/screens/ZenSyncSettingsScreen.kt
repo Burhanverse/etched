@@ -542,6 +542,7 @@ private fun PreviewTabRow(
             com.etched.browser.coreui.components.EtchedRoundButton(
                 icon = SolarIcons.OUTLINE_TRASH,
                 contentDescription = "Delete",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 contentColor = scheme.error,
                 onClick = { onDelete(tab.id) },
             )
@@ -625,6 +626,7 @@ private fun BookmarkPreviewRow(
             com.etched.browser.coreui.components.EtchedRoundButton(
                 icon = SolarIcons.OUTLINE_TRASH,
                 contentDescription = "Delete",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                 contentColor = scheme.error,
                 onClick = { onDelete(node.id, node.url) },
             )
@@ -647,6 +649,7 @@ private fun ZenActionPill(
 ) {
     com.etched.browser.coreui.components.EtchedActionPill(
         label = label,
+        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
         style = if (primary) com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY else com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
         enabled = enabled,
         onClick = onClick,

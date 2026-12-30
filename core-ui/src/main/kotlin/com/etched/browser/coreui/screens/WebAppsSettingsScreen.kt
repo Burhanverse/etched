@@ -55,6 +55,7 @@ import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.WebPromptOverlay
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.ProfileInfo
@@ -338,6 +339,7 @@ fun AddToHomeScreenSheet(
 
             // Action row
             EtchedControlRow(
+                tier = ControlTier.SMALL,
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
@@ -401,6 +403,7 @@ fun WebAppsSettingsScreen(
                 if (webAppsState.installedApps.isNotEmpty()) {
                     EtchedGlassChip(
                         label = "Refresh icons",
+                        tier = ControlTier.SMALL,
                         leadingIcon = SolarIcons.RELOAD,
                         containerColor = scheme.primaryContainer.copy(alpha = 0.55f),
                         contentColor = scheme.onPrimaryContainer,
@@ -477,30 +480,39 @@ fun WebAppsSettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        EtchedRoundButton(
-                            icon = SolarIcons.OUTLINE_EDIT,
-                            contentDescription = "Edit ${app.name}",
-                            contentColor = scheme.onSurfaceVariant,
-                            onClick = { callbacks.onEditWebApp(app.id) },
-                        )
-                        EtchedRoundButton(
-                            icon = SolarIcons.ADD,
-                            contentDescription = "Pin ${app.name}",
-                            contentColor = scheme.primary,
-                            onClick = { callbacks.onPinAppShortcut(app.id) },
-                        )
-                        EtchedRoundButton(
-                            icon = SolarIcons.RELOAD,
-                            contentDescription = "Refresh icon for ${app.name}",
-                            contentColor = scheme.onSurfaceVariant,
-                            onClick = { callbacks.onRefreshIcon(app.id) },
-                        )
-                        EtchedRoundButton(
-                            icon = SolarIcons.TRASH,
-                            contentDescription = "Uninstall ${app.name}",
-                            contentColor = scheme.error,
-                            onClick = { uninstallTarget = app },
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            EtchedRoundButton(
+                                icon = SolarIcons.OUTLINE_EDIT,
+                                contentDescription = "Edit ${app.name}",
+                                tier = ControlTier.SMALL,
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { callbacks.onEditWebApp(app.id) },
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.ADD,
+                                contentDescription = "Pin ${app.name}",
+                                tier = ControlTier.SMALL,
+                                contentColor = scheme.primary,
+                                onClick = { callbacks.onPinAppShortcut(app.id) },
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.RELOAD,
+                                contentDescription = "Refresh icon for ${app.name}",
+                                tier = ControlTier.SMALL,
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { callbacks.onRefreshIcon(app.id) },
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Uninstall ${app.name}",
+                                tier = ControlTier.SMALL,
+                                contentColor = scheme.error,
+                                onClick = { uninstallTarget = app },
+                            )
+                        }
                     }
                 }
             }
@@ -613,9 +625,19 @@ fun WebAppShellContent(
                         .statusBarsPadding(),
                 ) {
                     EtchedControlRow(
+                        tier = ControlTier.MEDIUM,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = EtchedUiTokens.ControlGap, vertical = 4.dp),
+                            .padding(
+                                start = if (!record.isSiteShortcut) {
+                                    EtchedUiTokens.ScreenMargin - EtchedUiTokens.MediumTouchInset
+                                } else {
+                                    EtchedUiTokens.ScreenMargin
+                                },
+                                end = EtchedUiTokens.ScreenMargin,
+                                top = 4.dp,
+                                bottom = 4.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!record.isSiteShortcut) {
@@ -777,6 +799,7 @@ fun WebAppShellContent(
                         if (pendingOutsideIsSignIn && pendingOutsideHost != null) {
                             EtchedActionPill(
                                 label = "Allow $pendingOutsideHost",
+                                tier = ControlTier.SMALL,
                                 style = EtchedPillStyle.TONAL,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { onAllowOutsideDomain(outUrl) },

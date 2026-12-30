@@ -438,19 +438,19 @@ fun GlassToast(
                 )
                 if (hasAction) {
                     Spacer(Modifier.width(EtchedUiTokens.ControlGap))
-                    TextButton(
+                    com.etched.browser.coreui.components.EtchedActionPill(
+                        label = spec.actionLabel.orEmpty(),
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        style = if (spec.isError) {
+                            com.etched.browser.coreui.components.EtchedPillStyle.DESTRUCTIVE
+                        } else {
+                            com.etched.browser.coreui.components.EtchedPillStyle.TONAL
+                        },
                         onClick = {
                             spec.onAction?.invoke()
                             onDismiss()
                         },
-                        modifier = Modifier.heightIn(min = EtchedUiTokens.ControlHeight),
-                    ) {
-                        Text(
-                            text = spec.actionLabel.orEmpty(),
-                            fontWeight = FontWeight.Bold,
-                            color = if (spec.isError) scheme.error else scheme.primary,
-                        )
-                    }
+                    )
                 }
             }
         }

@@ -285,7 +285,10 @@ fun CastRouteSheet(
                         .clip(CircleShape)
                         .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
                 )
-                EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
+                EtchedControlRow(
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         text = "Cast to device",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -348,6 +351,7 @@ fun CastRouteSheet(
                 Spacer(Modifier.height(4.dp))
                 EtchedActionPill(
                     label = "Open System Cast Picker",
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                     style = EtchedPillStyle.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                 ) {

@@ -209,6 +209,7 @@ fun EtchedXtScreen(
                     Spacer(Modifier.height(8.dp))
                     EtchedActionPill(
                         label = "Open settings",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                         leadingIcon = SolarIcons.SETTINGS,
                         style = EtchedPillStyle.TONAL,
                         modifier = Modifier.fillMaxWidth(),

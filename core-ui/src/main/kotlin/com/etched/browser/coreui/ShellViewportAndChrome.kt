@@ -1116,6 +1116,7 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                     .widthIn(max = 420.dp),
             ) {
                 com.etched.browser.coreui.components.EtchedControlRow(
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
                     modifier = Modifier.padding(
                         start = com.etched.browser.coreui.theme.EtchedUiTokens.ControlPaddingHorizontal,
                         end = com.etched.browser.coreui.theme.EtchedUiTokens.CompactCapsuleInset,
