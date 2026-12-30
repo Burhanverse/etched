@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +34,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
@@ -60,10 +65,20 @@ enum class SegmentPosition {
 }
 
 fun segmentShape(position: SegmentPosition): RoundedCornerShape = when (position) {
-    SegmentPosition.SINGLE -> RoundedCornerShape(20.dp)
-    SegmentPosition.TOP -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
-    SegmentPosition.MIDDLE -> RoundedCornerShape(8.dp)
-    SegmentPosition.BOTTOM -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    SegmentPosition.SINGLE -> RoundedCornerShape(EtchedUiTokens.CardCornerRadius)
+    SegmentPosition.TOP -> RoundedCornerShape(
+        topStart = EtchedUiTokens.CardCornerRadius,
+        topEnd = EtchedUiTokens.CardCornerRadius,
+        bottomStart = EtchedUiTokens.SegmentedInnerCornerRadius,
+        bottomEnd = EtchedUiTokens.SegmentedInnerCornerRadius,
+    )
+    SegmentPosition.MIDDLE -> RoundedCornerShape(EtchedUiTokens.SegmentedInnerCornerRadius)
+    SegmentPosition.BOTTOM -> RoundedCornerShape(
+        topStart = EtchedUiTokens.SegmentedInnerCornerRadius,
+        topEnd = EtchedUiTokens.SegmentedInnerCornerRadius,
+        bottomStart = EtchedUiTokens.CardCornerRadius,
+        bottomEnd = EtchedUiTokens.CardCornerRadius,
+    )
 }
 
 fun segmentPositionFor(index: Int, count: Int): SegmentPosition = when {
@@ -180,30 +195,43 @@ fun GlassIconButton(
     glassEnabled: Boolean,
     enabled: Boolean = true,
     tint: Color? = null,
+    tintOverride: Color? = null,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 48.dp,
+    size: androidx.compose.ui.unit.Dp = EtchedUiTokens.ControlHeight,
     onClick: () -> Unit,
 ) {
+    val inRow = LocalInControlRow.current
+    val sizeMod = if (inRow) {
+        Modifier
+            .defaultMinSize(minWidth = size, minHeight = size)
+            .fillMaxHeight()
+            .aspectRatio(1f, matchHeightConstraintsFirst = true)
+    } else {
+        Modifier.size(size)
+    }
     GlassSurface(
         hazeState = hazeState,
         glassEnabled = glassEnabled,
         shape = CircleShape,
+        tintOverride = tintOverride,
         elevated = false,
         innerModifier = Modifier.etchedClickable(CircleShape, enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
-        modifier = modifier.size(size),
+        modifier = modifier.then(sizeMod),
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val resolvedTint = tint ?: if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+        CompositionLocalProvider(LocalInControlRow provides false) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val resolvedTint = tint ?: if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                }
+                SolarIcon(
+                    icon = icon,
+                    contentDescription = contentDescription,
+                    tint = resolvedTint,
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                )
             }
-            SolarIcon(
-                icon = icon,
-                contentDescription = contentDescription,
-                tint = resolvedTint,
-                modifier = Modifier.size(20.dp),
-            )
         }
     }
 }
@@ -216,12 +244,11 @@ fun EtchedHeaderBar(
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
-    Row(
+    EtchedControlRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = EtchedUiTokens.ControlGap),
+        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
     ) {
         if (onBack != null) {
             GlassIconButton(
@@ -231,7 +258,6 @@ fun EtchedHeaderBar(
                 glassEnabled = glassEnabled,
                 onClick = onBack,
             )
-            Spacer(Modifier.width(12.dp))
         }
         Text(
             text = title,
@@ -246,7 +272,6 @@ fun EtchedHeaderBar(
             overflow = TextOverflow.Ellipsis,
         )
         if (onClose != null) {
-            Spacer(Modifier.width(12.dp))
             GlassIconButton(
                 icon = SolarIcons.CLOSE,
                 contentDescription = "Close",
@@ -276,8 +301,8 @@ fun EtchedFrostedSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         content = content,
     )
 }
@@ -403,7 +428,7 @@ fun EtchedNavRow(
                 icon = SolarIcons.CHEVRON_RIGHT,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
             )
         }
     }
