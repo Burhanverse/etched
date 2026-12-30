@@ -18,10 +18,15 @@ data class WriteGateDecision(
 object SyncWriteOwnershipPolicy {
     fun canWriteZenSpaces(
         zenWritesEnabled: Boolean,
-        etchedWebDavEnabled: Boolean,
-        etchedSyncOpenTabs: Boolean,
+        etchedWebDavEnabled: Boolean = false,
+        etchedSyncOpenTabs: Boolean = false,
+        writesPausedAfterRestore: Boolean = false,
     ): WriteGateDecision = when {
-        !zenWritesEnabled -> WriteGateDecision(false, "Enable \"Allow writing changes\" in Zen & Mozilla Sync first.")
+        writesPausedAfterRestore -> WriteGateDecision(
+            false,
+            "Mozilla sync writes are paused after restoring a backup. Review your data and re-enable writes in Mozilla sync settings.",
+        )
+        !zenWritesEnabled -> WriteGateDecision(false, "Enable \"Allow writing changes\" in Mozilla sync first.")
         etchedWebDavEnabled && etchedSyncOpenTabs ->
             WriteGateDecision(false, "WebDAV sync is already syncing open tabs. Disable open-tab WebDAV sync before writing Zen spaces.")
         else -> WriteGateDecision(true)
@@ -30,11 +35,16 @@ object SyncWriteOwnershipPolicy {
     fun canWriteZenBookmarks(
         zenWritesEnabled: Boolean,
         zenSyncBookmarks: Boolean,
-        etchedWebDavEnabled: Boolean,
-        etchedSyncBookmarks: Boolean,
+        etchedWebDavEnabled: Boolean = false,
+        etchedSyncBookmarks: Boolean = false,
+        writesPausedAfterRestore: Boolean = false,
     ): WriteGateDecision = when {
-        !zenSyncBookmarks -> WriteGateDecision(false, "Enable bookmark sync in Zen & Mozilla Sync first.")
-        !zenWritesEnabled -> WriteGateDecision(false, "Enable \"Allow writing changes\" in Zen & Mozilla Sync first.")
+        writesPausedAfterRestore -> WriteGateDecision(
+            false,
+            "Mozilla sync writes are paused after restoring a backup. Review your data and re-enable writes in Mozilla sync settings.",
+        )
+        !zenSyncBookmarks -> WriteGateDecision(false, "Enable bookmark sync in Mozilla sync first.")
+        !zenWritesEnabled -> WriteGateDecision(false, "Enable \"Allow writing changes\" in Mozilla sync first.")
         etchedWebDavEnabled && etchedSyncBookmarks ->
             WriteGateDecision(false, "WebDAV sync is already writing bookmarks. Turn off WebDAV bookmark sync before writing Mozilla bookmarks.")
         else -> WriteGateDecision(true)

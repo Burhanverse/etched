@@ -28,6 +28,7 @@ data class ZenSyncState(
     val lastSyncMs: Long = 0L,
     val lastBackupMs: Long = 0L,
     val writesEnabled: Boolean = false,
+    val writesPausedAfterRestore: Boolean = false,
     val syncBookmarks: Boolean = true,
     val autoSync: Boolean = true,
     val webDavBookmarkConflict: Boolean = false,
@@ -98,12 +99,14 @@ class ZenSyncManager(
         val cachedSnap = acc?.let { snapshotCache.load(it.uid) }
         val cachedBookmarks = acc?.let { BookmarksSyncService.cachedTree(filesDir, it.uid) }.orEmpty()
         val wd = webDavFlagsProvider()
+        val pausedAfterRestore = prefs.getBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, false)
         return ZenSyncState(
             signedIn = acc != null,
             email = acc?.email,
             lastSyncMs = prefs.getLong(KEY_LAST_SYNC_MS, 0L),
             lastBackupMs = prefs.getLong(KEY_LAST_BACKUP_MS, 0L),
-            writesEnabled = prefs.getBoolean(KEY_WRITES_ENABLED, false),
+            writesEnabled = if (pausedAfterRestore) false else prefs.getBoolean(KEY_WRITES_ENABLED, false),
+            writesPausedAfterRestore = pausedAfterRestore,
             syncBookmarks = prefs.getBoolean(KEY_SYNC_BOOKMARKS, true),
             autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true),
             webDavBookmarkConflict = wd.enabled && wd.syncBookmarks,
@@ -130,12 +133,54 @@ class ZenSyncManager(
     }
 
     fun setWritesEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WRITES_ENABLED, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_WRITES_ENABLED, enabled)
+            .apply { if (enabled) putBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, false) }
+            .apply()
         refreshConflictFlags()
         _state.update {
             it.copy(
                 writesEnabled = enabled,
+                writesPausedAfterRestore = if (enabled) false else it.writesPausedAfterRestore,
                 statusMessage = if (enabled) "Writes enabled. Remote changes use conflict checks." else "Read-only mode enabled.",
+                errorMessage = null,
+            )
+        }
+    }
+
+    /**
+     * Pauses Mozilla sync writes after a backup restore so older restored data or deletions
+     * are never pushed to the user's Mozilla account without explicit re-confirmation.
+     */
+    fun pauseWritesAfterRestore() {
+        prefs.edit()
+            .putBoolean(KEY_WRITES_ENABLED, false)
+            .putBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, true)
+            .apply()
+        _state.update {
+            it.copy(
+                writesEnabled = false,
+                writesPausedAfterRestore = true,
+                statusMessage = if (it.signedIn) {
+                    "Mozilla sync writes paused after backup restore. Review before re-enabling."
+                } else {
+                    it.statusMessage
+                },
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun acknowledgeWritesPausedKeepReadOnly() {
+        prefs.edit()
+            .putBoolean(KEY_WRITES_ENABLED, false)
+            .putBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, false)
+            .apply()
+        _state.update {
+            it.copy(
+                writesEnabled = false,
+                writesPausedAfterRestore = false,
+                statusMessage = "Mozilla sync kept read-only.",
                 errorMessage = null,
             )
         }
@@ -462,7 +507,12 @@ class ZenSyncManager(
         }
         refreshConflictFlags()
         val wd = webDavFlagsProvider()
-        val gate = SyncWriteOwnershipPolicy.canWriteZenSpaces(_state.value.writesEnabled, wd.enabled, wd.syncOpenTabs)
+        val gate = SyncWriteOwnershipPolicy.canWriteZenSpaces(
+            _state.value.writesEnabled,
+            wd.enabled,
+            wd.syncOpenTabs,
+            writesPausedAfterRestore = _state.value.writesPausedAfterRestore,
+        )
         if (!gate.allowed) {
             _state.update { it.copy(errorMessage = gate.reason) }
             return
@@ -477,7 +527,12 @@ class ZenSyncManager(
     fun deleteSyncedTab(tabId: String) {
         refreshConflictFlags()
         val wd = webDavFlagsProvider()
-        val gate = SyncWriteOwnershipPolicy.canWriteZenSpaces(_state.value.writesEnabled, wd.enabled, wd.syncOpenTabs)
+        val gate = SyncWriteOwnershipPolicy.canWriteZenSpaces(
+            _state.value.writesEnabled,
+            wd.enabled,
+            wd.syncOpenTabs,
+            writesPausedAfterRestore = _state.value.writesPausedAfterRestore,
+        )
         if (!gate.allowed) {
             _state.update { it.copy(errorMessage = gate.reason) }
             return
@@ -495,7 +550,11 @@ class ZenSyncManager(
         refreshConflictFlags()
         val wd = webDavFlagsProvider()
         val gate = SyncWriteOwnershipPolicy.canWriteZenBookmarks(
-            _state.value.writesEnabled, _state.value.syncBookmarks, wd.enabled, wd.syncBookmarks,
+            _state.value.writesEnabled,
+            _state.value.syncBookmarks,
+            wd.enabled,
+            wd.syncBookmarks,
+            writesPausedAfterRestore = _state.value.writesPausedAfterRestore,
         )
         if (!gate.allowed) {
             _state.update { it.copy(errorMessage = gate.reason) }
@@ -525,7 +584,11 @@ class ZenSyncManager(
         refreshConflictFlags()
         val wd = webDavFlagsProvider()
         val gate = SyncWriteOwnershipPolicy.canWriteZenBookmarks(
-            _state.value.writesEnabled, _state.value.syncBookmarks, wd.enabled, wd.syncBookmarks,
+            _state.value.writesEnabled,
+            _state.value.syncBookmarks,
+            wd.enabled,
+            wd.syncBookmarks,
+            writesPausedAfterRestore = _state.value.writesPausedAfterRestore,
         )
         if (!gate.allowed) {
             _state.update { it.copy(errorMessage = gate.reason) }
@@ -600,10 +663,20 @@ class ZenSyncManager(
     companion object {
         private const val PREFS_NAME = "etched_zen_sync_prefs"
         private const val KEY_WRITES_ENABLED = "writes_enabled"
+        private const val KEY_WRITES_PAUSED_AFTER_RESTORE = "writes_paused_after_restore"
         private const val KEY_SYNC_BOOKMARKS = "sync_bookmarks"
         private const val KEY_AUTO_SYNC = "auto_sync"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
         private const val KEY_LAST_BACKUP_MS = "last_backup_ms"
         private const val KEY_HAS_BACKED_UP = "has_backed_up_local"
+
+        fun markWritesPausedAfterRestore(context: Context) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_WRITES_ENABLED, false)
+                .putBoolean(KEY_WRITES_PAUSED_AFTER_RESTORE, true)
+                .apply()
+        }
     }
 }
