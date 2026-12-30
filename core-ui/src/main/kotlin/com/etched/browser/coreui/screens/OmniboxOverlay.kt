@@ -89,6 +89,9 @@ import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
+import com.etched.browser.coreui.components.etchedCombinedHitTarget
+import com.etched.browser.coreui.components.etchedPressScale
+import com.etched.browser.coreui.components.etchedRipple
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.components.segmentShape
 import com.etched.browser.coreui.icons.SolarIcon
@@ -589,6 +592,7 @@ fun OmniboxOverlay(
                         animationSpec = tween(durationMillis = if (animationsEnabled) 180 else 0),
                         label = "engineChipChevron",
                     )
+                    val engineInteraction = remember { MutableInteractionSource() }
                     val engineModifier = Modifier
                         .heightIn(min = EtchedUiTokens.TouchTargetSize)
                         .onGloballyPositioned { coords ->
@@ -597,8 +601,8 @@ fun OmniboxOverlay(
                         }
                         .then(
                             if (chipTappable) {
-                                Modifier.etchedCombinedClickable(
-                                    shape = CircleShape,
+                                Modifier.etchedCombinedHitTarget(
+                                    interactionSource = engineInteraction,
                                     onClickLabel = "Search engine: ${effectiveEngine.name}, tap to change",
                                     onClick = { showEngineMenu = !showEngineMenu },
                                 )
@@ -625,8 +629,10 @@ fun OmniboxOverlay(
                                 .then(
                                     if (chipTappable) {
                                         Modifier
+                                            .etchedPressScale(engineInteraction)
                                             .clip(CircleShape)
                                             .background(engineChipBg)
+                                            .etchedRipple(engineInteraction)
                                             .padding(start = 8.dp, end = 6.dp)
                                     } else {
                                         Modifier.padding(horizontal = 8.dp)

@@ -4,6 +4,7 @@
 package com.etched.browser.coreui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -19,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -147,15 +149,16 @@ fun EtchedRoundButton(
     onLongClickLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
     val resolvedTint = contentColor ?: if (enabled) scheme.onSurface else scheme.onSurfaceVariant
     val bgMod = if (containerColor != null) {
         Modifier.background(containerColor, CircleShape)
     } else {
         Modifier
     }
-    val clickMod = if (onLongClick != null) {
-        Modifier.etchedCombinedClickable(
-            shape = CircleShape,
+    val hitMod = if (onLongClick != null) {
+        Modifier.etchedCombinedHitTarget(
+            interactionSource = interactionSource,
             enabled = enabled,
             onClickLabel = contentDescription,
             onLongClickLabel = onLongClickLabel,
@@ -163,8 +166,8 @@ fun EtchedRoundButton(
             onClick = onClick,
         )
     } else {
-        Modifier.etchedClickable(
-            shape = CircleShape,
+        Modifier.etchedHitTarget(
+            interactionSource = interactionSource,
             enabled = enabled,
             onClickLabel = contentDescription,
             onClick = onClick,
@@ -173,13 +176,15 @@ fun EtchedRoundButton(
     TouchTargetLayout(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.38f)
-            .then(clickMod),
+            .then(hitMod),
     ) {
         Box(
             modifier = Modifier
                 .size(tier.height)
+                .etchedPressScale(interactionSource, enabled)
                 .clip(CircleShape)
-                .then(bgMod),
+                .then(bgMod)
+                .etchedRipple(interactionSource, enabled),
             contentAlignment = Alignment.Center,
         ) {
             CompositionLocalProvider(LocalInControlRow provides false) {
@@ -231,23 +236,24 @@ fun EtchedGlassChip(
     onLongClickLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
     val resolvedFg = contentColor ?: scheme.onSurface
     val semanticsMod = if (selected != null) {
         Modifier.semantics { this.selected = selected }
     } else {
         Modifier
     }
-    val clickMod = if (onLongClick != null) {
-        Modifier.etchedCombinedClickable(
-            shape = CircleShape,
+    val hitMod = if (onLongClick != null) {
+        Modifier.etchedCombinedHitTarget(
+            interactionSource = interactionSource,
             onClickLabel = onClickLabel,
             onLongClickLabel = onLongClickLabel,
             onLongClick = onLongClick,
             onClick = onClick,
         )
     } else {
-        Modifier.etchedClickable(
-            shape = CircleShape,
+        Modifier.etchedHitTarget(
+            interactionSource = interactionSource,
             onClickLabel = onClickLabel,
             onClick = onClick,
         )
@@ -304,7 +310,7 @@ fun EtchedGlassChip(
     TouchTargetLayout(
         modifier = modifier
             .then(semanticsMod)
-            .then(clickMod),
+            .then(hitMod),
     ) {
         if (containerColor != null) {
             Box(
@@ -313,8 +319,10 @@ fun EtchedGlassChip(
                         minWidth = EtchedUiTokens.TouchTargetSize,
                         minHeight = tier.height,
                     )
+                    .etchedPressScale(interactionSource)
                     .clip(CircleShape)
-                    .background(containerColor),
+                    .background(containerColor)
+                    .etchedRipple(interactionSource),
                 contentAlignment = Alignment.Center,
             ) {
                 chipContent()
@@ -327,10 +335,15 @@ fun EtchedGlassChip(
                 preBlurredBackdrop = preBlurredBackdrop,
                 tintOverride = tintOverride,
                 elevated = false,
-                modifier = Modifier.defaultMinSize(
-                    minWidth = EtchedUiTokens.TouchTargetSize,
-                    minHeight = tier.height,
-                ),
+                innerModifier = Modifier
+                    .clip(CircleShape)
+                    .etchedRipple(interactionSource),
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = EtchedUiTokens.TouchTargetSize,
+                        minHeight = tier.height,
+                    )
+                    .etchedPressScale(interactionSource),
             ) {
                 chipContent()
             }
@@ -376,12 +389,17 @@ fun EtchedActionPill(
         else -> scheme.onSurface
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
     TouchTargetLayout(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.55f)
             .then(
                 if (enabled) {
-                    Modifier.etchedClickable(CircleShape, onClickLabel = onClickLabel, onClick = onClick)
+                    Modifier.etchedHitTarget(
+                        interactionSource = interactionSource,
+                        onClickLabel = onClickLabel,
+                        onClick = onClick,
+                    )
                 } else {
                     Modifier
                 },
@@ -393,8 +411,10 @@ fun EtchedActionPill(
                     minWidth = EtchedUiTokens.TouchTargetSize,
                     minHeight = tier.height,
                 )
+                .etchedPressScale(interactionSource, enabled)
                 .clip(CircleShape)
                 .background(bg)
+                .etchedRipple(interactionSource, enabled)
                 .padding(
                     horizontal = tier.horizontalPadding,
                     vertical = tier.verticalPadding,

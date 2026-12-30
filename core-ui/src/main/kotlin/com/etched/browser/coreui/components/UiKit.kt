@@ -8,6 +8,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -188,6 +190,88 @@ fun Modifier.etchedCombinedClickable(
         )
 }
 
+/**
+ * Press-scale modifier driven by a shared [interactionSource] so touch feedback stays synced
+ * with an outer 48dp invisible hit target while scaling only the visual surface.
+ */
+fun Modifier.etchedPressScale(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true,
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val animationsEnabled = rememberAnimationsEnabled()
+    val targetScale = if (pressed && enabled) 0.96f else 1f
+    val scale = if (!animationsEnabled) {
+        targetScale
+    } else {
+        androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = if (pressed) {
+                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
+            } else {
+                EtchedMotion.PressReleaseSpring
+            },
+            label = "etchedPressScale",
+        ).value
+    }
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
+}
+
+/**
+ * Bounded accent-tinted ripple driven by [interactionSource], intended to sit directly on the
+ * visual surface (after its background/glass tint and before its content padding).
+ */
+fun Modifier.etchedRipple(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    this.indication(
+        interactionSource = interactionSource,
+        indication = ripple(bounded = true, color = rippleColor),
+    )
+}
+
+/** Invisible hit-target click handler paired with [etchedPressScale] and [etchedRipple]. */
+fun Modifier.etchedHitTarget(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    onClickLabel: String? = null,
+    role: Role? = null,
+    onClick: () -> Unit,
+): Modifier = this.clickable(
+    interactionSource = interactionSource,
+    indication = null,
+    enabled = enabled,
+    onClickLabel = onClickLabel,
+    role = role,
+    onClick = onClick,
+)
+
+/** Invisible combined hit-target handler paired with [etchedPressScale] and [etchedRipple]. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.etchedCombinedHitTarget(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier = this.combinedClickable(
+    interactionSource = interactionSource,
+    indication = null,
+    enabled = enabled,
+    onClickLabel = onClickLabel,
+    onLongClickLabel = onLongClickLabel,
+    onLongClick = onLongClick,
+    onClick = onClick,
+)
+
 @Composable
 fun GlassIconButton(
     icon: SolarIcons,
@@ -202,9 +286,10 @@ fun GlassIconButton(
     size: androidx.compose.ui.unit.Dp = tier.height,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     TouchTargetLayout(
-        modifier = modifier.etchedClickable(
-            CircleShape,
+        modifier = modifier.etchedHitTarget(
+            interactionSource = interactionSource,
             enabled = enabled,
             onClickLabel = contentDescription,
             onClick = onClick,
@@ -216,7 +301,13 @@ fun GlassIconButton(
             shape = CircleShape,
             tintOverride = tintOverride,
             elevated = false,
-            modifier = Modifier.size(size),
+            innerModifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .etchedRipple(interactionSource, enabled),
+            modifier = Modifier
+                .size(size)
+                .etchedPressScale(interactionSource, enabled),
         ) {
             CompositionLocalProvider(LocalInControlRow provides false) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
