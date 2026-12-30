@@ -517,7 +517,7 @@ class WebDavSyncBackendTest {
         val testRes = backend.testConnection()
         assertTrue(testRes.ok)
         assertTrue(testRes.hasExistingVault)
-        assertTrue(testRes.message.contains("Existing sync data found"))
+        assertTrue(testRes.message.contains("Existing encrypted backup vault found"))
     }
 
     @Test

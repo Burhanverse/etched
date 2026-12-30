@@ -3,10 +3,15 @@
 
 package com.etched.browser.coreui.viewmodel
 
+import com.etched.browser.browser.sync.AvailableBackupItem
+import com.etched.browser.browser.sync.BackupSchedule
+import com.etched.browser.browser.sync.RestoreMode
+import com.etched.browser.browser.sync.RestoreSummary
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncFolderInspectResult
 import com.etched.browser.browser.sync.SyncSentTab
 import com.etched.browser.browser.sync.SyncUiState
+import com.etched.browser.browser.sync.ValidatedBackupPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -60,6 +65,22 @@ class SyncViewModelTest {
             calls += "turnOff:$deleteRemote"
             onDone(Result.success(Unit))
         }
+        override fun backupNow(onDone: ((Result<List<AvailableBackupItem>>) -> Unit)?) {
+            calls += "backupNow"
+            onDone?.invoke(Result.success(emptyList()))
+        }
+        override fun refreshAvailableBackups() { calls += "refreshBackups" }
+        override fun setBackupSchedule(schedule: BackupSchedule) { calls += "schedule:$schedule" }
+        override fun setKeepLastN(count: Int) { calls += "keep:$count" }
+        override fun confirmApplyValidatedRestore(
+            mode: RestoreMode,
+            linkDestinationIfUnconfigured: Boolean,
+            onDone: (Result<RestoreSummary>) -> Unit,
+        ) {
+            calls += "applyRestore:$mode:$linkDestinationIfUnconfigured"
+            onDone(Result.success(RestoreSummary(true, emptyList(), emptyList())))
+        }
+        override fun cancelValidatedRestore() { calls += "cancelValidatedRestore" }
     }
 
     @Test
@@ -112,6 +133,12 @@ class SyncViewModelTest {
         vm.setBackendKind(SyncBackendKind.WEBDAV)
         vm.removeDevice("d2") { }
         vm.changePassphrase("a", "b") { }
+        vm.backupNow()
+        vm.refreshAvailableBackups()
+        vm.setBackupSchedule(BackupSchedule.DAILY)
+        vm.setKeepLastN(10)
+        vm.confirmApplyValidatedRestore(RestoreMode.MERGE, true) { }
+        vm.cancelValidatedRestore()
 
         assertTrue("syncNow" in port.calls)
         assertTrue("toggle:history=true" in port.calls)
@@ -120,5 +147,11 @@ class SyncViewModelTest {
         assertTrue("setBackend:WEBDAV" in port.calls)
         assertTrue("remove:d2" in port.calls)
         assertTrue("passphrase" in port.calls)
+        assertTrue("backupNow" in port.calls)
+        assertTrue("refreshBackups" in port.calls)
+        assertTrue("schedule:DAILY" in port.calls)
+        assertTrue("keep:10" in port.calls)
+        assertTrue("applyRestore:MERGE:true" in port.calls)
+        assertTrue("cancelValidatedRestore" in port.calls)
     }
 }
