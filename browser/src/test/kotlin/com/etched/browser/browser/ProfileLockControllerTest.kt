@@ -91,4 +91,60 @@ class ProfileLockControllerTest {
         val g6 = ctrl.beginAuth()!!
         assertTrue(ctrl.finishAuthAction(g6, succeeded = true))
     }
+
+    @Test
+    fun staleCallbacksDoNotClearNewAuthAndErrorMessagePersistsOnFailure() {
+        val ctrl = ProfileLockController()
+        ctrl.syncLockedProfiles(setOf(DEFAULT_PROFILE_ID, "work"))
+
+        // Switching away while authenticating bumps generation so old callback cannot clear new auth
+        val gOld = ctrl.beginAuth()!!
+        ctrl.onProfileChanged("work")
+        val gNew = ctrl.beginAuth()!!
+        assertTrue(gNew > gOld)
+        assertFalse(ctrl.finishUnlock(DEFAULT_PROFILE_ID, gOld, succeeded = false, errorMessage = "Old error"))
+        assertTrue(ctrl.state.value.authenticating)
+        assertNull(ctrl.state.value.authUnavailableMessage)
+
+        assertFalse(ctrl.finishSetProfileLocked("work", targetLocked = false, gOld, succeeded = false))
+        assertTrue(ctrl.state.value.authenticating)
+        assertFalse(ctrl.finishAuthAction(gOld, succeeded = true))
+        assertTrue(ctrl.state.value.authenticating)
+
+        // Non-cancel failure surfaces clear error message without sticking authenticating
+        assertFalse(ctrl.finishUnlock("work", gNew, succeeded = false, errorMessage = "Too many attempts"))
+        assertFalse(ctrl.state.value.authenticating)
+        assertEquals("Too many attempts", ctrl.state.value.authUnavailableMessage)
+    }
+
+    @Test
+    fun preserveActiveUnlockKeepsPromptAliveOnlyWhenNothingIsUnlockedAndStaleAuthClears() {
+        val ctrl = ProfileLockController()
+        var cancelCount = 0
+        ctrl.onCancelUnlockPrompt = { cancelCount++ }
+        ctrl.syncLockedProfiles(setOf(DEFAULT_PROFILE_ID))
+
+        // While locked (nothing unlocked), preserveActiveUnlock leaves prompt alive across onStop
+        val g1 = ctrl.beginAuth()!!
+        ctrl.lockAll(left = true, preserveActiveUnlock = true)
+        assertEquals(0, cancelCount)
+        assertEquals(g1, ctrl.state.value.lockGeneration)
+        assertTrue(ctrl.state.value.authenticating)
+
+        // Stale-auth reconciliation clears stuck authenticating for matching generation only
+        ctrl.cancelStaleAuth(g1 - 1)
+        assertTrue(ctrl.state.value.authenticating)
+        ctrl.cancelStaleAuth(g1)
+        assertFalse(ctrl.state.value.authenticating)
+
+        // Once unlocked, preserveActiveUnlock must still relock and cancel any auth prompt
+        val g2 = ctrl.beginAuth()!!
+        assertTrue(ctrl.finishUnlock(DEFAULT_PROFILE_ID, g2, succeeded = true))
+        val g3 = ctrl.beginAuth()!!
+        ctrl.lockAll(left = true, preserveActiveUnlock = true)
+        assertEquals(1, cancelCount)
+        assertTrue(ctrl.state.value.isLocked(DEFAULT_PROFILE_ID))
+        assertFalse(ctrl.state.value.authenticating)
+        assertFalse(ctrl.finishAuthAction(g3, succeeded = true))
+    }
 }

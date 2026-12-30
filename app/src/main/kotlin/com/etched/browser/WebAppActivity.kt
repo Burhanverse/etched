@@ -67,6 +67,7 @@ class WebAppActivity : ComponentActivity() {
     private val settingsStore by lazy { appContainer.settingsStore }
     private val profileLockController by lazy { appContainer.profileLockController }
     private val profileBiometricBridge = ProfileBiometricBridge()
+    private var staleAuthResetRunnable: Runnable? = null
     private val engine by lazy { appContainer.engine }
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -254,11 +255,28 @@ class WebAppActivity : ComponentActivity() {
             activity = this,
             title = "Unlock $targetProfileName",
             isPagePrompt = true,
-        ) { ok ->
-            if (profileLockController.finishUnlock(record.profileId, gen, ok)) {
+        ) { ok, errorMessage ->
+            staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+            staleAuthResetRunnable = null
+            if (profileLockController.finishUnlock(record.profileId, gen, ok, errorMessage)) {
                 applyWindowSecure(false)
                 startWebAppSessionIfNeeded(record)
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+        staleAuthResetRunnable = null
+        if (hasFocus && profileLockController.state.value.authenticating) {
+            val genAtFocus = profileLockController.state.value.lockGeneration
+            val r = Runnable {
+                staleAuthResetRunnable = null
+                profileLockController.cancelStaleAuth(genAtFocus)
+            }
+            staleAuthResetRunnable = r
+            mainHandler.postDelayed(r, 250L)
         }
     }
 
@@ -266,7 +284,7 @@ class WebAppActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             wasBackgrounded = true
-            profileLockController.lockAll(left = true)
+            profileLockController.lockAll(left = true, preserveActiveUnlock = true)
             if (appRecord?.profileId?.let { it in settingsStore.state.value.lockedProfileIds } == true) {
                 applyWindowSecure(true)
             }
@@ -297,6 +315,8 @@ class WebAppActivity : ComponentActivity() {
     override fun onDestroy() {
         securityPromptActive = false
         profileLockController.onCancelUnlockPrompt = null
+        staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+        staleAuthResetRunnable = null
         profileBiometricBridge.cancelPagePrompt()
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null

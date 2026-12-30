@@ -612,6 +612,7 @@ class MainActivity : ComponentActivity() {
     internal val splitViewController get() = appContainer.splitViewController
     internal val spacesStore get() = appContainer.spacesStore
     private val profileBiometricBridge = ProfileBiometricBridge()
+    private var staleAuthResetRunnable: Runnable? = null
     internal var pendingIntentWhenUnlocked: Intent? = null
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
@@ -1462,6 +1463,8 @@ class MainActivity : ComponentActivity() {
         engine.releaseViewsOwnedBy(this)
         appContainer.detachActivityBridge(activityUiBridge)
         profileLockController.onCancelUnlockPrompt = null
+        staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+        staleAuthResetRunnable = null
         profileBiometricBridge.cancelPagePrompt()
         if (backdropSourceCreated) backdropSource.destroy()
         if (!isChangingConfigurations) {
@@ -1612,6 +1615,17 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         profileLockController.setInFront(hasFocus)
+        staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+        staleAuthResetRunnable = null
+        if (hasFocus && profileLockController.state.value.authenticating) {
+            val genAtFocus = profileLockController.state.value.lockGeneration
+            val r = Runnable {
+                staleAuthResetRunnable = null
+                profileLockController.cancelStaleAuth(genAtFocus)
+            }
+            staleAuthResetRunnable = r
+            mainHandler.postDelayed(r, 250L)
+        }
         backdropLifecycle.onWindowFocusChanged(hasFocus)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (hasFocus) {
@@ -1639,7 +1653,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            profileLockController.lockAll(left = true)
+            profileLockController.lockAll(left = true, preserveActiveUnlock = true)
             if (activeProfileIdNow() in settingsStore.state.value.lockedProfileIds) {
                 applyWindowPrivacyFlags(true)
             }
@@ -1705,8 +1719,10 @@ class MainActivity : ComponentActivity() {
             activity = this,
             title = "Unlock $name",
             isPagePrompt = true,
-        ) { ok ->
-            if (profileLockController.finishUnlock(profileId, gen, ok)) {
+        ) { ok, errorMessage ->
+            staleAuthResetRunnable?.let(mainHandler::removeCallbacks)
+            staleAuthResetRunnable = null
+            if (profileLockController.finishUnlock(profileId, gen, ok, errorMessage)) {
                 applyWindowPrivacyFlags(tabManager.currentState()?.isPrivate == true)
                 placesViewModel.refreshForProfile(profileId)
                 val deferred = pendingIntentWhenUnlocked
@@ -1743,12 +1759,18 @@ class MainActivity : ComponentActivity() {
             activity = this,
             title = title,
             isPagePrompt = false,
-        ) { ok ->
+        ) { ok, errorMessage ->
             if (profileLockController.finishSetProfileLocked(profileId, targetLocked, gen, ok)) {
                 profilesViewModel.onSetProfileLocked(profileId, targetLocked)
                 if (targetLocked && profileId == activeProfileIdNow()) {
                     applyWindowPrivacyFlags(true)
                 }
+            } else if (!ok && errorMessage != null) {
+                toastController.show(
+                    message = errorMessage,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
             }
         }
     }
@@ -1777,9 +1799,15 @@ class MainActivity : ComponentActivity() {
             activity = this,
             title = "Delete $name",
             isPagePrompt = false,
-        ) { ok ->
+        ) { ok, errorMessage ->
             if (profileLockController.finishAuthAction(gen, ok)) {
                 performDeleteProfile(profileId)
+            } else if (!ok && errorMessage != null) {
+                toastController.show(
+                    message = errorMessage,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
             }
         }
     }

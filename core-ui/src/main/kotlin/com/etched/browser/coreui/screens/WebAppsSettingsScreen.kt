@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedControlRow
@@ -625,6 +626,7 @@ fun WebAppShellContent(
                 secondaryLabel = "Close",
                 onUnlock = onUnlockProfile,
                 onSecondary = onClose,
+                modifier = Modifier.zIndex(10f),
             )
             return@Box
         }

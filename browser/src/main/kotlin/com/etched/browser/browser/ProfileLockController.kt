@@ -53,20 +53,24 @@ class ProfileLockController {
         val current = _state.value
         val staying = if (newProfileId in current.unlockedProfileIds) setOf(newProfileId) else emptySet()
         val droppedAny = current.unlockedProfileIds.size != staying.size
+        val shouldBumpGen = droppedAny || current.authenticating
         if (droppedAny || current.authUnavailableMessage != null || current.authenticating) {
             _state.value = current.copy(
                 unlockedProfileIds = staying,
                 authenticating = false,
                 authUnavailableMessage = null,
-                lockGeneration = if (droppedAny) current.lockGeneration + 1 else current.lockGeneration,
+                lockGeneration = if (shouldBumpGen) current.lockGeneration + 1 else current.lockGeneration,
             )
             if (droppedAny) onLock?.invoke()
         }
     }
 
-    fun lockAll(left: Boolean = false) {
+    fun lockAll(left: Boolean = false, preserveActiveUnlock: Boolean = false) {
         val current = _state.value
         if (current.lockedProfileIds.isEmpty() || (current.authenticating && !left)) return
+        // When unlocking from a locked cover (nothing unlocked), keep the prompt alive across
+        // onStop() so OEM skins launching a separate DEVICE_CREDENTIAL Activity don't abort it.
+        if (preserveActiveUnlock && current.authenticating && current.unlockedProfileIds.isEmpty()) return
         onCancelUnlockPrompt?.invoke()
         _state.value = current.copy(
             unlockedProfileIds = emptySet(),
@@ -76,6 +80,13 @@ class ProfileLockController {
         onLock?.invoke()
     }
 
+    fun cancelStaleAuth(generation: Int) {
+        val current = _state.value
+        if (current.authenticating && current.lockGeneration == generation) {
+            _state.value = current.copy(authenticating = false)
+        }
+    }
+
     fun beginAuth(): Int? {
         val current = _state.value
         if (current.authenticating) return null
@@ -83,11 +94,23 @@ class ProfileLockController {
         return current.lockGeneration
     }
 
-    fun finishUnlock(profileId: String, generation: Int, succeeded: Boolean): Boolean {
+    fun finishUnlock(
+        profileId: String,
+        generation: Int,
+        succeeded: Boolean,
+        errorMessage: String? = null,
+    ): Boolean {
         val current = _state.value
-        _state.value = current.copy(authenticating = false)
-        if (!succeeded || current.lockGeneration != generation) return false
-        _state.value = _state.value.copy(
+        if (current.lockGeneration != generation) return false
+        if (!succeeded) {
+            _state.value = current.copy(
+                authenticating = false,
+                authUnavailableMessage = errorMessage,
+            )
+            return false
+        }
+        _state.value = current.copy(
+            authenticating = false,
             unlockedProfileIds = setOf(profileId),
             authUnavailableMessage = null,
         )
@@ -101,19 +124,19 @@ class ProfileLockController {
         succeeded: Boolean,
     ): Boolean {
         val current = _state.value
-        _state.value = current.copy(authenticating = false)
-        if (!succeeded || current.lockGeneration != generation) return false
+        if (current.lockGeneration != generation) return false
+        if (!succeeded) {
+            _state.value = current.copy(authenticating = false)
+            return false
+        }
         val nextLocked = if (targetLocked) {
             current.lockedProfileIds + profileId
         } else {
             current.lockedProfileIds - profileId
         }
-        val nextUnlocked = if (targetLocked) {
-            current.unlockedProfileIds - profileId
-        } else {
-            current.unlockedProfileIds - profileId
-        }
-        _state.value = _state.value.copy(
+        val nextUnlocked = current.unlockedProfileIds - profileId
+        _state.value = current.copy(
+            authenticating = false,
             lockedProfileIds = nextLocked,
             unlockedProfileIds = nextUnlocked,
             lockGeneration = current.lockGeneration + 1,
@@ -125,8 +148,9 @@ class ProfileLockController {
 
     fun finishAuthAction(generation: Int, succeeded: Boolean): Boolean {
         val current = _state.value
+        if (current.lockGeneration != generation) return false
         _state.value = current.copy(authenticating = false)
-        return succeeded && current.lockGeneration == generation
+        return succeeded
     }
 
     fun reportDeviceLockUnavailable() {

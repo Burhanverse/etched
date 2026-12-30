@@ -33,7 +33,7 @@ internal class ProfileBiometricBridge {
         activity: ComponentActivity,
         title: String,
         isPagePrompt: Boolean,
-        onResult: (Boolean) -> Unit,
+        onResult: (succeeded: Boolean, errorMessage: String?) -> Unit,
     ) {
         val signal = CancellationSignal()
         if (isPagePrompt) {
@@ -41,12 +41,12 @@ internal class ProfileBiometricBridge {
             pageCancellationSignal = signal
         }
         val finished = AtomicBoolean(false)
-        fun complete(ok: Boolean) {
+        fun complete(ok: Boolean, errorMessage: String?) {
             if (isPagePrompt && pageCancellationSignal === signal) {
                 pageCancellationSignal = null
             }
             if (finished.compareAndSet(false, true)) {
-                onResult(ok)
+                onResult(ok, errorMessage)
             }
         }
         runCatching {
@@ -59,16 +59,24 @@ internal class ProfileBiometricBridge {
                 activity.mainExecutor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                        complete(true)
+                        complete(true, null)
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                        complete(false)
+                        val quietCancel = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                        val message = if (quietCancel) {
+                            null
+                        } else {
+                            errString?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: "Authentication failed. Try again."
+                        }
+                        complete(false, message)
                     }
                 },
             )
         }.onFailure {
-            complete(false)
+            complete(false, "Couldn't open unlock prompt. Try again.")
         }
     }
 

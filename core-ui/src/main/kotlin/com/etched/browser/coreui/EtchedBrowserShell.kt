@@ -775,6 +775,7 @@ fun EtchedBrowserShell(
                             lockedProfileIds = securityState.profileLockState.lockedProfileIds,
                             onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
                             onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
+                            modifier = Modifier.zIndex(10f),
                         )
                     } else {
                         ShellOmniboxAndTabSwitcherLayer(
