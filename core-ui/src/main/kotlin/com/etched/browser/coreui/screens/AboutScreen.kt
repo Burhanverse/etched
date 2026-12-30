@@ -528,9 +528,8 @@ private fun AboutHeroBlock(
                 painter = painterResource(R.drawable.ic_etched_logo),
                 contentDescription = stringResource(R.string.about_app_name),
                 colorFilter = ColorFilter.tint(scheme.primary),
-                modifier = Modifier.size(EtchedUiTokens.HeroLogoSmallSize),
+                modifier = Modifier.size(EtchedUiTokens.HeroBadgeLargeSize),
             )
-            Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.about_app_name),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),

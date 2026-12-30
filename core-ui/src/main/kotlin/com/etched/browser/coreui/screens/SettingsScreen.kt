@@ -98,6 +98,7 @@ enum class SettingsDestination {
     TRANSLATION,
     PROFILES,
     WEB_APPS,
+    SYNC_BACKUP,
     SYNC,
     ZEN_SYNC,
     SITE_SETTINGS,
@@ -322,6 +323,14 @@ fun SettingsScreen(
             glassEnabled = settings.glassEnabled,
             onBack = navigateBack,
         )
+        SettingsDestination.SYNC_BACKUP -> SyncAndBackupPage(
+            syncState = syncState,
+            zenSyncState = zenSyncState,
+            glassEnabled = settings.glassEnabled,
+            onOpenZenSync = { navigateTo(SettingsDestination.ZEN_SYNC) },
+            onOpenBackup = { navigateTo(SettingsDestination.SYNC) },
+            onBack = navigateBack,
+        )
         SettingsDestination.SYNC -> SyncSettingsScreen(
             syncState = syncState,
             callbacks = syncCallbacks,
@@ -524,10 +533,6 @@ private fun SettingsMainPage(
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.EXTENSIONS) },
             )
-        }
-
-        SettingsCategoryLabel("Privacy")
-        SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
                 title = "Privacy & security",
@@ -537,39 +542,31 @@ private fun SettingsMainPage(
             )
         }
 
-        SettingsCategoryLabel("Sync & backup")
+        SettingsCategoryLabel("System")
         SettingsGroupedCard(glassEnabled = glass) {
-            val zenSummary = when {
-                zenSyncState.signedIn && zenSyncState.writesPausedAfterRestore -> "Signed in · Writes paused"
-                zenSyncState.signedIn -> "Signed in"
-                else -> "Off"
+            val zenShort = when {
+                zenSyncState.signedIn && zenSyncState.writesPausedAfterRestore -> "Mozilla paused"
+                zenSyncState.signedIn -> "Mozilla signed in"
+                else -> null
             }
             val folderOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.FOLDER).enabled
             val webDavOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.WEBDAV).enabled
-            val backupSummary = when {
+            val backupShort = when {
                 folderOn && webDavOn -> "Local & WebDAV"
                 folderOn -> "Local folder"
                 webDavOn -> "WebDAV"
-                else -> "Local & WebDAV"
+                else -> null
             }
+            val syncBackupSummary = listOfNotNull(zenShort, backupShort)
+                .joinToString(" · ")
+                .ifBlank { "Mozilla sync & backups" }
             SettingsGroupRow(
                 icon = SolarIcons.RELOAD,
-                title = "Mozilla sync",
-                summary = zenSummary,
+                title = "Sync & backup",
+                summary = syncBackupSummary,
                 showChevron = true,
-                onClick = { onNavigate(SettingsDestination.ZEN_SYNC) },
+                onClick = { onNavigate(SettingsDestination.SYNC_BACKUP) },
             )
-            SettingsGroupRow(
-                icon = SolarIcons.LOCK,
-                title = "Backup & restore",
-                summary = backupSummary,
-                showChevron = true,
-                onClick = { onNavigate(SettingsDestination.SYNC) },
-            )
-        }
-
-        SettingsCategoryLabel("System")
-        SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupRow(
                 icon = SolarIcons.PHONE,
                 title = "Default browser",
@@ -836,6 +833,53 @@ internal fun shouldWarnCookiePolicy(
     current: CookieBlockingPolicy,
     target: CookieBlockingPolicy,
 ): Boolean = target == CookieBlockingPolicy.BLOCK_ALL && current != CookieBlockingPolicy.BLOCK_ALL
+
+@Composable
+private fun SyncAndBackupPage(
+    syncState: com.etched.browser.browser.sync.SyncUiState,
+    zenSyncState: ZenSyncUiState,
+    glassEnabled: Boolean,
+    onOpenZenSync: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val zenSummary = when {
+        zenSyncState.signedIn && zenSyncState.writesPausedAfterRestore -> "Signed in · Writes paused"
+        zenSyncState.signedIn -> "Signed in"
+        else -> "Off"
+    }
+    val folderOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.FOLDER).enabled
+    val webDavOn = syncState.backendState(com.etched.browser.browser.sync.SyncBackendKind.WEBDAV).enabled
+    val backupSummary = when {
+        folderOn && webDavOn -> "Local & WebDAV"
+        folderOn -> "Local folder"
+        webDavOn -> "WebDAV"
+        else -> "Local & WebDAV"
+    }
+
+    SettingsPageScaffold(
+        title = "Sync & backup",
+        glassEnabled = glassEnabled,
+        onBack = onBack,
+    ) {
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupRow(
+                icon = SolarIcons.RELOAD,
+                title = "Mozilla sync",
+                summary = zenSummary,
+                showChevron = true,
+                onClick = onOpenZenSync,
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.LOCK,
+                title = "Backup & restore",
+                summary = backupSummary,
+                showChevron = true,
+                onClick = onOpenBackup,
+            )
+        }
+    }
+}
 
 @Composable
 private fun PrivacyPage(
