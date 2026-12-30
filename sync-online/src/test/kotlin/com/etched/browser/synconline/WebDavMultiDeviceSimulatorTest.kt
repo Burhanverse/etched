@@ -34,7 +34,7 @@ class WebDavMultiDeviceSimulatorTest {
     }
 
     @Test
-    fun threeDevicesConvergeOverWebDavBackendAndHandleReinstall() {
+    fun threeDevicesConvergeOverWebDavBackendAndHandleReinstall() = kotlinx.coroutines.runBlocking {
         val devIds = listOf("devA", "devB", "devC")
         val backends = devIds.associateWith {
             WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "secret-pass"), allowLoopbackHttpForTests = true)
@@ -119,7 +119,7 @@ class WebDavMultiDeviceSimulatorTest {
     }
 
     @Test
-    fun benchmark5000BookmarksOverFakeWebDavServer() {
+    fun benchmark5000BookmarksOverFakeWebDavServer() = kotlinx.coroutines.runBlocking {
         val backendA = WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "secret-pass"), allowLoopbackHttpForTests = true)
         val backendB = WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "secret-pass"), allowLoopbackHttpForTests = true)
         val storageA = SyncVaultStorage(backendA)

@@ -36,24 +36,24 @@ data class SyncFileEntry(
  */
 interface SyncFolderBackend {
     val requiresNetwork: Boolean get() = false
-    fun folderDisplayName(): String?
+    suspend fun folderDisplayName(): String?
     /**
      * Lightweight wake-up ping executed before syncing remote backends that may hibernate
      * or sleep between syncs. Local folder backends do nothing.
      */
-    fun ping() {}
-    fun list(dirPath: String): List<SyncFileEntry>
-    fun stat(filePath: String): SyncFileEntry?
-    fun readBytes(filePath: String, maxBytes: Int = MAX_READ_BYTES): ByteArray?
-    fun writeBytes(filePath: String, bytes: ByteArray)
-    fun writeBytesIfAbsent(filePath: String, bytes: ByteArray): Boolean {
+    suspend fun ping() {}
+    suspend fun list(dirPath: String): List<SyncFileEntry>
+    suspend fun stat(filePath: String): SyncFileEntry?
+    suspend fun readBytes(filePath: String, maxBytes: Int = MAX_READ_BYTES): ByteArray?
+    suspend fun writeBytes(filePath: String, bytes: ByteArray)
+    suspend fun writeBytesIfAbsent(filePath: String, bytes: ByteArray): Boolean {
         if (stat(filePath) != null) return false
         writeBytes(filePath, bytes)
         return true
     }
-    fun rename(filePath: String, newName: String): Boolean
-    fun delete(filePath: String): Boolean
-    fun mkdirs(dirPath: String)
+    suspend fun rename(filePath: String, newName: String): Boolean
+    suspend fun delete(filePath: String): Boolean
+    suspend fun mkdirs(dirPath: String)
 
     companion object {
         const val MAX_READ_BYTES = 32 * 1024 * 1024
@@ -72,19 +72,19 @@ class SafSyncFolderBackend(
     private val appContext = context.applicationContext
     private val cr = appContext.contentResolver
 
-    override fun folderDisplayName(): String? = runCatching {
+    override suspend fun folderDisplayName(): String? = runCatching {
         val doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
         cr.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
     }.getOrNull()
 
-    override fun list(dirPath: String): List<SyncFileEntry> {
+    override suspend fun list(dirPath: String): List<SyncFileEntry> {
         val dirDocId = resolveDocId(dirPath, createDirs = false) ?: return emptyList()
         return listChildrenByDocId(dirDocId)
     }
 
-    override fun stat(filePath: String): SyncFileEntry? {
+    override suspend fun stat(filePath: String): SyncFileEntry? {
         val parts = splitPath(filePath)
         if (parts.isEmpty()) return null
         val parentDocId = resolveDocId(parts.dropLast(1), createDirs = false) ?: return null
@@ -92,7 +92,7 @@ class SafSyncFolderBackend(
         return listChildrenByDocId(parentDocId).firstOrNull { it.name == name }
     }
 
-    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+    override suspend fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
         val docId = resolveDocId(filePath, createDirs = false) ?: return null
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
         return try {
@@ -122,7 +122,7 @@ class SafSyncFolderBackend(
         }
     }
 
-    override fun writeBytes(filePath: String, bytes: ByteArray) {
+    override suspend fun writeBytes(filePath: String, bytes: ByteArray) {
         val parts = splitPath(filePath)
         if (parts.isEmpty()) throw SyncStorageException.WriteFailed("Invalid sync file path")
         val parentDocId = resolveDocId(parts.dropLast(1), createDirs = true)
@@ -156,7 +156,7 @@ class SafSyncFolderBackend(
         }
     }
 
-    override fun rename(filePath: String, newName: String): Boolean {
+    override suspend fun rename(filePath: String, newName: String): Boolean {
         val docId = resolveDocId(filePath, createDirs = false) ?: return false
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
         return try {
@@ -166,7 +166,7 @@ class SafSyncFolderBackend(
         }
     }
 
-    override fun delete(filePath: String): Boolean {
+    override suspend fun delete(filePath: String): Boolean {
         val docId = resolveDocId(filePath, createDirs = false) ?: return false
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
         return try {
@@ -176,7 +176,7 @@ class SafSyncFolderBackend(
         }
     }
 
-    override fun mkdirs(dirPath: String) {
+    override suspend fun mkdirs(dirPath: String) {
         resolveDocId(dirPath, createDirs = true)
             ?: throw SyncStorageException.WriteFailed("Couldn't create directory $dirPath")
     }

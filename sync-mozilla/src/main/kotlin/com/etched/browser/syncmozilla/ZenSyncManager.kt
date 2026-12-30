@@ -84,6 +84,7 @@ class ZenSyncManager(
     @Volatile private var consecutiveFailures = 0
     @Volatile private var nextRetryAfterMs = 0L
     @Volatile private var lastSendTabPollMs = 0L
+    @Volatile private var activeJobSync: kotlinx.coroutines.Job? = null
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<ZenSyncState> = _state.asStateFlow()
@@ -270,7 +271,8 @@ class ZenSyncManager(
     }
 
     fun syncFromJob(onComplete: () -> Unit) {
-        scope.launch {
+        activeJobSync?.cancel()
+        activeJobSync = scope.launch {
             try {
                 if (_state.value.signedIn && _state.value.autoSync && hasNetwork()) {
                     performSync(manual = false)
@@ -279,6 +281,11 @@ class ZenSyncManager(
                 onComplete()
             }
         }
+    }
+
+    fun cancelJobSync() {
+        activeJobSync?.cancel()
+        activeJobSync = null
     }
 
     fun syncNow(manual: Boolean = true) {

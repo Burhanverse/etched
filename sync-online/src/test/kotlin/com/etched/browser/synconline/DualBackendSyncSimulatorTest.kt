@@ -41,9 +41,9 @@ internal class MemoryFolderBackend(
     val files = ConcurrentHashMap<String, ByteArray>()
     val dirs = ConcurrentHashMap.newKeySet<String>()
 
-    override fun folderDisplayName(): String = "MemoryFolder"
+    override suspend fun folderDisplayName(): String = "MemoryFolder"
 
-    override fun list(dirPath: String): List<SyncFileEntry> {
+    override suspend fun list(dirPath: String): List<SyncFileEntry> {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val dir = dirPath.trim('/')
         val prefix = if (dir.isEmpty()) "" else "$dir/"
@@ -68,28 +68,28 @@ internal class MemoryFolderBackend(
         return seen.values.toList()
     }
 
-    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+    override suspend fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val data = files[filePath.trim('/')] ?: return null
         if (data.size > maxBytes) throw SyncStorageException.WriteFailed("File too large")
         return data.copyOf()
     }
 
-    override fun writeBytes(relativePath: String, bytes: ByteArray) {
+    override suspend fun writeBytes(relativePath: String, bytes: ByteArray) {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val p = relativePath.trim('/')
         if ('/' in p) mkdirs(p.substringBeforeLast('/'))
         files[p] = bytes.copyOf()
     }
 
-    override fun writeBytesIfAbsent(relativePath: String, bytes: ByteArray): Boolean {
+    override suspend fun writeBytesIfAbsent(relativePath: String, bytes: ByteArray): Boolean {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val p = relativePath.trim('/')
         if ('/' in p) mkdirs(p.substringBeforeLast('/'))
         return files.putIfAbsent(p, bytes.copyOf()) == null
     }
 
-    override fun rename(relativePath: String, newName: String): Boolean {
+    override suspend fun rename(relativePath: String, newName: String): Boolean {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val p = relativePath.trim('/')
         val data = files.remove(p) ?: return false
@@ -98,7 +98,7 @@ internal class MemoryFolderBackend(
         return true
     }
 
-    override fun delete(relativePath: String): Boolean {
+    override suspend fun delete(relativePath: String): Boolean {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val p = relativePath.trim('/')
         if (files.remove(p) != null) return true
@@ -107,7 +107,7 @@ internal class MemoryFolderBackend(
         return removed || removedDirs
     }
 
-    override fun mkdirs(relativeDir: String) {
+    override suspend fun mkdirs(relativeDir: String) {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val parts = relativeDir.trim('/').split('/').filter { it.isNotEmpty() }
         var cur = ""
@@ -117,7 +117,7 @@ internal class MemoryFolderBackend(
         }
     }
 
-    override fun stat(filePath: String): SyncFileEntry? {
+    override suspend fun stat(filePath: String): SyncFileEntry? {
         if (offline) throw SyncStorageException.FolderUnavailable("Folder offline")
         val p = filePath.trim('/')
         files[p]?.let { return SyncFileEntry(p.substringAfterLast('/'), false, it.size.toLong(), 0L) }
@@ -148,7 +148,7 @@ class DualBackendSyncSimulatorTest {
     }
 
     @Test
-    fun folderOnlyWebDavOnlyAndDualBridgeConvergeWithDeletesAndHistoryClear() {
+    fun folderOnlyWebDavOnlyAndDualBridgeConvergeWithDeletesAndHistoryClear() = kotlinx.coroutines.runBlocking {
         val now = 200L * 86_400_000L
         val pass = "Dual-Replica-Pass-99!".toCharArray()
         val fStorage = SyncVaultStorage(folderBackend)
@@ -176,7 +176,7 @@ class DualBackendSyncSimulatorTest {
         )
         val seqs = mutableMapOf("devF" to 0L, "devW" to 0L, "devB" to 0L)
 
-        fun syncDevice(id: String, storages: List<SyncVaultStorage>, t: Long) {
+        suspend fun syncDevice(id: String, storages: List<SyncVaultStorage>, t: Long) {
             val allPeers = storages.flatMap { it.readPeers(meta.vaultId, key, id, emptyMap()) }
             val (remotes, _) = DualSyncPolicy.collectPeerData(allPeers, id, t, mutableSetOf())
             val merged = SyncMergeEngine.mergeAll(snaps[id]!!, remotes, states[id]!!, t)
@@ -248,7 +248,7 @@ class DualBackendSyncSimulatorTest {
     }
 
     @Test
-    fun offlineOrCorruptBackendDoesNotBlockOtherAndCatchesUpLater() {
+    fun offlineOrCorruptBackendDoesNotBlockOtherAndCatchesUpLater() = kotlinx.coroutines.runBlocking {
         val now = 200L * 86_400_000L
         val pass = "Catchup-Pass-99!".toCharArray()
         val fStorage = SyncVaultStorage(folderBackend)
@@ -278,7 +278,7 @@ class DualBackendSyncSimulatorTest {
     }
 
     @Test
-    fun differentVaultMergeRekeysWithoutTouchingRemoteAndInterruptedPassphraseCatchesUp() {
+    fun differentVaultMergeRekeysWithoutTouchingRemoteAndInterruptedPassphraseCatchesUp() = kotlinx.coroutines.runBlocking {
         val now = 200L * 86_400_000L
         val pass1 = "Vault-One-Pass-99!".toCharArray()
         val pass2 = "Vault-Two-Pass-88!".toCharArray()
@@ -344,7 +344,7 @@ class DualBackendSyncSimulatorTest {
     }
 
     @Test
-    fun sendToDeviceDedupedAcrossBackendsAndSchedulerFlagsAreIndependent() {
+    fun sendToDeviceDedupedAcrossBackendsAndSchedulerFlagsAreIndependent() = kotlinx.coroutines.runBlocking {
         val now = 100_000L
         val sent = SyncSentTab("sent-42", "devA", "devB", "Peer", "https://tab.example/", "Tab", now, now + 60_000L)
         val pd = com.etched.browser.browser.sync.PeerDeviceData(

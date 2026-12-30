@@ -6,6 +6,7 @@ package com.etched.browser
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import com.etched.browser.browser.BgExecutors
+import kotlinx.coroutines.launch
 import com.etched.browser.browser.SiteShortcutDomainPolicy
 import com.etched.browser.browser.WebAppIconFetcher
 import com.etched.browser.browser.WebAppManifestValidator
@@ -59,7 +60,7 @@ internal fun MainActivity.buildSyncCallbacks(
     },
     onPickFolder = { syncFolderLauncher.launch(null) },
     onTestWebDav = { rawUrl, user, pass, cb ->
-        BgExecutors.io.execute {
+        mediaScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val normalized = WebDavUrlRules.normalizeBaseUrl(rawUrl)
             if (normalized == null) {
                 runOnUiThread {
@@ -70,11 +71,13 @@ internal fun MainActivity.buildSyncCallbacks(
                         ),
                     )
                 }
-                return@execute
+                return@launch
             }
             val cfg = WebDavConfig(normalized, user.trim(), pass)
             val res = try {
                 WebDavSyncBackend(cfg).use { it.testConnection() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 WebDavTestResult(
                     ok = false,

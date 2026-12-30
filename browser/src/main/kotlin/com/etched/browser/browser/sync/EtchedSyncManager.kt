@@ -168,6 +168,7 @@ class EtchedSyncManager(
     private var rerunOnlyKind: SyncBackendKind? = null
     private val pendingDoneCallbacks = ArrayList<() -> Unit>()
     @Volatile private var debounceJob: Job? = null
+    @Volatile private var activeJobSync: Job? = null
     @Volatile private var initialized = false
     @Volatile private var pendingDifferentVault: PendingDifferentVault? = null
     @Volatile private var pendingRestoreJoin: PendingRestoreJoin? = null
@@ -638,7 +639,8 @@ class EtchedSyncManager(
             return
         }
         initIfEnabled()
-        scope.launch {
+        activeJobSync?.cancel()
+        activeJobSync = scope.launch {
             val targets = if (kind != null) {
                 listOf(kind).filter { prefs.getBoolean(bKey(it, "enabled"), false) }
             } else {
@@ -650,6 +652,11 @@ class EtchedSyncManager(
                 onDone()
             }
         }
+    }
+
+    fun cancelJobSync() {
+        activeJobSync?.cancel()
+        activeJobSync = null
     }
 
     fun activeBackendKind(): SyncBackendKind = _uiState.value.backendKind
@@ -1296,7 +1303,7 @@ class EtchedSyncManager(
         }
     }
 
-    private fun resolveCurrentVaultMeta(currentVaultId: String, activeKinds: List<SyncBackendKind>): VaultMeta? {
+    private suspend fun resolveCurrentVaultMeta(currentVaultId: String, activeKinds: List<SyncBackendKind>): VaultMeta? {
         prefs.getString(KEY_CURRENT_VAULT_META_JSON, null)?.let { raw ->
             val parsed = runCatching { VaultMeta.fromJson(JSONObject(raw)) }.getOrNull()
             if (parsed != null && parsed.vaultId == currentVaultId) return parsed

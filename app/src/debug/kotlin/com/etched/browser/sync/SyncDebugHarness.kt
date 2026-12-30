@@ -69,12 +69,12 @@ class FileSyncFolderBackend(
         return f
     }
 
-    override fun folderDisplayName(): String {
+    override suspend fun folderDisplayName(): String {
         checkAccess()
         return rootDir.name.ifBlank { "SyncFolder" }
     }
 
-    override fun list(dirPath: String): List<SyncFileEntry> {
+    override suspend fun list(dirPath: String): List<SyncFileEntry> {
         checkAccess()
         val dir = resolve(dirPath)
         if (!dir.isDirectory) return emptyList()
@@ -88,7 +88,7 @@ class FileSyncFolderBackend(
         }.orEmpty()
     }
 
-    override fun stat(filePath: String): SyncFileEntry? {
+    override suspend fun stat(filePath: String): SyncFileEntry? {
         checkAccess()
         val f = resolve(filePath)
         if (!f.exists()) return null
@@ -100,7 +100,7 @@ class FileSyncFolderBackend(
         )
     }
 
-    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+    override suspend fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
         checkAccess()
         val f = resolve(filePath)
         if (!f.isFile) return null
@@ -109,19 +109,19 @@ class FileSyncFolderBackend(
         return bytes
     }
 
-    override fun writeBytes(filePath: String, bytes: ByteArray) {
+    override suspend fun writeBytes(filePath: String, bytes: ByteArray) {
         checkAccess()
         val delayMs = delayOnWritePredicate?.invoke(filePath) ?: 0L
         if (delayMs > 0L) {
             onBeforeDelayedWrite?.invoke(filePath)
-            Thread.sleep(delayMs)
+            kotlinx.coroutines.delay(delayMs)
         }
         val f = resolve(filePath)
         f.parentFile?.mkdirs()
         f.writeBytes(bytes)
     }
 
-    override fun rename(filePath: String, newName: String): Boolean {
+    override suspend fun rename(filePath: String, newName: String): Boolean {
         checkAccess()
         val src = resolve(filePath)
         if (!src.exists()) return false
@@ -130,13 +130,13 @@ class FileSyncFolderBackend(
         return src.renameTo(dst)
     }
 
-    override fun delete(filePath: String): Boolean {
+    override suspend fun delete(filePath: String): Boolean {
         checkAccess()
         val f = resolve(filePath)
         return if (f.exists()) f.delete() else false
     }
 
-    override fun mkdirs(dirPath: String) {
+    override suspend fun mkdirs(dirPath: String) {
         checkAccess()
         resolve(dirPath).mkdirs()
     }

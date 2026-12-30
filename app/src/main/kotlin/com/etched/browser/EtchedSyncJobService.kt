@@ -10,37 +10,61 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.sync.EtchedSyncManager
 import com.etched.browser.browser.sync.SyncBackendKind
 import com.etched.browser.browser.sync.SyncTriggerPolicy
 import com.etched.browser.syncmozilla.ZenSyncManager
 import com.etched.browser.syncmozilla.ZenSyncRetryPolicy
+import java.util.concurrent.ConcurrentHashMap
 
 class EtchedSyncJobService : JobService() {
 
+    private val activeCancelCallbacks = ConcurrentHashMap<Int, () -> Unit>()
+
     override fun onStartJob(params: JobParameters): Boolean {
-        if (params.jobId == ZenSyncRetryPolicy.JOB_ID_ZEN_SYNC) {
-            val zen = activeZenManager
-                ?: (applicationContext as? EtchedApp)?.container?.let { container ->
-                    if (container.isZenSyncConfigured) container.zenSyncManager else null
+        val jobId = params.jobId
+        BgExecutors.io.execute {
+            if (jobId == ZenSyncRetryPolicy.JOB_ID_ZEN_SYNC) {
+                val zen = activeZenManager
+                    ?: (applicationContext as? EtchedApp)?.container?.let { container ->
+                        if (container.isZenSyncConfigured) container.zenSyncManager else null
+                    }
+                if (zen == null) {
+                    jobFinished(params, false)
+                    return@execute
                 }
-                ?: return false
-            zen.syncFromJob { jobFinished(params, false) }
-            return true
+                activeCancelCallbacks[jobId] = { zen.cancelJobSync() }
+                zen.syncFromJob {
+                    activeCancelCallbacks.remove(jobId)
+                    jobFinished(params, false)
+                }
+                return@execute
+            }
+            val manager = activeManager
+                ?: (applicationContext as? EtchedApp)?.container?.syncManager
+            if (manager == null) {
+                jobFinished(params, false)
+                return@execute
+            }
+            val kind = when (jobId) {
+                SyncTriggerPolicy.JOB_ID_FOLDER -> SyncBackendKind.FOLDER
+                SyncTriggerPolicy.JOB_ID_WEBDAV -> SyncBackendKind.WEBDAV
+                else -> null
+            }
+            activeCancelCallbacks[jobId] = { manager.cancelJobSync() }
+            manager.syncFromJob(kind) {
+                activeCancelCallbacks.remove(jobId)
+                jobFinished(params, false)
+            }
         }
-        val manager = activeManager
-            ?: (applicationContext as? EtchedApp)?.container?.syncManager
-            ?: return false
-        val kind = when (params.jobId) {
-            SyncTriggerPolicy.JOB_ID_FOLDER -> SyncBackendKind.FOLDER
-            SyncTriggerPolicy.JOB_ID_WEBDAV -> SyncBackendKind.WEBDAV
-            else -> null
-        }
-        manager.syncFromJob(kind) { jobFinished(params, false) }
         return true
     }
 
-    override fun onStopJob(params: JobParameters): Boolean = true
+    override fun onStopJob(params: JobParameters): Boolean {
+        activeCancelCallbacks.remove(params.jobId)?.invoke()
+        return true
+    }
 
     companion object {
         @Volatile

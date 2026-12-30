@@ -10,7 +10,7 @@ import org.junit.Test
 class SyncBenchmarkTest {
 
     @Test
-    fun benchmark5kBookmarksAnd10kHistoryEntries() {
+    fun benchmark5kBookmarksAnd10kHistoryEntries() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val pass = "bench-passphrase-99!".toCharArray()

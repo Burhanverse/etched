@@ -75,19 +75,19 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
 
     private var cachedResolution: VaultFolderResolution? = null
 
-    fun resolution(): VaultFolderResolution {
+    suspend fun resolution(): VaultFolderResolution {
         cachedResolution?.let { return it }
         return resolveFolder(backend).also { cachedResolution = it }
     }
 
-    private fun rootDir(): String = resolution().rootPrefix
-    private fun devicesDir(): String = joinPath(rootDir(), "devices")
-    private fun vaultMetaPath(): String = joinPath(rootDir(), VAULT_META_NAME)
+    private suspend fun rootDir(): String = resolution().rootPrefix
+    private suspend fun devicesDir(): String = joinPath(rootDir(), "devices")
+    private suspend fun vaultMetaPath(): String = joinPath(rootDir(), VAULT_META_NAME)
 
     private fun joinPath(dir: String, child: String): String =
         if (dir.isEmpty()) child else "$dir/$child"
 
-    fun openOrCreateVault(
+    suspend fun openOrCreateVault(
         passphrase: CharArray,
         nowMs: Long,
         iterations: Int = SyncCrypto.PBKDF2_ITERATIONS,
@@ -144,7 +144,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         return meta to masterKey
     }
 
-    fun readVaultMeta(): VaultMeta? {
+    suspend fun readVaultMeta(): VaultMeta? {
         val res = resolution()
         if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
             throw SyncStorageException.FolderUnavailable(res.error ?: "Invalid sync folder selected.")
@@ -169,7 +169,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Initializes an empty backend with an existing vault's [meta] (same vaultId, salt, keyCheck).
      * Returns false without overwriting if vault metadata already exists on this backend.
      */
-    fun createVaultWithExistingMeta(meta: VaultMeta): Boolean {
+    suspend fun createVaultWithExistingMeta(meta: VaultMeta): Boolean {
         val res = resolveFolder(backend)
         cachedResolution = res
         if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
@@ -192,7 +192,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         return true
     }
 
-    fun replaceVaultMetaAtomic(newMeta: VaultMeta) {
+    suspend fun replaceVaultMetaAtomic(newMeta: VaultMeta) {
         val root = rootDir()
         if (root.isNotEmpty()) backend.mkdirs(root)
         val metaPath = vaultMetaPath()
@@ -237,14 +237,14 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         if (backedUp) backend.delete(bakPath)
     }
 
-    fun verifyExistingVault(passphrase: CharArray): Pair<VaultMeta, ByteArray>? {
+    suspend fun verifyExistingVault(passphrase: CharArray): Pair<VaultMeta, ByteArray>? {
         val meta = readVaultMeta()
             ?: throw SyncStorageException.FolderUnavailable("No Etched Sync vault found in this folder.")
         val masterKey = SyncCrypto.verifyPassphrase(meta, passphrase) ?: return null
         return meta to masterKey
     }
 
-    fun writeDeviceCommit(
+    suspend fun writeDeviceCommit(
         vaultId: String,
         masterKey: ByteArray,
         deviceId: String,
@@ -264,7 +264,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         val existingEntries = backend.list(devDir)
 
         val stagedCollections = ArrayList<Pair<ManifestCollectionEntry, ByteArray>>()
-        fun addEncryptedCollection(collection: String, baseName: String, plainBytes: ByteArray) {
+        suspend fun addEncryptedCollection(collection: String, baseName: String, plainBytes: ByteArray) {
             val aad = SyncAad(
                 vaultId = vaultId,
                 schemaVersion = SyncConstants.SCHEMA_VERSION,
@@ -388,7 +388,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Encrypts and atomically stores the per-device full backup snapshot at
      * `devices/<deviceId>/backup.esync` using a dedicated AAD collection name.
      */
-    fun writeDeviceBackup(
+    suspend fun writeDeviceBackup(
         vaultId: String,
         masterKey: ByteArray,
         snapshot: DeviceBackupSnapshot,
@@ -411,7 +411,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Reads and authenticates `devices/<deviceId>/backup.esync`, or returns null if absent
      * (older vaults without snapshots) or unreadable.
      */
-    fun readDeviceBackup(
+    suspend fun readDeviceBackup(
         vaultId: String,
         masterKey: ByteArray,
         deviceId: String,
@@ -434,7 +434,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         return decoded
     }
 
-    fun readPeers(
+    suspend fun readPeers(
         vaultId: String,
         masterKey: ByteArray,
         ownDeviceId: String,
@@ -450,7 +450,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         return results
     }
 
-    private fun readSinglePeer(
+    private suspend fun readSinglePeer(
         vaultId: String,
         masterKey: ByteArray,
         peerId: String,
@@ -604,7 +604,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Reads only the highest verified `manifest.<seq>.esync` for [deviceId], or null if missing/unreadable.
      * Used for clone detection and sequence continuation without downloading collection payloads.
      */
-    fun readDeviceManifest(
+    suspend fun readDeviceManifest(
         vaultId: String,
         masterKey: ByteArray,
         deviceId: String,
@@ -644,7 +644,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Returns the highest sequence number present in `devices/<deviceId>/` (including manifest and
      * collection files) so a restored device always continues strictly above any existing commit.
      */
-    fun highestSeqForDevice(deviceId: String): Long {
+    suspend fun highestSeqForDevice(deviceId: String): Long {
         val devDir = "${devicesDir()}/$deviceId"
         var maxSeq = 0L
         for (entry in backend.list(devDir)) {
@@ -660,7 +660,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
      * Scans all device directories using only their latest encrypted manifest to find restore candidates.
      * Matches [localDeviceIdHash] when present; ignores corrupt/partial devices without failing.
      */
-    fun scanDeviceCandidates(
+    suspend fun scanDeviceCandidates(
         vaultId: String,
         masterKey: ByteArray,
         localDeviceIdHash: String? = null,
@@ -706,7 +706,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         )
     }
 
-    fun deleteDeviceDirectory(deviceId: String) {
+    suspend fun deleteDeviceDirectory(deviceId: String) {
         val devDir = "${devicesDir()}/$deviceId"
         for (entry in backend.list(devDir)) {
             if (!entry.isDirectory) backend.delete("$devDir/${entry.name}")
@@ -714,7 +714,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         backend.delete(devDir)
     }
 
-    fun deleteAllVaultData() {
+    suspend fun deleteAllVaultData() {
         val devBase = devicesDir()
         for (dir in backend.list(devBase)) {
             if (dir.isDirectory) deleteDeviceDirectory(dir.name)
@@ -729,7 +729,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         }
     }
 
-    private fun writeVerifiedAtomic(dirPath: String, targetName: String, bytes: ByteArray) {
+    private suspend fun writeVerifiedAtomic(dirPath: String, targetName: String, bytes: ByteArray) {
         val tmpName = "$targetName.tmp"
         val tmpPath = joinPath(dirPath, tmpName)
         val expectedSha = SyncIds.sha256Hex(bytes)
@@ -759,7 +759,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
          * Supports picking either the parent folder (containing `EtchedSync/`) or `EtchedSync` directly,
          * and rejects `devices/` or `<deviceId>/` subfolders so nested vaults are never created.
          */
-        fun resolveFolder(backend: SyncFolderBackend): VaultFolderResolution {
+        suspend fun resolveFolder(backend: SyncFolderBackend): VaultFolderResolution {
             val rootMeta = backend.stat(VAULT_META_NAME)
             if (rootMeta != null) {
                 return VaultFolderResolution(

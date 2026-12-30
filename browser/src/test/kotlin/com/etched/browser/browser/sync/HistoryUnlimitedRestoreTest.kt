@@ -68,7 +68,7 @@ class HistoryUnlimitedRestoreTest {
     }
 
     @Test
-    fun chunkedStoragePreservesOver20000EntriesInSingleMonthWithoutLoss() {
+    fun chunkedStoragePreservesOver20000EntriesInSingleMonthWithoutLoss() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta, masterKey) = storage.openOrCreateVault("StrongPass123!".toCharArray(), 1_700_000_000_000L, iterations = 1_000)!!
@@ -113,7 +113,7 @@ class HistoryUnlimitedRestoreTest {
     }
 
     @Test
-    fun benchmark100kHistoryEntriesRoundTrip() {
+    fun benchmark100kHistoryEntriesRoundTrip() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta, masterKey) = storage.openOrCreateVault("StrongPass123!".toCharArray(), 1_700_000_000_000L, iterations = 1_000)!!

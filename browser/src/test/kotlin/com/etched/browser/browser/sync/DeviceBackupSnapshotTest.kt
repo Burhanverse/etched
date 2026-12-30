@@ -219,7 +219,7 @@ class DeviceBackupSnapshotTest {
     }
 
     @Test
-    fun storageWritesBackupWithoutDeletionOnCommitAndFallsBackForOldVaults() {
+    fun storageWritesBackupWithoutDeletionOnCommitAndFallsBackForOldVaults() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta, masterKey) = storage.openOrCreateVault("StrongPass123!".toCharArray(), 1000L, iterations = 1_000)!!

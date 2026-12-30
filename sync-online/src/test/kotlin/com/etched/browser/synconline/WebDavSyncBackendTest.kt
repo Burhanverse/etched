@@ -28,6 +28,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.util.Base64
+import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -347,7 +348,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun xmlParserRejectsDoctypeAndExternalEntities() {
+    fun xmlParserRejectsDoctypeAndExternalEntities() = kotlinx.coroutines.runBlocking {
         server.forceStatusOnce = "vault.meta.esync" to 207
         // Inject raw XXE PROPFIND response via a tiny dedicated server
         val xxeServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -375,7 +376,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun crossHostRedirectBlockedWithoutForwardingCredentials() {
+    fun crossHostRedirectBlockedWithoutForwardingCredentials() = kotlinx.coroutines.runBlocking {
         server.redirectCrossHostPath = "vault.meta.esync"
         try {
             backend.stat("EtchedSync/vault.meta.esync")
@@ -385,7 +386,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun errorCodesMapToExpectedPlainExceptions() {
+    fun errorCodesMapToExpectedPlainExceptions() = kotlinx.coroutines.runBlocking {
         val badAuth = WebDavSyncBackend(WebDavConfig(server.baseUrl, "alice", "wrong"), allowLoopbackHttpForTests = true)
         assertFalse(badAuth.testConnection().ok)
         try {
@@ -425,7 +426,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun timeoutAndPartialUploadAreHandledSafely() {
+    fun timeoutAndPartialUploadAreHandledSafely() = kotlinx.coroutines.runBlocking {
         val slowBackend = WebDavSyncBackend(
             config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
             allowLoopbackHttpForTests = true,
@@ -464,7 +465,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun vaultMetaCreateIfAbsentNeverOverwritesConcurrentVault() {
+    fun vaultMetaCreateIfAbsentNeverOverwritesConcurrentVault() = kotlinx.coroutines.runBlocking {
         val path = "EtchedSync/vault.meta.esync"
         val first = "{\"first\":true}".toByteArray()
         val second = "{\"second\":true}".toByteArray()
@@ -481,7 +482,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun etagCachingSkipsRedownloadAndMissingEtagsStillWork() {
+    fun etagCachingSkipsRedownloadAndMissingEtagsStillWork() = kotlinx.coroutines.runBlocking {
         val path = "EtchedSync/vault.meta.esync"
         val payload = """{"format":"ESYNC1"}""".toByteArray()
         backend.writeBytes(path, payload)
@@ -507,7 +508,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun levelByLevelMkdirAndExistingVaultDetectionWork() {
+    fun levelByLevelMkdirAndExistingVaultDetectionWork() = kotlinx.coroutines.runBlocking {
         backend.mkdirs("EtchedSync/devices/dev1")
         backend.mkdirs("EtchedSync/devices/dev1") // idempotent with 405
         assertEquals(VaultFolderKind.NEW_IN_PARENT, SyncVaultStorage.resolveFolder(backend).kind)
@@ -520,7 +521,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun pingWakesHealthyAndHibernatingServerWithRetries() {
+    fun pingWakesHealthyAndHibernatingServerWithRetries() = kotlinx.coroutines.runBlocking {
         val fastBackend = WebDavSyncBackend(
             WebDavConfig(server.baseUrl, "alice", "secret-pass"),
             allowLoopbackHttpForTests = true,
@@ -584,7 +585,7 @@ class WebDavSyncBackendTest {
     }
 
     @Test
-    fun mainThreadGuardRejectsAllNetworkOperationsAndAllowsIoThread() {
+    fun mainThreadGuardRejectsAllNetworkOperationsAndAllowsIoThread() = kotlinx.coroutines.runBlocking {
         val mainThreadBackend = WebDavSyncBackend(
             config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
             allowLoopbackHttpForTests = true,
@@ -594,7 +595,7 @@ class WebDavSyncBackendTest {
             // Non-network metadata/cleanup methods must remain safe.
             assertTrue(mainThreadBackend.folderDisplayName().isNotBlank())
 
-            val guardedCalls: List<Pair<String, () -> Any?>> = listOf(
+            val guardedCalls: List<Pair<String, suspend () -> Any?>> = listOf(
                 "ping" to { mainThreadBackend.ping() },
                 "testConnection" to { mainThreadBackend.testConnection() },
                 "list" to { mainThreadBackend.list("") },
@@ -621,15 +622,43 @@ class WebDavSyncBackendTest {
         val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
         try {
             val result = ioExecutor.submit<WebDavTestResult> {
-                WebDavSyncBackend(
-                    config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
-                    allowLoopbackHttpForTests = true,
-                    isMainThread = { false },
-                ).use { it.testConnection() }
+                kotlinx.coroutines.runBlocking {
+                    WebDavSyncBackend(
+                        config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+                        allowLoopbackHttpForTests = true,
+                        isMainThread = { false },
+                    ).use { it.testConnection() }
+                }
             }.get()
             assertTrue(result.ok)
         } finally {
             ioExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun pingBackoffCancelsCooperativelyWithoutBlocking() {
+        server.forceStatusOnce = "*" to 503
+        val backend = WebDavSyncBackend(
+            config = WebDavConfig(server.baseUrl, "alice", "secret-pass"),
+            allowLoopbackHttpForTests = true,
+            pingMaxAttempts = 3,
+            pingRetryDelayMs = 10_000L,
+        )
+        try {
+            val startMs = System.currentTimeMillis()
+            kotlinx.coroutines.runBlocking<Unit> {
+                val job = launch(kotlinx.coroutines.Dispatchers.IO) {
+                    backend.ping()
+                }
+                kotlinx.coroutines.delay(150L)
+                job.cancel()
+                job.join()
+            }
+            val elapsed = System.currentTimeMillis() - startMs
+            assertTrue("Expected fast cancellation, took ${elapsed}ms", elapsed < 2_000L)
+        } finally {
+            backend.close()
         }
     }
 }

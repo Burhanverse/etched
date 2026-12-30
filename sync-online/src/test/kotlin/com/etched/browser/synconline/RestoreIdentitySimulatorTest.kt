@@ -49,7 +49,7 @@ class RestoreIdentitySimulatorTest {
     }
 
     @Test
-    fun samePhoneMatchesAcrossTwoSimilarPhonesAndNeverStoresRawAndroidId() {
+    fun samePhoneMatchesAcrossTwoSimilarPhonesAndNeverStoresRawAndroidId() = kotlinx.coroutines.runBlocking {
         val now = 200L * 86_400_000L
         val pass = "Identity-Pass-99!".toCharArray()
         val fStorage = SyncVaultStorage(folderBackend)
@@ -135,7 +135,7 @@ class RestoreIdentitySimulatorTest {
     }
 
     @Test
-    fun cloneDetectionAndOfflineBackendAndDeviceRemovalWorkCleanly() {
+    fun cloneDetectionAndOfflineBackendAndDeviceRemovalWorkCleanly() = kotlinx.coroutines.runBlocking {
         val now = 200L * 86_400_000L
         val pass = "Clone-Safe-Pass-99!".toCharArray()
         val fStorage = SyncVaultStorage(folderBackend)

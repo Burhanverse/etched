@@ -25,7 +25,7 @@ class ThreeDeviceSyncSimulatorTest {
     }
 
     @Test
-    fun threeDevicesConvergeAcross1000SeededSequences() {
+    fun threeDevicesConvergeAcross1000SeededSequences() = kotlinx.coroutines.runBlocking {
         val pass = "sim-passphrase-99".toCharArray()
         // Shared vault key created once for fast 1,000-seed simulation.
         val initBackend = InMemorySyncFolderBackend()
@@ -175,7 +175,7 @@ class ThreeDeviceSyncSimulatorTest {
         )
     }
 
-    private fun syncDevice(
+    private suspend fun syncDevice(
         d: SimDevice,
         storage: SyncVaultStorage,
         vaultId: String,

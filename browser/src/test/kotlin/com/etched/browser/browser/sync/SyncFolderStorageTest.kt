@@ -45,13 +45,13 @@ internal class InMemorySyncFolderBackend(
         return cur
     }
 
-    override fun folderDisplayName(): String = displayName
+    override suspend fun folderDisplayName(): String = displayName
 
-    override fun mkdirs(dirPath: String) {
+    override suspend fun mkdirs(dirPath: String) {
         resolveDir(split(dirPath), create = true)
     }
 
-    override fun list(dirPath: String): List<SyncFileEntry> {
+    override suspend fun list(dirPath: String): List<SyncFileEntry> {
         val dir = resolveDir(split(dirPath), create = false) ?: return emptyList()
         return dir.children.map { (name, node) ->
             when (node) {
@@ -61,7 +61,7 @@ internal class InMemorySyncFolderBackend(
         }
     }
 
-    override fun stat(filePath: String): SyncFileEntry? {
+    override suspend fun stat(filePath: String): SyncFileEntry? {
         val parts = split(filePath)
         if (parts.isEmpty()) return null
         val parent = resolveDir(parts.dropLast(1), create = false) ?: return null
@@ -72,7 +72,7 @@ internal class InMemorySyncFolderBackend(
         }
     }
 
-    override fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
+    override suspend fun readBytes(filePath: String, maxBytes: Int): ByteArray? {
         val parts = split(filePath)
         if (parts.isEmpty()) return null
         val parent = resolveDir(parts.dropLast(1), create = false) ?: return null
@@ -85,7 +85,7 @@ internal class InMemorySyncFolderBackend(
         return file.bytes.copyOf()
     }
 
-    override fun writeBytes(filePath: String, bytes: ByteArray) {
+    override suspend fun writeBytes(filePath: String, bytes: ByteArray) {
         if (failOnWritePredicate?.invoke(filePath) == true) {
             throw SyncStorageException.WriteFailed("Injected write failure for $filePath")
         }
@@ -94,7 +94,7 @@ internal class InMemorySyncFolderBackend(
         parent.children[parts.last()] = Node.File(bytes.copyOf(), System.currentTimeMillis())
     }
 
-    override fun rename(filePath: String, newName: String): Boolean {
+    override suspend fun rename(filePath: String, newName: String): Boolean {
         if (failOnRenamePredicate?.invoke(filePath, newName) == true) return false
         val parts = split(filePath)
         val parent = resolveDir(parts.dropLast(1), create = false) ?: return false
@@ -103,7 +103,7 @@ internal class InMemorySyncFolderBackend(
         return true
     }
 
-    override fun delete(filePath: String): Boolean {
+    override suspend fun delete(filePath: String): Boolean {
         if (failOnDeletePredicate?.invoke(filePath) == true) return false
         val parts = split(filePath)
         val parent = resolveDir(parts.dropLast(1), create = false) ?: return false
@@ -117,7 +117,7 @@ class SyncFolderStorageTest {
     private val pass = "correct-horse-99!".toCharArray()
 
     @Test
-    fun joinExistingVaultRejectsWrongPassphraseAndNeverCreatesSecondVault() {
+    fun joinExistingVaultRejectsWrongPassphraseAndNeverCreatesSecondVault() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta1, key1) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
@@ -131,7 +131,7 @@ class SyncFolderStorageTest {
     }
 
     @Test
-    fun ignoresConflictCopiesZeroByteFilesSkipsUnchangedAndDetectsRollback() {
+    fun ignoresConflictCopiesZeroByteFilesSkipsUnchangedAndDetectsRollback() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta, key) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
@@ -174,7 +174,7 @@ class SyncFolderStorageTest {
     }
 
     @Test
-    fun faultInjectionAtEveryWriteStepPreservesPreviousLiveCommit() {
+    fun faultInjectionAtEveryWriteStepPreservesPreviousLiveCommit() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         val (meta, key) = storage.openOrCreateVault(pass, 1000L, iterations = fastIterations)!!
@@ -184,7 +184,7 @@ class SyncFolderStorageTest {
         val bm2 = SyncBookmark("bm2", "https://v2.example", "V2", updatedAt = HlcTimestamp(2000L, 0, "devB"))
         val snap2 = SyncLocalSnapshot(bookmarks = listOf(bm1, bm2))
 
-        fun assertSeq1StillReadable() {
+        suspend fun assertSeq1StillReadable() {
             val res = storage.readPeers(meta.vaultId, key, "devA", emptyMap()).single()
             assertEquals(PeerReadStatus.OK, res.status)
             val data = res.data!!
@@ -256,7 +256,7 @@ class SyncFolderStorageTest {
     }
 
     @Test
-    fun readVaultMetaAndReplaceAtomicHandleAllStates() {
+    fun readVaultMetaAndReplaceAtomicHandleAllStates() = kotlinx.coroutines.runBlocking {
         val backend = InMemorySyncFolderBackend()
         val storage = SyncVaultStorage(backend)
         assertNull(storage.readVaultMeta())
@@ -289,7 +289,7 @@ class SyncFolderStorageTest {
     }
 
     @Test
-    fun resolveFolderDetectsParentOrEtchedSyncRootAndRejectsSubfolders() {
+    fun resolveFolderDetectsParentOrEtchedSyncRootAndRejectsSubfolders() = kotlinx.coroutines.runBlocking {
         val parentBackend = InMemorySyncFolderBackend()
         val parentStorage = SyncVaultStorage(parentBackend)
         assertEquals(VaultFolderKind.NEW_IN_PARENT, SyncVaultStorage.resolveFolder(parentBackend).kind)
@@ -309,14 +309,14 @@ class SyncFolderStorageTest {
         val rootViewBackend = object : SyncFolderBackend {
             private fun mapPath(p: String): String =
                 if (p.isEmpty()) SyncVaultStorage.ROOT_DIR else "${SyncVaultStorage.ROOT_DIR}/$p"
-            override fun folderDisplayName(): String = "EtchedSync"
-            override fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
-            override fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
-            override fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
-            override fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
-            override fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
-            override fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
-            override fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
+            override suspend fun folderDisplayName(): String = "EtchedSync"
+            override suspend fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
+            override suspend fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
+            override suspend fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
+            override suspend fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
+            override suspend fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
+            override suspend fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
+            override suspend fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
         }
         val rootRes = SyncVaultStorage.resolveFolder(rootViewBackend)
         assertEquals(VaultFolderKind.EXISTING_AT_ROOT, rootRes.kind)
@@ -340,14 +340,14 @@ class SyncFolderStorageTest {
         val devSubBackend = object : SyncFolderBackend {
             private fun mapPath(p: String): String =
                 if (p.isEmpty()) "${SyncVaultStorage.DEVICES_DIR}/oldDev" else "${SyncVaultStorage.DEVICES_DIR}/oldDev/$p"
-            override fun folderDisplayName(): String = "oldDev"
-            override fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
-            override fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
-            override fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
-            override fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
-            override fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
-            override fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
-            override fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
+            override suspend fun folderDisplayName(): String = "oldDev"
+            override suspend fun list(dirPath: String) = parentBackend.list(mapPath(dirPath))
+            override suspend fun stat(filePath: String) = parentBackend.stat(mapPath(filePath))
+            override suspend fun readBytes(filePath: String, maxBytes: Int) = parentBackend.readBytes(mapPath(filePath), maxBytes)
+            override suspend fun writeBytes(filePath: String, bytes: ByteArray) = parentBackend.writeBytes(mapPath(filePath), bytes)
+            override suspend fun rename(filePath: String, newName: String) = parentBackend.rename(mapPath(filePath), newName)
+            override suspend fun delete(filePath: String) = parentBackend.delete(mapPath(filePath))
+            override suspend fun mkdirs(dirPath: String) = parentBackend.mkdirs(mapPath(dirPath))
         }
         assertEquals(VaultFolderKind.INVALID_SUBFOLDER, SyncVaultStorage.resolveFolder(devSubBackend).kind)
         try {
