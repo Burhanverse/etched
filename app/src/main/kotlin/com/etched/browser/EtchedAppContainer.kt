@@ -845,10 +845,12 @@ class EtchedAppContainer(private val app: Application) {
                 runOnMain { uiBridge?.onSettingsUpdated() }
             },
             onScheduleBackends = { folderEnabled, webDavEnabled ->
+                val intervalMs = syncManager.uiState.value.backupSchedule.intervalMs
                 EtchedSyncJobService.updateSchedule(
                     appContext,
                     folderEnabled = folderEnabled,
                     webDavEnabled = webDavEnabled,
+                    intervalMs = intervalMs,
                 )
             },
             onRestoreSummary = { msg ->
@@ -1104,6 +1106,139 @@ class EtchedAppContainer(private val app: Application) {
                 }
                 restored to skipped
             },
+            onApplyBackupPayload = { payload, mode ->
+                val isReplace = mode == com.etched.browser.browser.sync.RestoreMode.REPLACE
+                val backup = payload.deviceSnapshot
+                val restored = ArrayList<String>()
+                val skipped = ArrayList<String>()
+
+                val placeCounts = placesDb.applyBackupPlaces(
+                    profiles = backup.profiles,
+                    places = payload.places,
+                    webApps = backup.webApps.map { it.toRecord() },
+                    mode = mode,
+                )
+                val loadedProfiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val knownProfileIds = loadedProfiles.map { it.id }.toSet().ifEmpty {
+                    setOf(DEFAULT_PROFILE_ID)
+                }
+                val targetActiveProfile = backup.activeProfileId.takeIf { it in knownProfileIds }
+                    ?: DEFAULT_PROFILE_ID
+                if (placeCounts.profiles > 0) {
+                    restored.add("${placeCounts.profiles} ${if (placeCounts.profiles == 1) "profile" else "profiles"}")
+                }
+                if (placeCounts.bookmarks > 0) restored.add("${placeCounts.bookmarks} bookmarks")
+                if (placeCounts.folders > 0) restored.add("${placeCounts.folders} folders")
+                if (placeCounts.shortcuts > 0) restored.add("${placeCounts.shortcuts} shortcuts")
+                if (placeCounts.history > 0) restored.add("${placeCounts.history} history")
+
+                val settingsCount = settingsStore.applyRestoredSnapshotSettings(backup.settings, replaceMode = isReplace)
+                if (settingsCount > 0) {
+                    restored.add("$settingsCount settings")
+                }
+
+                val permGrouped = DeviceBackupCodec.toSitePermissionRecords(backup.sitePermissions)
+                val permCount = if (isReplace) {
+                    engine.sitePermissions.replacePermissions(permGrouped)
+                } else {
+                    engine.sitePermissions.importPermissions(permGrouped)
+                }
+                if (permCount > 0) {
+                    restored.add("$permCount site ${if (permCount == 1) "permission" else "permissions"}")
+                }
+
+                if (isReplace || backup.translationLanguageSettings.isNotEmpty() || backup.translationNeverSites.isNotEmpty()) {
+                    translationController.applyRestoredExclusions(
+                        backup.translationLanguageSettings,
+                        backup.translationNeverSites,
+                        replaceMode = isReplace,
+                    )
+                    val totalTrans = backup.translationLanguageSettings.size + backup.translationNeverSites.size
+                    if (totalTrans > 0) {
+                        restored.add("$totalTrans translation ${if (totalTrans == 1) "rule" else "rules"}")
+                    }
+                }
+
+                if (placeCounts.webApps > 0) {
+                    restored.add("${placeCounts.webApps} web ${if (placeCounts.webApps == 1) "app" else "apps"} (metadata)")
+                    skipped.add("Web app icons & home-screen shortcuts (re-pin from each app)")
+                }
+
+                if (isReplace || backup.spaces.isNotEmpty() || backup.spaceFolders.isNotEmpty() || backup.essentials.isNotEmpty()) {
+                    val spacesRestored = if (isReplace) {
+                        spacesStore.replaceRestoredSpaces(
+                            spaces = backup.spaces,
+                            folders = backup.spaceFolders,
+                            essentials = backup.essentials,
+                            activeByProfile = backup.activeSpaceByProfile,
+                            knownProfileIds = knownProfileIds,
+                        )
+                    } else {
+                        spacesStore.mergeRestoredSpaces(
+                            spaces = backup.spaces,
+                            folders = backup.spaceFolders,
+                            essentials = backup.essentials,
+                            activeByProfile = backup.activeSpaceByProfile,
+                            knownProfileIds = knownProfileIds,
+                        )
+                    }
+                    if (spacesRestored > 0) {
+                        restored.add("$spacesRestored space items")
+                    }
+                }
+
+                val b = placesDb.listBookmarksForProfile(targetActiveProfile)
+                val h = placesDb.listHistory(targetActiveProfile, 50)
+                val s = placesDb.listShortcuts(targetActiveProfile)
+                val tabRestoreLatch = CountDownLatch(1)
+                var tabsRestoredCount = 0
+                var closedRestoredCount = 0
+                runOnMain {
+                    try {
+                        tabManager.profileContextIdResolver = { pid ->
+                            loadedProfiles.firstOrNull { it.id == pid }?.contextId ?: pid
+                        }
+                        val activeCtx = loadedProfiles.firstOrNull { it.id == targetActiveProfile }?.contextId
+                            ?: targetActiveProfile
+                        tabManager.activeProfileId = targetActiveProfile
+                        engine.sitePermissions.setActiveContext(activeCtx)
+                        engine.settings.setActiveAllowlistContext(activeCtx)
+                        spacesStore.loadForProfile(targetActiveProfile)
+                        settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
+                        uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
+                        uiBridge?.onSettingsUpdated()
+                        tabsRestoredCount = tabManager.restoreFullTabsSnapshot(
+                            tabsToRestore = backup.openTabs,
+                            knownProfileIds = knownProfileIds,
+                            restoredActiveProfileId = targetActiveProfile,
+                            replaceMode = isReplace,
+                        )
+                        closedRestoredCount = tabManager.restoreClosedTabsSnapshot(
+                            items = backup.closedTabs,
+                            knownProfileIds = knownProfileIds,
+                            replaceMode = isReplace,
+                        )
+                        tabManager.attachSelectedIfReady()
+                    } finally {
+                        tabRestoreLatch.countDown()
+                    }
+                }
+                tabRestoreLatch.await(5, TimeUnit.SECONDS)
+                if (tabsRestoredCount > 0) {
+                    restored.add("$tabsRestoredCount open ${if (tabsRestoredCount == 1) "tab" else "tabs"}")
+                    skipped.add("Open tab back/forward history (not stored in backups)")
+                }
+                if (closedRestoredCount > 0) {
+                    restored.add("$closedRestoredCount recently closed ${if (closedRestoredCount == 1) "tab" else "tabs"}")
+                }
+                if (backup.extensions.isNotEmpty()) {
+                    skipped.add("${backup.extensions.size} AMO ${if (backup.extensions.size == 1) "extension" else "extensions"} (offered for reinstall with confirmation)")
+                }
+                restored to skipped
+            },
+            onBackupRestoredPauseZen = {
+                pauseZenWritesAfterRestore()
+            },
             backendFactory = { uri ->
                 if (BuildConfig.DEBUG && uri.scheme == "file") {
                     runCatching {
@@ -1118,25 +1253,12 @@ class EtchedAppContainer(private val app: Application) {
             },
         ).also { mgr ->
             EtchedSyncJobService.activeManager = mgr
-            placesDb.onLocalChange = { mgr.onLocalDataChanged() }
-            tabManager.onNonPrivateTabsChanged = {
-                if (mgr.isEnabledFast) {
-                    mgr.onBackupStateChanged()
-                    if (mgr.uiState.value.syncOpenTabs) {
-                        mgr.onLocalDataChanged()
-                    }
-                }
-            }
-            settingsStore.onUserAllowlistedSettingsChanged = { keys ->
-                mgr.onUserSettingsChanged(keys)
-            }
-            settingsStore.onAnySettingsChanged = {
-                if (mgr.isEnabledFast) mgr.onBackupStateChanged()
-            }
-            spacesStore.onSpacesChanged = {
-                if (mgr.isEnabledFast) mgr.onBackupStateChanged()
-            }
         }
+    }
+
+    fun pauseZenWritesAfterRestore() {
+        com.etched.browser.syncmozilla.ZenSyncManager.markWritesPausedAfterRestore(appContext)
+        zenSyncManagerInstance?.pauseWritesAfterRestore()
     }
 
     @Volatile
@@ -1167,11 +1289,10 @@ class EtchedAppContainer(private val app: Application) {
                 runOnMain { tabManager.importLazyTabs(records) }
             },
             webDavFlagsProvider = {
-                val st = syncManager.uiState.value
                 com.etched.browser.syncmozilla.WebDavSyncFlags(
-                    enabled = st.anyEnabled,
-                    syncBookmarks = st.syncBookmarks,
-                    syncOpenTabs = st.syncOpenTabs,
+                    enabled = false,
+                    syncBookmarks = false,
+                    syncOpenTabs = false,
                 )
             },
             hasNetwork = {

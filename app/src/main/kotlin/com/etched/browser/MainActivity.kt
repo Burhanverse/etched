@@ -1532,7 +1532,6 @@ class MainActivity : ComponentActivity() {
         tabManager.onAppVisibilityChanged(true, splitViewController.state.value.secondaryTabId)
         toastController.setForeground(true)
         settingsViewModel.onAppForegrounded()
-        if (syncManager.isEnabledFast) syncManager.onAppStart()
         backdropLifecycle.onStart()
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         runCatching {
@@ -1615,9 +1614,6 @@ class MainActivity : ComponentActivity() {
             toastController.setForeground(false)
         }
         settingsViewModel.onAppBackgrounded(isChangingConfigurations)
-        if (!isChangingConfigurations && syncManager.isEnabledFast) {
-            syncManager.onAppBackground(clearOnExitEnabled = false)
-        }
         downloadToastCoalescer.resetBurst()
         recordDiag("onStop finishing=$isFinishing changingConfigs=$isChangingConfigurations")
         crossWindowBlurListener?.let { listener ->

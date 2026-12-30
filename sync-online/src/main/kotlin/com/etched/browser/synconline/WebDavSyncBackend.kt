@@ -192,8 +192,8 @@ class WebDavSyncBackend(
             val resolved = SyncVaultStorage.resolveFolder(this)
             when {
                 resolved.error != null -> WebDavTestResult(false, message = resolved.error.orEmpty())
-                resolved.hasExistingVault -> WebDavTestResult(true, hasExistingVault = true, message = "Existing sync data found: enter passphrase")
-                else -> WebDavTestResult(true, hasExistingVault = false, message = "Connected — ready to create sync vault")
+                resolved.hasExistingVault -> WebDavTestResult(true, hasExistingVault = true, message = "Existing encrypted backup vault found: enter passphrase")
+                else -> WebDavTestResult(true, hasExistingVault = false, message = "Connected — ready to create encrypted backup vault")
             }
         } catch (e: CancellationException) {
             throw e

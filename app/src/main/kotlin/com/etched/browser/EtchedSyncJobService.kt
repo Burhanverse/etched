@@ -53,7 +53,7 @@ class EtchedSyncJobService : JobService() {
                 else -> null
             }
             activeCancelCallbacks[jobId] = { manager.cancelJobSync() }
-            manager.syncFromJob(kind) {
+            manager.runScheduledBackupFromJob(kind) {
                 activeCancelCallbacks.remove(jobId)
                 jobFinished(params, false)
             }
@@ -73,11 +73,11 @@ class EtchedSyncJobService : JobService() {
         @Volatile
         var activeZenManager: ZenSyncManager? = null
 
-        fun updateSchedule(context: Context, folderEnabled: Boolean, webDavEnabled: Boolean) {
+        fun updateSchedule(context: Context, folderEnabled: Boolean, webDavEnabled: Boolean, intervalMs: Long = SyncTriggerPolicy.PERIODIC_INTERVAL_MS) {
             val app = context.applicationContext
             val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
-            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_FOLDER, folderEnabled, requiresNetwork = false)
-            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_WEBDAV, webDavEnabled, requiresNetwork = true)
+            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_FOLDER, folderEnabled, requiresNetwork = false, intervalMs = intervalMs)
+            scheduleOne(app, scheduler, SyncTriggerPolicy.JOB_ID_WEBDAV, webDavEnabled, requiresNetwork = true, intervalMs = intervalMs)
         }
 
         fun updateZenSchedule(context: Context, enabled: Boolean) {
@@ -92,8 +92,9 @@ class EtchedSyncJobService : JobService() {
             jobId: Int,
             enabled: Boolean,
             requiresNetwork: Boolean,
+            intervalMs: Long = SyncTriggerPolicy.PERIODIC_INTERVAL_MS,
         ) {
-            if (!enabled) {
+            if (!enabled || intervalMs <= 0L) {
                 runCatching { scheduler.cancel(jobId) }
                 return
             }
@@ -101,7 +102,7 @@ class EtchedSyncJobService : JobService() {
                 jobId,
                 ComponentName(app, EtchedSyncJobService::class.java),
             )
-                .setPeriodic(SyncTriggerPolicy.PERIODIC_INTERVAL_MS)
+                .setPeriodic(intervalMs)
                 .setRequiresBatteryNotLow(true)
             if (requiresNetwork) {
                 builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 enum class SyncStatusKind {
@@ -83,6 +84,12 @@ data class SyncUiState(
     val shortcutRestorePrompt: List<BackupWebAppEntry> = emptyList(),
     val restoreSummary: RestoreSummary? = null,
     val noticeMessage: String? = null,
+    val backupSchedule: BackupSchedule = BackupSchedule.MANUAL,
+    val keepLastN: Int = 5,
+    val availableBackups: List<AvailableBackupItem> = emptyList(),
+    val loadingBackups: Boolean = false,
+    val validatedRestorePreview: ValidatedBackupPreview? = null,
+    val restoring: Boolean = false,
 ) {
     fun backendState(kind: SyncBackendKind): BackendSyncState =
         backends[kind] ?: BackendSyncState(kind)
@@ -106,6 +113,15 @@ private data class PendingRestoreJoin(
     val meta: VaultMeta,
     val masterKey: ByteArray,
     val candidates: List<RestoreDeviceCandidate>,
+)
+
+private data class PendingValidatedRestore(
+    val preview: ValidatedBackupPreview,
+    val kind: SyncBackendKind,
+    val treeUri: Uri?,
+    val folderName: String,
+    val meta: VaultMeta,
+    val masterKey: ByteArray,
 )
 
 private data class BackendPullOutcome(
@@ -147,6 +163,9 @@ class EtchedSyncManager(
     private val onRestoreTabsLazily: (List<SyncOpenTab>) -> Unit = {},
     private val backupSnapshotBuilder: ((vaultId: String, deviceId: String, nowMs: Long, toggles: SyncToggles) -> DeviceBackupSnapshot)? = null,
     private val onApplyFullBackup: ((DeviceBackupSnapshot) -> Pair<List<String>, List<String>>)? = null,
+    private val onApplyBackupPayload: ((FullBackupPayload, RestoreMode) -> Pair<List<String>, List<String>>)? = null,
+    private val onBackupRestoredPauseZen: (() -> Unit)? = null,
+    private val preRestoreSnapshotDir: File? = null,
     private val nowMs: () -> Long = System::currentTimeMillis,
     prefsName: String = PREFS_NAME,
     private val pbkdf2Iterations: Int = SyncCrypto.PBKDF2_ITERATIONS,
@@ -175,6 +194,11 @@ class EtchedSyncManager(
     @Volatile private var pendingTabsToRestore: List<SyncOpenTab> = emptyList()
     @Volatile private var suppressBackupOverwrite: Boolean = false
     @Volatile private var backupDebounceJob: Job? = null
+    @Volatile private var pendingValidatedRestore: PendingValidatedRestore? = null
+    @Volatile private var pendingRestoreBackendMeta: Triple<SyncBackendKind, Uri?, Pair<VaultMeta, ByteArray>>? = null
+    private val preRestoreStore by lazy {
+        LocalPreRestoreSnapshotStore(preRestoreSnapshotDir ?: File(appContext.filesDir, "pre_restore_snapshots").parentFile!!)
+    }
 
     private val _uiState = MutableStateFlow(readInitialState())
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
@@ -240,6 +264,47 @@ class EtchedSyncManager(
         }
         editor.apply()
     }
+
+    private fun migrateSyncToBackupIfNeeded() {
+        if (prefs.getBoolean(KEY_BACKUP_MODE_MIGRATED, false)) return
+        val hadEnabled = SyncBackendKind.entries.any { prefs.getBoolean(bKey(it, "enabled"), false) } ||
+            prefs.getBoolean(KEY_ENABLED, false)
+        val editor = prefs.edit()
+            .putBoolean(KEY_BACKUP_MODE_MIGRATED, true)
+            .putBoolean(KEY_AUTO_SYNC, false)
+        if (!prefs.contains(KEY_BACKUP_SCHEDULE)) {
+            editor.putString(KEY_BACKUP_SCHEDULE, BackupSchedule.MANUAL.name)
+        }
+        if (!prefs.contains(KEY_KEEP_LAST_N)) {
+            editor.putInt(KEY_KEEP_LAST_N, DEFAULT_KEEP_LAST_N)
+        }
+        for (kind in SyncBackendKind.entries) {
+            editor.remove(bKey(kind, "pending_changes"))
+            editor.remove(bKey(kind, "stale_pull_first"))
+            if (prefs.getBoolean(bKey(kind, "enabled"), false)) {
+                val lastMs = prefs.getLong(bKey(kind, "last_sync_ms"), 0L)
+                if (lastMs > 0L && prefs.getLong(KEY_LAST_BACKUP_MS, 0L) == 0L) {
+                    editor.putLong(KEY_LAST_BACKUP_MS, lastMs)
+                }
+                editor.putString(bKey(kind, "status_msg"), "Backup & restore ready")
+            }
+        }
+        if (hadEnabled) {
+            editor.putString(
+                KEY_UPGRADE_NOTICE,
+                "Local and WebDAV sync are now Backup & restore. Your folder, server, keys, and previous data were kept.",
+            )
+        }
+        editor.apply()
+    }
+
+    private fun loadBackupSchedule(): BackupSchedule {
+        val raw = prefs.getString(KEY_BACKUP_SCHEDULE, null) ?: return BackupSchedule.MANUAL
+        return runCatching { BackupSchedule.valueOf(raw) }.getOrDefault(BackupSchedule.MANUAL)
+    }
+
+    private fun loadKeepLastN(): Int =
+        prefs.getInt(KEY_KEEP_LAST_N, DEFAULT_KEEP_LAST_N).coerceIn(1, 50)
 
     private fun loadBackendState(kind: SyncBackendKind, syncing: Boolean = false): BackendSyncState {
         val enabled = prefs.getBoolean(bKey(kind, "enabled"), false)
@@ -339,6 +404,12 @@ class EtchedSyncManager(
             shortcutRestorePrompt = _uiStateOrNull()?.shortcutRestorePrompt.orEmpty(),
             restoreSummary = _uiStateOrNull()?.restoreSummary,
             noticeMessage = _uiStateOrNull()?.noticeMessage,
+            backupSchedule = loadBackupSchedule(),
+            keepLastN = loadKeepLastN(),
+            availableBackups = _uiStateOrNull()?.availableBackups.orEmpty(),
+            loadingBackups = _uiStateOrNull()?.loadingBackups ?: false,
+            validatedRestorePreview = _uiStateOrNull()?.validatedRestorePreview,
+            restoring = _uiStateOrNull()?.restoring ?: false,
         )
     }
 
@@ -346,6 +417,7 @@ class EtchedSyncManager(
 
     private fun readInitialState(): SyncUiState {
         migrateLegacyPrefsIfNeeded()
+        migrateSyncToBackupIfNeeded()
         val backends = allBackendStates()
         val enabledBackends = backends.values.filter { it.enabled }
         val anyEnabled = enabledBackends.isNotEmpty()
@@ -382,17 +454,21 @@ class EtchedSyncManager(
             devices = parseCachedDevices(prefs.getString(KEY_DEVICES_CACHE, null)),
             incomingTabs = parseInbox(prefs.getString(KEY_INCOMING_TABS, null)),
             backends = backends,
+            backupSchedule = loadBackupSchedule(),
+            keepLastN = loadKeepLastN(),
+            noticeMessage = prefs.getString(KEY_UPGRADE_NOTICE, null),
         )
     }
 
     private fun refreshSchedule() {
-        val auto = prefs.getBoolean(KEY_AUTO_SYNC, true)
-        val folderOn = auto && prefs.getBoolean(bKey(SyncBackendKind.FOLDER, "enabled"), false)
-        val webDavOn = auto && prefs.getBoolean(bKey(SyncBackendKind.WEBDAV, "enabled"), false)
+        val schedule = loadBackupSchedule()
+        val enabled = schedule != BackupSchedule.MANUAL
+        val folderOn = enabled && prefs.getBoolean(bKey(SyncBackendKind.FOLDER, "enabled"), false)
+        val webDavOn = enabled && prefs.getBoolean(bKey(SyncBackendKind.WEBDAV, "enabled"), false)
         if (onScheduleBackends != null) {
             onScheduleBackends.invoke(folderOn, webDavOn)
         } else {
-            onSchedulePeriodic(SyncTriggerPolicy.shouldSchedulePeriodic(folderOn || webDavOn, auto))
+            onSchedulePeriodic(folderOn || webDavOn)
         }
     }
 
@@ -415,37 +491,21 @@ class EtchedSyncManager(
         SyncBackendKind.entries.filter { prefs.getBoolean(bKey(it, "enabled"), false) }
 
     fun initIfEnabled() {
+        placesDb.syncEnabled = false
+        placesDb.syncVaultId = null
         if (!isEnabledFast) {
-            placesDb.syncEnabled = false
-            placesDb.syncVaultId = null
             refreshSchedule()
             return
         }
         if (initialized) return
         initialized = true
-        val vaultId = prefs.getString(KEY_VAULT_ID, null)
-        placesDb.syncEnabled = true
-        placesDb.syncVaultId = vaultId
-        placesDb.hlcProvider = { clock.tick().encode() }
-        HlcTimestamp.parse(prefs.getString(KEY_LAST_HLC, null))?.let { clock.restore(it) }
-
-        // One-time history backfill: reset peer cursors once so devices upload history older than 90 days.
-        if (!prefs.getBoolean(KEY_HISTORY_BACKFILL_V1, false)) {
-            val ed = prefs.edit().putBoolean(KEY_HISTORY_BACKFILL_V1, true)
-            for (kind in enabledBackendKinds()) {
-                ed.remove(bKey(kind, "peer_cursors"))
-                ed.putBoolean(bKey(kind, "pending_changes"), true)
-            }
-            ed.apply()
-        }
-
         val keyLoad = keyVault.loadMasterKey()
         if (keyLoad.status == KeyVaultLoadResult.KEY_LOST_REENTER_PASSPHRASE) {
             for (kind in enabledBackendKinds()) {
                 setBackendUiStatus(
                     kind,
                     SyncStatusKind.NEEDS_PASSPHRASE,
-                    errorMessage = "Sync key was cleared after a restore. Enter your passphrase to resume.",
+                    errorMessage = "Backup key was cleared after a restore. Enter your passphrase to resume.",
                 )
             }
             _uiState.value = deriveUiState()
@@ -459,145 +519,20 @@ class EtchedSyncManager(
         refreshSchedule()
     }
 
-    fun onAppStart() {
-        if (!isEnabledFast) return
-        initIfEnabled()
-        val st = _uiState.value
-        val now = nowMs()
-        val anyDue = enabledBackendKinds().any { kind ->
-            val bs = st.backendState(kind)
-            SyncTriggerPolicy.shouldSyncOnAppStart(
-                configured = bs.enabled && keyVault.hasStoredKey(),
-                autoSync = st.autoSync,
-                needsPassphrase = bs.status == SyncStatusKind.NEEDS_PASSPHRASE,
-                lastSyncMs = bs.lastSyncMs,
-                nowMs = now,
-            )
-        }
-        if (anyDue) syncNow()
-    }
+    /** Automatic two-way live sync on app start is disabled; Mozilla sync is the only live sync. */
+    fun onAppStart() = Unit
 
-    fun onAppBackground(clearOnExitEnabled: Boolean) {
-        if (!isEnabledFast || clearOnExitEnabled) return
-        initIfEnabled()
-        val st = _uiState.value
-        val now = nowMs()
-        // Always refresh the encrypted backup snapshot promptly on background so it is current
-        // before any uninstall, even if the last full sync was less than 10 minutes ago.
-        if (backupSnapshotBuilder != null && !suppressBackupOverwrite) {
-            backupDebounceJob?.cancel()
-            scope.launch { saveBackupSnapshotToEnabledBackends(now) }
-        }
-        val anyDue = enabledBackendKinds().any { kind ->
-            val bs = st.backendState(kind)
-            val canSync = bs.enabled && keyVault.hasStoredKey() && bs.status != SyncStatusKind.NEEDS_PASSPHRASE
-            if (!canSync) return@any false
-            val scheduledDue = SyncTriggerPolicy.shouldSyncOnBackground(
-                configured = true,
-                autoSync = st.autoSync,
-                needsPassphrase = false,
-                clearOnExitEnabled = false,
-                lastSyncMs = bs.lastSyncMs,
-                nowMs = now,
-            )
-            scheduledDue || (st.autoSync && (bs.pendingLocalChanges || st.syncOpenTabs))
-        }
-        if (anyDue) {
-            debounceJob?.cancel()
-            syncNow()
-        }
-    }
+    /** Automatic two-way live sync on app background is disabled. */
+    fun onAppBackground(@Suppress("UNUSED_PARAMETER") clearOnExitEnabled: Boolean) = Unit
 
-    /** Schedules a debounced encrypted `backup.esync` snapshot save on state changes. */
-    fun onBackupStateChanged() {
-        if (!isEnabledFast || backupSnapshotBuilder == null || suppressBackupOverwrite) return
-        backupDebounceJob?.cancel()
-        backupDebounceJob = scope.launch {
-            delay(5_000L)
-            saveBackupSnapshotToEnabledBackends(nowMs())
-        }
-    }
+    /** Automatic two-way live sync on state change is disabled. */
+    fun onBackupStateChanged() = Unit
 
-    private suspend fun saveBackupSnapshotToEnabledBackends(now: Long) {
-        val builder = backupSnapshotBuilder ?: return
-        if (suppressBackupOverwrite) return
-        val loaded = keyVault.loadMasterKey()
-        if (loaded.status != KeyVaultLoadResult.OK || loaded.masterKey == null || loaded.vaultId.isNullOrBlank()) return
-        val devId = deviceId()
-        val st = _uiState.value
-        val localSnapshot = runCatching {
-            builder(loaded.vaultId, devId, now, currentSyncToggles(st))
-        }.getOrNull() ?: return
-        val hasBackedUpBefore = prefs.getLong(KEY_LAST_BACKUP_MS, 0L) > 0L
-        var savedAny = false
-        for (kind in enabledBackendKinds()) {
-            val backend = resolveBackend(kind) ?: continue
-            if (backend.requiresNetwork && !hasNetwork()) {
-                (backend as? AutoCloseable)?.let { runCatching { it.close() } }
-                continue
-            }
-            try {
-                backend.ping()
-                val storage = SyncVaultStorage(backend)
-                if (!hasBackedUpBefore) {
-                    val existing = storage.readDeviceBackup(loaded.vaultId, loaded.masterKey, devId)
-                    if (DeviceBackupSnapshot.wouldClobberBackup(existing, localSnapshot)) {
-                        continue
-                    }
-                }
-                storage.writeDeviceBackup(loaded.vaultId, loaded.masterKey, localSnapshot)
-                savedAny = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Non-fatal: backup retries on next change, background, or sync cycle.
-            } finally {
-                (backend as? AutoCloseable)?.let { runCatching { it.close() } }
-            }
-        }
-        if (savedAny) {
-            prefs.edit().putLong(KEY_LAST_BACKUP_MS, now).apply()
-            _uiState.value = _uiState.value.copy(lastBackupMs = now)
-        }
-    }
+    /** Automatic two-way live sync on local edits is disabled. */
+    fun onLocalDataChanged() = Unit
 
-    fun onLocalDataChanged() {
-        if (!isEnabledFast) return
-        markAllEnabledPendingChanges()
-        if (!_uiState.value.autoSync) return
-        scheduleDebouncedSync()
-    }
-
-    private fun markAllEnabledPendingChanges() {
-        val enabled = enabledBackendKinds()
-        if (enabled.isEmpty()) return
-        val editor = prefs.edit()
-        for (kind in enabled) {
-            editor.putBoolean(bKey(kind, "pending_changes"), true)
-        }
-        editor.apply()
-        _uiState.value = deriveUiState()
-    }
-
-    fun onUserSettingsChanged(changedKeys: Set<String>) {
-        if (!isEnabledFast || !_uiState.value.syncSettings) return
-        val map = loadSettingClocks().toMutableMap()
-        val ts = clock.tick()
-        var anyAllowed = false
-        for (k in changedKeys) {
-            if (SyncSettingsPolicy.isAllowedKey(k)) {
-                map[k] = ts
-                anyAllowed = true
-            }
-        }
-        if (anyAllowed) {
-            saveSettingClocks(map)
-            markAllEnabledPendingChanges()
-            if (_uiState.value.autoSync) {
-                scheduleDebouncedSync()
-            }
-        }
-    }
+    /** Automatic two-way live sync on settings changes is disabled. */
+    fun onUserSettingsChanged(@Suppress("UNUSED_PARAMETER") changedKeys: Set<String>) = Unit
 
     private fun scheduleDebouncedSync() {
         debounceJob?.cancel()
@@ -608,33 +543,25 @@ class EtchedSyncManager(
     }
 
     fun syncNow(onDone: (() -> Unit)? = null) {
-        if (!isEnabledFast) {
-            onDone?.invoke()
-            return
-        }
-        initIfEnabled()
-        scope.launch {
-            runSyncInternal(onDone = onDone)
-        }
+        backupNow(onlyKind = null) { onDone?.invoke() }
     }
 
     fun syncBackendNow(kind: SyncBackendKind, onDone: (() -> Unit)? = null) {
-        if (!prefs.getBoolean(bKey(kind, "enabled"), false)) {
-            onDone?.invoke()
-            return
-        }
-        initIfEnabled()
-        scope.launch {
-            runSyncInternal(onlyKind = kind, onDone = onDone)
-        }
+        backupNow(onlyKind = kind) { onDone?.invoke() }
     }
 
     fun syncFromJob(onDone: () -> Unit) {
-        syncFromJob(kind = null, onDone = onDone)
+        runScheduledBackupFromJob(kind = null, onDone = onDone)
     }
 
     fun syncFromJob(kind: SyncBackendKind?, onDone: () -> Unit) {
-        if (!isEnabledFast) {
+        runScheduledBackupFromJob(kind = kind, onDone = onDone)
+    }
+
+    fun runScheduledBackupFromJob(kind: SyncBackendKind?, onDone: () -> Unit) {
+        val schedule = loadBackupSchedule()
+        if (!isEnabledFast || schedule == BackupSchedule.MANUAL) {
+            refreshSchedule()
             onDone()
             return
         }
@@ -646,12 +573,508 @@ class EtchedSyncManager(
             } else {
                 enabledBackendKinds()
             }
-            if (targets.isNotEmpty() && _uiState.value.autoSync && keyVault.hasStoredKey()) {
-                runSyncInternal(onlyKind = kind, onDone = onDone)
+            if (targets.isNotEmpty() && keyVault.hasStoredKey()) {
+                val res = backupNowSuspend(onlyKind = kind)
+                if (res.isFailure) {
+                    // Keep status updated; JobService finishes cleanly.
+                }
+            }
+            onDone()
+        }
+    }
+
+    fun setBackupSchedule(schedule: BackupSchedule) {
+        prefs.edit().putString(KEY_BACKUP_SCHEDULE, schedule.name).apply()
+        _uiState.value = deriveUiState()
+        refreshSchedule()
+    }
+
+    fun setKeepLastN(count: Int) {
+        val clamped = count.coerceIn(1, 50)
+        prefs.edit().putInt(KEY_KEEP_LAST_N, clamped).apply()
+        _uiState.value = deriveUiState()
+    }
+
+    fun backupNow(
+        onlyKind: SyncBackendKind? = null,
+        onDone: ((Result<List<AvailableBackupItem>>) -> Unit)? = null,
+    ) {
+        if (!isEnabledFast) {
+            onDone?.invoke(Result.failure(IllegalStateException("Configure a backup destination first.")))
+            return
+        }
+        initIfEnabled()
+        scope.launch {
+            val res = backupNowSuspend(onlyKind)
+            onDone?.invoke(res)
+        }
+    }
+
+    private suspend fun backupNowSuspend(onlyKind: SyncBackendKind? = null): Result<List<AvailableBackupItem>> {
+        if (!mutex.tryLock()) {
+            return Result.failure(IllegalStateException("A backup or restore is already running."))
+        }
+        try {
+            val targets = if (onlyKind != null) {
+                listOf(onlyKind).filter { prefs.getBoolean(bKey(it, "enabled"), false) }
             } else {
-                onDone()
+                enabledBackendKinds()
+            }
+            if (targets.isEmpty()) {
+                return Result.failure(IllegalStateException("No backup destination enabled."))
+            }
+            val loaded = keyVault.loadMasterKey()
+            if (loaded.status != KeyVaultLoadResult.OK || loaded.masterKey == null || loaded.vaultId.isNullOrBlank()) {
+                for (kind in targets) {
+                    setBackendUiStatus(
+                        kind,
+                        SyncStatusKind.NEEDS_PASSPHRASE,
+                        errorMessage = "Enter your backup passphrase to resume.",
+                    )
+                }
+                _uiState.value = deriveUiState()
+                return Result.failure(IllegalStateException("Enter your backup passphrase first."))
+            }
+
+            _uiState.value = deriveUiState(syncing = true, syncingKinds = targets.toSet())
+            val now = nowMs()
+            val payload = captureFullBackupPayload(loaded.vaultId, deviceId(), now)
+            val keepLastN = loadKeepLastN()
+            val createdItems = ArrayList<AvailableBackupItem>()
+            var lastError: Exception? = null
+
+            for (kind in targets) {
+                val backend = resolveBackend(kind)
+                if (backend == null) {
+                    val msg = if (kind == SyncBackendKind.WEBDAV) "Reconnect WebDAV." else "Choose a backup folder again."
+                    setBackendUiStatus(kind, SyncStatusKind.FOLDER_ACCESS_LOST, errorMessage = msg)
+                    lastError = SyncStorageException.PermissionLost(msg)
+                    continue
+                }
+                if (backend.requiresNetwork && !hasNetwork()) {
+                    (backend as? AutoCloseable)?.let { runCatching { it.close() } }
+                    setBackendUiStatus(kind, SyncStatusKind.READY, statusMessage = "Offline — backup skipped")
+                    lastError = IllegalStateException("No internet connection.")
+                    continue
+                }
+                try {
+                    withBackend(backend) { b ->
+                        b.ping()
+                        val storage = SyncVaultStorage(b)
+                        var remoteMeta = storage.readVaultMeta()
+                            ?: throw SyncStorageException.FolderUnavailable("Backup vault metadata missing.")
+
+                        val pendingMetaRaw = prefs.getString(bKey(kind, "pending_meta_json"), null)
+                        val pendingMeta = pendingMetaRaw?.let { runCatching { VaultMeta.fromJson(JSONObject(it)) }.getOrNull() }
+                        if (pendingMeta != null && pendingMeta.vaultId == loaded.vaultId) {
+                            if (!SyncCrypto.verifyMasterKey(remoteMeta, loaded.masterKey)) {
+                                if (pendingMeta.createdAtMs >= remoteMeta.createdAtMs) {
+                                    storage.replaceVaultMetaAtomic(pendingMeta)
+                                    remoteMeta = pendingMeta
+                                    prefs.edit().remove(bKey(kind, "pending_meta_json")).apply()
+                                }
+                            } else {
+                                prefs.edit().remove(bKey(kind, "pending_meta_json")).apply()
+                            }
+                        }
+
+                        if (remoteMeta.vaultId != loaded.vaultId || !SyncCrypto.verifyMasterKey(remoteMeta, loaded.masterKey)) {
+                            setBackendUiStatus(
+                                kind,
+                                SyncStatusKind.NEEDS_PASSPHRASE,
+                                errorMessage = "Passphrase changed on this destination. Enter the current passphrase.",
+                            )
+                            throw IllegalStateException("Passphrase mismatch.")
+                        }
+                        prefs.edit().putString(KEY_CURRENT_VAULT_META_JSON, remoteMeta.toJson().toString()).apply()
+
+                        val written = storage.writeVersionedBackup(
+                            vaultId = loaded.vaultId,
+                            masterKey = loaded.masterKey,
+                            payload = payload,
+                            keepLastN = keepLastN,
+                        ).copy(backendKind = kind)
+                        createdItems.add(written)
+                        prefs.edit()
+                            .putLong(bKey(kind, "last_sync_ms"), now)
+                            .putLong(KEY_LAST_BACKUP_MS, now)
+                            .apply()
+                        setBackendUiStatus(kind, SyncStatusKind.READY, statusMessage = "Backed up")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SyncStorageException.PermissionLost) {
+                    setBackendUiStatus(kind, SyncStatusKind.FOLDER_ACCESS_LOST, errorMessage = e.message)
+                    lastError = e
+                } catch (e: Exception) {
+                    setBackendUiStatus(kind, SyncStatusKind.ERROR, errorMessage = e.message ?: "Backup failed")
+                    lastError = e
+                }
+            }
+
+            _uiState.value = deriveUiState(
+                overrideStatusMessage = if (createdItems.isNotEmpty()) "Backup saved" else null,
+            )
+            refreshAvailableBackupsInternal(loaded.vaultId)
+            return if (createdItems.isNotEmpty() || lastError == null) {
+                Result.success(createdItems)
+            } else {
+                Result.failure(lastError)
+            }
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    fun refreshAvailableBackups(onlyKind: SyncBackendKind? = null) {
+        scope.launch {
+            val loaded = keyVault.loadMasterKey()
+            val vaultId = loaded.vaultId ?: prefs.getString(KEY_VAULT_ID, null) ?: return@launch
+            _uiState.value = _uiState.value.copy(loadingBackups = true)
+            refreshAvailableBackupsInternal(vaultId, onlyKind)
+        }
+    }
+
+    private suspend fun refreshAvailableBackupsInternal(vaultId: String, onlyKind: SyncBackendKind? = null) {
+        val loaded = keyVault.loadMasterKey()
+        val masterKey = loaded.masterKey
+        val targets = if (onlyKind != null) {
+            listOf(onlyKind).filter { prefs.getBoolean(bKey(it, "enabled"), false) }
+        } else {
+            enabledBackendKinds()
+        }
+        val collected = ArrayList<AvailableBackupItem>()
+        for (kind in targets) {
+            val backend = resolveBackend(kind) ?: continue
+            if (backend.requiresNetwork && !hasNetwork()) {
+                (backend as? AutoCloseable)?.let { runCatching { it.close() } }
+                continue
+            }
+            runCatching {
+                withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    collected.addAll(storage.listVersionedBackups(kind))
+                    if (masterKey != null) {
+                        val legacy = storage.scanDeviceCandidates(vaultId, masterKey, null)
+                        for (cand in legacy) {
+                            collected.add(
+                                AvailableBackupItem(
+                                    id = "legacy-${cand.deviceId}",
+                                    backendKind = kind,
+                                    fileName = cand.deviceId,
+                                    createdAtMs = maxOf(cand.backedUpAtMs, cand.lastSeenMs),
+                                    sizeBytes = 0L,
+                                    label = "${cand.deviceName} (Legacy sync)",
+                                    isLegacySync = true,
+                                    legacyDeviceId = cand.deviceId,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
+        val sorted = collected.sortedByDescending { it.createdAtMs }
+        _uiState.value = _uiState.value.copy(
+            availableBackups = sorted,
+            loadingBackups = false,
+        )
+    }
+
+    /**
+     * Strictly read-only inspection of a folder or WebDAV server for restoring a backup.
+     * Never creates a vault or writes remote files. Lists both versioned `backups/` and legacy `devices/`.
+     */
+    fun inspectBackupsForRestore(
+        kind: SyncBackendKind,
+        treeUri: Uri? = null,
+        passphrase: String,
+        onResult: (Result<List<AvailableBackupItem>>) -> Unit,
+    ) {
+        scope.launch {
+            if (kind == SyncBackendKind.WEBDAV && !hasNetwork()) {
+                onResult(Result.failure(IllegalStateException("No internet connection. Connect and try again.")))
+                return@launch
+            }
+            val backend = when (kind) {
+                SyncBackendKind.FOLDER -> treeUri?.let { runCatching { backendFactory(it) }.getOrNull() }
+                SyncBackendKind.WEBDAV -> onlineBackendFactory?.invoke()
+            }
+            if (backend == null) {
+                val msg = if (kind == SyncBackendKind.WEBDAV) "Test your WebDAV connection first." else "Pick a backup folder first."
+                onResult(Result.failure(IllegalStateException(msg)))
+                return@launch
+            }
+            try {
+                val (meta, masterKey, items) = withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    val res = storage.resolution()
+                    if (res.kind == VaultFolderKind.INVALID_SUBFOLDER) {
+                        throw SyncStorageException.FolderUnavailable(
+                            res.error ?: "Choose the EtchedSync folder or its parent folder.",
+                        )
+                    }
+                    if (!res.hasExistingVault) {
+                        throw SyncStorageException.FolderUnavailable("No existing backup vault found here.")
+                    }
+                    val verified = storage.verifyExistingVault(passphrase.toCharArray())
+                        ?: throw IllegalArgumentException("Incorrect passphrase for this backup vault.")
+                    val (m, key) = verified
+                    val list = ArrayList<AvailableBackupItem>()
+                    list.addAll(storage.listVersionedBackups(kind))
+                    val legacy = storage.scanDeviceCandidates(m.vaultId, key, null)
+                    for (cand in legacy) {
+                        list.add(
+                            AvailableBackupItem(
+                                id = "legacy-${cand.deviceId}",
+                                backendKind = kind,
+                                fileName = cand.deviceId,
+                                createdAtMs = maxOf(cand.backedUpAtMs, cand.lastSeenMs),
+                                sizeBytes = 0L,
+                                label = "${cand.deviceName} (Legacy sync)",
+                                isLegacySync = true,
+                                legacyDeviceId = cand.deviceId,
+                            ),
+                        )
+                    }
+                    val sorted = list.sortedByDescending { it.createdAtMs }
+                    if (sorted.isEmpty()) {
+                        throw SyncStorageException.FolderUnavailable("No backups found in this vault.")
+                    }
+                    Triple(m, key, sorted)
+                }
+                pendingRestoreBackendMeta = Triple(kind, treeUri, meta to masterKey)
+                _uiState.value = _uiState.value.copy(availableBackups = items)
+                onResult(Result.success(items))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
+    /**
+     * Strictly read-only validation of [item] before showing preview counts or allowing restore.
+     * Any corrupt, truncated, tampered, or undecryptable file fails cleanly with zero local mutation.
+     */
+    fun validateBackupForPreview(
+        item: AvailableBackupItem,
+        onResult: (Result<ValidatedBackupPreview>) -> Unit,
+    ) {
+        scope.launch {
+            val pendingCreds = pendingRestoreBackendMeta
+            val loaded = keyVault.loadMasterKey()
+            val vaultId: String
+            val masterKey: ByteArray
+            val treeUri: Uri?
+            if (pendingCreds != null && pendingCreds.first == item.backendKind) {
+                vaultId = pendingCreds.third.first.vaultId
+                masterKey = pendingCreds.third.second
+                treeUri = pendingCreds.second
+            } else if (loaded.status == KeyVaultLoadResult.OK && loaded.masterKey != null && !loaded.vaultId.isNullOrBlank()) {
+                vaultId = loaded.vaultId
+                masterKey = loaded.masterKey
+                treeUri = if (item.backendKind == SyncBackendKind.FOLDER) treeUri() else null
+            } else {
+                onResult(Result.failure(IllegalStateException("Enter your backup passphrase first.")))
+                return@launch
+            }
+
+            val backend = when (item.backendKind) {
+                SyncBackendKind.FOLDER -> treeUri?.let { runCatching { backendFactory(it) }.getOrNull() }
+                SyncBackendKind.WEBDAV -> onlineBackendFactory?.invoke()
+            }
+            if (backend == null) {
+                onResult(Result.failure(IllegalStateException("Backup destination is unavailable.")))
+                return@launch
+            }
+            if (backend.requiresNetwork && !hasNetwork()) {
+                (backend as? AutoCloseable)?.let { runCatching { it.close() } }
+                onResult(Result.failure(IllegalStateException("No internet connection.")))
+                return@launch
+            }
+            try {
+                val preview = withBackend(backend) { b ->
+                    val storage = SyncVaultStorage(b)
+                    val res = storage.readAndValidateBackup(item, vaultId, masterKey)
+                    res.getOrThrow()
+                }
+                val meta = pendingCreds?.third?.first ?: resolveCurrentVaultMeta(vaultId, enabledBackendKinds())
+                    ?: VaultMeta(
+                        format = SyncCrypto.FORMAT_MAGIC,
+                        vaultId = vaultId,
+                        schemaVersion = SyncConstants.SCHEMA_VERSION,
+                        kdf = SyncCrypto.KDF_NAME,
+                        iterations = SyncCrypto.PBKDF2_ITERATIONS,
+                        saltBase64 = "",
+                        keyCheckBlobBase64 = "",
+                        createdAtMs = 0L,
+                    )
+                pendingValidatedRestore = PendingValidatedRestore(
+                    preview = preview,
+                    kind = item.backendKind,
+                    treeUri = treeUri,
+                    folderName = preview.item.label,
+                    meta = meta,
+                    masterKey = masterKey,
+                )
+                _uiState.value = _uiState.value.copy(validatedRestorePreview = preview)
+                onResult(Result.success(preview))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
+    fun cancelValidatedRestore() {
+        pendingValidatedRestore = null
+        pendingRestoreBackendMeta = null
+        _uiState.value = _uiState.value.copy(validatedRestorePreview = null)
+    }
+
+    /**
+     * Applies a previously validated backup with an automatic pre-restore local snapshot first.
+     * Pauses Mozilla/Zen sync writes so restored data/deletions are never pushed to Mozilla Sync.
+     */
+    fun confirmApplyValidatedRestore(
+        mode: RestoreMode,
+        linkDestinationIfUnconfigured: Boolean = false,
+        onResult: (Result<RestoreSummary>) -> Unit,
+    ) {
+        scope.launch {
+            val pending = pendingValidatedRestore
+            if (pending == null) {
+                onResult(Result.failure(IllegalStateException("Validate a backup before restoring.")))
+                return@launch
+            }
+            if (!mutex.tryLock()) {
+                onResult(Result.failure(IllegalStateException("Another backup or restore operation is running.")))
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(restoring = true)
+            try {
+                // 1. Automatic pre-restore safety snapshot of current local data (aborts if write/verify fails).
+                val currentSnapshot = captureFullBackupPayload(
+                    vaultId = pending.meta.vaultId,
+                    deviceId = deviceId(),
+                    now = nowMs(),
+                )
+                preRestoreStore.saveSnapshot(currentSnapshot)
+
+                // 2. Apply validated backup payload.
+                val payload = pending.preview.payload
+                val restoredItems = ArrayList<String>()
+                val skippedItems = ArrayList<String>()
+                val applier = onApplyBackupPayload
+                if (applier != null) {
+                    val (r, s) = applier(payload, mode)
+                    restoredItems.addAll(r)
+                    skippedItems.addAll(s)
+                } else {
+                    val counts = placesDb.applyBackupPlaces(
+                        profiles = payload.deviceSnapshot.profiles,
+                        places = payload.places,
+                        webApps = payload.deviceSnapshot.webApps.map { it.toRecord() },
+                        mode = mode,
+                    )
+                    val settingsCount = settingsStore.applyRestoredSnapshotSettings(
+                        payload.deviceSnapshot.settings,
+                        replaceMode = (mode == RestoreMode.REPLACE),
+                    )
+                    if (counts.bookmarks > 0) restoredItems.add("${counts.bookmarks} bookmarks")
+                    if (counts.history > 0) restoredItems.add("${counts.history} history")
+                    if (counts.shortcuts > 0) restoredItems.add("${counts.shortcuts} shortcuts")
+                    if (settingsCount > 0) restoredItems.add("$settingsCount settings")
+                    onPlacesUpdated()
+                    onSettingsUpdated()
+                }
+                restoredItems.add(0, "Pre-restore safety backup saved locally")
+
+                // 3. Always pause Mozilla/Zen sync writes on restore.
+                onBackupRestoredPauseZen?.invoke()
+
+                // 4. Optionally link the destination in MANUAL mode without writing anything remotely.
+                if (linkDestinationIfUnconfigured && !prefs.getBoolean(bKey(pending.kind, "enabled"), false)) {
+                    val ed = prefs.edit()
+                        .putBoolean(KEY_DUAL_MIGRATED, true)
+                        .putBoolean(KEY_BACKUP_MODE_MIGRATED, true)
+                        .putBoolean(KEY_ENABLED, true)
+                        .putString(KEY_BACKEND_KIND, pending.kind.name)
+                        .putString(KEY_VAULT_ID, pending.meta.vaultId)
+                        .putBoolean(KEY_AUTO_SYNC, false)
+                        .putString(KEY_BACKUP_SCHEDULE, loadBackupSchedule().name)
+                        .putInt(KEY_KEEP_LAST_N, loadKeepLastN())
+                        .putBoolean(bKey(pending.kind, "enabled"), true)
+                        .putString(bKey(pending.kind, "folder_name"), pending.folderName)
+                        .putString(bKey(pending.kind, "status"), SyncStatusKind.READY.name)
+                        .putString(bKey(pending.kind, "status_msg"), "Restored")
+                        .remove(bKey(pending.kind, "error_msg"))
+                    if (pending.meta.saltBase64.isNotBlank()) {
+                        ed.putString(KEY_CURRENT_VAULT_META_JSON, pending.meta.toJson().toString())
+                    }
+                    if (pending.kind == SyncBackendKind.FOLDER && pending.treeUri != null) {
+                        ed.putString(KEY_TREE_URI, pending.treeUri.toString())
+                    }
+                    ed.apply()
+                    keyVault.saveMasterKey(pending.meta.vaultId, pending.masterKey)
+                    initialized = true
+                    refreshSchedule()
+                }
+
+                val installedIds = runCatching { installedExtensionIdsProvider() }.getOrDefault(emptySet())
+                val missingExts = payload.deviceSnapshot.extensions.filter {
+                    SyncAmoPolicy.isAllowedAmoListingUrl(it.amoListingUrl) && it.id !in installedIds
+                }
+                val summary = RestoreSummary(
+                    usedFullSnapshot = !pending.preview.item.isLegacySync || payload.deviceSnapshot.profiles.isNotEmpty(),
+                    restoredItems = restoredItems,
+                    skippedItems = skippedItems,
+                )
+                pendingValidatedRestore = null
+                pendingRestoreBackendMeta = null
+                _uiState.value = deriveUiState(overrideStatusMessage = "Backup restored").copy(
+                    restoring = false,
+                    validatedRestorePreview = null,
+                    restoreSummary = summary,
+                    extensionRestorePrompt = missingExts,
+                    shortcutRestorePrompt = payload.deviceSnapshot.webApps,
+                )
+                onResult(Result.success(summary))
+            } catch (e: CancellationException) {
+                _uiState.value = _uiState.value.copy(restoring = false)
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(restoring = false)
+                onResult(Result.failure(e))
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
+    private fun captureFullBackupPayload(vaultId: String, deviceId: String, now: Long): FullBackupPayload {
+        val st = _uiState.value
+        val devSnap = backupSnapshotBuilder?.invoke(vaultId, deviceId, now, currentSyncToggles(st))
+            ?: DeviceBackupSnapshot(
+                vaultId = vaultId,
+                deviceId = deviceId,
+                backedUpAtMs = now,
+                settings = settingsStore.exportAllSettingsForBackup(),
+            )
+        val places = placesDb.exportAllPlacesForBackup()
+        val id = UUID.randomUUID().toString().replace("-", "").take(8)
+        return FullBackupPayload(
+            schemaVersion = BackupArchiveCodec.SCHEMA_VERSION,
+            backupId = id,
+            vaultId = vaultId,
+            createdAtMs = now,
+            deviceName = st.deviceName,
+            deviceSnapshot = devSnap,
+            places = places,
+        )
     }
 
     fun cancelJobSync() {
@@ -831,8 +1254,7 @@ class EtchedSyncManager(
         }
 
         try {
-            var shouldRunSync = false
-            var isInitialJoin = false
+            var refreshVaultId: String? = null
             withBackend(backend) { b ->
                 val storage = SyncVaultStorage(b)
                 val resolution = storage.resolution()
@@ -841,47 +1263,18 @@ class EtchedSyncManager(
                         resolution.error ?: "Choose the EtchedSync folder or its parent folder.",
                     )
                 }
-                val folderName = b.folderDisplayName() ?: if (kind == SyncBackendKind.WEBDAV) "WebDAV" else "Sync folder"
+                val folderName = b.folderDisplayName() ?: if (kind == SyncBackendKind.WEBDAV) "WebDAV" else "Backup folder"
 
                 if (!hasActiveVault) {
                     val pass = passphrase
-                        ?: throw IllegalArgumentException("Enter a passphrase to set up Sync.")
+                        ?: throw IllegalArgumentException("Enter a passphrase to set up Backup & restore.")
                     val check = SyncCrypto.evaluatePassphrase(pass.toCharArray())
                     if (!check.valid) throw IllegalArgumentException(check.hint)
 
                     val existedBefore = resolution.hasExistingVault
                     val opened = storage.openOrCreateVault(pass.toCharArray(), nowMs(), pbkdf2Iterations)
-                        ?: throw IllegalArgumentException("Incorrect passphrase for this sync vault.")
+                        ?: throw IllegalArgumentException("Incorrect passphrase for this backup vault.")
                     val (meta, masterKey) = opened
-                    if (existedBefore) {
-                        val localHash = computeLocalDeviceIdHash(meta.vaultId, masterKey)
-                        val candidates = storage.scanDeviceCandidates(meta.vaultId, masterKey, localHash)
-                        if (candidates.isNotEmpty()) {
-                            val matched = candidates.firstOrNull { it.isCurrentPhoneMatch }
-                            val primary = matched ?: candidates.maxByOrNull { maxOf(it.backedUpAtMs, it.lastSeenMs) }
-                            pendingRestoreJoin = PendingRestoreJoin(
-                                targetKind = kind,
-                                treeUri = treeUri,
-                                folderName = folderName,
-                                meta = meta,
-                                masterKey = masterKey,
-                                candidates = candidates,
-                            )
-                            _uiState.value = _uiState.value.copy(
-                                restorePrompt = RestoreDevicePrompt(
-                                    vaultId = meta.vaultId,
-                                    folderName = folderName,
-                                    matchedCandidate = matched,
-                                    candidates = candidates,
-                                    tabCount = primary?.lastTabs?.size ?: 0,
-                                    lastSyncMs = candidates.maxOfOrNull { it.lastSeenMs } ?: 0L,
-                                    hasFullBackup = primary?.hasFullBackup == true,
-                                    backedUpAtMs = primary?.backedUpAtMs ?: 0L,
-                                ),
-                            )
-                            return@withBackend
-                        }
-                    }
                     finalizeInitialVaultJoin(
                         kind = kind,
                         treeUri = treeUri,
@@ -892,8 +1285,9 @@ class EtchedSyncManager(
                         restoredCandidate = null,
                         remoteMaxSeq = 0L,
                     )
-                    shouldRunSync = true
-                    isInitialJoin = existedBefore || kind == SyncBackendKind.WEBDAV
+                    if (existedBefore) {
+                        refreshVaultId = meta.vaultId
+                    }
                 } else {
                     val currentVaultId = loadedKey.vaultId
                         ?: throw IllegalStateException("Sync vault is not unlocked.")
@@ -931,16 +1325,17 @@ class EtchedSyncManager(
 
                     val editor = prefs.edit()
                         .putBoolean(KEY_DUAL_MIGRATED, true)
+                        .putBoolean(KEY_BACKUP_MODE_MIGRATED, true)
                         .putBoolean(KEY_ENABLED, true)
                         .putBoolean(bKey(kind, "enabled"), true)
                         .putString(bKey(kind, "folder_name"), folderName)
                         .putString(bKey(kind, "status"), SyncStatusKind.READY.name)
-                        .putString(bKey(kind, "status_msg"), "Linking second replica…")
+                        .putString(bKey(kind, "status_msg"), "Backup & restore ready")
                         .remove(bKey(kind, "error_msg"))
                         .remove(bKey(kind, "peer_cursors"))
                         .remove(bKey(kind, "pending_meta_json"))
                         .remove(bKey(kind, "stale_pull_first"))
-                        .putBoolean(bKey(kind, "pending_changes"), true)
+                        .remove(bKey(kind, "pending_changes"))
                     if (kind == SyncBackendKind.FOLDER && treeUri != null) {
                         editor.putString(KEY_TREE_URI, treeUri.toString())
                     }
@@ -948,12 +1343,11 @@ class EtchedSyncManager(
                     initialized = true
                     _uiState.value = deriveUiState()
                     refreshSchedule()
-                    shouldRunSync = true
-                    isInitialJoin = false
+                    refreshVaultId = currentVaultId
                 }
             }
-            if (shouldRunSync) {
-                runSyncInternal(isInitialJoin = isInitialJoin, onlyKind = kind)
+            if (refreshVaultId != null) {
+                refreshAvailableBackupsInternal(refreshVaultId!!)
             }
             onResult(Result.success(Unit))
         } catch (e: CancellationException) {
@@ -981,19 +1375,23 @@ class EtchedSyncManager(
     ) {
         val editor = prefs.edit()
             .putBoolean(KEY_DUAL_MIGRATED, true)
+            .putBoolean(KEY_BACKUP_MODE_MIGRATED, true)
             .putBoolean(KEY_ENABLED, true)
             .putString(KEY_BACKEND_KIND, kind.name)
             .putString(KEY_VAULT_ID, meta.vaultId)
             .putString(KEY_CURRENT_VAULT_META_JSON, meta.toJson().toString())
+            .putBoolean(KEY_AUTO_SYNC, false)
+            .putString(KEY_BACKUP_SCHEDULE, loadBackupSchedule().name)
+            .putInt(KEY_KEEP_LAST_N, loadKeepLastN())
             .putBoolean(bKey(kind, "enabled"), true)
             .putString(bKey(kind, "folder_name"), folderName)
             .putString(bKey(kind, "status"), SyncStatusKind.READY.name)
-            .putString(bKey(kind, "status_msg"), if (existedBefore) "Restoring sync data…" else "Sync enabled")
+            .putString(bKey(kind, "status_msg"), if (existedBefore) "Existing backup vault linked" else "Backup & restore ready")
             .remove(bKey(kind, "error_msg"))
             .remove(bKey(kind, "peer_cursors"))
             .remove(bKey(kind, "pending_meta_json"))
             .remove(bKey(kind, "stale_pull_first"))
-            .putBoolean(bKey(kind, "pending_changes"), true)
+            .remove(bKey(kind, "pending_changes"))
             .putString(KEY_INSTALL_ID, installId())
         if (kind == SyncBackendKind.FOLDER && treeUri != null) {
             editor.putString(KEY_TREE_URI, treeUri.toString())
@@ -1046,10 +1444,8 @@ class EtchedSyncManager(
         editor.apply()
 
         keyVault.saveMasterKey(meta.vaultId, masterKey)
-        placesDb.rekeySyncIdsForVault(meta.vaultId)
-        placesDb.syncEnabled = true
-        placesDb.syncVaultId = meta.vaultId
-        placesDb.hlcProvider = { clock.tick().encode() }
+        placesDb.syncEnabled = false
+        placesDb.syncVaultId = null
         initialized = true
         _uiState.value = deriveUiState().copy(
             restorePrompt = null,
@@ -1265,6 +1661,7 @@ class EtchedSyncManager(
     }
 
     fun clearNoticeMessage() {
+        prefs.edit().remove(KEY_UPGRADE_NOTICE).apply()
         _uiState.value = _uiState.value.copy(noticeMessage = null)
     }
 
@@ -1424,7 +1821,6 @@ class EtchedSyncManager(
                 val mergeResult = SyncMergeEngine.mergeAll(localSnapshot, listOf(rekeyed), loadMergeState(), now)
                 val (bmAdded, scAdded, histAdded) = applyMergedToLocal(mergeResult.merged, st, now)
                 saveMergeState(mergeResult.nextState)
-                markAllEnabledPendingChanges()
                 pendingDifferentVault = null
                 _uiState.value = _uiState.value.copy(differentVaultPrompt = null)
                 val summary = formatRestoreSummary(true, bmAdded, scAdded, histAdded)
@@ -1497,7 +1893,7 @@ class EtchedSyncManager(
             placesDb.syncVaultId = meta.vaultId
             _uiState.value = deriveUiState()
             refreshSchedule()
-            runSyncInternal()
+            refreshAvailableBackupsInternal(meta.vaultId)
             onResult(Result.success(Unit))
         }
     }
@@ -1603,7 +1999,6 @@ class EtchedSyncManager(
             } finally {
                 mutex.unlock()
             }
-            if (_uiState.value.enabled) runSyncInternal()
         }
     }
 
@@ -1649,7 +2044,6 @@ class EtchedSyncManager(
         )
         val outbox = loadOutbox().filter { it.expiresAtMs > now } + item
         saveOutbox(outbox)
-        markAllEnabledPendingChanges()
         syncNow()
     }
 
@@ -2417,6 +2811,11 @@ class EtchedSyncManager(
         const val KEY_SYNC_HISTORY = "sync_history"
         const val KEY_SYNC_TABS = "sync_open_tabs"
         const val KEY_AUTO_SYNC = "sync_auto"
+        const val KEY_BACKUP_MODE_MIGRATED = "backup_mode_v1_migrated"
+        const val KEY_BACKUP_SCHEDULE = "backup_schedule"
+        const val KEY_KEEP_LAST_N = "backup_keep_last_n"
+        const val KEY_UPGRADE_NOTICE = "backup_upgrade_notice"
+        const val DEFAULT_KEEP_LAST_N = 5
 
         private val DATA_COLLECTION_KEYS = setOf(
             KEY_SYNC_BOOKMARKS,

@@ -83,8 +83,12 @@ class ShareActivity : ComponentActivity() {
 
         setContent {
             val currentSettings by appContainer.settingsStore.state.collectAsStateWithLifecycle()
-            val syncState by appContainer.syncManager.uiState.collectAsStateWithLifecycle()
-            val peer = if (syncState.enabled) syncState.devices.firstOrNull() else null
+            val zenState = if (appContainer.isZenSyncConfigured) {
+                appContainer.zenSyncManager.state.collectAsStateWithLifecycle().value
+            } else {
+                null
+            }
+            val peer = if (zenState?.signedIn == true) zenState.sendTabDevices.firstOrNull() else null
             ShareSheetScreen(
                 settings = currentSettings,
                 title = title,
@@ -108,7 +112,12 @@ class ShareActivity : ComponentActivity() {
                 },
                 onSendToPeer = {
                     if (peer != null) {
-                        appContainer.syncManager.sendTabToDevice(peer.deviceId, targetUrl, title)
+                        appContainer.zenSyncManager.sendCurrentTab(
+                            deviceId = peer.id,
+                            url = targetUrl,
+                            title = title,
+                            isPrivate = false,
+                        )
                     }
                     finish()
                 },
