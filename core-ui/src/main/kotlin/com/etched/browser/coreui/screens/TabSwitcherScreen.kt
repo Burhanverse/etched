@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,8 +28,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -136,6 +140,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -158,6 +163,7 @@ import com.etched.browser.browser.CoverFrostCurve
 import com.etched.browser.browser.CoverPagingConfig
 import com.etched.browser.browser.CoverPagingController
 import com.etched.browser.browser.TabLayoutMode
+import com.etched.browser.browser.VerticalTabStackLayout
 import com.etched.browser.coreui.BuildConfig
 import com.etched.browser.coreui.components.GlassIconButton
 import com.etched.browser.coreui.components.etchedClickable
@@ -165,6 +171,7 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.BackdropLayerKind
 import com.etched.browser.coreui.theme.BackdropLayerSource
+import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedTheme
 import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.GlassSurface
@@ -1282,38 +1289,24 @@ fun TabSwitcherScreen(
                         }
                     }
                     else -> {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(filtered, key = { it.id }, contentType = { "tab_stack" }) { tab ->
-                                val dismissState = rememberSwipeToDismissBoxState()
-                                LaunchedEffect(dismissState.currentValue) {
-                                    if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
-                                        onCloseTab(tab.id)
-                                    }
-                                }
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    backgroundContent = {},
-                                ) {
-                                    TabCard(
-                                        tab = tab,
-                                        isSelected = tab.id == selectedTabId,
-                                        isGrid = false,
-                                        thumbnail = thumbnailProvider(tab.id),
-                                        icon = faviconForTab(tab.url, tab.isPrivate),
-                                        pageColorArgb = pageColorFor(tab.id),
-                                        hazeState = effectiveHazeState,
-                                        glassEnabled = glassEnabled,
-                                        onSelect = { onSelectTab(tab.id) },
-                                        onClose = { onCloseTab(tab.id) },
-                                        onTogglePin = { onTogglePinTab(tab.id) },
-                                    )
-                                }
-                            }
-                        }
+                        VerticalTabCardStack(
+                            tabs = filtered,
+                            selectedTabId = selectedTabId,
+                            privateFilter = privateFilter,
+                            reduceMotion = !com.etched.browser.coreui.theme.rememberAnimationsEnabled(),
+                            thumbnailProvider = thumbnailProvider,
+                            faviconForTab = faviconForTab,
+                            pageColorFor = pageColorFor,
+                            hazeState = effectiveHazeState,
+                            glassEnabled = glassEnabled,
+                            onSelectTab = onSelectTab,
+                            onCloseTab = onCloseTab,
+                            onLongPressTab = { actionMenuTab = it },
+                            onScrollStarted = {
+                                if (showProfileSheet) showProfileSheet = false
+                                if (showSpaceMenu) showSpaceMenu = false
+                            },
+                        )
                     }
                 }
                     // Tap-outside collapse while the query is empty (first
@@ -2638,119 +2631,432 @@ private fun TabPreviewContent(
     }
 }
 
-@Composable
-private fun TabCard(
-    tab: TabRecord,
+internal data class StackHeaderPalette(
+    val headerBgArgb: Int,
+    val titleArgb: Int,
+    val iconArgb: Int,
+    val glassAlpha: Float,
+)
+
+internal fun resolveStackHeaderPalette(
+    pageColorArgb: Int?,
     isSelected: Boolean,
-    isGrid: Boolean,
-    isCoverFlow: Boolean = false,
-    thumbnail: Bitmap?,
-    icon: Bitmap? = null,
-    pageColorArgb: Int? = null,
+    isPrivate: Boolean,
+    isDark: Boolean,
+    glassEnabled: Boolean,
+    surfaceArgb: Int,
+    surfaceContainerHighArgb: Int,
+    primaryContainerArgb: Int,
+    onSurfaceArgb: Int,
+    onPrimaryContainerArgb: Int,
+): StackHeaderPalette {
+    val base = if (isSelected) primaryContainerArgb else surfaceContainerHighArgb
+    val tinted = if (pageColorArgb != null && !isPrivate) {
+        val opaquePage = (255 shl 24) or (pageColorArgb and 16777215)
+        val fraction = if (isSelected) {
+            if (isDark) 0.22f else 0.16f
+        } else {
+            if (isDark) 0.26f else 0.18f
+        }
+        EtchedContrast.compositeOver(opaquePage, base, fraction)
+    } else {
+        base
+    }
+    val glassAlpha = if (glassEnabled) 0.80f else 0.94f
+    val effectiveBg = EtchedContrast.compositeOver(tinted, surfaceArgb, glassAlpha)
+    val r = ((effectiveBg ushr 16) and 255) / 255f
+    val g = ((effectiveBg ushr 8) and 255) / 255f
+    val b = (effectiveBg and 255) / 255f
+    val bgLum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+    val bgIsDark = bgLum < 0.35f
+    val candidateFg = if (isSelected) onPrimaryContainerArgb else onSurfaceArgb
+    val safeTitle = EtchedContrast.ensureContrast(candidateFg, effectiveBg, darkSurface = bgIsDark)
+    return StackHeaderPalette(
+        headerBgArgb = tinted,
+        titleArgb = safeTitle,
+        iconArgb = safeTitle,
+        glassAlpha = glassAlpha,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VerticalTabCardStack(
+    tabs: List<TabRecord>,
+    selectedTabId: String?,
+    privateFilter: Boolean,
+    reduceMotion: Boolean,
+    thumbnailProvider: (String) -> Bitmap?,
+    faviconForTab: (String, Boolean) -> Bitmap?,
+    pageColorFor: (String) -> Int?,
     hazeState: HazeState?,
     glassEnabled: Boolean,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-    onTogglePin: () -> Unit = {},
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onLongPressTab: (TabRecord) -> Unit,
+    onScrollStarted: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val scheme = MaterialTheme.colorScheme
+    val tokens = EtchedThemeTokens.colors
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val decay = remember { exponentialDecay<Float>(frictionMultiplier = 1.6f) }
 
-    GlassSurface(
-        hazeState = hazeState,
-        glassEnabled = glassEnabled,
-        shape = shape,
-        preBlurredBackdrop = true,
-        blurRadius = 36.dp,
-        elevated = true,
-        innerModifier = Modifier.etchedClickable(shape, onClick = onSelect),
-        modifier = Modifier.fillMaxWidth(),
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds(),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isSelected) {
+        val vpW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val vpH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val metrics = remember(vpW, vpH, density.density, configuration.fontScale) {
+            VerticalTabStackLayout.computeMetrics(
+                viewportWidthPx = vpW,
+                viewportHeightPx = vpH,
+                density = density.density,
+                fontScale = configuration.fontScale,
+            )
+        }
+        val maxScroll = remember(tabs.size, metrics, vpH) {
+            VerticalTabStackLayout.maxScrollPx(tabs.size, metrics, vpH)
+        }
+        val scrollOffsetAnim = remember { Animatable(0f) }
+        val spreadAnim = remember { Animatable(0f) }
+        var scrollJob by remember { mutableStateOf<Job?>(null) }
+        var spreadJob by remember { mutableStateOf<Job?>(null) }
+        var openingTabId by remember { mutableStateOf<String?>(null) }
+        val openProgress = remember { Animatable(0f) }
+
+        val activeIndex = remember(tabs, selectedTabId) {
+            val idx = tabs.indexOfFirst { it.id == selectedTabId }
+            if (idx >= 0) idx else (tabs.lastIndex).coerceAtLeast(0)
+        }
+        LaunchedEffect(selectedTabId, tabs.size, privateFilter, metrics) {
+            val target = VerticalTabStackLayout.scrollForTab(activeIndex, tabs.size, metrics, vpH)
+            scrollJob?.cancel()
+            scrollOffsetAnim.snapTo(target.coerceIn(0f, maxScroll))
+            spreadAnim.snapTo(0f)
+        }
+
+        val visibleRange by remember(tabs.size, vpH, metrics) {
+            derivedStateOf {
+                VerticalTabStackLayout.visibleIndexRange(
+                    count = tabs.size,
+                    scrollOffsetPx = scrollOffsetAnim.value,
+                    viewportHeightPx = vpH,
+                    metrics = metrics,
+                    overscan = 2,
+                )
+            }
+        }
+
+        val overscrollLimit = with(density) { 72.dp.toPx() }
+        val verticalDragState = rememberDraggableState { delta ->
+            val current = scrollOffsetAnim.value
+            val nextRaw = current - delta
+            val clamped = when {
+                nextRaw < 0f -> nextRaw.coerceAtLeast(-overscrollLimit)
+                nextRaw > maxScroll -> nextRaw.coerceAtMost(maxScroll + overscrollLimit)
+                else -> nextRaw
+            }
+            scope.launch { scrollOffsetAnim.snapTo(clamped) }
+        }
+
+        val cardWidthDp = with(density) { metrics.cardWidthPx.toDp() }
+        val cardHeightDp = with(density) { metrics.cardHeightPx.toDp() }
+        val headerHeightDp = with(density) { metrics.headerHeightPx.toDp() }
+        val cardShape = RoundedCornerShape(22.dp)
+        val headerShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+
+        val surfaceArgb = remember(scheme.surface) { scheme.surface.toArgb() }
+        val surfaceContainerHighArgb = remember(scheme.surfaceContainerHigh) { scheme.surfaceContainerHigh.toArgb() }
+        val primaryContainerArgb = remember(scheme.primaryContainer) { scheme.primaryContainer.toArgb() }
+        val onSurfaceArgb = remember(scheme.onSurface) { scheme.onSurface.toArgb() }
+        val onPrimaryContainerArgb = remember(scheme.onPrimaryContainer) { scheme.onPrimaryContainer.toArgb() }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = verticalDragState,
+                    enabled = openingTabId == null,
+                    onDragStarted = {
+                        onScrollStarted()
+                        scrollJob?.cancel()
+                        if (!reduceMotion) {
+                            spreadJob?.cancel()
+                            spreadJob = scope.launch {
+                                spreadAnim.animateTo(1f, tween(durationMillis = 140))
+                            }
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        scrollJob?.cancel()
+                        scrollJob = scope.launch {
+                            val current = scrollOffsetAnim.value
+                            if (current < 0f || current > maxScroll) {
+                                scrollOffsetAnim.animateTo(
+                                    current.coerceIn(0f, maxScroll),
+                                    spring(stiffness = Spring.StiffnessMedium),
+                                )
+                            } else {
+                                scrollOffsetAnim.updateBounds(lowerBound = 0f, upperBound = maxScroll)
+                                runCatching {
+                                    scrollOffsetAnim.animateDecay(-velocity, decay)
+                                }
+                                scrollOffsetAnim.updateBounds(lowerBound = null, upperBound = null)
+                            }
+                            if (!reduceMotion) {
+                                spreadJob?.cancel()
+                                spreadJob = scope.launch {
+                                    spreadAnim.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            }
+                        }
+                    },
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            for (index in visibleRange) {
+                val tab = tabs[index]
+                key(tab.id) {
+                    val isSelected = tab.id == selectedTabId
+                    val isOpening = openingTabId == tab.id
+                    val thumbnail = thumbnailProvider(tab.id)
+                    val icon = faviconForTab(tab.url, tab.isPrivate)
+                    val pageColor = if (tab.isPrivate) null else pageColorFor(tab.id)
+                    val titleText = tab.title.ifBlank { UrlParser.displayHost(tab.url).ifBlank { "New Tab" } }
+
+                    val headerPalette = remember(
+                        pageColor,
+                        isSelected,
+                        tab.isPrivate,
+                        tokens.isDark,
+                        glassEnabled,
+                        surfaceArgb,
+                        surfaceContainerHighArgb,
+                        primaryContainerArgb,
+                        onSurfaceArgb,
+                        onPrimaryContainerArgb,
+                    ) {
+                        resolveStackHeaderPalette(
+                            pageColorArgb = pageColor,
+                            isSelected = isSelected,
+                            isPrivate = tab.isPrivate,
+                            isDark = tokens.isDark,
+                            glassEnabled = glassEnabled,
+                            surfaceArgb = surfaceArgb,
+                            surfaceContainerHighArgb = surfaceContainerHighArgb,
+                            primaryContainerArgb = primaryContainerArgb,
+                            onSurfaceArgb = onSurfaceArgb,
+                            onPrimaryContainerArgb = onPrimaryContainerArgb,
+                        )
+                    }
+
+                    val swipeX = remember(tab.id) { Animatable(0f) }
+                    val dismissThresholdPx = metrics.cardWidthPx * 0.34f
+                    val dismissVelocityPx = with(density) { 900.dp.toPx() }
+                    val horizontalDragState = rememberDraggableState { delta ->
+                        scope.launch { swipeX.snapTo(swipeX.value + delta) }
+                    }
+                    val pose = remember { VerticalTabStackLayout.MutableCardPose() }
+
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (icon != null && !icon.isRecycled) {
-                    Image(
-                        bitmap = icon.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = tab.title.ifBlank { "New Tab" },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(
-                            CircleShape,
-                            onClickLabel = if (tab.pinned) "Unpin tab" else "Pin tab",
-                            onClick = onTogglePin,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        SolarIcons.OUTLINE_PIN,
-                        if (tab.pinned) "Unpin tab" else "Pin tab",
-                        tint = if (tab.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .etchedClickable(CircleShape, onClickLabel = "Close tab", onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SolarIcon(
-                        SolarIcons.CLOSE,
-                        "Close tab",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
+                            .size(width = cardWidthDp, height = cardHeightDp)
+                            .zIndex(if (isOpening) tabs.size + 10f else index.toFloat())
+                            .graphicsLayer {
+                                VerticalTabStackLayout.computeCardPoseInto(
+                                    index = index,
+                                    scrollOffsetPx = scrollOffsetAnim.value,
+                                    spreadFactor = spreadAnim.value,
+                                    viewportHeightPx = vpH,
+                                    metrics = metrics,
+                                    reduceMotion = reduceMotion,
+                                    out = pose,
+                                )
+                                val openP = openProgress.value
+                                val dragX = swipeX.value
+                                val swipeAlpha = (1f - (abs(dragX) / metrics.cardWidthPx) * 0.85f).coerceIn(0f, 1f)
+                                if (isOpening) {
+                                    val targetScaleX = (vpW / metrics.cardWidthPx).coerceAtLeast(1f)
+                                    val targetScaleY = (vpH / metrics.cardHeightPx).coerceAtLeast(1f)
+                                    translationX = dragX * (1f - openP)
+                                    translationY = pose.translationYPx * (1f - openP)
+                                    scaleX = pose.scale + (targetScaleX - pose.scale) * openP
+                                    scaleY = pose.scale + (targetScaleY - pose.scale) * openP
+                                    transformOrigin = TransformOrigin(0.5f, 0f)
+                                    alpha = 1f
+                                } else {
+                                    translationX = dragX
+                                    translationY = pose.translationYPx
+                                    scaleX = pose.scale
+                                    scaleY = pose.scale
+                                    transformOrigin = TransformOrigin(0.5f, 0f)
+                                    alpha = swipeAlpha * (if (openingTabId != null) 1f - openP * 0.85f else 1f)
+                                }
+                            }
+                            .etchedCachedSoftShadow(
+                                cornerRadius = 22.dp,
+                                elevation = if (isSelected) 14.dp else 6.dp,
+                                yOffset = if (isSelected) 6.dp else 3.dp,
+                            )
+                            .draggable(
+                                orientation = Orientation.Horizontal,
+                                state = horizontalDragState,
+                                enabled = openingTabId == null,
+                                onDragStopped = { velocity ->
+                                    val dx = swipeX.value
+                                    val shouldClose = abs(dx) > dismissThresholdPx || abs(velocity) > dismissVelocityPx
+                                    scope.launch {
+                                        if (shouldClose) {
+                                            val dir = if (dx != 0f) kotlin.math.sign(dx) else kotlin.math.sign(velocity)
+                                            if (!reduceMotion) {
+                                                swipeX.animateTo(
+                                                    dir * (metrics.cardWidthPx + with(density) { 48.dp.toPx() }),
+                                                    tween(durationMillis = 150),
+                                                )
+                                            }
+                                            onCloseTab(tab.id)
+                                        } else {
+                                            swipeX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                        }
+                                    }
+                                },
+                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = titleText
+                                selected = isSelected
+                                customActions = listOf(
+                                    androidx.compose.ui.semantics.CustomAccessibilityAction("Close tab") {
+                                        onCloseTab(tab.id)
+                                        true
+                                    },
+                                    androidx.compose.ui.semantics.CustomAccessibilityAction("Tab options") {
+                                        onLongPressTab(tab)
+                                        true
+                                    },
+                                )
+                            }
+                            .combinedClickable(
+                                onClickLabel = "Switch to $titleText",
+                                onLongClickLabel = "Tab options",
+                                onLongClick = {
+                                    if (openingTabId != null) return@combinedClickable
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressTab(tab)
+                                },
+                                onClick = {
+                                    if (openingTabId != null) return@combinedClickable
+                                    if (reduceMotion) {
+                                        onSelectTab(tab.id)
+                                    } else {
+                                        openingTabId = tab.id
+                                        scope.launch {
+                                            openProgress.snapTo(0f)
+                                            openProgress.animateTo(
+                                                1f,
+                                                tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                                            )
+                                            onSelectTab(tab.id)
+                                            openingTabId = null
+                                            openProgress.snapTo(0f)
+                                        }
+                                    }
+                                },
+                            ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(cardShape)
+                                .background(scheme.surfaceContainerHigh),
+                        ) {
+                            GlassSurface(
+                                hazeState = hazeState,
+                                glassEnabled = glassEnabled,
+                                shape = headerShape,
+                                preBlurredBackdrop = true,
+                                blurRadius = 28.dp,
+                                tintOverride = Color(headerPalette.headerBgArgb),
+                                tintAlphaOverride = headerPalette.glassAlpha,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(headerHeightDp)
+                                    .graphicsLayer {
+                                        alpha = if (isOpening) (1f - openProgress.value * 1.8f).coerceIn(0f, 1f) else 1f
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 12.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TabFaviconBadge(
+                                        icon = icon,
+                                        isPrivate = tab.isPrivate,
+                                        sizeDp = 22,
+                                        surfaceBackgroundColor = Color(headerPalette.headerBgArgb),
+                                    )
+                                    Text(
+                                        text = titleText,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        ),
+                                        color = Color(headerPalette.titleArgb),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (tab.pinned) {
+                                        SolarIcon(
+                                            icon = SolarIcons.OUTLINE_PIN,
+                                            contentDescription = "Pinned",
+                                            tint = Color(headerPalette.iconArgb).copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    } else if (tab.keepOpenFromArchive) {
+                                        SolarIcon(
+                                            icon = SolarIcons.LOCK,
+                                            contentDescription = "Kept open from archive",
+                                            tint = Color(headerPalette.iconArgb).copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .etchedClickable(CircleShape, onClickLabel = "Close tab") {
+                                                onCloseTab(tab.id)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SolarIcon(
+                                            icon = SolarIcons.CLOSE,
+                                            contentDescription = "Close tab",
+                                            tint = Color(headerPalette.iconArgb),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            TabPreviewContent(
+                                tab = tab,
+                                thumbnail = thumbnail,
+                                pageColorArgb = if (tab.isPrivate) null else pageColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
-            val previewHeight = when {
-                isCoverFlow -> 280.dp
-                isGrid -> 140.dp
-                else -> 172.dp
-            }
-            TabPreviewContent(
-                tab = tab,
-                thumbnail = thumbnail,
-                pageColorArgb = pageColorArgb,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(previewHeight)
-                    .padding(horizontal = 8.dp)
-                    .clip(RoundedCornerShape(14.dp)),
-            )
-            Text(
-                text = UrlParser.displayHost(tab.url),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            )
         }
     }
 }
