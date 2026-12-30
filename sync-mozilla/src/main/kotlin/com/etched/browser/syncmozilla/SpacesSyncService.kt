@@ -435,4 +435,12 @@ object SpacesSyncService {
 
     suspend fun pinTab(client: SyncClient, id: String, spaceId: String): Boolean =
         SpacesSyncEdits.pinTabSafe(client, id, spaceId)
+
+    suspend fun reorderItem(
+        client: SyncClient,
+        spaceId: String,
+        folderId: String?,
+        itemId: String,
+        targetIndex: Int,
+    ): Boolean = SpacesSyncEdits.reorderItemSafe(client, spaceId, folderId, itemId, targetIndex)
 }

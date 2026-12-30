@@ -258,6 +258,43 @@ object SpacesSyncEdits {
         }
     }
 
+    suspend fun reorderItemSafe(
+        client: SyncClient,
+        spaceId: String,
+        folderId: String?,
+        itemId: String,
+        targetIndex: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        ensureWritable(client)
+        val targetFolder = folderId?.takeIf { it.isNotEmpty() }
+        var read = client.getCollectionWithMetadata(SpacesSyncService.COLLECTION)
+        var incoming = decryptedFrom(client, read.records)
+        fun batchFor(list: List<IncomingCleartext>): List<JSONObject> =
+            when (val plan = reorderPlan(spaceId, targetFolder, itemId, targetIndex, list)) {
+                MovePlan.Missing -> throw SyncError.Conflict("reorder '$itemId': parent or item not found")
+                MovePlan.Unchanged -> emptyList()
+                is MovePlan.Writes -> plan.records
+            }
+        var batch = batchFor(incoming)
+        if (batch.isEmpty()) return@withContext false
+        var outcome = client.postRecords(SpacesSyncService.COLLECTION, batch, read.lastModified)
+        if (outcome is PostOutcome.PreconditionFailed || outcome is PostOutcome.PartialFailure) {
+            read = client.getCollectionWithMetadata(SpacesSyncService.COLLECTION)
+            incoming = decryptedFrom(client, read.records)
+            batch = batchFor(incoming)
+            outcome = if (batch.isEmpty()) return@withContext true else {
+                client.postRecords(SpacesSyncService.COLLECTION, batch, read.lastModified)
+            }
+        }
+        when (outcome) {
+            is PostOutcome.Applied -> true
+            is PostOutcome.PreconditionFailed ->
+                throw SyncError.Conflict("reorder '$itemId': conditional write lost the race twice")
+            is PostOutcome.PartialFailure ->
+                throw SyncError.Conflict("reorder '$itemId': ${failureSummary(outcome)}")
+        }
+    }
+
     private fun ensureWritable(client: SyncClient) {
         if (!SpacesSyncService.metaGlobalAllowsWrites(client.metaGlobalPayload())) {
             throw SyncError.UnsupportedSyncVersion
@@ -339,6 +376,25 @@ object SpacesSyncEdits {
         return JSONObject().put("id", recordId).put("kind", "tab").put("data", tabData)
     }
 
+    private fun isSplitMember(id: String, incoming: List<IncomingCleartext>): Boolean =
+        incoming.any { rec ->
+            rec.kind == "split" && stringList(rec.data.optJSONArray("tabs")).contains(id)
+        }
+
+    private fun isEssentialTab(tab: IncomingCleartext, incoming: List<IncomingCleartext>): Boolean {
+        if (ZenSpaces.parseFlag(tab.data, "essential") == true) return true
+        return incoming.any { rec ->
+            if (rec.kind != "layout") return@any false
+            val essentials = rec.data.optJSONObject("essentials") ?: return@any false
+            essentials.keys().asSequence().any { bucket ->
+                stringList(essentials.optJSONArray(bucket)).contains(tab.id)
+            }
+        }
+    }
+
+    private fun isLiveFolder(record: IncomingCleartext): Boolean =
+        record.kind == "folder" && record.data.opt("live") is JSONObject
+
     private fun pinPlan(
         id: String,
         spaceId: String,
@@ -346,6 +402,12 @@ object SpacesSyncEdits {
         repair: Boolean,
     ): MovePlan {
         val tab = incoming.firstOrNull { it.id == id && it.kind == "tab" } ?: return MovePlan.Missing
+        if (isSplitMember(id, incoming)) {
+            throw SyncError.Conflict("pin '$id': split member cannot be pinned independently")
+        }
+        if (isEssentialTab(tab, incoming)) {
+            throw SyncError.Conflict("pin '$id': essential tab cannot be reparented")
+        }
         val owner = ZenSpaces.optStringOrNull(tab.data, "workspaceUuid")
         if (owner != null && owner != spaceId) return MovePlan.Unchanged
         val newParent = incoming.firstOrNull { it.id == spaceId && it.kind == "space" }
@@ -376,6 +438,12 @@ object SpacesSyncEdits {
         repair: Boolean,
     ): MovePlan {
         val tab = incoming.firstOrNull { it.id == id && it.kind == "tab" } ?: return MovePlan.Missing
+        if (isSplitMember(id, incoming)) {
+            throw SyncError.Conflict("move '$id': split member cannot be moved independently")
+        }
+        if (isEssentialTab(tab, incoming)) {
+            throw SyncError.Conflict("move '$id': essential tab cannot be moved")
+        }
         if (ZenSpaces.parseFlag(tab.data, "pinned") == false) return MovePlan.Unchanged
         val owner = ZenSpaces.optStringOrNull(tab.data, "workspaceUuid")
         if (owner != null && owner != spaceId) return MovePlan.Unchanged
@@ -387,6 +455,9 @@ object SpacesSyncEdits {
                     SpacesSyncService.isTargetFolder(requested, rec.data) &&
                     rec.data.optString("workspaceUuid") == spaceId
             }
+        }
+        if (targetFolderRec != null && isLiveFolder(targetFolderRec)) {
+            throw SyncError.Conflict("move '$id': cannot move into a live folder")
         }
         val targetFolderId = targetFolderRec?.let { ZenSpaces.optStringOrNull(it.data, "folderId")?.takeIf(String::isNotEmpty) }
         val newParent = targetFolderRec ?: incoming.firstOrNull { it.id == spaceId && it.kind == "space" }
@@ -405,6 +476,41 @@ object SpacesSyncEdits {
             childrenWrite(parent) { union(removing(id, it), listOf(id)) }?.let(writes::add)
         }
         return if (writes.isEmpty()) MovePlan.Unchanged else MovePlan.Writes(writes)
+    }
+
+    private fun reorderPlan(
+        spaceId: String,
+        folderId: String?,
+        itemId: String,
+        targetIndex: Int,
+        incoming: List<IncomingCleartext>,
+    ): MovePlan {
+        if (isSplitMember(itemId, incoming)) {
+            throw SyncError.Conflict("reorder '$itemId': split member cannot be reordered independently")
+        }
+        val tab = incoming.firstOrNull { it.id == itemId && it.kind == "tab" }
+        if (tab != null && isEssentialTab(tab, incoming)) {
+            throw SyncError.Conflict("reorder '$itemId': essential tab cannot be reordered")
+        }
+        val parent = if (folderId != null) {
+            incoming.firstOrNull { rec ->
+                rec.kind == "folder" &&
+                    SpacesSyncService.isTargetFolder(folderId, rec.data) &&
+                    rec.data.optString("workspaceUuid") == spaceId
+            } ?: return MovePlan.Missing
+        } else {
+            incoming.firstOrNull { it.id == spaceId && it.kind == "space" } ?: return MovePlan.Missing
+        }
+        if (isLiveFolder(parent)) {
+            throw SyncError.Conflict("reorder '$itemId': live folder children cannot be reordered")
+        }
+        val children = stringList(parent.data.optJSONArray("children"))
+        if (!children.contains(itemId)) return MovePlan.Missing
+        val remaining = children.filter { it != itemId }.toMutableList()
+        val boundedIndex = targetIndex.coerceIn(0, remaining.size)
+        remaining.add(boundedIndex, itemId)
+        if (remaining == children) return MovePlan.Unchanged
+        return MovePlan.Writes(listOf(rewritten(parent, JSONObject(parent.data.toString()).put("children", jsonArray(remaining)))))
     }
 
     private fun tombstoneBatch(
