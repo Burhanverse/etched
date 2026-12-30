@@ -11,15 +11,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +27,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.R
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import dev.chrisbanes.haze.HazeState
@@ -73,25 +75,25 @@ fun UpdateBanner(
             backdropState = resolvedBackdrop.backdropState,
             glassEnabled = glassEnabled,
             glassIntensity = glassIntensity,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(EtchedUiTokens.CardCornerRadius),
             blurRadius = 24.dp,
             elevated = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = EtchedUiTokens.ScreenMargin),
         ) {
-            Row(
+            EtchedControlRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = EtchedUiTokens.CardInnerInset, vertical = EtchedUiTokens.CardInnerInset),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
+                Spacer(Modifier.width(EtchedUiTokens.ControlGap))
                 SolarIcon(
                     icon = SolarIcons.DOWNLOAD,
                     contentDescription = null,
                     tint = scheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                 )
                 Text(
                     text = stringResource(R.string.updater_banner_available, versionName),
@@ -101,29 +103,17 @@ fun UpdateBanner(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
+                EtchedActionPill(
+                    label = stringResource(R.string.updater_action_update),
+                    style = EtchedPillStyle.TONAL,
                     onClick = onUpdateClick,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = scheme.primaryContainer,
-                        contentColor = scheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(R.string.updater_action_update),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
-                IconButton(
+                )
+                EtchedRoundButton(
+                    icon = SolarIcons.CLOSE,
+                    contentDescription = stringResource(R.string.updater_action_later),
+                    contentColor = scheme.onSurfaceVariant,
                     onClick = onDismiss,
-                ) {
-                    SolarIcon(
-                        icon = SolarIcons.CLOSE,
-                        contentDescription = stringResource(R.string.updater_action_later),
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                )
             }
         }
     }

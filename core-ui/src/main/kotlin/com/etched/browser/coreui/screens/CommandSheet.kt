@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,21 +68,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedBadgeRole
+import com.etched.browser.coreui.components.EtchedControlRow
 import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
 import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.FaviconImage
 import com.etched.browser.coreui.components.EtchedFrostedSection
+import com.etched.browser.coreui.components.EtchedGlassChip
 import com.etched.browser.coreui.components.EtchedHeaderBar
 import com.etched.browser.coreui.components.EtchedNavRow
+import com.etched.browser.coreui.components.EtchedPillStyle
+import com.etched.browser.coreui.components.EtchedRoundButton
+import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.EtchedContrast
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
@@ -456,11 +463,11 @@ fun CommandSheet(
                     EtchedFrostedSection {
                         when (drawer) {
                             SheetSubDrawer.BOOKMARKS -> {
-                                OutlinedTextField(
+                                EtchedTonalField(
                                     value = drawerFilter,
                                     onValueChange = { drawerFilter = it },
-                                    placeholder = { Text("Search bookmarks") },
-                                    singleLine = true,
+                                    placeholder = "Search bookmarks",
+                                    leadingIcon = SolarIcons.SEARCH,
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 )
                                 val folders = bookmarks.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
@@ -470,27 +477,21 @@ fun CommandSheet(
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState())
                                             .padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                                     ) {
                                         (listOf<String?>(null, "") + folders).forEach { f ->
                                             val active = folderFilter == f
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(if (active) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f))
-                                                    .etchedClickable(CircleShape) { folderFilter = f }
-                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                            ) {
-                                                Text(
-                                                    when (f) {
-                                                        null -> "All"
-                                                        "" -> "Unsorted"
-                                                        else -> f
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                                )
-                                            }
+                                            EtchedGlassChip(
+                                                label = when (f) {
+                                                    null -> "All"
+                                                    "" -> "Unsorted"
+                                                    else -> f
+                                                },
+                                                containerColor = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                                                contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                selected = active,
+                                                onClick = { folderFilter = f },
+                                            )
                                         }
                                     }
                                 }
@@ -540,53 +541,47 @@ fun CommandSheet(
                                                             maxLines = 1,
                                                         )
                                                     }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .etchedClickable(CircleShape, onClickLabel = "Edit bookmark") {
-                                                                editingBookmarkUrl = if (editingBookmarkUrl == b.url) null else b.url
-                                                                editingBookmarkTitle = b.title
-                                                                editingBookmarkFolder = b.folder
-                                                            },
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        SolarIcon(SolarIcons.OUTLINE_EDIT, "Edit bookmark", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .etchedClickable(CircleShape, onClickLabel = "Delete bookmark") {
-                                                                onDeleteBookmark(b.url)
-                                                            },
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        SolarIcon(SolarIcons.OUTLINE_TRASH, "Delete bookmark", tint = scheme.error, modifier = Modifier.size(18.dp))
-                                                    }
+                                                    EtchedRoundButton(
+                                                        icon = SolarIcons.OUTLINE_EDIT,
+                                                        contentDescription = "Edit bookmark",
+                                                        contentColor = scheme.onSurfaceVariant,
+                                                        onClick = {
+                                                            editingBookmarkUrl = if (editingBookmarkUrl == b.url) null else b.url
+                                                            editingBookmarkTitle = b.title
+                                                            editingBookmarkFolder = b.folder
+                                                        },
+                                                    )
+                                                    EtchedRoundButton(
+                                                        icon = SolarIcons.OUTLINE_TRASH,
+                                                        contentDescription = "Delete bookmark",
+                                                        contentColor = scheme.error,
+                                                        onClick = { onDeleteBookmark(b.url) },
+                                                    )
                                                 }
                                                 if (editingBookmarkUrl == b.url) {
                                                     Spacer(Modifier.height(8.dp))
-                                                    OutlinedTextField(
+                                                    EtchedTonalField(
                                                         value = editingBookmarkTitle,
                                                         onValueChange = { editingBookmarkTitle = it },
-                                                        label = { Text("Name") },
-                                                        singleLine = true,
+                                                        placeholder = "Name",
                                                         modifier = Modifier.fillMaxWidth(),
                                                     )
                                                     Spacer(Modifier.height(6.dp))
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        OutlinedTextField(
+                                                    EtchedControlRow(verticalAlignment = Alignment.CenterVertically) {
+                                                        EtchedTonalField(
                                                             value = editingBookmarkFolder,
                                                             onValueChange = { editingBookmarkFolder = it },
-                                                            label = { Text("Folder (empty = unsorted)") },
-                                                            singleLine = true,
+                                                            placeholder = "Folder (empty = unsorted)",
                                                             modifier = Modifier.weight(1f),
                                                         )
-                                                        Spacer(Modifier.width(8.dp))
-                                                        TextButton(onClick = {
+                                                        EtchedActionPill(
+                                                            label = "Save",
+                                                            style = EtchedPillStyle.TONAL,
+                                                        ) {
                                                             if (editingBookmarkTitle != b.title) onRenameBookmark(b.url, editingBookmarkTitle)
                                                             if (editingBookmarkFolder.trim() != b.folder) onSetBookmarkFolder(b.url, editingBookmarkFolder)
                                                             editingBookmarkUrl = null
-                                                        }) { Text("Save") }
+                                                        }
                                                     }
                                                     if (folders.isNotEmpty()) {
                                                         Row(
@@ -613,11 +608,11 @@ fun CommandSheet(
                                 }
                             }
                             SheetSubDrawer.HISTORY -> {
-                                OutlinedTextField(
+                                EtchedTonalField(
                                     value = drawerFilter,
                                     onValueChange = { drawerFilter = it },
-                                    placeholder = { Text("Search history") },
-                                    singleLine = true,
+                                    placeholder = "Search history",
+                                    leadingIcon = SolarIcons.SEARCH,
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 )
                                 val filtered = history.filter {
@@ -713,14 +708,13 @@ fun CommandSheet(
                                         )
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    Button(
-                                        onClick = {
-                                            onDismiss()
-                                            onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
-                                        },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    EtchedActionPill(
+                                        label = "Browse add-ons",
+                                        style = EtchedPillStyle.PRIMARY,
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Browse add-ons")
+                                        onDismiss()
+                                        onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL)
                                     }
                                 } else {
                                     userExts.forEachIndexed { i, ext ->
@@ -897,14 +891,13 @@ fun CommandSheet(
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                Button(
-                                    onClick = {
-                                        onDismiss()
-                                        onOpenExtensions()
-                                    },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                EtchedActionPill(
+                                    label = "Manage extensions",
+                                    style = EtchedPillStyle.PRIMARY,
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Manage extensions")
+                                    onDismiss()
+                                    onOpenExtensions()
                                 }
                                 val menuExt = userExts.firstOrNull { it.id == extMenuTarget }
                                 if (menuExt != null) {
@@ -1025,194 +1018,131 @@ fun CommandSheet(
                     else -> "Off"
                 }
 
-                Row(
+                EtchedControlRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .heightIn(min = 52.dp)
-                        .etchedClickable(
-                            shape = RoundedCornerShape(20.dp),
-                            onClickLabel = "Copy link",
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin),
+                    horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                            .etchedClickable(
+                                shape = RoundedCornerShape(EtchedUiTokens.SheetTileCornerRadius),
+                                onClickLabel = "Copy link",
+                                onClick = {
+                                    onCopyLink()
+                                    onDismiss()
+                                },
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(EtchedUiTokens.PillInnerBadgeSize)
+                                .clip(CircleShape)
+                                .background(scheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (compactDisplay.isExtensionPage) {
+                                val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
+                                if (extIcon != null && !extIcon.isRecycled) {
+                                    Image(
+                                        bitmap = extIcon.asImageBitmap(),
+                                        contentDescription = compactDisplay.primaryText,
+                                        modifier = Modifier.size(22.dp).clip(CircleShape),
+                                    )
+                                } else {
+                                    SolarIcon(
+                                        icon = SolarIcons.EXTENSIONS,
+                                        contentDescription = "Extension page",
+                                        tint = scheme.onPrimaryContainer,
+                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                                    )
+                                }
+                            } else {
+                                FaviconImage(
+                                    state = faviconStateFor(state.url, state.isPrivate),
+                                    size = 22.dp,
+                                    chipBackgroundColor = scheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = scheme.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = host,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = when {
+                                    compactDisplay.isExtensionPage -> "Extension page, tap to copy link"
+                                    state.isSecure -> "Secure connection, tap to copy link"
+                                    else -> "Not secure, tap to copy link"
+                                },
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (state.url.startsWith("http")) {
+                        EtchedRoundButton(
+                            icon = SolarIcons.FIND,
+                            contentDescription = "Reader view",
+                            containerColor = scheme.secondaryContainer,
+                            contentColor = scheme.onSecondaryContainer,
                             onClick = {
-                                onCopyLink()
+                                onToggleReader()
                                 onDismiss()
                             },
                         )
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (compactDisplay.isExtensionPage) {
-                            val extIcon = compactDisplay.extensionId?.let { extensionIcons[it] }
-                            if (extIcon != null && !extIcon.isRecycled) {
-                                Image(
-                                    bitmap = extIcon.asImageBitmap(),
-                                    contentDescription = compactDisplay.primaryText,
-                                    modifier = Modifier.size(22.dp).clip(CircleShape),
-                                )
-                            } else {
-                                SolarIcon(
-                                    icon = SolarIcons.EXTENSIONS,
-                                    contentDescription = "Extension page",
-                                    tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            FaviconImage(
-                                state = faviconStateFor(state.url, state.isPrivate),
-                                size = 22.dp,
-                                chipBackgroundColor = scheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = host,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                compactDisplay.isExtensionPage -> "Extension page, tap to copy link"
-                                state.isSecure -> "Secure connection, tap to copy link"
-                                else -> "Not secure, tap to copy link"
-                            },
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    if (state.url.startsWith("http")) {
-                        // Reader view: icon-only (48dp target, tonal circle).
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .etchedClickable(CircleShape, onClickLabel = "Reader view") {
-                                    onToggleReader()
-                                    onDismiss()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    SolarIcons.FIND,
-                                    "Reader view",
-                                    tint = scheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(2.dp))
                     }
                     if (!state.isPrivate &&
                         (state.url.startsWith("https://") || state.url.startsWith("http://"))
                     ) {
-                        // Add/remove shortcut, directly beside the shield chip.
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .etchedCombinedClickable(
-                                    shape = CircleShape,
-                                    onClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
-                                    onLongClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
-                                    onLongClick = onToggleShortcut,
-                                    onClick = onToggleShortcut,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isShortcut) scheme.primaryContainer
-                                        else scheme.surfaceContainerHighest,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SolarIcon(
-                                    if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
-                                    if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
-                                    tint = if (isShortcut) {
-                                        scheme.onPrimaryContainer
-                                    } else {
-                                        scheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(2.dp))
-                    }
-                    Row(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(CircleShape)
-                            .background(scheme.tertiaryContainer)
-                            .etchedClickable(CircleShape, onClickLabel = "Open Etched Shield") {
-                                onDismiss()
-                                onOpenSitePanel()
-                            }
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.SHIELD,
-                            contentDescription = "Blocked count",
-                            tint = scheme.onTertiaryContainer,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = chipLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onTertiaryContainer,
+                        EtchedRoundButton(
+                            icon = if (isShortcut) SolarIcons.CHECK else SolarIcons.ADD,
+                            contentDescription = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                            containerColor = if (isShortcut) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                            contentColor = if (isShortcut) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            onLongClickLabel = if (isShortcut) "Remove from shortcuts" else "Add to shortcuts",
+                            onLongClick = onToggleShortcut,
+                            onClick = onToggleShortcut,
                         )
                     }
+                    EtchedGlassChip(
+                        label = chipLabel,
+                        containerColor = scheme.tertiaryContainer,
+                        contentColor = scheme.onTertiaryContainer,
+                        leadingIcon = SolarIcons.SHIELD,
+                        leadingIconTint = scheme.onTertiaryContainer,
+                        onClickLabel = "Open Etched Shield",
+                        onClick = {
+                            onDismiss()
+                            onOpenSitePanel()
+                        },
+                    )
                     if (isStartPage) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .height(32.dp)
-                                .clip(CircleShape)
-                                .background(if (editTilesMode) scheme.primaryContainer else scheme.surfaceContainerHighest)
-                                .etchedClickable(CircleShape, onClickLabel = if (editTilesMode) "Done editing tiles" else "Edit tiles") {
-                                    editTilesMode = !editTilesMode
-                                }
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (editTilesMode) "Done" else "Edit",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (editTilesMode) scheme.onPrimaryContainer else scheme.onSurface,
-                            )
-                        }
+                        EtchedActionPill(
+                            label = if (editTilesMode) "Done" else "Edit",
+                            style = if (editTilesMode) EtchedPillStyle.TONAL else EtchedPillStyle.SECONDARY,
+                            onClickLabel = if (editTilesMode) "Done editing tiles" else "Edit tiles",
+                            onClick = { editTilesMode = !editTilesMode },
+                        )
                     }
                 }
 
@@ -1363,57 +1293,63 @@ fun CommandSheet(
                 val hasActiveExtensionBadge = extensions.any {
                     it.enabled && (it.hasAction || !it.badgeText.isNullOrBlank())
                 }
-                val dockShape = RoundedCornerShape(32.dp)
+                val dockShape = RoundedCornerShape(EtchedUiTokens.DockCornerRadius)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(64.dp)
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                        .height(EtchedUiTokens.DockHeight)
                         .clip(dockShape)
                         .background(tokens.dockFill)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = EtchedUiTokens.DockCapsuleInset),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    DockButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.LINEAR_BACK,
                         contentDescription = "Back",
                         enabled = state.canGoBack,
+                        contentColor = scheme.onSurfaceVariant,
                         onClick = {
                             onBack()
                             onDismiss()
                         },
                     )
-                    DockButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.LINEAR_FORWARD,
                         contentDescription = "Forward",
                         enabled = state.canGoForward,
+                        contentColor = scheme.onSurfaceVariant,
                         onClick = {
                             onForward()
                             onDismiss()
                         },
                     )
-                    DockButton(
+                    EtchedRoundButton(
                         icon = if (state.isLoading) SolarIcons.LINEAR_STOP else SolarIcons.LINEAR_RELOAD,
                         contentDescription = if (state.isLoading) "Stop" else "Reload",
+                        contentColor = scheme.onSurfaceVariant,
                         onClick = {
                             onReloadOrStop()
                             onDismiss()
                         },
                     )
-                    DockButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.LINEAR_EXTENSIONS,
                         contentDescription = "Extensions",
+                        contentColor = scheme.onSurfaceVariant,
                         showBadgeDot = hasActiveExtensionBadge,
+                        onLongClickLabel = "Manage extensions",
                         onLongClick = {
                             onDismiss()
                             onOpenExtensions()
                         },
                         onClick = { drawer = SheetSubDrawer.EXTENSIONS },
                     )
-                    DockButton(
+                    EtchedRoundButton(
                         icon = SolarIcons.LINEAR_SHARE,
                         contentDescription = "Share",
+                        contentColor = scheme.onSurfaceVariant,
                         onClick = {
                             val canSend = syncDevices.isNotEmpty() &&
                                 !state.isPrivate &&
@@ -1426,12 +1362,14 @@ fun CommandSheet(
                             }
                         },
                     )
-                    DockButton(
+                    EtchedRoundButton(
                         icon = if (isBookmarked) SolarIcons.LINEAR_BOOKMARK_FILLED else SolarIcons.LINEAR_BOOKMARK,
                         contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark",
-                        tint = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
-                        isToggle = true,
-                        checked = isBookmarked,
+                        contentColor = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier.semantics {
+                            toggleableState = if (isBookmarked) ToggleableState.On else ToggleableState.Off
+                            stateDescription = if (isBookmarked) "Saved" else "Not saved"
+                        },
                         onClick = onToggleBookmark,
                     )
                 }

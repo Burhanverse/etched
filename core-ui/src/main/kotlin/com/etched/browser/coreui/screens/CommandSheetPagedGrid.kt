@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -59,12 +61,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.etched.browser.browser.CommandSheetLayout
+import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.launch
 
@@ -136,36 +142,38 @@ internal fun CommandSheetPagedGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
-                Text(
-                    text = "Edit tiles",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                if (layout.pages.size < CommandSheetLayout.MAX_PAGES) {
-                    CompactEditPill(label = "+ Page") {
-                        val next = layout.addPage()
-                        onLayoutChange(next)
-                        scope.launch { pagerState.animateScrollToPage(next.pages.lastIndex) }
+                EtchedControlRow {
+                    Text(
+                        text = "Edit tiles",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                    )
+                    if (layout.pages.size < CommandSheetLayout.MAX_PAGES) {
+                        EtchedActionPill(label = "+ Page", style = EtchedPillStyle.SECONDARY) {
+                            val next = layout.addPage()
+                            onLayoutChange(next)
+                            scope.launch { pagerState.animateScrollToPage(next.pages.lastIndex) }
+                        }
                     }
-                }
-                val curPage = pagerState.currentPage.coerceIn(0, layout.pages.lastIndex)
-                if (layout.pages.size > 1 && layout.pages[curPage].isEmpty()) {
-                    CompactEditPill(label = "Del page") {
-                        onLayoutChange(layout.deleteEmptyPage(curPage))
+                    val curPage = pagerState.currentPage.coerceIn(0, layout.pages.lastIndex)
+                    if (layout.pages.size > 1 && layout.pages[curPage].isEmpty()) {
+                        EtchedActionPill(label = "Del page", style = EtchedPillStyle.SECONDARY) {
+                            onLayoutChange(layout.deleteEmptyPage(curPage))
+                        }
                     }
-                }
-                CompactEditPill(label = "Reset") {
-                    selectedForA11y = null
-                    onResetLayout()
-                }
-                CompactEditPill(label = "Done", primary = true) {
-                    selectedForA11y = null
-                    onExitEditMode()
+                    EtchedActionPill(label = "Reset", style = EtchedPillStyle.SECONDARY) {
+                        selectedForA11y = null
+                        onResetLayout()
+                    }
+                    EtchedActionPill(label = "Done", style = EtchedPillStyle.PRIMARY) {
+                        selectedForA11y = null
+                        onExitEditMode()
+                    }
                 }
             }
         }
@@ -386,39 +394,41 @@ internal fun CommandSheetPagedGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                    .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                     .background(tokens.dockFill)
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
-                Text(
-                    text = selBinding.label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                CompactEditPill(label = "←") {
-                    onLayoutChange(layout.shiftTile(selId, -1))
-                }
-                CompactEditPill(label = "→") {
-                    onLayoutChange(layout.shiftTile(selId, 1))
-                }
-                if (layout.pages.size > 1) {
-                    val loc = layout.locate(selId)
-                    val nextPage = if (loc != null) (loc.first + 1) % layout.pages.size else 0
-                    CompactEditPill(label = "P${nextPage + 1}") {
-                        onLayoutChange(layout.moveTile(selId, nextPage, 0))
-                        scope.launch { pagerState.animateScrollToPage(nextPage) }
+                EtchedControlRow {
+                    Text(
+                        text = selBinding.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    EtchedActionPill(label = "←", style = EtchedPillStyle.SECONDARY) {
+                        onLayoutChange(layout.shiftTile(selId, -1))
                     }
-                }
-                if (selId !in CommandSheetLayout.PROTECTED_IDS) {
-                    CompactEditPill(label = "Remove") {
-                        selectedForA11y = null
-                        onLayoutChange(layout.removeTile(selId))
+                    EtchedActionPill(label = "→", style = EtchedPillStyle.SECONDARY) {
+                        onLayoutChange(layout.shiftTile(selId, 1))
+                    }
+                    if (layout.pages.size > 1) {
+                        val loc = layout.locate(selId)
+                        val nextPage = if (loc != null) (loc.first + 1) % layout.pages.size else 0
+                        EtchedActionPill(label = "P${nextPage + 1}", style = EtchedPillStyle.SECONDARY) {
+                            onLayoutChange(layout.moveTile(selId, nextPage, 0))
+                            scope.launch { pagerState.animateScrollToPage(nextPage) }
+                        }
+                    }
+                    if (selId !in CommandSheetLayout.PROTECTED_IDS) {
+                        EtchedActionPill(label = "Remove", style = EtchedPillStyle.DESTRUCTIVE) {
+                            selectedForA11y = null
+                            onLayoutChange(layout.removeTile(selId))
+                        }
                     }
                 }
             }
@@ -431,11 +441,11 @@ internal fun CommandSheetPagedGrid(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                    .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                     .background(tokens.dockFill)
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
             ) {
                 Text(
                     text = "Available",
@@ -444,42 +454,23 @@ internal fun CommandSheetPagedGrid(
                 )
                 val rows = available.chunked(3)
                 rows.forEach { rowIds ->
-                    Row(
+                    EtchedControlRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                     ) {
                         rowIds.forEach { aid ->
                             val ab = bindings[aid]
                             if (ab != null) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(tokens.tileFill)
-                                        .etchedClickable(RoundedCornerShape(14.dp), onClickLabel = "Add ${ab.label}") {
-                                            val updated = layout.addTile(aid, preferredPage = pagerState.currentPage)
-                                            onLayoutChange(updated)
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                EtchedActionPill(
+                                    label = ab.label,
+                                    style = EtchedPillStyle.SECONDARY,
+                                    leadingIcon = SolarIcons.ADD,
+                                    onClickLabel = "Add ${ab.label}",
+                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    SolarIcon(
-                                        icon = SolarIcons.ADD,
-                                        contentDescription = null,
-                                        tint = scheme.primary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = ab.label,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    val updated = layout.addTile(aid, preferredPage = pagerState.currentPage)
+                                    onLayoutChange(updated)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                         }
@@ -503,7 +494,7 @@ private fun PagedTileItem(
 ) {
     val scheme = MaterialTheme.colorScheme
     val tokens = EtchedThemeTokens.colors
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(EtchedUiTokens.SheetTileCornerRadius)
     val animationsEnabled = rememberAnimationsEnabled()
     val duration = if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0
     val targetFill = when {
@@ -562,7 +553,7 @@ private fun PagedTileItem(
             icon = binding.icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -572,31 +563,6 @@ private fun PagedTileItem(
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun CompactEditPill(
-    label: String,
-    primary: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 36.dp, minHeight = 32.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (primary) scheme.primary else scheme.surfaceContainerHighest)
-            .etchedClickable(RoundedCornerShape(16.dp), onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (primary) scheme.onPrimary else scheme.onSurface,
-            maxLines = 1,
         )
     }
 }

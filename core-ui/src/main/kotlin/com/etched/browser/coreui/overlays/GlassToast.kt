@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.DownloadItem
@@ -295,7 +296,11 @@ fun GlassToastHost(
             .navigationBarsPadding()
             .imePadding()
             .displayCutoutPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = bottomGap),
+            .padding(
+                start = EtchedUiTokens.ScreenMargin,
+                end = EtchedUiTokens.ScreenMargin,
+                bottom = bottomGap,
+            ),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedContent(
@@ -362,7 +367,7 @@ fun GlassToast(
             elevated = true,
             modifier = Modifier
                 .widthIn(max = maxWidthDp)
-                .heightIn(min = 48.dp)
+                .heightIn(min = EtchedUiTokens.ControlHeight)
                 .semantics {
                     liveRegion = if (spec.isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
                 }
@@ -419,7 +424,7 @@ fun GlassToast(
                         icon = SolarIcons.DOWNLOAD,
                         contentDescription = null,
                         tint = if (spec.isError) scheme.error else scheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                     )
                     Spacer(Modifier.width(10.dp))
                 }
@@ -432,13 +437,13 @@ fun GlassToast(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (hasAction) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(EtchedUiTokens.ControlGap))
                     TextButton(
                         onClick = {
                             spec.onAction?.invoke()
                             onDismiss()
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.heightIn(min = EtchedUiTokens.ControlHeight),
                     ) {
                         Text(
                             text = spec.actionLabel.orEmpty(),

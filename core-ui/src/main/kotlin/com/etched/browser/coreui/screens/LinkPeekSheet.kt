@@ -37,11 +37,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.LinkPeekRequest
 import com.etched.browser.engineapi.TabRuntimeState
@@ -85,7 +88,7 @@ fun LinkPeekSheet(
         sequence = layerEntry.sequence,
     )
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetShape = RoundedCornerShape(topStart = EtchedUiTokens.SheetCornerRadius, topEnd = EtchedUiTokens.SheetCornerRadius)
     val resolvedUrl = peekState.url.takeIf { it.isNotBlank() && it != "about:blank" } ?: request.url
     val host = UrlParser.displayHost(resolvedUrl)
     val title = peekState.title.takeIf { it.isNotBlank() && it != "New Tab" }
@@ -132,7 +135,7 @@ fun LinkPeekSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
+                        .size(width = EtchedUiTokens.DragHandleWidth, height = EtchedUiTokens.DragHandleHeight)
                         .clip(CircleShape)
                         .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
                         .align(Alignment.CenterHorizontally),
@@ -140,22 +143,22 @@ fun LinkPeekSheet(
                 Spacer(Modifier.height(10.dp))
 
                 // Header
-                Row(
+                EtchedControlRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin),
+                    horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(EtchedUiTokens.ControlHeight)
                             .clip(CircleShape)
                             .background(scheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (peekState.isLoading) {
                             LoadingIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                                 color = scheme.onPrimaryContainer,
                             )
                         } else {
@@ -163,11 +166,10 @@ fun LinkPeekSheet(
                                 icon = SolarIcons.GLOBE,
                                 contentDescription = null,
                                 tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
                             )
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
@@ -184,19 +186,12 @@ fun LinkPeekSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .etchedClickable(CircleShape, onClickLabel = "Close preview", onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.OUTLINE_CLOSE,
-                            contentDescription = "Close preview",
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_CLOSE,
+                        contentDescription = "Close preview",
+                        contentColor = scheme.onSurface,
+                        onClick = onDismiss,
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -206,8 +201,8 @@ fun LinkPeekSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                        .clip(RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius))
                         .background(scheme.surface),
                 ) {
                     peekContentSlot()
@@ -223,25 +218,24 @@ fun LinkPeekSheet(
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 20.dp),
+                        modifier = Modifier.padding(horizontal = EtchedUiTokens.ScreenMargin),
                     )
                     Spacer(Modifier.height(6.dp))
-                    Row(
+                    EtchedControlRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(28.dp))
+                            .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                            .clip(RoundedCornerShape(EtchedUiTokens.SheetCornerRadius))
                             .background(tokens.dockFill)
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = EtchedUiTokens.CompactCapsuleInset, vertical = EtchedUiTokens.CompactCapsuleInset),
+                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                     ) {
+                        Spacer(Modifier.width(EtchedUiTokens.ControlGap))
                         SolarIcon(
                             icon = if (peekState.isSecure) SolarIcons.LOCK else SolarIcons.BROKEN_SHIELD,
                             contentDescription = if (peekState.isSecure) "Secure" else "Not secure",
                             tint = if (peekState.isSecure) scheme.primary else scheme.error,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
                         )
                         Text(
                             text = host,
@@ -261,30 +255,23 @@ fun LinkPeekSheet(
                             label = "Share",
                             onClick = { onShareUrl(title, resolvedUrl) },
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .etchedClickable(CircleShape, onClickLabel = "Close preview", onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SolarIcon(
-                                icon = SolarIcons.OUTLINE_CLOSE,
-                                contentDescription = "Close",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        EtchedRoundButton(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Close preview",
+                            contentColor = scheme.onSurface,
+                            onClick = onDismiss,
+                        )
                     }
                 } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(28.dp))
+                            .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                            .height(EtchedUiTokens.CapsuleHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.SheetCornerRadius))
                             .background(tokens.dockFill)
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = EtchedUiTokens.CompactCapsuleInset),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
@@ -344,26 +331,12 @@ private fun PeekDockAction(
     label: String,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .height(48.dp)
-            .etchedClickable(RoundedCornerShape(24.dp), onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = label,
-            tint = scheme.onSurface,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = scheme.onSurface,
-            maxLines = 1,
-        )
-    }
+    com.etched.browser.coreui.components.EtchedGlassChip(
+        label = label,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.0f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        leadingIcon = icon,
+        onClickLabel = label,
+        onClick = onClick,
+    )
 }

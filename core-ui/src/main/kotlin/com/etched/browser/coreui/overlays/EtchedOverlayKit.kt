@@ -310,10 +310,10 @@ fun EtchedDialog(
                 glassEnabled = backdrop.glassEnabled,
                 glassIntensity = backdrop.glassIntensity,
                 tintOverride = OverlayBackdropTint(depth),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius),
                 elevated = true,
                 modifier = Modifier
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin)
                     .imePadding()
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
@@ -326,7 +326,7 @@ fun EtchedDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(22.dp),
+                        .padding(com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -336,7 +336,7 @@ fun EtchedDialog(
                         if (icon != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
                                     .clip(CircleShape)
                                     .background(if (isDestructive) scheme.errorContainer else scheme.primaryContainer),
                                 contentAlignment = Alignment.Center,
@@ -345,7 +345,7 @@ fun EtchedDialog(
                                     icon = icon,
                                     contentDescription = null,
                                     tint = if (isDestructive) scheme.onErrorContainer else scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                 )
                             }
                         }
@@ -367,32 +367,28 @@ fun EtchedDialog(
 
                     content?.invoke(this)
 
-                    Row(
+                    com.etched.browser.coreui.components.EtchedControlRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
                     ) {
                         if (dismissLabel != null) {
-                            FilledTonalButton(
+                            com.etched.browser.coreui.components.EtchedActionPill(
+                                label = dismissLabel,
+                                style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
+                                modifier = Modifier.weight(1f),
                                 onClick = onDismiss,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) {
-                                Text(dismissLabel)
-                            }
+                            )
                         }
-                        Button(
-                            onClick = onConfirm,
-                            colors = if (isDestructive) {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = scheme.errorContainer,
-                                    contentColor = scheme.onErrorContainer,
-                                )
+                        com.etched.browser.coreui.components.EtchedActionPill(
+                            label = confirmLabel,
+                            style = if (isDestructive) {
+                                com.etched.browser.coreui.components.EtchedPillStyle.DESTRUCTIVE
                             } else {
-                                ButtonDefaults.buttonColors()
+                                com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Text(confirmLabel)
-                        }
+                            modifier = Modifier.weight(1f),
+                            onClick = onConfirm,
+                        )
                     }
                 }
             }
@@ -469,7 +465,10 @@ fun EtchedSheet(
         com.etched.browser.browser.BackPriority.POPUP,
     ) { dismissAnimated() }
 
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetShape = RoundedCornerShape(
+        topStart = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
+        topEnd = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
+    )
     val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
 
     val portal = LocalOverlayPortal.current
@@ -544,12 +543,15 @@ fun EtchedSheet(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
+                            .size(
+                                width = com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleWidth,
+                                height = com.etched.browser.coreui.theme.EtchedUiTokens.DragHandleHeight,
+                            )
                             .clip(CircleShape)
                             .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
                             .align(Alignment.CenterHorizontally),
@@ -562,7 +564,7 @@ fun EtchedSheet(
                         if (icon != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
                                     .clip(CircleShape)
                                     .background(scheme.primaryContainer),
                                 contentAlignment = Alignment.Center,
@@ -571,7 +573,7 @@ fun EtchedSheet(
                                     icon = icon,
                                     contentDescription = null,
                                     tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                                 )
                             }
                         }
@@ -872,13 +874,14 @@ fun <T> EtchedChoiceSheet(
     ) {
         options.forEach { (value, label) ->
             val isSelected = value in currentSelection
+            val rowShape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.SheetCardCornerRadius)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .heightIn(min = com.etched.browser.coreui.theme.EtchedUiTokens.ControlHeight)
+                    .clip(rowShape)
                     .etchedClickable(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = rowShape,
                         onClickLabel = label,
                         onClick = {
                             if (multiSelect) {
@@ -916,20 +919,19 @@ fun <T> EtchedChoiceSheet(
                         icon = SolarIcons.CHECK,
                         contentDescription = "Selected",
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                     )
                 }
             }
         }
         if (multiSelect) {
-            Button(
-                onClick = {
-                    onConfirm(currentSelection.toList())
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            com.etched.browser.coreui.components.EtchedActionPill(
+                label = "Done",
+                style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Done")
+                onConfirm(currentSelection.toList())
+                onDismiss()
             }
         }
     }
@@ -1100,7 +1102,7 @@ fun AppLinkPromptSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.SheetCardCornerRadius))
                 .background(scheme.surfaceContainerHigh)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1111,14 +1113,14 @@ fun AppLinkPromptSheet(
                     bitmap = appIcon.asImageBitmap(),
                     contentDescription = resolvedName,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .size(com.etched.browser.coreui.theme.EtchedUiTokens.AppIconTileSize)
+                        .clip(RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.AppIconCornerRadius)),
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(com.etched.browser.coreui.theme.EtchedUiTokens.AppIconTileSize)
+                        .clip(RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.AppIconCornerRadius))
                         .background(scheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1126,7 +1128,7 @@ fun AppLinkPromptSheet(
                         icon = SolarIcons.SHARE,
                         contentDescription = null,
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                     )
                 }
             }
@@ -1183,26 +1185,22 @@ fun AppLinkPromptSheet(
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(
+        com.etched.browser.coreui.components.EtchedControlRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.theme.EtchedUiTokens.ControlGap),
         ) {
-            FilledTonalButton(
+            com.etched.browser.coreui.components.EtchedActionPill(
+                label = "Stay",
+                style = com.etched.browser.coreui.components.EtchedPillStyle.SECONDARY,
+                modifier = Modifier.weight(1f),
                 onClick = { onDismiss(rememberChoice) },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Stay")
-            }
-            Button(
+            )
+            com.etched.browser.coreui.components.EtchedActionPill(
+                label = "Open",
+                style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
+                modifier = Modifier.weight(1f),
                 onClick = { onConfirm(rememberChoice) },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Open")
-            }
+            )
         }
     }
 }

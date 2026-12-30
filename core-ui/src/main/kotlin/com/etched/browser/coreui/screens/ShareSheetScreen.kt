@@ -37,6 +37,7 @@ import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.EtchedMotion
 import com.etched.browser.coreui.theme.EtchedTheme
+import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 
 @Composable
@@ -68,7 +69,10 @@ fun ShareSheetScreen(
             GlassSurface(
                 hazeState = null,
                 glassEnabled = settings.glassEnabled,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = RoundedCornerShape(
+                    topStart = EtchedUiTokens.SheetCornerRadius,
+                    topEnd = EtchedUiTokens.SheetCornerRadius,
+                ),
                 elevated = true,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -78,8 +82,8 @@ fun ShareSheetScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = EtchedUiTokens.ScreenMargin, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
                 ) {
                     Text(
                         text = title.ifBlank { targetUrl },
@@ -133,11 +137,11 @@ private fun ShareActionRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(EtchedUiTokens.SheetCardCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = EtchedUiTokens.ControlHeight)
             .clip(shape)
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.7f))
             .etchedClickable(shape, onClickLabel = label, onClick = onClick)
@@ -148,7 +152,7 @@ private fun ShareActionRow(
             icon = icon,
             contentDescription = null,
             tint = scheme.primary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
         )
         Spacer(Modifier.width(12.dp))
         Text(

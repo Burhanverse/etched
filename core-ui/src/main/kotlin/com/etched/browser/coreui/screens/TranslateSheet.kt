@@ -223,7 +223,7 @@ fun TranslateSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // Polite live region for screen-reader state updates
@@ -240,38 +240,26 @@ fun TranslateSheet(
                 }
 
                 // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                com.etched.browser.coreui.components.EtchedControlRow(modifier = Modifier.fillMaxWidth()) {
                     SolarIcon(
                         icon = SolarIcons.GLOBE,
                         contentDescription = null,
                         tint = scheme.primary,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.ControlIconSize),
                     )
-                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.translate_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceVariant.copy(alpha = 0.55f))
-                            .etchedClickable(CircleShape, onClickLabel = "Close") { onDismiss() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.CLOSE,
-                            contentDescription = "Close",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    com.etched.browser.coreui.components.EtchedRoundButton(
+                        icon = SolarIcons.CLOSE,
+                        contentDescription = "Close",
+                        containerColor = scheme.surfaceVariant.copy(alpha = 0.55f),
+                        contentColor = scheme.onSurfaceVariant,
+                        onClick = onDismiss,
+                    )
                 }
 
                 if (pickerTarget != LanguagePickerTarget.NONE) {
