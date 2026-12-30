@@ -53,8 +53,44 @@ class ThumbnailStore(cacheDir: File) {
     val bitmaps: StateFlow<Map<String, Bitmap>> = _bitmaps.asStateFlow()
     private val versions = ConcurrentHashMap<String, Long>()
     private val versionSeq = AtomicLong(1L)
+    private val missingOnDisk = ConcurrentHashMap.newKeySet<String>()
     @Volatile
     private var legacyCleaned = false
+
+    private fun decodeFileForCache(file: File): Bitmap? {
+        if (!file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        val w = bounds.outWidth
+        if (w > DECODE_TARGET_MAX_WIDTH) {
+            while ((w / (sample * 2)) >= DECODE_TARGET_MAX_WIDTH) {
+                sample *= 2
+            }
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeFile(file.absolutePath, opts)
+    }
+
+    private fun downscaleForCache(src: Bitmap): Bitmap {
+        val targetW = DECODE_TARGET_MAX_WIDTH
+        val scaled = if (src.width > targetW) {
+            val targetH = ((src.height.toFloat() / src.width.toFloat()) * targetW).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(src, targetW, targetH, true)
+        } else {
+            src
+        }
+        val rgb565 = if (scaled.config != Bitmap.Config.RGB_565) {
+            scaled.copy(Bitmap.Config.RGB_565, false) ?: scaled
+        } else {
+            scaled
+        }
+        if (scaled !== src && scaled !== rgb565 && !scaled.isRecycled) scaled.recycle()
+        return rgb565
+    }
 
     fun getCached(tabId: String): Bitmap? = cache.get(tabId)
 
@@ -64,11 +100,14 @@ class ThumbnailStore(cacheDir: File) {
      */
     fun loadSyncForColdStart(tabId: String): Bitmap? {
         cache.get(tabId)?.takeUnless { it.isRecycled }?.let { return it }
+        if (tabId in missingOnDisk) return null
         val file = File(thumbsDir, "$tabId.webp")
-        val bmp = if (file.isFile) BitmapFactory.decodeFile(file.absolutePath) else null
+        val bmp = decodeFileForCache(file)
         if (bmp != null) {
             cache.put(tabId, bmp)
             publishSnapshot()
+        } else {
+            missingOnDisk.add(tabId)
         }
         return bmp
     }
@@ -80,16 +119,19 @@ class ThumbnailStore(cacheDir: File) {
     }
 
     fun preloadAsync(tabIds: Collection<String>) {
-        val missing = tabIds.filter { cache.get(it) == null }
+        val missing = tabIds.filter { cache.get(it) == null && it !in missingOnDisk }
         if (missing.isEmpty()) return
         BgExecutors.io.execute {
             var changed = false
             for (tabId in missing) {
+                if (cache.get(tabId) != null) continue
                 val file = File(thumbsDir, "$tabId.webp")
-                val bmp = if (file.isFile) BitmapFactory.decodeFile(file.absolutePath) else null
+                val bmp = decodeFileForCache(file)
                 if (bmp != null) {
                     cache.put(tabId, bmp)
                     changed = true
+                } else {
+                    missingOnDisk.add(tabId)
                 }
             }
             if (changed) publishSnapshot()
@@ -101,18 +143,25 @@ class ThumbnailStore(cacheDir: File) {
             onLoaded(it)
             return
         }
+        if (tabId in missingOnDisk) {
+            onLoaded(null)
+            return
+        }
         BgExecutors.io.execute {
             val file = File(thumbsDir, "$tabId.webp")
-            val bmp = if (file.isFile) BitmapFactory.decodeFile(file.absolutePath) else null
+            val bmp = decodeFileForCache(file)
             if (bmp != null) {
                 cache.put(tabId, bmp)
                 publishSnapshot()
+            } else {
+                missingOnDisk.add(tabId)
             }
             onLoaded(bmp)
         }
     }
 
     fun writeAsync(tabId: String, bitmap: Bitmap) {
+        missingOnDisk.remove(tabId)
         BgExecutors.io.execute {
             if (!legacyCleaned) {
                 legacyCleaned = true
@@ -134,9 +183,6 @@ class ThumbnailStore(cacheDir: File) {
             }
             if (cropped !== bitmap && cropped !== scaled) cropped.recycle()
             if (bitmap !== scaled && !bitmap.isRecycled) bitmap.recycle()
-            versions[tabId] = versionSeq.incrementAndGet()
-            cache.put(tabId, scaled)
-            publishSnapshot()
 
             AtomicFiles.writeBytes(File(thumbsDir, "$tabId.webp")) { out ->
                 val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -147,10 +193,16 @@ class ThumbnailStore(cacheDir: File) {
                 }
                 scaled.compress(fmt, WEBP_QUALITY, out)
             }
+            val cacheBmp = downscaleForCache(scaled)
+            if (cacheBmp !== scaled && !scaled.isRecycled) scaled.recycle()
+            versions[tabId] = versionSeq.incrementAndGet()
+            cache.put(tabId, cacheBmp)
+            publishSnapshot()
         }
     }
 
     fun deleteAsync(tabId: String) {
+        missingOnDisk.add(tabId)
         versions.remove(tabId)
         cache.remove(tabId)
         publishSnapshot()
@@ -178,6 +230,7 @@ class ThumbnailStore(cacheDir: File) {
         const val MAX_CACHE_KB = 24 * 1024
         const val MAX_THUMB_WIDTH = 1080
         const val MAX_THUMB_HEIGHT = 2400
+        const val DECODE_TARGET_MAX_WIDTH = 540
         const val WEBP_QUALITY = 92
 
         /**

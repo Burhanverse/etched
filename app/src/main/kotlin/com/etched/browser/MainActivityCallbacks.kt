@@ -129,7 +129,16 @@ internal fun MainActivity.buildNavCallbacks(
     resolvedThemes: Map<String, com.etched.browser.browser.ResolvedTabTheme>,
     secondaryEngineContentSlot: @Composable () -> Unit,
 ): ShellNavigationCallbacks = ShellNavigationCallbacks(
-    thumbnailProvider = { id -> thumbnailsMap[id] ?: thumbnailStore.getCached(id) },
+    thumbnailProvider = { id ->
+        val cached = thumbnailsMap[id] ?: thumbnailStore.getCached(id)
+        if (cached == null) {
+            val rec = tabManager.tabs.value.firstOrNull { it.id == id }
+            if (rec != null && !rec.isPrivate && rec.url != "about:blank" && rec.url != "about:empty") {
+                thumbnailStore.preloadAsync(listOf(id))
+            }
+        }
+        cached
+    },
     blurredThumbnailProvider = { id ->
         blurredThumbsMap[id] ?: blurredThumbnailCache.getCached(id, thumbnailStore.versionFor(id))
     },
@@ -174,7 +183,11 @@ internal fun MainActivity.buildNavCallbacks(
     pageColorFor = { id -> resolvedThemes[id]?.statusBarColor },
     onCaptureOverlaySnapshot = {
         captureOverlayAndThumbnail()
-        thumbnailStore.preloadAsync(tabManager.tabs.value.map { it.id })
+        thumbnailStore.preloadAsync(
+            tabManager.tabs.value
+                .filter { !it.isPrivate && it.url != "about:blank" && it.url != "about:empty" }
+                .map { it.id },
+        )
     },
     onSelectTab = { id ->
         captureCurrentThumbnail()

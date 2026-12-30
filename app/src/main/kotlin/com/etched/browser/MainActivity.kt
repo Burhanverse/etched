@@ -727,7 +727,9 @@ class MainActivity : ComponentActivity() {
         if (otherThumbsPreloaded) return
         otherThumbsPreloaded = true
         val selectedIdNow = tabManager.selectedTabId.value
-        val otherTabIds = tabManager.tabs.value.mapNotNull { it.id.takeIf { id -> id != selectedIdNow } }
+        val otherTabIds = tabManager.tabs.value
+            .filter { !it.isPrivate && it.url != "about:blank" && it.url != "about:empty" && it.id != selectedIdNow }
+            .map { it.id }
         if (otherTabIds.isNotEmpty()) {
             thumbnailStore.preloadAsync(otherTabIds)
         }

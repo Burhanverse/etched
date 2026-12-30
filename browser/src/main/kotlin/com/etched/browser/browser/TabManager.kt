@@ -981,7 +981,10 @@ class TabManager(
 
     fun saveThumbnail(tabId: String, bitmap: Bitmap) {
         val rec = _tabs.value.firstOrNull { it.id == tabId }
-        if (rec == null || rec.isPrivate || UrlParser.isExtensionPage(rec.url)) {
+        if (rec == null || rec.isPrivate ||
+            rec.url == "about:blank" || rec.url == "about:empty" ||
+            UrlParser.isExtensionPage(rec.url)
+        ) {
             if (!bitmap.isRecycled) bitmap.recycle()
             return
         }
