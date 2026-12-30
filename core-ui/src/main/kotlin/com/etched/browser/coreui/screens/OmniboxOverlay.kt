@@ -82,9 +82,11 @@ import com.etched.browser.browser.FaviconLoadState
 import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.FaviconImage
 import com.etched.browser.coreui.components.GlassIconButton
+import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.components.segmentPositionFor
+import com.etched.browser.coreui.components.segmentShape
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.theme.GlassSurface
@@ -129,6 +131,9 @@ internal fun omniboxBottomInsetPx(imeBottomPx: Int, navBottomPx: Int): Int =
 
 internal fun reverseSuggestionSegmentPosition(index: Int, count: Int) =
     segmentPositionFor((count - 1 - index).coerceAtLeast(0), count)
+
+internal fun omniboxGroupSegmentPosition(reverseIndex: Int, totalCount: Int): SegmentPosition =
+    reverseSuggestionSegmentPosition(reverseIndex, totalCount)
 
 /**
  * Shared layout spec for the address editor bar (8dp rhythm).
@@ -422,34 +427,36 @@ fun OmniboxOverlay(
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 if (rows.isNotEmpty() || showPasteAndGo) {
+                    val totalGroupCount = rows.size + (if (showPasteAndGo) 1 else 0)
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                         // Shadow margin: etchedSoftShadow extends ~8dp sides/top and
-                        // ~16dp below each row; the lazy viewport clips beyond its
-                        // bounds, so the padding must contain the full shadow extent.
+                        // ~12dp below the group; horizontal SCREEN_INSET aligns edges
+                        // cleanly with the bottom search bar.
                         contentPadding = PaddingValues(
                             start = OmniboxLayout.SCREEN_INSET,
                             top = 12.dp,
                             end = OmniboxLayout.SCREEN_INSET,
-                            bottom = 10.dp,
+                            bottom = 12.dp,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (showPasteAndGo) {
                             item(key = "paste_and_go") {
+                                val pastePosition = omniboxGroupSegmentPosition(0, totalGroupCount)
                                 EtchedFrostedCard(
-                                    hazeState = hazeState,
+                                    hazeState = null,
                                     glassEnabled = glassEnabled,
-                                    position = segmentPositionFor(0, 1),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                    position = pastePosition,
+                                    preBlurredBackdrop = true,
                                     onClick = null,
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .etchedClickable(RoundedCornerShape(18.dp), onClickLabel = "Paste and go") {
+                                            .etchedClickable(segmentShape(pastePosition), onClickLabel = "Paste and go") {
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                 val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }
                                                     ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -498,12 +505,14 @@ fun OmniboxOverlay(
                                 key = { _, it -> it.stableKey },
                                 contentType = { _, it -> it.kind },
                             ) { index, row ->
+                                val rowPosition = omniboxGroupSegmentPosition(
+                                    reverseIndex = index + (if (showPasteAndGo) 1 else 0),
+                                    totalCount = totalGroupCount,
+                                )
                                 SuggestionRowItem(
                                     row = row,
                                     typed = typedText,
-                                    index = index,
-                                    count = rows.size,
-                                    hazeState = hazeState,
+                                    position = rowPosition,
                                     glassEnabled = glassEnabled,
                                     itemModifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
                                     cachedFaviconState = row.url?.let { cachedFaviconStateFor(it, isPrivateTab) }
@@ -545,7 +554,7 @@ fun OmniboxOverlay(
                     .padding(
                         start = OmniboxLayout.SCREEN_INSET,
                         end = OmniboxLayout.SCREEN_INSET,
-                        top = 6.dp,
+                        top = 0.dp,
                         bottom = 8.dp,
                     )
                     .graphicsLayer {
@@ -794,9 +803,7 @@ private fun SuggestionRowText(text: String, typed: String, isPrimary: Boolean) {
 private fun SuggestionRowItem(
     row: SuggestionRow,
     typed: String,
-    index: Int,
-    count: Int,
-    hazeState: dev.chrisbanes.haze.HazeState?,
+    position: SegmentPosition,
     glassEnabled: Boolean,
     itemModifier: Modifier,
     cachedFaviconState: FaviconLoadState = FaviconLoadState.None,
@@ -817,7 +824,7 @@ private fun SuggestionRowItem(
     EtchedFrostedCard(
         hazeState = null,
         glassEnabled = glassEnabled,
-        position = segmentPositionFor(index, count),
+        position = position,
         preBlurredBackdrop = true,
         modifier = itemModifier,
         onClick = null,
@@ -826,7 +833,7 @@ private fun SuggestionRowItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .etchedCombinedClickable(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = segmentShape(position),
                     onClickLabel = if (isTab) "Switch to tab" else "Open ${row.text}",
                     onLongClickLabel = if (onRemoveHistory != null) "Remove from history" else null,
                     onLongClick = onRemoveHistory,

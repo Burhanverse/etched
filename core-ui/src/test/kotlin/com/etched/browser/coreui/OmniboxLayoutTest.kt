@@ -8,6 +8,7 @@ import com.etched.browser.coreui.components.SegmentPosition
 import com.etched.browser.coreui.screens.OmniboxLayout
 import com.etched.browser.coreui.screens.OmniboxTrailingAction
 import com.etched.browser.coreui.screens.omniboxBottomInsetPx
+import com.etched.browser.coreui.screens.omniboxGroupSegmentPosition
 import com.etched.browser.coreui.screens.omniboxTrailingAction
 import com.etched.browser.coreui.screens.reverseSuggestionSegmentPosition
 import org.junit.Assert.assertEquals
@@ -76,5 +77,13 @@ class OmniboxLayoutTest {
         assertEquals(SegmentPosition.BOTTOM, reverseSuggestionSegmentPosition(0, 3))
         assertEquals(SegmentPosition.MIDDLE, reverseSuggestionSegmentPosition(1, 3))
         assertEquals(SegmentPosition.TOP, reverseSuggestionSegmentPosition(2, 3))
+    }
+
+    @Test
+    fun `unified group joins paste and go with suggestions`() {
+        assertEquals(SegmentPosition.SINGLE, omniboxGroupSegmentPosition(0, 1))
+        assertEquals(SegmentPosition.BOTTOM, omniboxGroupSegmentPosition(0, 3))
+        assertEquals(SegmentPosition.MIDDLE, omniboxGroupSegmentPosition(1, 3))
+        assertEquals(SegmentPosition.TOP, omniboxGroupSegmentPosition(2, 3))
     }
 }
