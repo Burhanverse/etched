@@ -511,30 +511,24 @@ fun EtchedBrowserShell(
                 securityState = securityState,
                 mediaAndPromptsState = mediaAndPromptsState,
             )
-            val isPrivateTabLocked = securityState.privateTabLockState.isLocked(
-                tabState.selectedTabId,
-                currentState.isPrivate,
-            )
-            LaunchedEffect(ui.overlay) {
-                if (ui.overlay == EtchedOverlay.TAB_SWITCHER) {
-                    securityCallbacks.onLockPrivateTabs()
-                }
-            }
+            val isActiveProfileLocked = securityState.profileLockState.isLocked(profilesState.activeProfileId)
+            var lastAutoPromptGen by remember(profilesState.activeProfileId) { mutableIntStateOf(-1) }
             LaunchedEffect(
-                isPrivateTabLocked,
-                tabState.selectedTabId,
-                securityState.privateTabLockState.lockGeneration,
-                securityState.privateTabLockState.inFront,
-                securityState.privateTabLockState.manualUnlock,
-                ui.overlay,
+                isActiveProfileLocked,
+                profilesState.activeProfileId,
+                securityState.profileLockState.lockGeneration,
+                securityState.profileLockState.inFront,
+                securityState.profileLockState.authUnavailableMessage,
             ) {
-                val tabId = tabState.selectedTabId
-                if (isPrivateTabLocked && tabId != null &&
-                    !securityState.privateTabLockState.manualUnlock &&
-                    securityState.privateTabLockState.inFront &&
-                    ui.overlay == EtchedOverlay.NONE
+                val gen = securityState.profileLockState.lockGeneration
+                if (isActiveProfileLocked &&
+                    securityState.profileLockState.inFront &&
+                    !securityState.profileLockState.authenticating &&
+                    securityState.profileLockState.authUnavailableMessage == null &&
+                    lastAutoPromptGen != gen
                 ) {
-                    securityCallbacks.onUnlockPrivateTab(tabId)
+                    lastAutoPromptGen = gen
+                    securityCallbacks.onUnlockProfile(profilesState.activeProfileId)
                 }
             }
             LaunchedEffect(hasBlockingOverlay) {
@@ -769,33 +763,34 @@ fun EtchedBrowserShell(
                         ui = ui,
                         navCallbacks = navCallbacks,
                     )
-                    if (isPrivateTabLocked && ui.overlay == EtchedOverlay.NONE) {
-                        com.etched.browser.coreui.screens.PrivateTabLockCover(
+                    if (isActiveProfileLocked) {
+                        val activeProf = profilesState.activeProfile
+                        val others = profilesState.profiles.filter { it.id != activeProf.id }
+                        com.etched.browser.coreui.screens.ProfileLockCover(
+                            profileName = activeProf.name,
                             glassEnabled = settings.glassEnabled,
-                            authenticating = securityState.privateTabLockState.authenticating,
-                            onUnlock = {
-                                tabState.selectedTabId?.let(securityCallbacks.onUnlockPrivateTab)
-                            },
-                            onOpenTabs = {
-                                ui.switcherInitialArchive = false
-                                ui.overlay = EtchedOverlay.TAB_SWITCHER
-                            },
+                            authenticating = securityState.profileLockState.authenticating,
+                            unavailableMessage = securityState.profileLockState.authUnavailableMessage,
+                            otherProfiles = others,
+                            lockedProfileIds = securityState.profileLockState.lockedProfileIds,
+                            onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
+                            onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
                         )
-                    }
-                    ShellOmniboxAndTabSwitcherLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        profilesState = profilesState,
-                        profilesCallbacks = profilesCallbacks,
-                        visualState = visualState,
-                        ui = ui,
-                        pillHaze = pillHaze,
-                        isStartPage = isStartPage,
-                        animationsEnabled = animationsEnabled,
-                        resolvedSearchEngine = resolvedSearchEngine,
-                        navCallbacks = navCallbacks,
-                    )
-                    ShellOverlayScreensLayer(
+                    } else {
+                        ShellOmniboxAndTabSwitcherLayer(
+                            settings = settings,
+                            tabState = tabState,
+                            profilesState = profilesState,
+                            profilesCallbacks = profilesCallbacks,
+                            visualState = visualState,
+                            ui = ui,
+                            pillHaze = pillHaze,
+                            isStartPage = isStartPage,
+                            animationsEnabled = animationsEnabled,
+                            resolvedSearchEngine = resolvedSearchEngine,
+                            navCallbacks = navCallbacks,
+                        )
+                        ShellOverlayScreensLayer(
                         settings = settings,
                         tabState = tabState,
                         securityState = securityState,
@@ -850,17 +845,20 @@ fun EtchedBrowserShell(
                         peekContentSlot = peekContentSlot,
                         popupContentSlot = popupContentSlot,
                     )
+                    }
                 },
                 overlays = {
-                    ShellPromptsOverlayLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        securityState = securityState,
-                        mediaAndPromptsState = mediaAndPromptsState,
-                        ui = ui,
-                        downloadCallbacks = downloadCallbacks,
-                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
-                    )
+                    if (!isActiveProfileLocked) {
+                        ShellPromptsOverlayLayer(
+                            settings = settings,
+                            tabState = tabState,
+                            securityState = securityState,
+                            mediaAndPromptsState = mediaAndPromptsState,
+                            ui = ui,
+                            downloadCallbacks = downloadCallbacks,
+                            mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                        )
+                    }
                 },
             )
         }

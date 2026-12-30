@@ -454,6 +454,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun switchActiveProfile(profileId: String) {
         val target = profilesViewModel.state.value.profiles.firstOrNull { it.id == profileId } ?: return
+        profileLockController.onProfileChanged(target.id)
         exitSplitView()
         tabManager.activeProfileId = target.id
         spacesStore.loadForProfile(target.id)
@@ -466,7 +467,11 @@ class MainActivity : ComponentActivity() {
         tabManager.clearUndoBanner()
         toastController.dismiss()
         tabManager.switchActiveProfile(target.id)
-        placesViewModel.refreshForProfile(target.id)
+        val isTargetLocked = profileLockController.state.value.isLocked(target.id)
+        applyWindowPrivacyFlags(isTargetLocked)
+        if (!isTargetLocked) {
+            placesViewModel.refreshForProfile(target.id)
+        }
     }
     /** Created on first omnibox focus only; null until then (cold start untouched). */
     internal var suggestionProvider: RemoteSuggestionProvider? = null
@@ -603,10 +608,11 @@ class MainActivity : ComponentActivity() {
     internal val inAppPipState = MutableStateFlow(false)
     internal var videoOnlyPresentation by mutableStateOf(false)
     internal var pipRestorationCoverActive by mutableStateOf(false)
-    internal val privateTabLockController get() = appContainer.privateTabLockController
+    internal val profileLockController get() = appContainer.profileLockController
     internal val splitViewController get() = appContainer.splitViewController
     internal val spacesStore get() = appContainer.spacesStore
-    private val privateTabBiometricBridge = PrivateTabBiometricBridge()
+    private val profileBiometricBridge = ProfileBiometricBridge()
+    internal var pendingIntentWhenUnlocked: Intent? = null
     internal val toastController = com.etched.browser.coreui.overlays.GlassToastController()
     private val downloadToastCoalescer = com.etched.browser.coreui.overlays.DownloadToastCoalescer()
     internal var notifPermissionRequested = false
@@ -973,6 +979,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         window.decorView.filterTouchesWhenObscured = true
+        applyWindowPrivacyFlags(
+            profileLockController.state.value.isLocked(settingsStore.state.value.activeProfileId),
+        )
+        profileLockController.onLock = {
+            runOnUiThread {
+                suggestionProvider?.clearCache()
+                exitSplitView()
+                clearInAppPipState()
+                MediaPlaybackService.stop(this@MainActivity)
+                if (isTabProfileLocked(engine.media.state.value?.tabId)) {
+                    engine.media.pause()
+                }
+                applyWindowPrivacyFlags(
+                    profileLockController.state.value.isLocked(activeProfileIdNow()) ||
+                        tabManager.currentState()?.isPrivate == true,
+                )
+            }
+        }
         enableEdgeToEdge()
         startupLaunchKind = com.etched.browser.engineapi.StartupStateResolver.classifyLaunchIntent(
             action = intent?.action,
@@ -1186,8 +1210,9 @@ class MainActivity : ComponentActivity() {
                 val s = values[1] as BrowserSettings
                 val activeTabId = values[2] as String?
                 val inApp = values[3] as Boolean
+                val mediaProfileLocked = isTabProfileLocked(ms?.tabId)
                 if (inApp) {
-                    if (ms?.isPrivate == true) {
+                    if (ms?.isPrivate == true || mediaProfileLocked) {
                         clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
                         clearInAppPipState()
                     } else if (ms == null || !ms.isActive || !ms.hasVideo) {
@@ -1195,7 +1220,7 @@ class MainActivity : ComponentActivity() {
                             val r = Runnable {
                                 clearInAppPipRunnable = null
                                 val cur = engine.media.state.value
-                                if (inAppPipState.value && (cur == null || cur.isPrivate || !cur.isActive || !cur.hasVideo)) {
+                                if (inAppPipState.value && (cur == null || cur.isPrivate || isTabProfileLocked(cur.tabId) || !cur.isActive || !cur.hasVideo)) {
                                     clearInAppPipState()
                                 }
                             }
@@ -1210,21 +1235,21 @@ class MainActivity : ComponentActivity() {
                     clearInAppPipRunnable?.let(mainHandler::removeCallbacks)
                     clearInAppPipRunnable = null
                 }
-                val rawSnapshot = buildServiceSnapshot(ms)
+                val rawSnapshot = if (mediaProfileLocked) null else buildServiceSnapshot(ms)
                 val published = mediaCommandGateway.publishOrClear(
                     snapshot = rawSnapshot,
-                    backgroundEnabled = s.backgroundAudioEnabled,
-                    isPipActive = videoOnlyPresentation || inApp,
+                    backgroundEnabled = s.backgroundAudioEnabled && !mediaProfileLocked,
+                    isPipActive = (videoOnlyPresentation || inApp) && !mediaProfileLocked,
                 )
-                if (published != null && s.backgroundAudioEnabled && !published.owner.isPrivate) {
+                if (published != null && s.backgroundAudioEnabled && !published.owner.isPrivate && !mediaProfileLocked) {
                     if (published.isPlaying) {
                         maybeRequestNotificationPermission()
                     }
                     MediaPlaybackService.syncSnapshot(this@MainActivity, published)
-                } else if ((!videoOnlyPresentation && !inApp) || ms?.isPrivate == true || ms == null || !ms.isActive) {
+                } else if ((!videoOnlyPresentation && !inApp) || ms?.isPrivate == true || mediaProfileLocked || ms == null || !ms.isActive) {
                     MediaPlaybackService.stop(this@MainActivity)
                 }
-                pipController.updateParams(ms, activeTabId)
+                pipController.updateParams(if (mediaProfileLocked) null else ms, activeTabId)
             }
         }
 
@@ -1347,7 +1372,7 @@ class MainActivity : ComponentActivity() {
         engine.settings.setGlobalPrivacyControl(s.gpcEnabled)
         engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
         engine.settings.setPopupBlockingEnabled(s.popupBlockingEnabled)
-        privateTabLockController.syncSettings(s.privateTabLockEnabled, s.privateTabLockManual)
+        profileLockController.syncLockedProfiles(s.lockedProfileIds)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
             else when (s.themeMode) {
@@ -1436,8 +1461,8 @@ class MainActivity : ComponentActivity() {
         engine.clearActivityCallbacks(activityCallbackToken)
         engine.releaseViewsOwnedBy(this)
         appContainer.detachActivityBridge(activityUiBridge)
-        privateTabLockController.onCancelUnlockPrompt = null
-        privateTabBiometricBridge.cancelPagePrompt()
+        profileLockController.onCancelUnlockPrompt = null
+        profileBiometricBridge.cancelPagePrompt()
         if (backdropSourceCreated) backdropSource.destroy()
         if (!isChangingConfigurations) {
             engine.cancelAllPrompts()
@@ -1500,8 +1525,12 @@ class MainActivity : ComponentActivity() {
         )
 
     override fun onUserLeaveHint() {
-        if (!isInPictureInPictureMode) {
-            pipController.prepareAutomaticEntry(engine.media.state.value, tabManager.selectedTabId.value)
+        val ms = engine.media.state.value
+        if (!isInPictureInPictureMode &&
+            !profileLockController.state.value.isLocked(activeProfileIdNow()) &&
+            !isTabProfileLocked(ms?.tabId)
+        ) {
+            pipController.prepareAutomaticEntry(ms, tabManager.selectedTabId.value)
         }
         super.onUserLeaveHint()
     }
@@ -1582,7 +1611,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        privateTabLockController.setInFront(hasFocus)
+        profileLockController.setInFront(hasFocus)
         backdropLifecycle.onWindowFocusChanged(hasFocus)
         backdropLifecycleEpoch = backdropLifecycle.lifecycleEpoch
         if (hasFocus) {
@@ -1610,7 +1639,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            privateTabLockController.lock(left = true)
+            profileLockController.lockAll(left = true)
+            if (activeProfileIdNow() in settingsStore.state.value.lockedProfileIds) {
+                applyWindowPrivacyFlags(true)
+            }
             toastController.setForeground(false)
         }
         settingsViewModel.onAppBackgrounded(isChangingConfigurations)
@@ -1641,47 +1673,152 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun unlockPrivateTab(tabId: String) {
-        privateTabLockController.onCancelUnlockPrompt = {
-            runOnUiThread { privateTabBiometricBridge.cancelPagePrompt() }
+    internal fun applyWindowPrivacyFlags(isSecureWindow: Boolean) {
+        if (isSecureWindow) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
-        val gen = privateTabLockController.beginAuth() ?: return
-        privateTabBiometricBridge.authenticate(
-            activity = this,
-            title = "Unlock private tab",
-            isPagePrompt = true,
-        ) { ok ->
-            privateTabLockController.finishUnlock(tabId, gen, ok)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!isSecureWindow)
         }
     }
 
-    internal fun requestTogglePrivateTabLock(targetEnabled: Boolean) {
-        if (!targetEnabled && !privateTabBiometricBridge.isAvailable(this)) {
-            settingsStore.update { it.copy(privateTabLockEnabled = false) }
-            privateTabLockController.syncSettings(false, settingsStore.state.value.privateTabLockManual)
+    internal fun isTabProfileLocked(tabId: String?): Boolean {
+        if (tabId.isNullOrBlank()) return false
+        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId } ?: return false
+        if (tab.isPrivate) return false
+        return profileLockController.state.value.isLocked(tab.profileId)
+    }
+
+    internal fun unlockProfile(profileId: String) {
+        if (!profileBiometricBridge.isAvailable(this)) {
+            profileLockController.reportDeviceLockUnavailable()
             return
         }
-        if (targetEnabled && !privateTabBiometricBridge.isAvailable(this)) {
-            toastController.show(
-                message = "Set up a screen lock in device settings first",
-                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-            )
+        profileLockController.onCancelUnlockPrompt = {
+            runOnUiThread { profileBiometricBridge.cancelPagePrompt() }
+        }
+        val gen = profileLockController.beginAuth() ?: return
+        val name = profilesViewModel.profileById(profileId)?.name ?: "profile"
+        profileBiometricBridge.authenticate(
+            activity = this,
+            title = "Unlock $name",
+            isPagePrompt = true,
+        ) { ok ->
+            if (profileLockController.finishUnlock(profileId, gen, ok)) {
+                applyWindowPrivacyFlags(tabManager.currentState()?.isPrivate == true)
+                placesViewModel.refreshForProfile(profileId)
+                val deferred = pendingIntentWhenUnlocked
+                pendingIntentWhenUnlocked = null
+                if (deferred != null) {
+                    handleViewIntent(deferred)
+                }
+            }
+        }
+    }
+
+    internal fun requestSetProfileLocked(profileId: String, targetLocked: Boolean) {
+        if (!profileBiometricBridge.isAvailable(this)) {
+            if (!targetLocked) {
+                profileLockController.reportDeviceLockUnavailable()
+                toastController.show(
+                    message = com.etched.browser.browser.ProfileLockController.NO_DEVICE_LOCK_MESSAGE,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            } else {
+                toastController.show(
+                    message = "Set up a screen lock in device settings first",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            }
             return
         }
-        privateTabLockController.beginAuth() ?: return
-        val title = if (targetEnabled) "Lock private tabs" else "Unlock private tab settings"
-        privateTabBiometricBridge.authenticate(
+        val gen = profileLockController.beginAuth() ?: return
+        val name = profilesViewModel.profileById(profileId)?.name ?: "profile"
+        val title = if (targetLocked) "Lock $name" else "Unlock settings for $name"
+        profileBiometricBridge.authenticate(
             activity = this,
             title = title,
             isPagePrompt = false,
         ) { ok ->
-            if (privateTabLockController.finishToggleEnabled(targetEnabled, ok)) {
-                settingsStore.update { it.copy(privateTabLockEnabled = targetEnabled) }
+            if (profileLockController.finishSetProfileLocked(profileId, targetLocked, gen, ok)) {
+                profilesViewModel.onSetProfileLocked(profileId, targetLocked)
+                if (targetLocked && profileId == activeProfileIdNow()) {
+                    applyWindowPrivacyFlags(true)
+                }
+            }
+        }
+    }
+
+    internal fun requestDeleteProfile(profileId: String) {
+        if (profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
+        val isLocked = profileLockController.state.value.isLocked(profileId) ||
+            profileId in settingsStore.state.value.lockedProfileIds ||
+            profilesViewModel.profileById(profileId)?.locked == true
+        if (!isLocked) {
+            performDeleteProfile(profileId)
+            return
+        }
+        if (!profileBiometricBridge.isAvailable(this)) {
+            profileLockController.reportDeviceLockUnavailable()
+            toastController.show(
+                message = com.etched.browser.browser.ProfileLockController.NO_DEVICE_LOCK_MESSAGE,
+                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                isError = true,
+            )
+            return
+        }
+        val gen = profileLockController.beginAuth() ?: return
+        val name = profilesViewModel.profileById(profileId)?.name ?: "profile"
+        profileBiometricBridge.authenticate(
+            activity = this,
+            title = "Delete $name",
+            isPagePrompt = false,
+        ) { ok ->
+            if (profileLockController.finishAuthAction(gen, ok)) {
+                performDeleteProfile(profileId)
+            }
+        }
+    }
+
+    private fun performDeleteProfile(profileId: String) {
+        val targetCtx = profilesViewModel.getActiveProfileContextId(profileId)
+        tabManager.purgeProfileTabs(profileId)
+        engine.storage.clearForContext(targetCtx)
+        engine.sitePermissions.clearContext(targetCtx)
+        shieldViewModel.updateFilterConfig { it.withoutProfileAllowlist(profileId) }
+        appLinkPreferenceStore.clearForProfile(profileId)
+        spacesStore.deleteForProfile(profileId)
+        val remainingLocked = settingsStore.state.value.lockedProfileIds - profileId
+        settingsStore.update { it.copy(lockedProfileIds = remainingLocked) }
+        profileLockController.syncLockedProfiles(remainingLocked)
+        BgExecutors.io.execute {
+            val removedApps = placesDb.listWebAppsForProfile(profileId)
+            removedApps.forEach { com.etched.browser.browser.WebAppIconFetcher.deleteIcon(filesDir, it.id) }
+            com.etched.browser.browser.WebAppShortcuts.disableWebAppShortcuts(
+                applicationContext,
+                removedApps.map { it.id },
+            )
+            placesDb.deleteProfileData(profileId)
+            val all = placesDb.listProfiles()
+            val remainingApps = placesDb.listAllWebApps()
+            runOnUiThread {
+                profilesViewModel.onProfilesUpdated(all)
+                webAppsViewModel.onWebAppsUpdated(remainingApps)
+                webAppIconsState = webAppIconsState.filterKeys { k -> removedApps.none { it.id == k } }
+                if (settingsStore.state.value.activeProfileId == profileId) {
+                    switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
+                }
+                toastController.show("Profile deleted", kind = com.etched.browser.coreui.overlays.GlassToastKind.INFO)
             }
         }
     }
 
     internal fun toggleSplitView() {
+        if (profileLockController.state.value.isLocked(activeProfileIdNow())) return
         if (splitViewController.state.value.isActive) {
             exitSplitView()
             return

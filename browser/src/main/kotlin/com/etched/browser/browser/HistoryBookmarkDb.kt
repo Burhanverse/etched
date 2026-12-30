@@ -68,7 +68,7 @@ class HistoryBookmarkDb(
         val out = ArrayList<com.etched.browser.engineapi.ProfileInfo>()
         readableDatabase.query(
             "profiles",
-            arrayOf("id", "name", "context_id", "color_index", "icon", "emoji", "is_default", "created_at"),
+            arrayOf("id", "name", "context_id", "color_index", "icon", "emoji", "is_default", "created_at", "locked"),
             null, null, null, null, "is_default DESC, created_at ASC",
         ).use { c ->
             while (c.moveToNext()) {
@@ -82,6 +82,7 @@ class HistoryBookmarkDb(
                         emoji = c.getString(5).orEmpty(),
                         isDefault = c.getInt(6) == 1,
                         createdAtMs = c.getLong(7),
+                        locked = c.getInt(8) == 1,
                     ),
                 )
             }
@@ -156,13 +157,26 @@ class HistoryBookmarkDb(
         writableDatabase.update("profiles", cv, "id = ?", arrayOf(profileId))
     }
 
-    /** Inserts or updates a profile preserving its original id and GeckoView contextId during restore. */
+    fun setProfileLocked(profileId: String, locked: Boolean) {
+        val cv = ContentValues().apply {
+            put("locked", if (locked) 1 else 0)
+        }
+        writableDatabase.update("profiles", cv, "id = ?", arrayOf(profileId))
+    }
+
+    /** Inserts or updates a profile preserving its original id, contextId, and existing lock state during restore. */
     fun upsertRestoredProfile(profile: com.etched.browser.engineapi.ProfileInfo) {
         val cleanId = profile.id.trim().take(64).ifBlank { return }
         val cleanCtx = profile.contextId.trim().take(96).ifBlank { cleanId }
         val cleanName = profile.name.trim().take(32).ifBlank { "Profile" }
         val cleanIcon = profile.icon.trim().take(24).ifBlank { "user" }
         val cleanEmoji = com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(profile.emoji)
+        val db = writableDatabase
+        val existingLocked = db.rawQuery(
+            "SELECT locked FROM profiles WHERE id = ? LIMIT 1",
+            arrayOf(cleanId),
+        ).use { c -> c.moveToFirst() && c.getInt(0) == 1 }
+        val keepLocked = existingLocked || profile.locked
         val cv = ContentValues().apply {
             put("id", cleanId)
             put("name", cleanName)
@@ -172,8 +186,9 @@ class HistoryBookmarkDb(
             put("emoji", cleanEmoji)
             put("is_default", if (cleanId == PlacesSchema.DEFAULT_PROFILE_ID || profile.isDefault) 1 else 0)
             put("created_at", profile.createdAtMs.coerceAtLeast(0L))
+            put("locked", if (keepLocked) 1 else 0)
         }
-        writableDatabase.insertWithOnConflict("profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        db.insertWithOnConflict("profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     /** Deletes a non-default profile and ALL its local rows (bookmarks, history, shortcuts, folders, web apps). */
@@ -461,7 +476,7 @@ class HistoryBookmarkDb(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        PlacesSchema.V9_CREATE_STATEMENTS.forEach { db.execSQL(it) }
+        PlacesSchema.V10_CREATE_STATEMENTS.forEach { db.execSQL(it) }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -499,6 +514,9 @@ class HistoryBookmarkDb(
         }
         if (oldVersion < 9) {
             PlacesSchema.V9_MIGRATION_DDL.forEach { db.execSQL(it) }
+        }
+        if (oldVersion < 10) {
+            PlacesSchema.V10_MIGRATION_DDL.forEach { db.execSQL(it) }
         }
     }
 
@@ -1528,6 +1546,11 @@ class HistoryBookmarkDb(
 
         db.beginTransaction()
         try {
+            // Preserve existing lock flags so a backup/replace restore can never bypass a profile lock.
+            val existingLockedIds = HashSet<String>()
+            db.rawQuery("SELECT id FROM profiles WHERE locked = 1", null).use { c ->
+                while (c.moveToNext()) existingLockedIds.add(c.getString(0))
+            }
             if (mode == RestoreMode.REPLACE) {
                 db.delete("bookmarks", null, null)
                 db.delete("bookmark_folders", null, null)
@@ -1536,13 +1559,13 @@ class HistoryBookmarkDb(
                 db.delete("history_clears", null, null)
                 db.delete("sync_tombstones", null, null)
                 db.delete("web_apps", null, null)
-                db.delete("profiles", "is_default = 0", null)
+                db.delete("profiles", "is_default = 0 AND locked = 0", null)
             }
 
             // Ensure default profile always exists, then upsert restored profiles.
             db.execSQL(
-                "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, emoji, is_default, created_at) " +
-                    "VALUES ('default', 'Default', 'default', 0, 'user', '', 1, 0)",
+                "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, emoji, is_default, created_at, locked) " +
+                    "VALUES ('default', 'Default', 'default', 0, 'user', '', 1, 0, 0)",
             )
             val knownProfileIds = HashSet<String>().apply { add(PlacesSchema.DEFAULT_PROFILE_ID) }
             for (p in profiles) {
@@ -1551,6 +1574,7 @@ class HistoryBookmarkDb(
                 val cleanName = p.name.trim().take(32).ifBlank { "Profile" }
                 val cleanIcon = p.icon.trim().take(24).ifBlank { "user" }
                 val cleanEmoji = com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(p.emoji)
+                val keepLocked = p.locked || cleanId in existingLockedIds
                 val cv = ContentValues().apply {
                     put("id", cleanId)
                     put("name", cleanName)
@@ -1560,6 +1584,7 @@ class HistoryBookmarkDb(
                     put("emoji", cleanEmoji)
                     put("is_default", if (cleanId == PlacesSchema.DEFAULT_PROFILE_ID || p.isDefault) 1 else 0)
                     put("created_at", p.createdAtMs.coerceAtLeast(0L))
+                    put("locked", if (keepLocked) 1 else 0)
                 }
                 db.insertWithOnConflict("profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 knownProfileIds.add(cleanId)

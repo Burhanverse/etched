@@ -223,7 +223,8 @@ internal fun MainActivity.MainBrowserRoute() {
         val popupTitle by extensionsViewModel.activePopupTitle.collectAsStateWithLifecycle()
         val tabActions by extensionsViewModel.tabActions.collectAsStateWithLifecycle()
         val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
-        val privateTabLockState by privateTabLockController.state.collectAsStateWithLifecycle()
+        val profileLockState by profileLockController.state.collectAsStateWithLifecycle()
+        val isActiveProfileLocked = profileLockState.isLocked(settings.activeProfileId)
         val splitViewState by splitViewController.state.collectAsStateWithLifecycle()
         val spacesState by spacesStore.state.collectAsStateWithLifecycle()
         LaunchedEffect(extensionProcessDisabled) {
@@ -247,13 +248,9 @@ internal fun MainActivity.MainBrowserRoute() {
         androidx.compose.runtime.SideEffect {
             securityPromptActive = isPromptActiveNow
         }
-        val activeTabIsPrivate = tabs.firstOrNull { it.id == selectedId }?.isPrivate == true
-        LaunchedEffect(activeTabIsPrivate) {
-            if (activeTabIsPrivate) {
-                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            } else {
-                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            }
+        val activeTabIsPrivate = !isActiveProfileLocked && tabs.firstOrNull { it.id == selectedId }?.isPrivate == true
+        LaunchedEffect(activeTabIsPrivate, isActiveProfileLocked) {
+            applyWindowPrivacyFlags(activeTabIsPrivate || isActiveProfileLocked)
         }
         val thumbnailsMap by thumbnailStore.bitmaps.collectAsStateWithLifecycle()
         val blurredThumbsMap by blurredThumbnailCache.bitmaps.collectAsStateWithLifecycle()
@@ -586,6 +583,7 @@ internal fun MainActivity.MainBrowserRoute() {
             BuildConfig.DEBUG && !intent?.getStringExtra("debug_sync_ui").isNullOrBlank()
         }
         val shellTabState = remember(
+            isActiveProfileLocked,
             tabs,
             selectedId,
             currentState,
@@ -603,26 +601,48 @@ internal fun MainActivity.MainBrowserRoute() {
             spacesState,
             startupDecision.mode,
         ) {
-            ShellTabState(
-                tabs = tabs,
-                selectedTabId = selectedId,
-                currentState = currentState,
-                closedTabs = closedTabs,
-                archivedTabs = archivedTabs,
-                undoTab = undoTab,
-                bookmarks = placesUi.bookmarks,
-                isBookmarked = isBookmarked,
-                history = placesUi.history,
-                downloads = downloadsUi.downloads,
-                shortcuts = placesUi.shortcuts,
-                activeScrollYProvider = activeScrollYProvider,
-                quickSearchTrigger = quickSearchTrigger,
-                splitViewState = splitViewState,
-                spacesState = spacesState,
-                startupMode = startupDecision.mode,
-            )
+            if (isActiveProfileLocked) {
+                ShellTabState(
+                    tabs = emptyList(),
+                    selectedTabId = null,
+                    currentState = TabRuntimeState(tabId = "locked"),
+                    closedTabs = emptyList(),
+                    archivedTabs = emptyList(),
+                    undoTab = null,
+                    bookmarks = emptyList(),
+                    isBookmarked = false,
+                    history = emptyList(),
+                    downloads = emptyList(),
+                    shortcuts = emptyList(),
+                    activeScrollYProvider = { 0 },
+                    quickSearchTrigger = 0,
+                    splitViewState = com.etched.browser.browser.SplitViewState(),
+                    spacesState = com.etched.browser.browser.SpacesUiState(),
+                    startupMode = startupDecision.mode,
+                )
+            } else {
+                ShellTabState(
+                    tabs = tabs,
+                    selectedTabId = selectedId,
+                    currentState = currentState,
+                    closedTabs = closedTabs,
+                    archivedTabs = archivedTabs,
+                    undoTab = undoTab,
+                    bookmarks = placesUi.bookmarks,
+                    isBookmarked = isBookmarked,
+                    history = placesUi.history,
+                    downloads = downloadsUi.downloads,
+                    shortcuts = placesUi.shortcuts,
+                    activeScrollYProvider = activeScrollYProvider,
+                    quickSearchTrigger = quickSearchTrigger,
+                    splitViewState = splitViewState,
+                    spacesState = spacesState,
+                    startupMode = startupDecision.mode,
+                )
+            }
         }
         val shellSecurityState = remember(
+            isActiveProfileLocked,
             extensions,
             pendingPrompt,
             extensionInstallEvent,
@@ -637,25 +657,34 @@ internal fun MainActivity.MainBrowserRoute() {
             extensionIcons,
             tabActions,
             extensionProcessDisabled,
-            privateTabLockState,
+            profileLockState,
         ) {
-            ShellSecurityState(
-                extensions = extensions,
-                pendingExtensionPrompt = pendingPrompt,
-                extensionInstallEvent = extensionInstallEvent,
-                sitePermissions = sitePermissions,
-                pendingSitePermissionPrompt = pendingPermPrompt,
-                blockedRequests = blockedRequests,
-                permissionRadarLog = permissionRadarLog,
-                filterConfig = filterConfig,
-                privateAllowlistedHosts = privateAllowlistedHosts,
-                syncingRemoteIds = syncingRemoteIds,
-                activePopupTitle = popupTitle,
-                extensionIcons = extensionIcons,
-                tabActions = tabActions,
-                extensionProcessDisabled = extensionProcessDisabled,
-                privateTabLockState = privateTabLockState,
-            )
+            if (isActiveProfileLocked) {
+                ShellSecurityState(
+                    extensions = emptyList(),
+                    pendingExtensionPrompt = null,
+                    activePopupTitle = null,
+                    profileLockState = profileLockState,
+                )
+            } else {
+                ShellSecurityState(
+                    extensions = extensions,
+                    pendingExtensionPrompt = pendingPrompt,
+                    extensionInstallEvent = extensionInstallEvent,
+                    sitePermissions = sitePermissions,
+                    pendingSitePermissionPrompt = pendingPermPrompt,
+                    blockedRequests = blockedRequests,
+                    permissionRadarLog = permissionRadarLog,
+                    filterConfig = filterConfig,
+                    privateAllowlistedHosts = privateAllowlistedHosts,
+                    syncingRemoteIds = syncingRemoteIds,
+                    activePopupTitle = popupTitle,
+                    extensionIcons = extensionIcons,
+                    tabActions = tabActions,
+                    extensionProcessDisabled = extensionProcessDisabled,
+                    profileLockState = profileLockState,
+                )
+            }
         }
         val pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null
         val activeBottomBarReport = selectedId?.let { bottomBarReports[it] }
@@ -761,15 +790,22 @@ internal fun MainActivity.MainBrowserRoute() {
                     },
                 )
             },
-            profilesState = remember(profilesUi.profiles, settings.activeProfileId, settings.singleProfileMode) {
+            profilesState = remember(
+                profilesUi.profiles,
+                settings.activeProfileId,
+                settings.singleProfileMode,
+                settings.lockedProfileIds,
+            ) {
                 com.etched.browser.coreui.screens.ShellProfilesState(
                     profiles = profilesUi.profiles,
                     activeProfileId = settings.activeProfileId,
                     singleProfileMode = settings.singleProfileMode,
+                    lockedProfileIds = settings.lockedProfileIds,
                 )
             },
             profilesCallbacks = remember { buildProfilesCallbacks() },
             webAppsState = remember(
+                isActiveProfileLocked,
                 settings.activeProfileId,
                 selectedId,
                 webAppManifestsMap,
@@ -779,6 +815,9 @@ internal fun MainActivity.MainBrowserRoute() {
                 currentState.url,
                 currentState.isPrivate,
             ) {
+                if (isActiveProfileLocked) {
+                    return@remember com.etched.browser.coreui.screens.ShellWebAppsState()
+                }
                 val activeProfileId = settings.activeProfileId
                 val curManifest = selectedId?.let { webAppManifestsMap[it] }
                     ?.takeIf { !currentState.isPrivate }
@@ -845,13 +884,15 @@ internal fun MainActivity.MainBrowserRoute() {
                     )
                 }
             },
-            engineContentSlot = remember<@Composable () -> Unit> {
+            engineContentSlot = remember<@Composable () -> Unit>(isActiveProfileLocked) {
                 {
-                    AndroidView(
-                        factory = { ctx -> engine.createMainView(ctx) },
-                        onRelease = { view -> engine.releaseMainView(view) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (!isActiveProfileLocked) {
+                        AndroidView(
+                            factory = { ctx -> engine.createMainView(ctx) },
+                            onRelease = { view -> engine.releaseMainView(view) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             },
             initialOverlay = if (debugOpenSync) {
@@ -866,7 +907,22 @@ internal fun MainActivity.MainBrowserRoute() {
             },
         )
 
-        downloadsUi.pendingApkOpen?.let { pending ->
+        if (!isActiveProfileLocked && settings.legacyPrivateLockRemovedNoticePending) {
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "Private tab lock removed",
+                message = "Private tab lock has been replaced with per-profile lock. You can lock any profile (including Default) in Settings → Profiles.",
+                confirmLabel = "OK",
+                dismissLabel = null,
+                onConfirm = {
+                    settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+                },
+                onDismiss = {
+                    settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+                },
+            )
+        }
+
+        if (!isActiveProfileLocked) downloadsUi.pendingApkOpen?.let { pending ->
             val apkItem = pending.item
             val apkUri = Uri.parse(pending.contentUri)
             com.etched.browser.coreui.overlays.EtchedDialog(
@@ -891,7 +947,7 @@ internal fun MainActivity.MainBrowserRoute() {
                     isPrivate = false,
                 )
             }
-        if (extReq != null) {
+        if (!isActiveProfileLocked && extReq != null) {
             val hostSubtitle = extReq.host.takeIf { it.isNotBlank() }
                 ?: extReq.fallbackUrl?.let { com.etched.browser.engineapi.UrlParser.displayHost(it) }
                     ?.takeIf { it.isNotBlank() }

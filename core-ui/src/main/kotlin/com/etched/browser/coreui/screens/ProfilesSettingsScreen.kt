@@ -103,12 +103,16 @@ data class ShellProfilesState(
     ),
     val activeProfileId: String = DEFAULT_PROFILE_ID,
     val singleProfileMode: Boolean = true,
+    val lockedProfileIds: Set<String> = emptySet(),
 ) {
     val activeProfile: ProfileInfo
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
     val showSwitcher: Boolean
         get() = !singleProfileMode || profiles.size > 1
+
+    fun isProfileLocked(profileId: String): Boolean =
+        profileId in lockedProfileIds || profiles.firstOrNull { it.id == profileId }?.locked == true
 }
 
 data class ShellProfilesCallbacks(
@@ -116,6 +120,7 @@ data class ShellProfilesCallbacks(
     val onCreateProfile: (name: String, colorIndex: Int, icon: String, emoji: String) -> Unit = { _, _, _, _ -> },
     val onRenameProfile: (profileId: String, name: String, colorIndex: Int, icon: String, emoji: String) -> Unit = { _, _, _, _, _ -> },
     val onDeleteProfile: (profileId: String) -> Unit = {},
+    val onSetProfileLocked: (profileId: String, locked: Boolean) -> Unit = { _, _ -> },
     val onSetSingleProfileMode: (enabled: Boolean) -> Unit = {},
 )
 
@@ -341,8 +346,15 @@ fun ProfileAnchoredMenu(
                         val rowShape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.MenuRowCornerRadius)
                         profilesState.profiles.forEachIndexed { idx, profile ->
                             val isActive = profile.id == profilesState.activeProfileId
+                            val isLocked = profilesState.isProfileLocked(profile.id)
                             val tabCount = tabCountsByProfile[profile.id] ?: 0
-                            val countLabel = if (tabCount == 1) "1 tab" else "$tabCount tabs"
+                            val countLabel = if (isLocked && !isActive) {
+                                "Locked"
+                            } else if (tabCount == 1) {
+                                "1 tab"
+                            } else {
+                                "$tabCount tabs"
+                            }
                             val (badgeColor, _) = palette[profile.colorIndex.mod(palette.size)]
                             Row(
                                 modifier = Modifier
@@ -386,6 +398,14 @@ fun ProfileAnchoredMenu(
                                         color = if (isActive) scheme.primary else scheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (isLocked) {
+                                    SolarIcon(
+                                        icon = SolarIcons.LOCK,
+                                        contentDescription = "Locked",
+                                        tint = if (isActive) scheme.primary else scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(com.etched.browser.coreui.theme.EtchedUiTokens.InlineIndicatorSize),
                                     )
                                 }
                                 if (isActive) {
@@ -530,6 +550,7 @@ fun ProfilesSettingsScreen(
             val palette = profileAccentColors()
             profilesState.profiles.forEach { profile ->
                 val isActive = profile.id == profilesState.activeProfileId
+                val isLocked = profilesState.isProfileLocked(profile.id)
                 val (badgeColor, _) = palette[profile.colorIndex.mod(palette.size)]
                 Row(
                     modifier = Modifier
@@ -545,7 +566,7 @@ fun ProfilesSettingsScreen(
                         }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ProfileAvatar(profile = profile, size = EtchedUiTokens.PillInnerBadgeSize)
                     Column(modifier = Modifier.weight(1f)) {
@@ -559,6 +580,7 @@ fun ProfilesSettingsScreen(
                         val meta = buildString {
                             if (isActive) append("Active · ")
                             append(if (profile.isDefault) "Default · Syncs" else "Local only")
+                            if (isLocked) append(" · Locked")
                         }
                         Text(
                             text = meta,
@@ -566,21 +588,34 @@ fun ProfilesSettingsScreen(
                             color = if (isActive) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
-                    EtchedRoundButton(
-                        icon = SolarIcons.OUTLINE_EDIT,
-                        contentDescription = "Edit ${profile.name}",
-                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                        contentColor = scheme.onSurfaceVariant,
-                        onClick = { editingProfile = profile },
-                    )
-                    if (!profile.isDefault) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
                         EtchedRoundButton(
-                            icon = SolarIcons.TRASH,
-                            contentDescription = "Delete ${profile.name}",
+                            icon = SolarIcons.LOCK,
+                            contentDescription = if (isLocked) "Unlock settings for ${profile.name}" else "Lock ${profile.name}",
                             tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                            contentColor = scheme.error,
-                            onClick = { deletingProfile = profile },
+                            containerColor = if (isLocked) scheme.primaryContainer else null,
+                            contentColor = if (isLocked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            onClick = { callbacks.onSetProfileLocked(profile.id, !isLocked) },
                         )
+                        EtchedRoundButton(
+                            icon = SolarIcons.OUTLINE_EDIT,
+                            contentDescription = "Edit ${profile.name}",
+                            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                            contentColor = scheme.onSurfaceVariant,
+                            onClick = { editingProfile = profile },
+                        )
+                        if (!profile.isDefault) {
+                            EtchedRoundButton(
+                                icon = SolarIcons.TRASH,
+                                contentDescription = "Delete ${profile.name}",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                contentColor = scheme.error,
+                                onClick = { deletingProfile = profile },
+                            )
+                        }
                     }
                 }
             }

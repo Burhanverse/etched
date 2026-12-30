@@ -540,36 +540,8 @@ internal fun MainActivity.buildProfilesCallbacks(): ShellProfilesCallbacks = She
     onRenameProfile = { profileId, name, colorIdx, icon, emoji ->
         profilesViewModel.onRenameProfile(profileId, name, colorIdx, icon, emoji)
     },
-    onDeleteProfile = { profileId ->
-        if (profileId == DEFAULT_PROFILE_ID) return@ShellProfilesCallbacks
-        val targetCtx = profilesViewModel.getActiveProfileContextId(profileId)
-        tabManager.purgeProfileTabs(profileId)
-        engine.storage.clearForContext(targetCtx)
-        engine.sitePermissions.clearContext(targetCtx)
-        shieldViewModel.updateFilterConfig { it.withoutProfileAllowlist(profileId) }
-        appLinkPreferenceStore.clearForProfile(profileId)
-        spacesStore.deleteForProfile(profileId)
-        BgExecutors.io.execute {
-            val removedApps = placesDb.listWebAppsForProfile(profileId)
-            removedApps.forEach { WebAppIconFetcher.deleteIcon(filesDir, it.id) }
-            WebAppShortcuts.disableWebAppShortcuts(
-                applicationContext,
-                removedApps.map { it.id },
-            )
-            placesDb.deleteProfileData(profileId)
-            val all = placesDb.listProfiles()
-            val remainingApps = placesDb.listAllWebApps()
-            runOnUiThread {
-                profilesViewModel.onProfilesUpdated(all)
-                webAppsViewModel.onWebAppsUpdated(remainingApps)
-                webAppIconsState = webAppIconsState.filterKeys { k -> removedApps.none { it.id == k } }
-                if (settingsStore.state.value.activeProfileId == profileId) {
-                    switchActiveProfile(DEFAULT_PROFILE_ID)
-                }
-                toastController.show("Profile deleted", kind = GlassToastKind.INFO)
-            }
-        }
-    },
+    onDeleteProfile = { profileId -> requestDeleteProfile(profileId) },
+    onSetProfileLocked = { profileId, locked -> requestSetProfileLocked(profileId, locked) },
     onSetSingleProfileMode = { enabled ->
         profilesViewModel.onSetSingleProfileMode(enabled)
     },

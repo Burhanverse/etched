@@ -224,4 +224,26 @@ class PlacesMigrationTest {
         )
         assertEquals("1", runSqlite(dbFile, "SELECT is_site_shortcut FROM web_apps WHERE id = 'sc_work';"))
     }
+
+    @Test
+    fun v9DatabaseMigratesToV10AddingProfileLockColumnDefaultingUnlocked() {
+        val dbFile = tempFolder.newFile("places_v9.db")
+        val setupSql = buildString {
+            PlacesSchema.V9_CREATE_STATEMENTS.forEach { append(it).append(";\n") }
+            append("INSERT INTO profiles VALUES ('work', 'Work', 'work', 2, 'briefcase', '', 0, 100);\n")
+            append("PRAGMA user_version = 9;\n")
+        }
+        runSqlite(dbFile, setupSql)
+
+        val migrateSql = buildString {
+            PlacesSchema.V10_MIGRATION_DDL.forEach { append(it).append(";\n") }
+            append("PRAGMA user_version = ${PlacesSchema.SCHEMA_VERSION};\n")
+        }
+        runSqlite(dbFile, migrateSql)
+
+        assertEquals("0", runSqlite(dbFile, "SELECT locked FROM profiles WHERE id = 'default';"))
+        assertEquals("0", runSqlite(dbFile, "SELECT locked FROM profiles WHERE id = 'work';"))
+        runSqlite(dbFile, "UPDATE profiles SET locked = 1 WHERE id = 'default';")
+        assertEquals("1", runSqlite(dbFile, "SELECT locked FROM profiles WHERE id = 'default';"))
+    }
 }

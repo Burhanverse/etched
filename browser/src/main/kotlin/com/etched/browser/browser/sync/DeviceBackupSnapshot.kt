@@ -206,6 +206,7 @@ object DeviceBackupCodec {
                                 put("emoji", p.emoji.take(16))
                                 put("isDefault", p.isDefault)
                                 put("createdAtMs", p.createdAtMs)
+                                put("locked", p.locked)
                             },
                         )
                     }
@@ -473,6 +474,7 @@ object DeviceBackupCodec {
                         emoji = p.optString("emoji", "").take(16),
                         isDefault = p.optBoolean("isDefault", id == DEFAULT_PROFILE_ID),
                         createdAtMs = p.optLong("createdAtMs", 0L).coerceAtLeast(0L),
+                        locked = p.optBoolean("locked", false),
                     ),
                 )
             }

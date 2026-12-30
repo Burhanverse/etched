@@ -885,7 +885,6 @@ internal fun ShellSettingsOverlay(
         profilesCallbacks = profilesCallbacks,
         webAppsState = webAppsState,
         webAppsCallbacks = webAppsCallbacks,
-        onRequestTogglePrivateTabLock = securityCallbacks.onRequestTogglePrivateTabLock,
         onOpenUpdateSheet = onOpenUpdateSheet,
         onClose = { ui.overlay = EtchedOverlay.NONE },
     )

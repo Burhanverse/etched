@@ -156,9 +156,10 @@ data class BrowserSettings(
         com.etched.browser.engineapi.AppLinksMode.ASK,
     /** Persisted paged CommandSheet layout JSON (synced & backed up; empty = default 2-page layout). */
     val commandSheetLayoutJson: String = "",
-    /** Local-only biometric lock for private tabs (never synced across devices). */
-    val privateTabLockEnabled: Boolean = false,
-    val privateTabLockManual: Boolean = false,
+    /** Local-only mirror of locked profile IDs for zero-flash cold start (also stored on profiles table). */
+    val lockedProfileIds: Set<String> = emptySet(),
+    /** One-time notice shown to users who previously had the removed private-tab lock enabled. */
+    val legacyPrivateLockRemovedNoticePending: Boolean = false,
     /** Local-only opt-in reverse image search (off by default). */
     val reverseImageSearchEnabled: Boolean = false,
     val reverseImageSearchConsentGiven: Boolean = false,
@@ -446,8 +447,12 @@ class BrowserSettingsStore internal constructor(
                     ?: com.etched.browser.engineapi.AppLinksMode.ASK.name,
             )
         }.getOrDefault(com.etched.browser.engineapi.AppLinksMode.ASK),
-        privateTabLockEnabled = prefs.getBoolean("private_tab_lock_enabled", false),
-        privateTabLockManual = prefs.getBoolean("private_tab_lock_manual", false),
+        lockedProfileIds = prefs.getStringSet("locked_profile_ids", emptySet())
+            ?.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            ?.toSet()
+            ?: emptySet(),
+        legacyPrivateLockRemovedNoticePending = prefs.getBoolean("legacy_private_lock_removed_notice", false) ||
+            prefs.getBoolean("private_tab_lock_enabled", false),
         reverseImageSearchEnabled = prefs.getBoolean("reverse_image_search_enabled", false),
         reverseImageSearchConsentGiven = prefs.getBoolean("reverse_image_search_consent", false),
         reverseImageSearchEngine = prefs.getString("reverse_image_search_engine", "google_lens") ?: "google_lens",
@@ -578,7 +583,8 @@ class BrowserSettingsStore internal constructor(
                 showDebugOverlay = current.showDebugOverlay,
                 pinnedShortcuts = current.pinnedShortcuts,
                 translationYandexConsent = current.translationYandexConsent,
-                privateTabLockEnabled = current.privateTabLockEnabled,
+                lockedProfileIds = current.lockedProfileIds,
+                legacyPrivateLockRemovedNoticePending = current.legacyPrivateLockRemovedNoticePending,
             )
         } else {
             current
@@ -814,8 +820,10 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
             .putString("app_links_mode", next.appLinksMode.name)
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
-            .putBoolean("private_tab_lock_enabled", next.privateTabLockEnabled)
-            .putBoolean("private_tab_lock_manual", next.privateTabLockManual)
+            .putStringSet("locked_profile_ids", next.lockedProfileIds.toSet())
+            .putBoolean("legacy_private_lock_removed_notice", next.legacyPrivateLockRemovedNoticePending)
+            .remove("private_tab_lock_enabled")
+            .remove("private_tab_lock_manual")
             .putBoolean("reverse_image_search_enabled", next.reverseImageSearchEnabled)
             .putBoolean("reverse_image_search_consent", next.reverseImageSearchConsentGiven)
             .putString("reverse_image_search_engine", next.reverseImageSearchEngine)

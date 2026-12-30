@@ -273,10 +273,9 @@ class EtchedAppContainer(private val app: Application) {
         AndroidKeyStoreWebDavCredentialStore(appContext)
     }
 
-    val privateTabLockController: com.etched.browser.browser.PrivateTabLockController by lazy {
-        com.etched.browser.browser.PrivateTabLockController().apply {
-            val s = settingsStore.state.value
-            syncSettings(s.privateTabLockEnabled, s.privateTabLockManual)
+    val profileLockController: com.etched.browser.browser.ProfileLockController by lazy {
+        com.etched.browser.browser.ProfileLockController().apply {
+            syncLockedProfiles(settingsStore.state.value.lockedProfileIds)
         }
     }
 
@@ -363,12 +362,8 @@ class EtchedAppContainer(private val app: Application) {
                     )
                 }
             },
-            onPrivateTabOpenedCallback = { tabId, openerTabId ->
-                privateTabLockController.didOpenPrivateTab(tabId, openerTabId)
-            },
-            onFrontTabChangedCallback = { tabId, isPrivate ->
-                privateTabLockController.frontTabChanged(tabId, isPrivate)
-            },
+            onPrivateTabOpenedCallback = { _, _ -> },
+            onFrontTabChangedCallback = { _, _ -> },
             onSplitTabInvalidated = { tabId ->
                 splitViewController.onTabClosed(tabId)
                 if (!splitViewController.state.value.isActive) {
@@ -710,6 +705,8 @@ class EtchedAppContainer(private val app: Application) {
                 icon: String?,
                 emoji: String?,
             ) = placesDb.updateProfile(profileId, name, colorIndex, icon, emoji)
+            override fun setProfileLocked(profileId: String, locked: Boolean) =
+                placesDb.setProfileLocked(profileId, locked)
         }
     }
 
@@ -1023,6 +1020,14 @@ class EtchedAppContainer(private val app: Application) {
                     }
                 }
                 val loadedProfiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val mergedLocked = settingsStore.state.value.lockedProfileIds +
+                    loadedProfiles.filter { it.locked }.map { it.id } +
+                    backup.profiles.filter { it.locked }.map { it.id }
+                if (mergedLocked != settingsStore.state.value.lockedProfileIds) {
+                    settingsStore.update { it.copy(lockedProfileIds = mergedLocked) }
+                }
+                profileLockController.syncLockedProfiles(mergedLocked)
+                if (mergedLocked.isNotEmpty()) profileLockController.lockAll(left = true)
                 val knownProfileIds = loadedProfiles.map { it.id }.toSet().ifEmpty {
                     setOf(DEFAULT_PROFILE_ID)
                 }
@@ -1139,6 +1144,14 @@ class EtchedAppContainer(private val app: Application) {
                     mode = mode,
                 )
                 val loadedProfiles = runCatching { placesDb.listProfiles() }.getOrDefault(emptyList())
+                val mergedLocked = settingsStore.state.value.lockedProfileIds +
+                    loadedProfiles.filter { it.locked }.map { it.id } +
+                    backup.profiles.filter { it.locked }.map { it.id }
+                if (mergedLocked != settingsStore.state.value.lockedProfileIds) {
+                    settingsStore.update { it.copy(lockedProfileIds = mergedLocked) }
+                }
+                profileLockController.syncLockedProfiles(mergedLocked)
+                if (mergedLocked.isNotEmpty()) profileLockController.lockAll(left = true)
                 val knownProfileIds = loadedProfiles.map { it.id }.toSet().ifEmpty {
                     setOf(DEFAULT_PROFILE_ID)
                 }

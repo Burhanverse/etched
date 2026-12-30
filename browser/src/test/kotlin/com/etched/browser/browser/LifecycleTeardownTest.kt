@@ -52,6 +52,6 @@ class LifecycleTeardownTest {
         assertFalse(mainActivity.contains("settingsStore.onUserAllowlistedSettingsChanged ="))
         assertFalse(mainActivity.contains("settingsStore.onAnySettingsChanged ="))
         assertFalse(mainActivity.contains("EtchedSyncJobService.activeManager ="))
-        assertTrue(mainActivity.contains("privateTabLockController.onCancelUnlockPrompt = null"))
+        assertTrue(mainActivity.contains("profileLockController.onCancelUnlockPrompt = null"))
     }
 }

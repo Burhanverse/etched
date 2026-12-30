@@ -29,6 +29,7 @@ data class ProfileInfo(
     val emoji: String = "",
     val isDefault: Boolean = false,
     val createdAtMs: Long = 0L,
+    val locked: Boolean = false,
 )
 
 data class TabRecord(

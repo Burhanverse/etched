@@ -339,7 +339,6 @@ fun TabSwitcherScreen(
         profilesState.activeProfileId,
         privateFilter,
         debouncedQuery,
-        settings.privateTabLockEnabled,
         spacesState.spaces,
         spacesState.activeSpaceId,
         defaultSpaceId,
@@ -358,13 +357,6 @@ fun TabSwitcherScreen(
             }
             .filter { t ->
                 privateFilter || selectedFolderFilterId == null || t.folderId == selectedFolderFilterId
-            }
-            .map { t ->
-                if (settings.privateTabLockEnabled && t.isPrivate) {
-                    t.copy(title = "Private tab", url = "about:blank")
-                } else {
-                    t
-                }
             }
             .filter { t ->
                 q.isEmpty() || t.title.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true)

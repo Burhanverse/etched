@@ -31,6 +31,7 @@ interface ProfilesRepositoryPort {
         icon: String? = null,
         emoji: String? = null,
     )
+    fun setProfileLocked(profileId: String, locked: Boolean) {}
 }
 
 data class ProfilesUiState(
@@ -134,6 +135,16 @@ class ProfilesViewModel(
     fun onRenameProfile(profileId: String, name: String, colorIndex: Int, icon: String, emoji: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateProfile(profileId, name, colorIndex, icon, emoji)
+            publish(repository.listProfiles())
+        }
+    }
+
+    fun onSetProfileLocked(profileId: String, locked: Boolean) {
+        val prev = settingsStore.state.value.lockedProfileIds
+        val next = if (locked) prev + profileId else prev - profileId
+        settingsStore.update { it.copy(lockedProfileIds = next) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setProfileLocked(profileId, locked)
             publish(repository.listProfiles())
         }
     }

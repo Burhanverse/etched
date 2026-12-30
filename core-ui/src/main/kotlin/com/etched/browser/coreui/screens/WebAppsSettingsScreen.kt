@@ -554,6 +554,11 @@ fun WebAppShellContent(
     pendingOutsideUrl: String? = null,
     pendingOutsideIsSignIn: Boolean = false,
     pendingOutsideHost: String? = null,
+    isProfileLocked: Boolean = false,
+    lockedProfileName: String = "",
+    lockAuthenticating: Boolean = false,
+    lockErrorMessage: String? = null,
+    onUnlockProfile: () -> Unit = {},
     onClose: () -> Unit,
     onBackToApp: () -> Unit,
     onReload: () -> Unit = {},
@@ -608,9 +613,21 @@ fun WebAppShellContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(themeColor)
+            .background(if (isProfileLocked) scheme.background else themeColor)
             .imePadding(),
     ) {
+        if (isProfileLocked) {
+            ProfileLockCover(
+                profileName = lockedProfileName.ifBlank { "Profile" },
+                glassEnabled = glassEnabled,
+                authenticating = lockAuthenticating,
+                unavailableMessage = lockErrorMessage,
+                secondaryLabel = "Close",
+                onUnlock = onUnlockProfile,
+                onSecondary = onClose,
+            )
+            return@Box
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             if ((record.isSiteShortcut || !inScope) && !runtimeState.isFullscreen) {
                 val host = UrlParser.displayHost(currentUrl).ifBlank { UrlParser.displayHost(record.startUrl) }

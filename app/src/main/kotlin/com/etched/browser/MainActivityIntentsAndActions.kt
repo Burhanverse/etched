@@ -430,6 +430,17 @@ internal fun MainActivity.launchExternalUri(rawUri: String) {
 
 internal fun MainActivity.handleViewIntent(intent: Intent?) {
     val action = SafeIntentAccess.action(intent)
+    if (profileLockController.state.value.isLocked(activeProfileIdNow())) {
+        if (action == Intent.ACTION_VIEW ||
+            action == Intent.ACTION_SEND ||
+            action == "$packageName.ACTION_OPEN_SHARED" ||
+            action == "$packageName.ACTION_QUICK_SEARCH" ||
+            action == "$packageName.ACTION_NEW_PRIVATE_TAB"
+        ) {
+            pendingIntentWhenUnlocked = intent
+            return
+        }
+    }
     if (action == "$packageName.ACTION_QUICK_SEARCH") {
         quickSearchTrigger++
         return

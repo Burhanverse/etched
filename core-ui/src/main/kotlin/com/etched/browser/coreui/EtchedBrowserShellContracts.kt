@@ -90,8 +90,8 @@ data class ShellSecurityState(
     val extensionIcons: Map<String, Bitmap> = emptyMap(),
     val tabActions: Map<String, Map<String, com.etched.browser.engineapi.ExtensionActionState>> = emptyMap(),
     val extensionProcessDisabled: Boolean = false,
-    val privateTabLockState: com.etched.browser.browser.PrivateTabLockState =
-        com.etched.browser.browser.PrivateTabLockState(),
+    val profileLockState: com.etched.browser.browser.ProfileLockState =
+        com.etched.browser.browser.ProfileLockState(),
 )
 
 /**
@@ -289,9 +289,9 @@ data class ShellSecurityCallbacks(
     val onRemoveExtension: (String) -> Unit,
     val onDismissPopup: () -> Unit,
     val onRestartExtensionProcess: () -> Unit = {},
-    val onUnlockPrivateTab: (String) -> Unit = {},
-    val onLockPrivateTabs: () -> Unit = {},
-    val onRequestTogglePrivateTabLock: (Boolean) -> Unit = {},
+    val onUnlockProfile: (String) -> Unit = {},
+    val onSetProfileLocked: (profileId: String, locked: Boolean) -> Unit = { _, _ -> },
+    val onDismissLegacyLockNotice: () -> Unit = {},
 )
 
 /** Media controls, PiP transitions, cast route selection, link peek, and web prompt callbacks. */

@@ -467,6 +467,31 @@ class DeviceBackupSnapshotTest {
         override fun setTabActiveForExtensions(session: EngineTabSession, active: Boolean) {}
     }
 
+    @Test
+    fun backupCodecPreservesProfileLockAndUpgradesLegacyPrivateLockNotice() {
+        val snap = DeviceBackupSnapshot(
+            vaultId = "v1",
+            deviceId = "d1",
+            backedUpAtMs = 1_700_000_000_000L,
+            activeProfileId = "work",
+            profiles = listOf(
+                ProfileInfo(DEFAULT_PROFILE_ID, "Default", DEFAULT_PROFILE_ID, isDefault = true, locked = true),
+                ProfileInfo("work", "Work", "work", colorIndex = 2, icon = "briefcase", isDefault = false, locked = false),
+            ),
+        )
+        val decoded = DeviceBackupCodec.decode(DeviceBackupCodec.encode(snap))!!
+        assertTrue(decoded.profiles.first { it.id == DEFAULT_PROFILE_ID }.locked)
+        assertFalse(decoded.profiles.first { it.id == "work" }.locked)
+
+        val prefs = memoryPrefs()
+        prefs.edit().putBoolean("private_tab_lock_enabled", true).apply()
+        val store = BrowserSettingsStore(prefs)
+        assertTrue(store.state.value.legacyPrivateLockRemovedNoticePending)
+        store.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+        assertFalse(prefs.contains("private_tab_lock_enabled"))
+        assertFalse(store.state.value.legacyPrivateLockRemovedNoticePending)
+    }
+
     private fun memoryPrefs(): SharedPreferences {
         val backing = HashMap<String, Any?>()
         return object : SharedPreferences {

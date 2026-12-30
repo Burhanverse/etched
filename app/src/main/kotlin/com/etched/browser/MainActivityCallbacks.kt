@@ -448,9 +448,11 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
         extensionsViewModel.dismissPopup()
     },
     onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
-    onUnlockPrivateTab = { tabId -> unlockPrivateTab(tabId) },
-    onLockPrivateTabs = { privateTabLockController.lock(left = false) },
-    onRequestTogglePrivateTabLock = { enabled -> requestTogglePrivateTabLock(enabled) },
+    onUnlockProfile = { profileId -> unlockProfile(profileId) },
+    onSetProfileLocked = { profileId, locked -> requestSetProfileLocked(profileId, locked) },
+    onDismissLegacyLockNotice = {
+        settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
+    },
 )
 
 internal fun MainActivity.buildMediaPromptsCallbacks(

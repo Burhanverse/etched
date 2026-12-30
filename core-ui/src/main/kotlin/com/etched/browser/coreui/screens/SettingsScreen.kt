@@ -176,7 +176,6 @@ fun SettingsScreen(
     profilesCallbacks: ShellProfilesCallbacks = ShellProfilesCallbacks(),
     webAppsState: ShellWebAppsState = ShellWebAppsState(),
     webAppsCallbacks: ShellWebAppsCallbacks = ShellWebAppsCallbacks(),
-    onRequestTogglePrivateTabLock: (Boolean) -> Unit = {},
     onOpenUpdateSheet: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -226,7 +225,6 @@ fun SettingsScreen(
             filterConfig = filterConfig,
             highlightedItemId = null,
             onUpdateSettings = onUpdateSettings,
-            onRequestTogglePrivateTabLock = onRequestTogglePrivateTabLock,
             onOpenEtchedShield = { navigateTo(SettingsDestination.ETCHED_SHIELD) },
             onOpenDataStorage = { navigateTo(SettingsDestination.DATA_STORAGE) },
             onOpenSiteSettings = { navigateTo(SettingsDestination.SITE_SETTINGS) },
@@ -845,7 +843,6 @@ private fun PrivacyPage(
     filterConfig: FilterRuleConfig,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onRequestTogglePrivateTabLock: (Boolean) -> Unit,
     onOpenEtchedShield: () -> Unit,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
@@ -929,22 +926,6 @@ private fun PrivacyPage(
                 checked = settings.popupBlockingEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(popupBlockingEnabled = it) } },
             )
-            SettingsGroupSwitchRow(
-                icon = SolarIcons.LOCK,
-                title = "Lock private tabs",
-                summary = "Require biometrics or screen lock",
-                checked = settings.privateTabLockEnabled,
-                onCheckedChange = onRequestTogglePrivateTabLock,
-            )
-            if (settings.privateTabLockEnabled) {
-                SettingsGroupSwitchRow(
-                    icon = SolarIcons.PRIVATE,
-                    title = "Unlock manually",
-                    summary = "Only prompt when you tap Unlock",
-                    checked = settings.privateTabLockManual,
-                    onCheckedChange = { onUpdateSettings { s -> s.copy(privateTabLockManual = it) } },
-                )
-            }
         }
 
         SettingsCategoryLabel("Connection")

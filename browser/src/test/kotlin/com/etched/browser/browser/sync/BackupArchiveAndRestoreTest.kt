@@ -343,7 +343,7 @@ class BackupArchiveAndRestoreTest {
         settingsStore.update {
             it.copy(
                 onboardingCompleted = true,
-                privateTabLockEnabled = true,
+                lockedProfileIds = setOf(DEFAULT_PROFILE_ID),
                 themeMode = ThemeMode.BLACK,
                 tabLayout = TabLayoutMode.GRID,
             )
@@ -356,7 +356,7 @@ class BackupArchiveAndRestoreTest {
         assertEquals(ThemeMode.LIGHT, updated.themeMode)
         assertEquals(TabLayoutMode.COVER_FLOW, updated.tabLayout)
         assertTrue(updated.onboardingCompleted)
-        assertTrue(updated.privateTabLockEnabled)
+        assertTrue(DEFAULT_PROFILE_ID in updated.lockedProfileIds)
 
         val spacesStore = SpacesStore(filesDir, writeExecutor = { it.run() })
         spacesStore.createSpace(DEFAULT_PROFILE_ID, "LocalOnlySpace")

@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Platform biometric / device-credential prompt bridge (API 31+, zero external biometric dep).
  */
-internal class PrivateTabBiometricBridge {
+internal class ProfileBiometricBridge {
     @Volatile
     private var pageCancellationSignal: CancellationSignal? = null
 

@@ -65,13 +65,17 @@ class WebAppActivity : ComponentActivity() {
     private val appContainer by lazy { (application as EtchedApp).container }
     private val placesDb by lazy { appContainer.placesDb }
     private val settingsStore by lazy { appContainer.settingsStore }
+    private val profileLockController by lazy { appContainer.profileLockController }
+    private val profileBiometricBridge = ProfileBiometricBridge()
     private val engine by lazy { appContainer.engine }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var appRecord by mutableStateOf<WebAppRecord?>(null)
+    private var targetProfileName by mutableStateOf("Profile")
     private var appNotFound by mutableStateOf(false)
     private var appIconBitmap by mutableStateOf<Bitmap?>(null)
     private var showSplash by mutableStateOf(true)
+    private var sessionStarted = false
     private var runtimeState by mutableStateOf(TabRuntimeState(tabId = "webapp"))
     private var liveThemeColorArgb by mutableStateOf<Int?>(null)
     private var pendingExternalUri by mutableStateOf<String?>(null)
@@ -103,6 +107,8 @@ class WebAppActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.decorView.filterTouchesWhenObscured = true
+        // Start secured until we verify the owning profile is unlocked (zero Recents/preview flash).
+        applyWindowSecure(true)
 
         val appId = savedInstanceState?.getString(WebAppShortcuts.EXTRA_WEB_APP_ID)
             ?: SafeIntentAccess.getStringExtra(intent, WebAppShortcuts.EXTRA_WEB_APP_ID)
@@ -158,6 +164,7 @@ class WebAppActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 appRecord = record
+                targetProfileName = profile.name
                 profileContextId = profile.contextId
                 sessionTabId = "webapp_${record.id}"
                 liveThemeColorArgb = record.themeColorArgb
@@ -169,19 +176,12 @@ class WebAppActivity : ComponentActivity() {
                 applySystemBars(liveThemeColorArgb, record.display == WebAppDisplayMode.FULLSCREEN)
                 if (icon != null) appIconBitmap = icon
 
-                engine.start {
-                    if (isDestroyed || isFinishing) return@start
-                    engine.sitePermissions.setActiveContext(profileContextId)
-                    val created = engine.createSession(
-                        tabId = sessionTabId,
-                        isPrivate = false,
-                        listener = sessionListener,
-                        contextId = profileContextId,
-                    )
-                    session = created
-                    standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, created) }
-                    created.setActive(true)
-                    created.load(lastLoadedUrl ?: record.startUrl)
+                val locked = profileLockController.state.value.isLocked(record.profileId)
+                applyWindowSecure(locked)
+                if (locked) {
+                    showSplash = false
+                } else {
+                    startWebAppSessionIfNeeded(record)
                 }
             }
         }
@@ -206,16 +206,82 @@ class WebAppActivity : ComponentActivity() {
         }
     }
 
+    private fun applyWindowSecure(secure: Boolean) {
+        if (secure) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!secure)
+        }
+    }
+
+    private fun startWebAppSessionIfNeeded(record: WebAppRecord) {
+        if (sessionStarted) return
+        sessionStarted = true
+        engine.start {
+            if (isDestroyed || isFinishing) return@start
+            if (profileLockController.state.value.isLocked(record.profileId)) {
+                sessionStarted = false
+                return@start
+            }
+            engine.sitePermissions.setActiveContext(profileContextId)
+            val created = engine.createSession(
+                tabId = sessionTabId,
+                isPrivate = false,
+                listener = sessionListener,
+                contextId = profileContextId,
+            )
+            session = created
+            standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, created) }
+            created.setActive(true)
+            created.load(lastLoadedUrl ?: record.startUrl)
+        }
+    }
+
+    private fun unlockWebAppProfile() {
+        val record = appRecord ?: return
+        if (!profileBiometricBridge.isAvailable(this)) {
+            profileLockController.reportDeviceLockUnavailable()
+            return
+        }
+        profileLockController.onCancelUnlockPrompt = {
+            runOnUiThread { profileBiometricBridge.cancelPagePrompt() }
+        }
+        val gen = profileLockController.beginAuth() ?: return
+        profileBiometricBridge.authenticate(
+            activity = this,
+            title = "Unlock $targetProfileName",
+            isPagePrompt = true,
+        ) { ok ->
+            if (profileLockController.finishUnlock(record.profileId, gen, ok)) {
+                applyWindowSecure(false)
+                startWebAppSessionIfNeeded(record)
+            }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
             wasBackgrounded = true
+            profileLockController.lockAll(left = true)
+            if (appRecord?.profileId?.let { it in settingsStore.state.value.lockedProfileIds } == true) {
+                applyWindowSecure(true)
+            }
             session?.setActive(false)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        val rec = appRecord
+        if (rec != null && profileLockController.state.value.isLocked(rec.profileId)) {
+            applyWindowSecure(true)
+            return
+        }
+        applyWindowSecure(false)
         engine.sitePermissions.setActiveContext(profileContextId)
         val activeSession = session
         if (wasBackgrounded && activeSession != null) {
@@ -230,6 +296,8 @@ class WebAppActivity : ComponentActivity() {
 
     override fun onDestroy() {
         securityPromptActive = false
+        profileLockController.onCancelUnlockPrompt = null
+        profileBiometricBridge.cancelPagePrompt()
         dismissSplashRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissSplashRunnable = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -426,6 +494,8 @@ class WebAppActivity : ComponentActivity() {
     private fun renderContent() {
         setContent {
             val settings by settingsStore.state.collectAsStateWithLifecycle()
+            val lockState by profileLockController.state.collectAsStateWithLifecycle()
+            val isProfileLocked = appRecord?.let { lockState.isLocked(it.profileId) } == true
             val rawActivePrompt by engine.activeWebPrompt.collectAsStateWithLifecycle()
             val activePrompt = rawActivePrompt?.takeIf { it.tabId == sessionTabId }
             val pendingPermPrompt by engine.sitePermissions.pendingPrompt.collectAsStateWithLifecycle()
@@ -469,6 +539,11 @@ class WebAppActivity : ComponentActivity() {
                     pendingOutsideUrl = pendingOutsideUrl,
                     pendingOutsideIsSignIn = pendingOutsideIsSignIn,
                     pendingOutsideHost = pendingOutsideHost,
+                    isProfileLocked = isProfileLocked,
+                    lockedProfileName = targetProfileName,
+                    lockAuthenticating = lockState.authenticating,
+                    lockErrorMessage = lockState.authUnavailableMessage,
+                    onUnlockProfile = { unlockWebAppProfile() },
                     onClose = { finish() },
                     onBackToApp = {
                         val rec = appRecord ?: return@WebAppShellContent
@@ -512,28 +587,30 @@ class WebAppActivity : ComponentActivity() {
                     },
                     onDismissExternal = { pendingExternalUri = null },
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            val host = FrameLayout(ctx)
-                            val gv = engine.createStandaloneView(ctx, session)
-                            standaloneGeckoView = gv
-                            host.addView(
-                                gv,
-                                FrameLayout.LayoutParams(
-                                    FrameLayout.LayoutParams.MATCH_PARENT,
-                                    FrameLayout.LayoutParams.MATCH_PARENT,
-                                ),
-                            )
-                            host
-                        },
-                        update = {
-                            standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, session) }
-                        },
-                        onRelease = {
-                            standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
-                            standaloneGeckoView = null
-                        },
-                    )
+                    if (!isProfileLocked) {
+                        AndroidView(
+                            factory = { ctx ->
+                                val host = FrameLayout(ctx)
+                                val gv = engine.createStandaloneView(ctx, session)
+                                standaloneGeckoView = gv
+                                host.addView(
+                                    gv,
+                                    FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                    ),
+                                )
+                                host
+                            },
+                            update = {
+                                standaloneGeckoView?.let { gv -> engine.bindStandaloneSession(gv, session) }
+                            },
+                            onRelease = {
+                                standaloneGeckoView?.let { gv -> engine.releaseStandaloneView(gv) }
+                                standaloneGeckoView = null
+                            },
+                        )
+                    }
                 }
             }
         }

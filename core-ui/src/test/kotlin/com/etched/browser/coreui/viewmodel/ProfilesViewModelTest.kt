@@ -47,6 +47,11 @@ class ProfilesViewModelTest {
                 profiles[i] = profiles[i].copy(name = name, colorIndex = colorIndex, icon = icon ?: "", emoji = emoji ?: "")
             }
         }
+        override fun setProfileLocked(profileId: String, locked: Boolean) {
+            events += "lock:$profileId:$locked"
+            val i = profiles.indexOfFirst { it.id == profileId }
+            if (i >= 0) profiles[i] = profiles[i].copy(locked = locked)
+        }
     }
 
     private fun awaitUntil(condition: () -> Boolean) {
