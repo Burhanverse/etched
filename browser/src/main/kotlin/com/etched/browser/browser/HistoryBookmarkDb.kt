@@ -7,7 +7,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.etched.browser.browser.sync.BackupBookmark
+import com.etched.browser.browser.sync.BackupBookmarkFolder
+import com.etched.browser.browser.sync.BackupHistoryClear
+import com.etched.browser.browser.sync.BackupHistoryEntry
+import com.etched.browser.browser.sync.BackupPlacesApplyCounts
+import com.etched.browser.browser.sync.BackupPlacesData
+import com.etched.browser.browser.sync.BackupShortcut
 import com.etched.browser.browser.sync.FractionalOrderKey
+import com.etched.browser.browser.sync.RestoreMode
 import com.etched.browser.browser.sync.HlcTimestamp
 import com.etched.browser.browser.sync.SyncBookmark
 import com.etched.browser.browser.sync.SyncBookmarkFolder
@@ -1391,6 +1399,342 @@ class HistoryBookmarkDb(
             "sync_tombstones",
             "hlc != '' AND CAST(substr(hlc, 1, instr(hlc, ':') - 1) AS INTEGER) < ?",
             arrayOf(cutoffStr),
+        )
+    }
+
+    // --- Encrypted Backup & Restore (all profiles) ---
+
+    fun exportAllPlacesForBackup(): BackupPlacesData {
+        val folders = ArrayList<BackupBookmarkFolder>()
+        readableDatabase.query(
+            "bookmark_folders",
+            arrayOf("profile_id", "id", "name", "parent_id", "order_key"),
+            PlacesSchema.ACTIVE_FILTER, null, null, null, "profile_id ASC, order_key ASC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                folders.add(
+                    BackupBookmarkFolder(
+                        profileId = c.getString(0).ifBlank { PlacesSchema.DEFAULT_PROFILE_ID },
+                        id = c.getString(1),
+                        name = c.getString(2),
+                        parentId = if (c.isNull(3)) null else c.getString(3),
+                        orderKey = c.getString(4).orEmpty(),
+                    ),
+                )
+            }
+        }
+
+        val bookmarks = ArrayList<BackupBookmark>()
+        readableDatabase.query(
+            "bookmarks",
+            arrayOf("profile_id", "url", "title", "created_at", "folder", "folder_id", "order_key"),
+            PlacesSchema.ACTIVE_FILTER, null, null, null, "profile_id ASC, order_key ASC, created_at ASC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                val url = c.getString(1)
+                if (!SyncIds.isAllowedSyncUrl(url)) continue
+                bookmarks.add(
+                    BackupBookmark(
+                        profileId = c.getString(0).ifBlank { PlacesSchema.DEFAULT_PROFILE_ID },
+                        url = url,
+                        title = c.getString(2),
+                        createdAtMs = c.getLong(3),
+                        folder = c.getString(4).orEmpty(),
+                        folderId = if (c.isNull(5)) null else c.getString(5),
+                        orderKey = c.getString(6).orEmpty(),
+                    ),
+                )
+            }
+        }
+
+        val shortcuts = ArrayList<BackupShortcut>()
+        readableDatabase.query(
+            "shortcuts",
+            arrayOf("profile_id", "id", "url", "title", "color", "position", "order_key", "created_at"),
+            PlacesSchema.ACTIVE_FILTER, null, null, null, "profile_id ASC, position ASC, created_at ASC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                val url = c.getString(2)
+                if (!SyncIds.isAllowedSyncUrl(url)) continue
+                shortcuts.add(
+                    BackupShortcut(
+                        profileId = c.getString(0).ifBlank { PlacesSchema.DEFAULT_PROFILE_ID },
+                        id = c.getString(1),
+                        url = url,
+                        title = c.getString(3),
+                        colorArgb = if (c.isNull(4)) null else c.getInt(4),
+                        position = c.getInt(5),
+                        orderKey = c.getString(6).orEmpty(),
+                        createdAtMs = c.getLong(7),
+                    ),
+                )
+            }
+        }
+
+        val history = ArrayList<BackupHistoryEntry>()
+        readableDatabase.query(
+            "history",
+            arrayOf("profile_id", "url", "title", "visited_at", "visit_count"),
+            PlacesSchema.ACTIVE_FILTER, null, null, null, "visited_at DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                val url = c.getString(1)
+                if (!SyncIds.isAllowedSyncUrl(url)) continue
+                history.add(
+                    BackupHistoryEntry(
+                        profileId = c.getString(0).ifBlank { PlacesSchema.DEFAULT_PROFILE_ID },
+                        url = url,
+                        title = c.getString(2),
+                        visitedAtMs = c.getLong(3),
+                        visitCount = c.getInt(4).coerceAtLeast(1),
+                    ),
+                )
+            }
+        }
+
+        val clears = ArrayList<BackupHistoryClear>()
+        readableDatabase.query(
+            "history_clears",
+            arrayOf("id", "cleared_before_ms", "hlc"),
+            null, null, null, null, null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                clears.add(BackupHistoryClear(c.getString(0), c.getLong(1), c.getString(2).orEmpty()))
+            }
+        }
+
+        return BackupPlacesData(
+            folders = folders,
+            bookmarks = bookmarks,
+            shortcuts = shortcuts,
+            history = history,
+            historyClears = clears,
+        )
+    }
+
+    fun applyBackupPlaces(
+        profiles: List<com.etched.browser.engineapi.ProfileInfo>,
+        places: BackupPlacesData,
+        webApps: List<com.etched.browser.engineapi.WebAppRecord>,
+        mode: RestoreMode,
+    ): BackupPlacesApplyCounts {
+        val db = writableDatabase
+        var profileCount = 0
+        var folderCount = 0
+        var bookmarkCount = 0
+        var shortcutCount = 0
+        var historyCount = 0
+        var webAppCount = 0
+
+        db.beginTransaction()
+        try {
+            if (mode == RestoreMode.REPLACE) {
+                db.delete("bookmarks", null, null)
+                db.delete("bookmark_folders", null, null)
+                db.delete("shortcuts", null, null)
+                db.delete("history", null, null)
+                db.delete("history_clears", null, null)
+                db.delete("sync_tombstones", null, null)
+                db.delete("web_apps", null, null)
+                db.delete("profiles", "is_default = 0", null)
+            }
+
+            // Ensure default profile always exists, then upsert restored profiles.
+            db.execSQL(
+                "INSERT OR IGNORE INTO profiles (id, name, context_id, color_index, icon, emoji, is_default, created_at) " +
+                    "VALUES ('default', 'Default', 'default', 0, 'user', '', 1, 0)",
+            )
+            val knownProfileIds = HashSet<String>().apply { add(PlacesSchema.DEFAULT_PROFILE_ID) }
+            for (p in profiles) {
+                val cleanId = p.id.trim().take(64).ifBlank { continue }
+                val cleanCtx = p.contextId.trim().take(96).ifBlank { cleanId }
+                val cleanName = p.name.trim().take(32).ifBlank { "Profile" }
+                val cleanIcon = p.icon.trim().take(24).ifBlank { "user" }
+                val cleanEmoji = com.etched.browser.engineapi.ProfileIdentityValidator.sanitizeEmoji(p.emoji)
+                val cv = ContentValues().apply {
+                    put("id", cleanId)
+                    put("name", cleanName)
+                    put("context_id", cleanCtx)
+                    put("color_index", p.colorIndex.coerceIn(0, 12))
+                    put("icon", cleanIcon)
+                    put("emoji", cleanEmoji)
+                    put("is_default", if (cleanId == PlacesSchema.DEFAULT_PROFILE_ID || p.isDefault) 1 else 0)
+                    put("created_at", p.createdAtMs.coerceAtLeast(0L))
+                }
+                db.insertWithOnConflict("profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                knownProfileIds.add(cleanId)
+                profileCount++
+            }
+            if (mode == RestoreMode.MERGE) {
+                db.query("profiles", arrayOf("id"), null, null, null, null, null).use { c ->
+                    while (c.moveToNext()) knownProfileIds.add(c.getString(0))
+                }
+            }
+
+            for (f in places.folders) {
+                val pid = f.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                val cv = ContentValues().apply {
+                    put("id", f.id)
+                    put("profile_id", pid)
+                    put("name", f.name)
+                    if (f.parentId != null) put("parent_id", f.parentId) else putNull("parent_id")
+                    put("order_key", f.orderKey)
+                    put("hlc", "")
+                    put("deleted", 0)
+                }
+                val rowId = db.insertWithOnConflict(
+                    "bookmark_folders",
+                    null,
+                    cv,
+                    if (mode == RestoreMode.REPLACE) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE,
+                )
+                if (rowId != -1L) folderCount++
+            }
+
+            for (bm in places.bookmarks) {
+                if (!SyncIds.isAllowedSyncUrl(bm.url)) continue
+                val pid = bm.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                val cv = ContentValues().apply {
+                    put("profile_id", pid)
+                    put("url", bm.url)
+                    put("title", bm.title.ifBlank { bm.url })
+                    put("created_at", if (bm.createdAtMs > 0L) bm.createdAtMs else System.currentTimeMillis())
+                    put("folder", bm.folder)
+                    put("sync_id", "")
+                    if (bm.folderId != null) put("folder_id", bm.folderId) else putNull("folder_id")
+                    put("order_key", bm.orderKey)
+                    put("hlc", "")
+                    put("deleted", 0)
+                }
+                val rowId = db.insertWithOnConflict(
+                    "bookmarks",
+                    null,
+                    cv,
+                    if (mode == RestoreMode.REPLACE) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE,
+                )
+                if (rowId != -1L) bookmarkCount++
+            }
+
+            for (sc in places.shortcuts) {
+                if (!SyncIds.isAllowedSyncUrl(sc.url)) continue
+                val pid = sc.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                val cv = ContentValues().apply {
+                    put("id", sc.id)
+                    put("profile_id", pid)
+                    put("title", sc.title.ifBlank { sc.url })
+                    put("url", sc.url)
+                    if (sc.colorArgb != null) put("color", sc.colorArgb) else putNull("color")
+                    put("position", sc.position)
+                    put("created_at", sc.createdAtMs)
+                    put("sync_id", "")
+                    put("order_key", sc.orderKey)
+                    put("hlc", "")
+                    put("deleted", 0)
+                }
+                val rowId = db.insertWithOnConflict(
+                    "shortcuts",
+                    null,
+                    cv,
+                    if (mode == RestoreMode.REPLACE) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE,
+                )
+                if (rowId != -1L) shortcutCount++
+            }
+
+            for (h in places.history) {
+                if (!SyncIds.isAllowedSyncUrl(h.url)) continue
+                val pid = h.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (mode == RestoreMode.MERGE) {
+                    var existingVisited = -1L
+                    var existingCount = 0
+                    var existingTitle = ""
+                    db.query(
+                        "history",
+                        arrayOf("visited_at", "visit_count", "title"),
+                        "profile_id = ? AND url = ? AND ${PlacesSchema.ACTIVE_FILTER}",
+                        arrayOf(pid, h.url),
+                        null, null, null,
+                    ).use { c ->
+                        if (c.moveToFirst()) {
+                            existingVisited = c.getLong(0)
+                            existingCount = c.getInt(1)
+                            existingTitle = c.getString(2).orEmpty()
+                        }
+                    }
+                    if (existingVisited >= 0L) {
+                        val cv = ContentValues().apply {
+                            put("visited_at", maxOf(existingVisited, h.visitedAtMs))
+                            put("visit_count", maxOf(existingCount, h.visitCount).coerceAtLeast(1))
+                            put("title", if (h.visitedAtMs >= existingVisited && h.title.isNotBlank()) h.title else existingTitle.ifBlank { h.url })
+                        }
+                        db.update("history", cv, "profile_id = ? AND url = ?", arrayOf(pid, h.url))
+                        historyCount++
+                        continue
+                    }
+                }
+                val cv = ContentValues().apply {
+                    put("profile_id", pid)
+                    put("url", h.url)
+                    put("title", h.title.ifBlank { h.url })
+                    put("visited_at", h.visitedAtMs)
+                    put("visit_count", h.visitCount.coerceAtLeast(1))
+                    put("hlc", "")
+                    put("deleted", 0)
+                }
+                val rowId = db.insertWithOnConflict("history", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                if (rowId != -1L) historyCount++
+            }
+
+            for (clr in places.historyClears) {
+                val cv = ContentValues().apply {
+                    put("id", clr.id)
+                    put("cleared_before_ms", clr.clearedBeforeMs)
+                    put("hlc", clr.hlc)
+                }
+                db.insertWithOnConflict("history_clears", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+
+            for (wa in webApps) {
+                val pid = wa.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                val cv = ContentValues().apply {
+                    put("id", wa.id)
+                    put("profile_id", pid)
+                    put("name", wa.name.take(WebAppManifestValidator.MAX_NAME_CHARS))
+                    put("short_name", wa.shortName.take(WebAppManifestValidator.MAX_NAME_CHARS))
+                    put("start_url", wa.startUrl)
+                    put("scope", wa.scope)
+                    put("origin", wa.origin)
+                    put("display", wa.display.raw)
+                    put("orientation", wa.orientation.raw)
+                    if (wa.themeColorArgb != null) put("theme_color", wa.themeColorArgb) else putNull("theme_color")
+                    if (wa.backgroundColorArgb != null) put("background_color", wa.backgroundColorArgb) else putNull("background_color")
+                    put("icon_path", wa.iconPath)
+                    put("created_at", wa.createdAtMs)
+                    put("last_launched_at", wa.lastLaunchedAtMs)
+                    put("is_site_shortcut", if (wa.isSiteShortcut) 1 else 0)
+                    put("allowed_domains", wa.allowedDomains.joinToString("\n"))
+                    put("allow_subdomains", if (wa.allowSubdomains) 1 else 0)
+                }
+                val rowId = db.insertWithOnConflict(
+                    "web_apps",
+                    null,
+                    cv,
+                    if (mode == RestoreMode.REPLACE) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE,
+                )
+                if (rowId != -1L) webAppCount++
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        return BackupPlacesApplyCounts(
+            profiles = profileCount,
+            folders = folderCount,
+            bookmarks = bookmarkCount,
+            shortcuts = shortcutCount,
+            history = historyCount,
+            webApps = webAppCount,
         )
     }
 }

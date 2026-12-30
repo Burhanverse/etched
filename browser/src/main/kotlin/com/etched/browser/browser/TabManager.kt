@@ -1537,8 +1537,9 @@ class TabManager(
         tabsToRestore: List<com.etched.browser.browser.sync.BackupTabEntry>,
         knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
         restoredActiveProfileId: String = activeProfileId,
+        replaceMode: Boolean = false,
     ): Int {
-        if (tabsToRestore.isEmpty()) return 0
+        if (tabsToRestore.isEmpty() && !replaceMode) return 0
         val sorted = tabsToRestore
             .sortedBy { it.order }
             .filter {
@@ -1546,16 +1547,17 @@ class TabManager(
                     it.url == "about:blank"
             }
             .take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_TABS)
-        if (sorted.isEmpty()) return 0
+        if (sorted.isEmpty() && !replaceMode) return 0
 
         val currentNonPrivate = _tabs.value.filter { !it.isPrivate }
         val isFreshLoneBlank = currentNonPrivate.size == 1 &&
             (currentNonPrivate[0].url == "about:blank" || currentNonPrivate[0].url == "about:empty")
         val existingPrivate = _tabs.value.filter { it.isPrivate }
-        val keptBase = if (isFreshLoneBlank) {
-            val droppedId = currentNonPrivate[0].id
-            liveSessions.remove(droppedId)?.close()
-            evictTabState(droppedId, deleteDiskState = true)
+        val keptBase = if (replaceMode || isFreshLoneBlank) {
+            currentNonPrivate.forEach { oldTab ->
+                liveSessions.remove(oldTab.id)?.close()
+                evictTabState(oldTab.id, deleteDiskState = true)
+            }
             existingPrivate
         } else {
             _tabs.value
@@ -1604,7 +1606,27 @@ class TabManager(
                 firstRestoredInActiveProfile = rec.id
             }
         }
-        if (newRecords.isEmpty()) return 0
+        if (newRecords.isEmpty()) {
+            if (replaceMode) {
+                val blank = TabRecord(
+                    id = UUID.randomUUID().toString(),
+                    url = "about:blank",
+                    title = "New Tab",
+                    lastActiveEpochMs = System.currentTimeMillis(),
+                    isPrivate = false,
+                    profileId = restoredActiveProfileId,
+                )
+                val updatedRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
+                updatedRuntime[blank.id] = TabRuntimeState(tabId = blank.id, url = blank.url, title = blank.title, isPrivate = false)
+                _tabs.value = keptBase + blank
+                _runtimeStates.value = updatedRuntime
+                activeProfileId = restoredActiveProfileId
+                _selectedTabId.value = blank.id
+                lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
+                schedulePersistTabs()
+            }
+            return 0
+        }
 
         _tabs.value = keptBase + newRecords
         _runtimeStates.value = newRuntime
@@ -1622,9 +1644,19 @@ class TabManager(
     fun restoreClosedTabsSnapshot(
         items: List<com.etched.browser.browser.sync.BackupClosedTabEntry>,
         knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+        replaceMode: Boolean = false,
     ): Int {
-        if (items.isEmpty()) return 0
-        val existingKeys = _closedTabs.value.mapTo(HashSet()) { "${it.record.profileId}|${it.record.url}" }
+        if (items.isEmpty()) {
+            if (replaceMode) {
+                _closedTabs.value = emptyList()
+            }
+            return 0
+        }
+        val existingKeys = if (replaceMode) {
+            HashSet()
+        } else {
+            _closedTabs.value.mapTo(HashSet()) { "${it.record.profileId}|${it.record.url}" }
+        }
         val additions = ArrayList<ClosedTabRecord>()
         for (item in items.take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_CLOSED_TABS)) {
             if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
@@ -1645,8 +1677,15 @@ class TabManager(
                 ),
             )
         }
-        if (additions.isEmpty()) return 0
-        _closedTabs.value = (additions + _closedTabs.value).take(100)
+        if (additions.isEmpty()) {
+            if (replaceMode) _closedTabs.value = emptyList()
+            return 0
+        }
+        _closedTabs.value = if (replaceMode) {
+            additions.take(100)
+        } else {
+            (additions + _closedTabs.value).take(100)
+        }
         return additions.size
     }
 

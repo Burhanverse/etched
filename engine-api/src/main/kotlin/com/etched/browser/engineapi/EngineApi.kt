@@ -287,6 +287,8 @@ interface SitePermissionsController {
     fun exportAllPermissions(): Map<String, List<SitePermissionRecord>> = emptyMap()
 
     fun importPermissions(entries: Map<String, List<SitePermissionRecord>>): Int = 0
+
+    fun replacePermissions(entries: Map<String, List<SitePermissionRecord>>): Int = importPermissions(entries)
 }
 
 interface BrowserEngine {

@@ -160,6 +160,22 @@ internal class GeckoSitePermissionsController(
         return count
     }
 
+    override fun replacePermissions(entries: Map<String, List<SitePermissionRecord>>): Int {
+        val edit = permPrefs.edit().clear()
+        var count = 0
+        for ((ctx, records) in entries) {
+            val cleanCtx = ctx.trim().ifBlank { DEFAULT_PROFILE_ID }
+            for (rec in records) {
+                if (rec.origin.isBlank()) continue
+                edit.putBoolean(permKey(rec.origin, rec.type, cleanCtx), rec.allowed)
+                count++
+            }
+        }
+        edit.apply()
+        _sitePermissions.value = readSavedPermissions(activeContextId)
+        return count
+    }
+
     fun clearPrivateSessionPermissions() {
         privateSessionPermissions.clear()
     }

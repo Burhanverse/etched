@@ -546,6 +546,7 @@ class BrowserSettingsStore internal constructor(
         out["newTabBehavior"] = s.newTabBehavior.name
         out["undoCloseWindowSeconds"] = s.undoCloseWindowSeconds.toString()
         out["desktopByDefault"] = s.desktopByDefault.toString()
+        out["appLinksMode"] = s.appLinksMode.name
         out["forceDarkWeb"] = s.forceDarkWeb.toString()
         out["textZoomPercent"] = s.textZoomPercent.toString()
         out["backgroundAudioEnabled"] = s.backgroundAudioEnabled.toString()
@@ -566,9 +567,22 @@ class BrowserSettingsStore internal constructor(
      * Restores validated appearance & behaviour settings from a device backup snapshot in one
      * commit, preserving local install/path/debug/consent flags. Returns count of restored keys.
      */
-    fun applyRestoredSnapshotSettings(values: Map<String, String>): Int {
-        if (values.isEmpty()) return 0
-        var s = _state.value
+    fun applyRestoredSnapshotSettings(values: Map<String, String>, replaceMode: Boolean = false): Int {
+        if (values.isEmpty() && !replaceMode) return 0
+        val current = _state.value
+        var s = if (replaceMode) {
+            BrowserSettings(
+                onboardingCompleted = current.onboardingCompleted,
+                activeProfileId = current.activeProfileId,
+                downloadLocation = current.downloadLocation,
+                showDebugOverlay = current.showDebugOverlay,
+                pinnedShortcuts = current.pinnedShortcuts,
+                translationYandexConsent = current.translationYandexConsent,
+                privateTabLockEnabled = current.privateTabLockEnabled,
+            )
+        } else {
+            current
+        }
         var applied = 0
         fun boolVal(k: String): Boolean? = when (values[k]) {
             "true" -> true

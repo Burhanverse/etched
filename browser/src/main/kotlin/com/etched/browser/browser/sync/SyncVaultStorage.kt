@@ -82,6 +82,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
 
     private suspend fun rootDir(): String = resolution().rootPrefix
     private suspend fun devicesDir(): String = joinPath(rootDir(), "devices")
+    private suspend fun backupsDir(): String = joinPath(rootDir(), BACKUPS_DIR_NAME)
     private suspend fun vaultMetaPath(): String = joinPath(rootDir(), VAULT_META_NAME)
 
     private fun joinPath(dir: String, child: String): String =
@@ -714,12 +715,223 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
         backend.delete(devDir)
     }
 
+    suspend fun writeVersionedBackup(
+        vaultId: String,
+        masterKey: ByteArray,
+        payload: FullBackupPayload,
+        keepLastN: Int,
+    ): AvailableBackupItem {
+        val dir = backupsDir()
+        backend.mkdirs(dir)
+        val encoded = BackupArchiveCodec.encode(payload, masterKey)
+        val fileName = "backup-${payload.createdAtMs}-${payload.backupId}.esync"
+        writeVerifiedAtomic(dir, fileName, encoded)
+        pruneOldBackups(dir, keepLastN.coerceIn(1, 50))
+        return AvailableBackupItem(
+            id = payload.backupId,
+            backendKind = SyncBackendKind.FOLDER,
+            fileName = fileName,
+            createdAtMs = payload.createdAtMs,
+            sizeBytes = encoded.size.toLong(),
+            label = payload.deviceName,
+            isLegacySync = false,
+        )
+    }
+
+    private suspend fun pruneOldBackups(dir: String, keepLastN: Int) {
+        val entries = backend.list(dir)
+        val matched = ArrayList<Triple<Long, String, SyncFileEntry>>()
+        for (entry in entries) {
+            if (entry.isDirectory) continue
+            if (entry.name.endsWith(".tmp")) {
+                backend.delete("$dir/${entry.name}")
+                continue
+            }
+            val m = BackupArchiveCodec.BACKUP_FILE_REGEX.matchEntire(entry.name) ?: continue
+            val ts = m.groupValues[1].toLongOrNull() ?: continue
+            matched.add(Triple(ts, entry.name, entry))
+        }
+        val sorted = matched.sortedWith(
+            compareByDescending<Triple<Long, String, SyncFileEntry>> { it.first }
+                .thenByDescending { it.second },
+        )
+        if (sorted.size <= keepLastN) return
+        for ((_, name, _) in sorted.drop(keepLastN)) {
+            backend.delete("$dir/$name")
+        }
+    }
+
+    suspend fun listVersionedBackups(backendKind: SyncBackendKind): List<AvailableBackupItem> {
+        val dir = backupsDir()
+        val entries = backend.list(dir)
+        val out = ArrayList<AvailableBackupItem>()
+        for (entry in entries) {
+            if (entry.isDirectory || entry.sizeBytes <= 0L) continue
+            val m = BackupArchiveCodec.BACKUP_FILE_REGEX.matchEntire(entry.name) ?: continue
+            val ts = m.groupValues[1].toLongOrNull() ?: continue
+            val id = m.groupValues[2]
+            out.add(
+                AvailableBackupItem(
+                    id = id,
+                    backendKind = backendKind,
+                    fileName = entry.name,
+                    createdAtMs = ts,
+                    sizeBytes = entry.sizeBytes,
+                    label = if (backendKind == SyncBackendKind.WEBDAV) "WebDAV backup" else "Local backup",
+                    isLegacySync = false,
+                ),
+            )
+        }
+        return out.sortedWith(
+            compareByDescending<AvailableBackupItem> { it.createdAtMs }
+                .thenByDescending { it.fileName },
+        )
+    }
+
+    suspend fun readAndValidateBackup(
+        item: AvailableBackupItem,
+        vaultId: String,
+        masterKey: ByteArray,
+    ): Result<ValidatedBackupPreview> {
+        if (!item.isLegacySync) {
+            val path = "${backupsDir()}/${item.fileName}"
+            val stat = backend.stat(path)
+                ?: return Result.failure(IllegalStateException("Backup file '${item.fileName}' was not found."))
+            if (stat.sizeBytes <= 0L) {
+                return Result.failure(IllegalStateException("Backup file is still syncing or empty."))
+            }
+            val bytes = backend.readBytes(path)
+                ?: return Result.failure(IllegalStateException("Could not read backup file."))
+            if (bytes.isEmpty()) {
+                return Result.failure(IllegalStateException("Backup file is empty."))
+            }
+            val decoded = BackupArchiveCodec.decodeAndValidate(
+                bytes = bytes,
+                expectedVaultId = vaultId,
+                masterKey = masterKey,
+                expectedFileName = item.fileName,
+            )
+            return decoded.map { payload ->
+                ValidatedBackupPreview(
+                    item = item.copy(label = payload.deviceName),
+                    payload = payload,
+                    counts = BackupSummaryCounts.fromPayload(payload),
+                )
+            }
+        }
+
+        // Legacy sync vault validation (devices/<id>/...): fail closed on any corrupt/partial peer.
+        val targetDeviceId = item.legacyDeviceId
+            ?: return Result.failure(IllegalStateException("Legacy backup device id missing."))
+        val peers = readPeers(vaultId, masterKey, ownDeviceId = "", peerCursors = emptyMap())
+        val targetPeer = peers.firstOrNull { it.deviceId == targetDeviceId }
+            ?: return Result.failure(IllegalStateException("Legacy sync data for device was not found."))
+        if (targetPeer.status != PeerReadStatus.OK || targetPeer.data == null) {
+            return Result.failure(
+                IllegalStateException("Legacy sync data is incomplete or damaged (${targetPeer.status.name.lowercase()})."),
+            )
+        }
+        val validRemotes = peers.mapNotNull { if (it.status == PeerReadStatus.OK) it.data?.snapshot else null }
+        val mergedLegacy = SyncMergeEngine.mergeAll(
+            SyncLocalSnapshot(),
+            validRemotes,
+            SyncMergeState(),
+            item.createdAtMs,
+        ).merged
+        val legacyFull = readDeviceBackup(vaultId, masterKey, targetDeviceId)
+        val warnings = ArrayList<String>()
+        if (legacyFull == null) {
+            warnings.add("Older sync vault has no full snapshot; only bookmarks, shortcuts, history, settings, and open tabs are available.")
+        }
+        val deviceSnap = legacyFull ?: DeviceBackupSnapshot(
+            vaultId = vaultId,
+            deviceId = targetDeviceId,
+            backedUpAtMs = targetPeer.data.device.lastSeenMs,
+            openTabs = mergedLegacy.openTabs.mapIndexed { idx, t ->
+                BackupTabEntry(
+                    url = t.url,
+                    title = t.title,
+                    profileId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    order = idx,
+                    lastActiveMs = t.lastActiveMs,
+                )
+            },
+            settings = mergedLegacy.settings.mapValues { it.value.value },
+        )
+        val legacyPlaces = BackupPlacesData(
+            folders = mergedLegacy.folders.filter { !it.deleted }.map {
+                BackupBookmarkFolder(
+                    profileId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    id = it.id,
+                    name = it.name,
+                    parentId = it.parentId,
+                    orderKey = it.orderKey,
+                )
+            },
+            bookmarks = mergedLegacy.bookmarks.filter { !it.deleted }.map {
+                BackupBookmark(
+                    profileId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    url = it.url,
+                    title = it.title,
+                    folderId = it.folderId,
+                    orderKey = it.orderKey,
+                    createdAtMs = it.createdAtMs,
+                )
+            },
+            shortcuts = mergedLegacy.shortcuts.filter { !it.deleted }.mapIndexed { idx, s ->
+                BackupShortcut(
+                    profileId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    id = s.id,
+                    url = s.url,
+                    title = s.title,
+                    colorArgb = s.colorArgb,
+                    position = idx,
+                    orderKey = s.orderKey,
+                    createdAtMs = s.createdAtMs,
+                )
+            },
+            history = mergedLegacy.history.filter { !it.deleted }.map {
+                BackupHistoryEntry(
+                    profileId = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                    url = it.url,
+                    title = it.title,
+                    visitedAtMs = it.visitedAtMs,
+                    visitCount = it.visitCount,
+                )
+            },
+            historyClears = mergedLegacy.historyClears.map {
+                BackupHistoryClear(id = it.id, clearedBeforeMs = it.clearedBeforeMs, hlc = it.clearedAt.encode())
+            },
+        )
+        val payload = FullBackupPayload(
+            backupId = targetDeviceId.take(16),
+            vaultId = vaultId,
+            createdAtMs = maxOf(item.createdAtMs, deviceSnap.backedUpAtMs),
+            deviceName = targetPeer.data.device.deviceName,
+            deviceSnapshot = deviceSnap,
+            places = legacyPlaces,
+        )
+        return Result.success(
+            ValidatedBackupPreview(
+                item = item,
+                payload = payload,
+                counts = BackupSummaryCounts.fromPayload(payload),
+                warnings = warnings,
+            ),
+        )
+    }
+
     suspend fun deleteAllVaultData() {
         val devBase = devicesDir()
         for (dir in backend.list(devBase)) {
             if (dir.isDirectory) deleteDeviceDirectory(dir.name)
         }
         backend.delete(devBase)
+        val bkpDir = backupsDir()
+        for (entry in backend.list(bkpDir)) {
+            if (!entry.isDirectory) backend.delete("$bkpDir/${entry.name}")
+        }
+        backend.delete(bkpDir)
         val root = rootDir()
         for (entry in backend.list(root)) {
             if (!entry.isDirectory) backend.delete(joinPath(root, entry.name))
@@ -749,6 +961,7 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
     companion object {
         const val ROOT_DIR = "EtchedSync"
         const val DEVICES_DIR = "$ROOT_DIR/devices"
+        const val BACKUPS_DIR_NAME = "backups"
         const val VAULT_META_NAME = "vault.meta.esync"
         const val VAULT_META_PATH = "$ROOT_DIR/$VAULT_META_NAME"
 
@@ -778,28 +991,43 @@ class SyncVaultStorage(private val backend: SyncFolderBackend) {
             }
 
             val rootEntries = backend.list("")
-            if (rootEntries.any { !it.isDirectory && VALID_FILE_REGEX.matches(it.name) }) {
+            if (rootEntries.any {
+                    !it.isDirectory &&
+                        (VALID_FILE_REGEX.matches(it.name) || BackupArchiveCodec.BACKUP_FILE_REGEX.matches(it.name))
+                }
+            ) {
                 return VaultFolderResolution(
                     kind = VaultFolderKind.INVALID_SUBFOLDER,
                     rootPrefix = ROOT_DIR,
-                    error = "This is a device subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
+                    error = "This is a subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
                 )
             }
 
             val displayName = backend.folderDisplayName().orEmpty()
             val hasDeviceChildFiles = rootEntries
-                .filter { it.isDirectory && !it.name.equals(ROOT_DIR, ignoreCase = true) && !it.name.equals("devices", ignoreCase = true) }
+                .filter {
+                    it.isDirectory &&
+                        !it.name.equals(ROOT_DIR, ignoreCase = true) &&
+                        !it.name.equals("devices", ignoreCase = true) &&
+                        !it.name.equals(BACKUPS_DIR_NAME, ignoreCase = true)
+                }
                 .any { dir -> backend.list(dir.name).any { !it.isDirectory && VALID_FILE_REGEX.matches(it.name) } }
-            if (displayName.equals("devices", ignoreCase = true) || hasDeviceChildFiles) {
+            if (displayName.equals("devices", ignoreCase = true) ||
+                displayName.equals(BACKUPS_DIR_NAME, ignoreCase = true) ||
+                hasDeviceChildFiles
+            ) {
                 return VaultFolderResolution(
                     kind = VaultFolderKind.INVALID_SUBFOLDER,
                     rootPrefix = ROOT_DIR,
-                    error = "This is the devices subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
+                    error = "This is a subfolder inside Etched Sync. Pick the EtchedSync folder or its parent folder instead.",
                 )
             }
 
             val looksLikeEtchedSyncRoot = displayName.equals(ROOT_DIR, ignoreCase = true) ||
-                rootEntries.any { it.isDirectory && it.name.equals("devices", ignoreCase = true) }
+                rootEntries.any {
+                    it.isDirectory &&
+                        (it.name.equals("devices", ignoreCase = true) || it.name.equals(BACKUPS_DIR_NAME, ignoreCase = true))
+                }
             return if (looksLikeEtchedSyncRoot) {
                 VaultFolderResolution(VaultFolderKind.NEW_AT_ROOT, rootPrefix = "")
             } else {

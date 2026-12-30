@@ -372,6 +372,51 @@ class SpacesStore(
         return added
     }
 
+    /** Atomically replaces all spaces, folders, and essentials from a validated backup snapshot. */
+    fun replaceRestoredSpaces(
+        spaces: List<SpaceRecord>,
+        folders: List<TabFolderRecord>,
+        essentials: List<EssentialRecord>,
+        activeByProfile: Map<String, String>,
+        knownProfileIds: Set<String>,
+    ): Int {
+        var count = 0
+        synchronized(lock) {
+            ensureLoadedLocked()
+            allSpaces.clear()
+            allFolders.clear()
+            allEssentials.clear()
+            activeSpaceByProfile.clear()
+
+            for (sp in spaces) {
+                if (sp.profileId !in knownProfileIds) continue
+                allSpaces.add(sp)
+                count++
+            }
+            for (f in folders) {
+                if (f.profileId !in knownProfileIds) continue
+                allFolders.add(f)
+                count++
+            }
+            for (e in essentials) {
+                if (e.profileId !in knownProfileIds) continue
+                allEssentials.add(e)
+                count++
+            }
+            for (pid in knownProfileIds) {
+                ensureDefaultSpaceLocked(pid)
+            }
+            for ((pid, sid) in activeByProfile) {
+                if (pid in knownProfileIds && allSpaces.any { it.profileId == pid && it.id == sid }) {
+                    activeSpaceByProfile[pid] = sid
+                }
+            }
+            writeToDiskLocked(userMutation = true)
+            publishLocked(_state.value.profileId)
+        }
+        return count
+    }
+
     /** Ensures any queued async write is flushed to disk (call from onStop before process kill). */
     fun flush(timeoutMs: Long = 1_500L) {
         val targetSeq: Long

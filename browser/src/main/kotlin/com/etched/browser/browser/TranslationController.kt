@@ -832,9 +832,18 @@ class TranslationController(
     fun applyRestoredExclusions(
         languageSettings: Map<String, String>,
         neverSites: List<String>,
+        replaceMode: Boolean = false,
         onDone: (Int) -> Unit = {},
     ) {
         scope.launch {
+            if (replaceMode) {
+                for (code in _languageSettings.value.keys) {
+                    engine.setLanguageSetting(code, TranslationLanguageSetting.OFFER)
+                }
+                for (host in _neverTranslateSites.value) {
+                    engine.setNeverTranslateSite(host, false)
+                }
+            }
             var count = 0
             for ((code, name) in languageSettings) {
                 val setting = runCatching { TranslationLanguageSetting.valueOf(name) }.getOrNull() ?: continue
