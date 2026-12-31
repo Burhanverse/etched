@@ -95,7 +95,7 @@ data class EtchedAboutInfo(
     val extensionsApiStatus: String = "Enabled (GeckoView WebExtensions)",
 )
 
-private val ABOUT_MAX_CONTENT_WIDTH = 600.dp
+private val ABOUT_MAX_CONTENT_WIDTH = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth
 
 private data class AboutNavSnapshot(
     val page: AboutSubPage,

@@ -21,7 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -87,7 +93,12 @@ fun LinkPeekSheet(
         zOrder = layerEntry.zOrder,
         sequence = layerEntry.sequence,
     )
-    val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxH = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.78f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val sheetShape = RoundedCornerShape(topStart = EtchedUiTokens.SheetCornerRadius, topEnd = EtchedUiTokens.SheetCornerRadius)
     val resolvedUrl = peekState.url.takeIf { it.isNotBlank() && it != "about:blank" } ?: request.url
     val host = UrlParser.displayHost(resolvedUrl)
@@ -124,6 +135,8 @@ fun LinkPeekSheet(
             includeBackdropGrain = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                 .fillMaxWidth()
                 .height(maxH),
         ) {

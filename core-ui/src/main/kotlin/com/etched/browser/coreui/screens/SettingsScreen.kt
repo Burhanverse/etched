@@ -13,13 +13,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -187,8 +193,12 @@ fun SettingsScreen(
             backStack = backStack + dest
         }
     }
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val useListDetail = com.etched.browser.browser.EtchedAdaptiveLayout.shouldUseSettingsListDetail(windowInfo.widthClass)
     val navigateBack: () -> Unit = {
-        if (backStack.size > 1) {
+        if (useListDetail && backStack.size <= 2) {
+            onClose()
+        } else if (backStack.size > 1) {
             backStack = backStack.dropLast(1)
         } else {
             onClose()
@@ -197,12 +207,18 @@ fun SettingsScreen(
 
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
-        enabled = backStack.size > 1,
+        enabled = if (useListDetail) backStack.size > 2 else backStack.size > 1,
     ) {
         navigateBack()
     }
 
-    when (page) {
+    val detailPage = if (page == SettingsDestination.MAIN && useListDetail) {
+        SettingsDestination.APPEARANCE
+    } else {
+        page
+    }
+    val renderDetail: @Composable (SettingsDestination) -> Unit = { target ->
+    when (target) {
         SettingsDestination.MAIN -> SettingsMainPage(
             settings = settings,
             extensionCount = extensionCount,
@@ -411,6 +427,45 @@ fun SettingsScreen(
             onBack = navigateBack,
         )
     }
+    }
+    if (useListDetail) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(com.etched.browser.coreui.theme.EtchedAdaptiveDimens.SettingsListPaneWidth)
+                    .fillMaxHeight(),
+            ) {
+                SettingsMainPage(
+                    settings = settings,
+                    extensionCount = extensionCount,
+                    downloadsCount = downloads.size,
+                    hasPendingUpdate = updaterState.enabled && updaterState.hasPendingUpdate,
+                    syncState = syncState,
+                    zenSyncState = zenSyncState,
+                    profilesState = profilesState,
+                    webAppsCount = webAppsState.installedApps.size,
+                    applyHorizontalCutout = false,
+                    onNavigate = { dest ->
+                        backStack = listOf(SettingsDestination.MAIN, dest)
+                    },
+                    onClose = onClose,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                renderDetail(detailPage)
+            }
+        }
+    } else {
+        renderDetail(page)
+    }
 }
 
 @Composable
@@ -423,6 +478,7 @@ private fun SettingsMainPage(
     zenSyncState: ZenSyncUiState = ZenSyncUiState(),
     profilesState: ShellProfilesState = ShellProfilesState(),
     webAppsCount: Int = 0,
+    applyHorizontalCutout: Boolean = true,
     onNavigate: (SettingsDestination) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -457,6 +513,7 @@ private fun SettingsMainPage(
     EtchedPage(
         title = "Settings",
         glassEnabled = glass,
+        applyHorizontalCutout = applyHorizontalCutout,
         onClose = onClose,
     ) {
         SettingsCategoryLabel("Personalize")
@@ -646,7 +703,8 @@ private fun AppearancePage(
 
     EtchedPage(title = "Appearance", glassEnabled = glass, onBack = onBack) {
         val config = androidx.compose.ui.platform.LocalConfiguration.current
-        val themeColumns = if (config.fontScale >= 1.2f || config.screenWidthDp < 380) 2 else 4
+        val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+        val themeColumns = if (config.fontScale >= 1.2f || windowInfo.widthDp < 380) 2 else 4
 
         SettingsCategoryLabel("Theme & colors")
         SettingsGroupedCard(glassEnabled = glass) {
@@ -1137,6 +1195,13 @@ private fun TabsStartupPage(
                 summary = if (settings.restoreTabsOnLaunch) "Lazy restore previous session" else "Start with a fresh tab",
                 checked = settings.restoreTabsOnLaunch,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(restoreTabsOnLaunch = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LAYOUT_GRID,
+                title = "Show tab strip on tablets",
+                summary = if (settings.tabletTabStripEnabled) "Glass tab bar on wide windows (840dp+)" else "Hidden; use tab switcher",
+                checked = settings.tabletTabStripEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(tabletTabStripEnabled = it) } },
             )
             SettingsGroupRow(
                 icon = SolarIcons.HISTORY,
@@ -2052,15 +2117,26 @@ private fun AdvancedSettingsPage(
     onBack: () -> Unit,
 ) {
     val glass = settings.glassEnabled
+    val context = LocalContext.current
+    val smallestWidthDp = context.resources?.configuration?.smallestScreenWidthDp ?: 0
+    val effectiveDesktopDefault = settings.effectiveDesktopByDefault(smallestWidthDp)
     EtchedPage(title = "Advanced", glassEnabled = glass, onBack = onBack) {
         SettingsCategoryLabel("Display & media")
         SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupSwitchRow(
                 icon = SolarIcons.DESKTOP,
                 title = "Desktop Site by Default",
-                summary = if (settings.desktopByDefault) "New tabs request desktop site" else "Mobile user-agent",
-                checked = settings.desktopByDefault,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(desktopByDefault = it) } },
+                summary = when {
+                    effectiveDesktopDefault && !settings.desktopByDefaultUserSet -> "Default on large screens (desktop site)"
+                    effectiveDesktopDefault -> "New tabs request desktop site"
+                    else -> "Mobile user-agent"
+                },
+                checked = effectiveDesktopDefault,
+                onCheckedChange = {
+                    onUpdateSettings { s ->
+                        s.copy(desktopByDefault = it, desktopByDefaultUserSet = true)
+                    }
+                },
             )
             SettingsGroupSwitchRow(
                 icon = SolarIcons.MOON,

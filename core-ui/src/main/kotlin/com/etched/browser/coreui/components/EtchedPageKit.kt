@@ -122,7 +122,8 @@ fun EtchedPage(
     scrollEnabled: Boolean = true,
     horizontalContentPadding: Dp = EtchedUiTokens.ScreenMargin,
     applyImePadding: Boolean = false,
-    maxContentWidth: Dp = Dp.Unspecified,
+    maxContentWidth: Dp = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth,
+    applyHorizontalCutout: Boolean = true,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
     trailingAction: (@Composable () -> Unit)? = null,
@@ -140,10 +141,15 @@ fun EtchedPage(
             } else {
                 Modifier.navigationBarsPadding()
             }
+            val cutoutMod = if (applyHorizontalCutout) {
+                Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            } else {
+                Modifier
+            }
             Box(
                 modifier = baseMod
                     .statusBarsPadding()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .then(cutoutMod)
                     .padding(top = 12.dp)
                     .then(bottomInsetMod)
                     .padding(bottom = 24.dp),

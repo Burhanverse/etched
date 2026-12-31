@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -451,6 +452,7 @@ fun OmniboxOverlay(
 
         val showPasteAndGo = hasClipboardText && (field.text.isEmpty() || field.text == initialText)
 
+        val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -464,6 +466,7 @@ fun OmniboxOverlay(
                         .union(WindowInsets.navigationBars)
                         .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                 ),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
@@ -487,11 +490,13 @@ fun OmniboxOverlay(
                         // cleanly with the bottom search bar.
                         contentPadding = PaddingValues(
                             start = OmniboxLayout.SCREEN_INSET,
-                            top = 12.dp,
+                            top = if (windowInfo.isShortHeight) 6.dp else 12.dp,
                             end = OmniboxLayout.SCREEN_INSET,
-                            bottom = 12.dp,
+                            bottom = if (windowInfo.isShortHeight) 6.dp else 12.dp,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth),
                     ) {
                         if (showPasteAndGo) {
                             item(key = "paste_and_go") {
@@ -601,11 +606,12 @@ fun OmniboxOverlay(
                 shadowYOffset = (-3).dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                     .padding(
                         start = OmniboxLayout.SCREEN_INSET,
                         end = OmniboxLayout.SCREEN_INSET,
                         top = 0.dp,
-                        bottom = 8.dp,
+                        bottom = if (windowInfo.isShortHeight) 4.dp else 8.dp,
                     )
                     .graphicsLayer {
                         val p = enterProgress.value
@@ -765,6 +771,9 @@ fun OmniboxOverlay(
                                     }
                                 }
                         }
+                        com.etched.browser.coreui.theme.NoExtractUiTextInput(
+                            enabled = com.etched.browser.browser.EtchedAdaptiveLayout.shouldUseNoExtractUi(windowInfo),
+                        ) {
                         BasicTextField(
                             state = omniboxState,
                             lineLimits = TextFieldLineLimits.SingleLine,
@@ -789,6 +798,7 @@ fun OmniboxOverlay(
                                 inner()
                             },
                         )
+                        }
                     }
                     if (isLoading) {
                         LoadingIndicator(

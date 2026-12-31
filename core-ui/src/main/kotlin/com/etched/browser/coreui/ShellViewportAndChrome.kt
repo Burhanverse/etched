@@ -350,10 +350,21 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                     )
                 }
         } else {
+            val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+            val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+            val tabletopVideoHeightDp = com.etched.browser.browser.FoldableLayoutRules.tabletopVideoHeightDp(
+                containerHeightDp = windowInfo.heightDp,
+                foldable = foldable,
+                videoActive = currentState.isFullscreen || (mediaState?.isActive == true && mediaState.hasVideo),
+            )
             val topPadDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
             val leftPadDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
             val rightPadDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
-            val bottomPadDp = with(density) { safeArea.appliedBottomPx.coerceAtLeast(0).toDp() }
+            val bottomPadDp = if (tabletopVideoHeightDp != null) {
+                (windowInfo.heightDp - tabletopVideoHeightDp).coerceAtLeast(0).dp
+            } else {
+                with(density) { safeArea.appliedBottomPx.coerceAtLeast(0).toDp() }
+            }
             Modifier
                 .zIndex(0f)
                 .then(
@@ -419,7 +430,14 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
         }
     }
 
-    if (safeArea.safeAreaPlan.showStatusBackdrop && safeArea.appliedTopPx > 0 && !isStartPage) {
+    val windowInfoForBackdrop = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val tabStripActiveForBackdrop = com.etched.browser.browser.EtchedAdaptiveLayout.shouldShowTabStrip(
+        widthClass = windowInfoForBackdrop.widthClass,
+        settingEnabled = settings.tabletTabStripEnabled,
+        hideChrome = hideChrome,
+        isOverlayOpen = ui.overlay != EtchedOverlay.NONE,
+    )
+    if (safeArea.safeAreaPlan.showStatusBackdrop && safeArea.appliedTopPx > 0 && !isStartPage && !tabStripActiveForBackdrop) {
         val statusBackdropArgb = if (
             settings.statusBarFollowsPage &&
             ui.overlay == EtchedOverlay.NONE &&
@@ -867,6 +885,57 @@ internal fun BoxScope.ShellChromeAndFindLayer(
         }
     }
 
+    val windowInfoForChrome = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val showTabStrip = com.etched.browser.browser.EtchedAdaptiveLayout.shouldShowTabStrip(
+        widthClass = windowInfoForChrome.widthClass,
+        settingEnabled = settings.tabletTabStripEnabled,
+        hideChrome = hideChrome,
+        isOverlayOpen = ui.overlay != EtchedOverlay.NONE,
+    )
+    if (showTabStrip) {
+        val stripTabs = remember(
+            tabState.tabs,
+            profilesState.activeProfileId,
+            currentState.isPrivate,
+            tabState.spacesState.spaces,
+            tabState.spacesState.activeSpaceId,
+        ) {
+            com.etched.browser.browser.TabletTabStripRules.visibleTabsForStrip(
+                tabs = tabState.tabs,
+                activeProfileId = profilesState.activeProfileId,
+                isPrivate = currentState.isPrivate,
+                spaces = tabState.spacesState.spaces,
+                activeSpaceId = tabState.spacesState.activeSpaceId,
+            )
+        }
+        val activeSpaceName = if (!currentState.isPrivate && tabState.spacesState.spaces.size > 1) {
+            tabState.spacesState.spaces.firstOrNull { it.id == tabState.spacesState.activeSpaceId }?.name
+        } else {
+            null
+        }
+        com.etched.browser.coreui.components.TabletTabStrip(
+            tabs = stripTabs,
+            selectedTabId = tabState.selectedTabId,
+            isPrivate = currentState.isPrivate,
+            activeSpaceName = activeSpaceName,
+            activeProfile = profilesState.activeProfile,
+            showProfileIndicator = profilesState.showSwitcher,
+            faviconStateFor = navCallbacks.faviconStateFor,
+            glassEnabled = settings.glassEnabled,
+            hazeState = if (isStartPage) pillHaze else null,
+            backdropState = visualState.pillBackdropState,
+            onSelectTab = navCallbacks.onSelectTab,
+            onCloseTab = navCallbacks.onCloseTab,
+            onNewTab = { navCallbacks.onNewTab(currentState.isPrivate) },
+            onOpenTabSwitcher = {
+                ui.switcherInitialArchive = false
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.overlay = EtchedOverlay.TAB_SWITCHER
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+
     if (!hideChrome && ui.overlay == EtchedOverlay.NONE && !findOpen) {
         val bottomInsetPx = with(density) { WindowInsets.navigationBars.getBottom(density).toFloat() }
         val slideBasePx = (
@@ -974,7 +1043,21 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                 },
                 modifier = Modifier
                     .align(if (isTopToolbar) Alignment.TopCenter else Alignment.BottomCenter)
-                    .then(if (isTopToolbar) Modifier.statusBarsPadding() else Modifier)
+                    .then(
+                        if (isTopToolbar) {
+                            Modifier
+                                .statusBarsPadding()
+                                .padding(
+                                    top = if (showTabStrip) {
+                                        com.etched.browser.coreui.theme.EtchedAdaptiveDimens.TabStripHeight
+                                    } else {
+                                        0.dp
+                                    },
+                                )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .onSizeChanged { ui.pillHeightPx = it.height }
                     .graphicsLayer {
                         translationY = pillSlideY

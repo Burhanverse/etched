@@ -92,9 +92,11 @@ object SafeAreaRules {
         reservePill: Boolean = true,
         chromeOwnsIme: Boolean = false,
         systemBarsHidden: Boolean = false,
+        topChromeHeightPx: Int = 0,
     ): SafeAreaPlan {
         val edge = edgeToEdgeEffective(globalEdgeToEdge, perSiteOverride)
         val fullTop = maxOf(system.statusTopPx, system.cutoutTopPx).coerceAtLeast(0)
+        val safeTopChrome = topChromeHeightPx.coerceAtLeast(0)
         val fullBottom = maxOf(system.navigationBottomPx, system.cutoutBottomPx).coerceAtLeast(0)
         val fullLeft = maxOf(0, system.cutoutLeftPx)
         val fullRight = maxOf(0, system.cutoutRightPx)
@@ -139,6 +141,7 @@ object SafeAreaRules {
 
         return if (edge) {
             SafeAreaPlan(
+                topMarginPx = safeTopChrome,
                 bottomMarginPx = imeBottomMargin,
                 forwardedTopPx = fullTop,
                 forwardedBottomPx = forwardedBottom,
@@ -151,7 +154,7 @@ object SafeAreaRules {
             )
         } else {
             SafeAreaPlan(
-                topMarginPx = fullTop,
+                topMarginPx = fullTop + safeTopChrome,
                 leftMarginPx = fullLeft,
                 rightMarginPx = fullRight,
                 bottomMarginPx = imeBottomMargin,

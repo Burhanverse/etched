@@ -44,6 +44,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.etched.browser.browser.BgExecutors
 import com.etched.browser.browser.BookmarksHtml
 import com.etched.browser.browser.BrowserSettings
@@ -860,6 +861,44 @@ internal fun MainActivity.MainBrowserRoute() {
                 extraOverlaySlot = rootExtraOverlaySlot,
             )
         }
+        var foldableState by remember { mutableStateOf(com.etched.browser.browser.FoldableState()) }
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        LaunchedEffect(this@MainBrowserRoute, lifecycleOwner) {
+            val tracker = androidx.window.layout.WindowInfoTracker.getOrCreate(this@MainBrowserRoute)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                tracker.windowLayoutInfo(this@MainBrowserRoute).collect { info ->
+                    val feature = info.displayFeatures
+                        .filterIsInstance<androidx.window.layout.FoldingFeature>()
+                        .firstOrNull()
+                    val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                    foldableState = if (feature == null) {
+                        com.etched.browser.browser.FoldableState()
+                    } else {
+                        val isVertical = feature.orientation == androidx.window.layout.FoldingFeature.Orientation.VERTICAL
+                        val posture = com.etched.browser.browser.FoldableLayoutRules.resolvePosture(
+                            isHalfOpened = feature.state == androidx.window.layout.FoldingFeature.State.HALF_OPENED,
+                            isFlat = feature.state == androidx.window.layout.FoldingFeature.State.FLAT,
+                            isVerticalHinge = isVertical,
+                        )
+                        val b = feature.bounds
+                        com.etched.browser.browser.FoldableState(
+                            posture = posture,
+                            hinge = com.etched.browser.browser.HingeBoundsDp(
+                                left = (b.left / density).toInt(),
+                                top = (b.top / density).toInt(),
+                                right = (b.right / density).toInt(),
+                                bottom = (b.bottom / density).toInt(),
+                                isVertical = isVertical,
+                                isSeparating = feature.isSeparating,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.etched.browser.coreui.theme.LocalEtchedFoldableState provides foldableState,
+        ) {
         EtchedBrowserShell(
             settings = settings,
             tabState = shellTabState,
@@ -1021,4 +1060,5 @@ internal fun MainActivity.MainBrowserRoute() {
                 com.etched.browser.coreui.screens.SettingsDestination.MAIN
             },
         )
+        }
 }

@@ -1028,6 +1028,18 @@ internal fun rememberShellSafeAreaState(
         ui.overlay == EtchedOverlay.NONE &&
         (currentState.isFullscreen ||
             (settings.immersiveScrolling == ImmersiveScrollingMode.PILL_AND_BARS && ui.pillHidden))
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val showTabStrip = com.etched.browser.browser.EtchedAdaptiveLayout.shouldShowTabStrip(
+        widthClass = windowInfo.widthClass,
+        settingEnabled = settings.tabletTabStripEnabled,
+        hideChrome = isInPipMode || currentState.isFullscreen,
+        isOverlayOpen = ui.overlay != EtchedOverlay.NONE,
+    )
+    val topChromeHeightPx = if (showTabStrip) {
+        with(density) { com.etched.browser.coreui.theme.EtchedAdaptiveDimens.TabStripHeight.roundToPx() }
+    } else {
+        0
+    }
     val safeAreaPlan = SafeAreaRules.compute(
         system = systemInsetsPx,
         globalEdgeToEdge = settings.edgeToEdgeWebsites,
@@ -1039,6 +1051,7 @@ internal fun rememberShellSafeAreaState(
         reservePill = pillRegionPx > 0,
         chromeOwnsIme = chromeOwnsIme,
         systemBarsHidden = systemBarsHidden,
+        topChromeHeightPx = topChromeHeightPx,
     )
     var appliedTopPx by remember { mutableIntStateOf(-1) }
     var appliedLeftPx by remember { mutableIntStateOf(0) }

@@ -130,6 +130,10 @@ data class BrowserSettings(
     val newTabBehavior: NewTabBehavior = NewTabBehavior.START_PAGE,
     val undoCloseWindowSeconds: Int = 6,
     val desktopByDefault: Boolean = false,
+    /** True when the user explicitly toggled [desktopByDefault]; otherwise 720dp+ defaults on. */
+    val desktopByDefaultUserSet: Boolean = false,
+    /** Show the glass tab strip at the top of expanded-width windows (840dp+). */
+    val tabletTabStripEnabled: Boolean = true,
     val forceDarkWeb: Boolean = false,
     val textZoomPercent: Int = 100,
     val backgroundAudioEnabled: Boolean = false,
@@ -170,6 +174,14 @@ data class BrowserSettings(
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
         edgeToEdgeSiteOverrides.entries.firstOrNull { it.key.equals(normalizedHost, ignoreCase = true) }?.value
+
+    /** Resolves desktop-by-default respecting explicit user preference over smallest-width default. */
+    fun effectiveDesktopByDefault(smallestScreenWidthDp: Int): Boolean =
+        EtchedAdaptiveLayout.effectiveDesktopByDefault(
+            userSet = desktopByDefaultUserSet,
+            storedValue = desktopByDefault,
+            smallestScreenWidthDp = smallestScreenWidthDp,
+        )
 
     fun resolveSearchEngine(isPrivate: Boolean): com.etched.browser.engineapi.SearchEngine =
         com.etched.browser.engineapi.SearchEngine.resolveForTab(
@@ -426,6 +438,8 @@ class BrowserSettingsStore internal constructor(
         }.getOrDefault(NewTabBehavior.START_PAGE),
         undoCloseWindowSeconds = prefs.getInt("undo_seconds", 6),
         desktopByDefault = prefs.getBoolean("desktop_default", false),
+        desktopByDefaultUserSet = prefs.contains("desktop_default"),
+        tabletTabStripEnabled = prefs.getBoolean("tablet_tab_strip_enabled", true),
         forceDarkWeb = prefs.getBoolean("force_dark_web", false),
         textZoomPercent = prefs.getInt("text_zoom", 100),
         backgroundAudioEnabled = prefs.getBoolean("bg_audio", false),
@@ -817,7 +831,12 @@ class BrowserSettingsStore internal constructor(
             .putInt("closed_limit", next.closedTabHistoryLimit)
             .putString("new_tab_behavior", next.newTabBehavior.name)
             .putInt("undo_seconds", next.undoCloseWindowSeconds)
-            .putBoolean("desktop_default", next.desktopByDefault)
+            .putBoolean("tablet_tab_strip_enabled", next.tabletTabStripEnabled)
+            .apply {
+                if (next.desktopByDefaultUserSet) {
+                    putBoolean("desktop_default", next.desktopByDefault)
+                }
+            }
             .putBoolean("force_dark_web", next.forceDarkWeb)
             .putInt("text_zoom", next.textZoomPercent)
             .putBoolean("bg_audio", next.backgroundAudioEnabled)

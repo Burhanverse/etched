@@ -746,12 +746,14 @@ fun EtchedTheme(
         motionScheme = MotionScheme.expressive(),
         shapes = expressiveShapes,
     ) {
-        CompositionLocalProvider(
-            LocalContentColor provides scheme.onSurface,
-            LocalEtchedRoles provides roles,
-            LocalEtchedColors provides etchedColors,
-        ) {
-            content()
+        ProvideEtchedWindowInfo {
+            CompositionLocalProvider(
+                LocalContentColor provides scheme.onSurface,
+                LocalEtchedRoles provides roles,
+                LocalEtchedColors provides etchedColors,
+            ) {
+                content()
+            }
         }
     }
 }

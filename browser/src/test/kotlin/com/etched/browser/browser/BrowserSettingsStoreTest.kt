@@ -133,6 +133,8 @@ class BrowserSettingsStoreTest {
             newTabBehavior = NewTabBehavior.BLANK,
             undoCloseWindowSeconds = 12,
             desktopByDefault = true,
+            desktopByDefaultUserSet = true,
+            tabletTabStripEnabled = false,
             forceDarkWeb = true,
             textZoomPercent = 130,
             backgroundAudioEnabled = true,

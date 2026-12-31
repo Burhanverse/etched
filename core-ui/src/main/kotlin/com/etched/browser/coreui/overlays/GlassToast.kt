@@ -340,8 +340,8 @@ fun GlassToast(
     val dismissThresholdPx = with(density) { 88.dp.toPx() }
     val dragOffsetX = remember(spec.id) { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val maxWidthDp = ((screenWidthDp - 32).coerceAtLeast(160)).coerceAtMost(420).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxWidthDp = com.etched.browser.browser.EtchedAdaptiveLayout.toastMaxWidthDp(windowInfo.widthDp).dp
     val hasAction = !spec.actionLabel.isNullOrBlank() && spec.onAction != null
 
     // Pad slightly around GlassSurface so elevated soft shadow is never clipped.

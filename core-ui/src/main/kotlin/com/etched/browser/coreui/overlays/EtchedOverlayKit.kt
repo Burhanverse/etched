@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,12 +33,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -258,7 +261,17 @@ fun EtchedDialog(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
+    val maxDialogHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.82f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val depth = LocalOverlayStackDepth.current
     val layerId = remember { "dialog_${UUID.randomUUID()}" }
     val dialogHaze = rememberHazeState()
@@ -317,6 +330,7 @@ fun EtchedDialog(
                 shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius),
                 elevated = true,
                 modifier = Modifier
+                    .padding(start = hingeStartPadDp)
                     .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin)
                     .imePadding()
                     .widthIn(max = 420.dp)
@@ -485,7 +499,17 @@ fun EtchedSheet(
         topStart = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
         topEnd = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
     )
-    val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
+    val maxH = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = maxHeightFraction,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
 
     val portal = LocalOverlayPortal.current
     val overlayBody: @Composable BoxScope.() -> Unit = {
@@ -523,6 +547,9 @@ fun EtchedSheet(
                 elevated = true,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(start = hingeStartPadDp)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                     .fillMaxWidth()
                     .heightIn(max = maxH)
                     .imePadding()

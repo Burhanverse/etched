@@ -829,6 +829,7 @@ internal fun ShellMenuOverlay(
         onUpdateCommandSheetLayout = { json ->
             navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }
         },
+        isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP,
     )
 }
 

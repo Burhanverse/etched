@@ -20,15 +20,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -185,6 +192,7 @@ fun CommandSheet(
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
     isStartPage: Boolean = false,
+    isTopToolbar: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
     val animationsEnabled = rememberAnimationsEnabled()
@@ -258,8 +266,23 @@ fun CommandSheet(
 
     val tokens = EtchedThemeTokens.colors
     val scheme = MaterialTheme.colorScheme
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
+    val isAnchoredPopup = com.etched.browser.browser.EtchedAdaptiveLayout.shouldUseAnchoredCommandMenu(windowInfo.widthClass)
+    val maxSheetHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.80f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
+    val sheetShape = if (isAnchoredPopup) {
+        RoundedCornerShape(EtchedUiTokens.SheetCornerRadius)
+    } else {
+        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    }
     val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
         id = "command_sheet",
         kind = com.etched.browser.coreui.theme.BackdropLayerKind.SHEET,
@@ -316,20 +339,48 @@ fun CommandSheet(
             elevated = true,
             includeBackdropGrain = true,
             tintOverride = sheetFill,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
-                .onSizeChanged { sheetHeightPx = it.height }
-                .graphicsLayer {
-                    translationY = sheetOffsetY.value
-                    compositingStrategy = if (sheetOffsetY.isRunning || isDismissing) {
-                        CompositingStrategy.Offscreen
-                    } else {
-                        CompositingStrategy.Auto
+            modifier = if (isAnchoredPopup) {
+                Modifier
+                    .align(if (isTopToolbar) Alignment.TopEnd else Alignment.BottomEnd)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(
+                        start = EtchedUiTokens.ScreenMargin,
+                        end = EtchedUiTokens.ScreenMargin,
+                        top = if (isTopToolbar) 68.dp else 16.dp,
+                        bottom = if (isTopToolbar) 16.dp else 72.dp,
+                    )
+                    .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.TabletCommandPopupMaxWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .onSizeChanged { sheetHeightPx = it.height }
+                    .graphicsLayer {
+                        val p = (1f - (sheetOffsetY.value / sheetHeightPx.coerceAtLeast(1).toFloat())).coerceIn(0f, 1f)
+                        alpha = p.coerceIn(0f, 1f)
+                        val s = 0.94f + 0.06f * p
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, if (isTopToolbar) 0f else 1f)
                     }
-                }
-                .draggable(
+            } else {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = hingeStartPadDp)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .onSizeChanged { sheetHeightPx = it.height }
+                    .graphicsLayer {
+                        translationY = sheetOffsetY.value
+                        compositingStrategy = if (sheetOffsetY.isRunning || isDismissing) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    }
+                    .draggable(
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta ->
                         if (!isDismissing) {
@@ -379,24 +430,27 @@ fun CommandSheet(
                             }
                         }
                     },
-                ),
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
+                    .then(if (isAnchoredPopup) Modifier else Modifier.navigationBarsPadding())
                     .padding(bottom = 20.dp),
             ) {
-                // Handle: 10dp top inset, 36x4dp bar, 14dp below
-                Box(
-                    modifier = Modifier
-                        .padding(top = 10.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
-                        .align(Alignment.CenterHorizontally),
-                )
+                if (!isAnchoredPopup) {
+                    // Handle: 10dp top inset, 36x4dp bar, 14dp below
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(scheme.onSurfaceVariant.copy(alpha = 0.36f))
+                            .align(Alignment.CenterHorizontally),
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
 
                 if (drawer != SheetSubDrawer.MAIN) {
