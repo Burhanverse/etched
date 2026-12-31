@@ -12,7 +12,7 @@ is_internal_or_denied() {
         docs/*|scripts/*|.agent/*|.internal/*|harness/*|screenshots/*|concepts/*) return 0 ;;
         */qa/*|qa/*|*/spike/*|spike/*|*/harness/*) return 0 ;;
         test-results/*|reports/*|build/*|*/build/*|.gradle/*|.kotlin/*|tmp/*|scratch/*|out/*|captures/*|release/*) return 0 ;;
-        AGENTS.md|CLAUDE.md|GEMINI.md|FEATURES.md|ROADMAP.md|PARITY.md|UPDATING.md) return 0 ;;
+        AGENTS.md|CLAUDE.md|GEMINI.md|ROADMAP.md|PARITY.md|UPDATING.md) return 0 ;;
         local.properties|google-services.json|.env|.env.*) return 0 ;;
         */local.properties|*/google-services.json|*/.env|*/.env.*) return 0 ;;
     esac
@@ -26,8 +26,11 @@ is_internal_or_denied() {
         *.png|*.jpg|*.jpeg|*.webp|*.gif|*.mp4|*.webm)
             case "$p" in
                 */res/*|res/*|fastlane/metadata/*) return 1 ;;
-                *) return 0 ;;
             esac
+            case "$pl" in
+                website/assets/*.webp) return 1 ;;
+            esac
+            return 0
             ;;
     esac
 

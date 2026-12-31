@@ -6,7 +6,6 @@ scripts/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
-FEATURES.md
 ROADMAP.md
 CHANGELOG-internal*
 manual-test*
@@ -32,6 +31,7 @@ concepts/
 *.webm
 !**/res/**
 !fastlane/metadata/**
+!website/assets/*.webp
 
 # Logs, traces, dumps, backups, and scratch outputs
 *.log

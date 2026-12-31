@@ -4,16 +4,29 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#fff8f8">
+    <meta name="theme-color" content="#fff8f8" media="(prefers-color-scheme: light)" data-theme-meta="light">
+    <meta name="theme-color" content="#191114" media="(prefers-color-scheme: dark)" data-theme-meta="dark">
     <meta
       name="description"
-      content="Etched is an open-source Android browser with a calm, frosted-glass interface and privacy controls."
+      content="Etched is an open-source Android browser built on GeckoView with frosted-glass design, Etched Shield, Spaces, profiles with lock, encrypted backups, and optional Mozilla sync."
     >
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Etched — The web, with room to breathe">
+    <meta
+      property="og:description"
+      content="Open-source Android browser on GeckoView 162 with frosted glass, built-in tracking protection, Spaces, split view, profiles with lock, extensions, and encrypted backups."
+    >
+    <meta property="og:image" content="./assets/homepage.webp">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Etched — The web, with room to breathe">
+    <meta
+      name="twitter:description"
+      content="Open-source Android browser built on GeckoView 162 with calm frosted-glass UI and practical privacy controls."
+    >
+    <meta name="twitter:image" content="./assets/homepage.webp">
     <title>Etched — Browse with room to breathe</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%23984061'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23fff8f8'/%3E%3C/svg%3E"
-    >
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+    <link rel="apple-touch-icon" href="./assets/icon.svg">
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
@@ -22,56 +35,104 @@
     <header class="site-header">
       <nav class="nav-pill glass" aria-label="Main navigation">
         <span class="glass-tint" aria-hidden="true"></span>
-        <a class="brand" href="#top" aria-label="Etched home">
-          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 2.5c1.9 0 3.2 1.3 3.2 3.2 0 1.2-.6 2.2-1.6 2.8 2.5-.3 4.2 1 4.2 3.2 0 1.7-1.2 2.8-3 3.1 1.8.8 2.4 2.6 1.4 4.1-1 1.6-2.8 1.8-4.2.6-1.4 1.2-3.2 1-4.2-.6-1-1.5-.4-3.3 1.4-4.1-1.8-.3-3-1.4-3-3.1 0-2.2 1.7-3.5 4.2-3.2-1-.6-1.6-1.6-1.6-2.8 0-1.9 1.3-3.2 3.2-3.2Z" fill="currentColor" opacity=".32"/>
-            <circle cx="12" cy="12" r="3.15" fill="currentColor"/>
-          </svg>
-          <span>etched</span>
-        </a>
-        <div class="nav-links">
-          <a href="#features">Features</a>
-          <a href="#screenshots">Screenshots</a>
-          <a href="#privacy">Privacy</a>
+        <div class="nav-row-primary">
+          <a class="brand" href="#top" aria-label="Etched home">
+            <svg class="brand-mark" viewBox="44 44 170 170" aria-hidden="true">
+              <path
+                d="M68.2469 91.6758C70.5339 87.6273 73.5344 83.8388 76.6857 80.4435C93.167 62.6805 115.566 54.7587 139.558 58.0108C152.197 59.7252 166.721 65.4087 170.889 78.6376C174.417 89.8292 167.953 104.879 160.209 112.878C157 116.194 152.207 120.792 147.145 120.371C142.357 119.975 141.591 114.761 141.462 110.92C141.208 103.206 142.996 87.9532 131.59 87.5461C124.58 87.294 116.813 93.5993 112.646 98.7185C104.691 108.482 99.5662 120.937 99.5852 133.67C99.5938 139.221 100.484 145.556 103.945 150.114C109.65 157.619 119.422 157.144 127.502 154.403C134.339 152.085 140.63 148.483 146.93 145.006C157.02 139.438 166.738 133.519 176 126.644C179.186 124.279 182.279 121.806 185.512 119.492C187.675 117.943 190.321 116.133 193.066 115.999C196.888 115.813 198.514 119.513 199.075 122.737C200.289 129.69 199.046 137.314 197.431 144.116C196.044 149.984 194.035 155.703 191.104 160.982C172.492 194.486 130.469 207.895 96.2852 190.498C88.1285 186.35 80.6542 180.154 74.7134 173.245C68.7362 166.29 64.296 157.971 61.4035 149.298C58.608 140.915 57.4807 131.64 58.1549 122.816C59.0143 111.605 62.7525 101.398 68.2469 91.6758Z"
+                fill="currentColor"
+                fill-rule="evenodd"
+                clip-rule="evenodd"
+              />
+            </svg>
+            <span>etched</span>
+          </a>
+
+          <div class="nav-links" aria-label="Section links">
+            <a href="#features">Features</a>
+            <a href="#screenshots">Screenshots</a>
+            <a href="#privacy">Privacy</a>
+            <a href="#download">Download</a>
+          </div>
+
+          <div class="nav-actions">
+            <button
+              class="theme-toggle"
+              type="button"
+              data-theme-toggle
+              data-mode="system"
+              aria-label="Theme: System (click for Light)"
+              title="Theme: System (click for Light)"
+            >
+              <svg class="theme-icon icon-system" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4.5" width="18" height="12" rx="2.5" fill="currentColor" opacity=".28"/>
+                <path d="M8.5 19.5h7M12 16.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <svg class="theme-icon icon-light" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4.5" fill="currentColor"/>
+                <path d="M12 2.5v2.2m0 14.6v2.2M4.7 4.7l1.6 1.6m11.4 11.4 1.6 1.6M2.5 12h2.2m14.6 0h2.2M4.7 19.3l1.6-1.6m11.4-11.4 1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+              <svg class="theme-icon icon-dark" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19.2 14.6A7.6 7.6 0 0 1 9.4 4.8a7.8 7.8 0 1 0 9.8 9.8Z" fill="currentColor"/>
+              </svg>
+            </button>
+            <a class="nav-download" href="https://github.com/Burhanverse/etched/releases/latest">Get Etched</a>
+          </div>
         </div>
-        <a class="nav-download" href="https://github.com/Burhanverse/etched/releases/latest">Get Etched</a>
       </nav>
     </header>
 
     <main id="main">
       <section class="hero section-wrap" id="top" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow"><span class="status-dot"></span> A browser for Android</p>
+          <p class="eyebrow"><span class="status-dot"></span> v0.7.0 · Built on GeckoView 162</p>
           <h1 id="hero-title">The web,<br><span>with room to breathe.</span></h1>
           <p class="hero-lede">
-            A thoughtful browser with soft, frosted-glass surfaces and the controls you need to make the web feel like yours.
+            An open-source Android browser with frosted-glass surfaces, Etched Shield protection, Spaces, profiles with lock, encrypted backups, and layouts built for phones, tablets, and foldables.
           </p>
           <div class="hero-actions">
             <a class="button button-primary" href="https://github.com/Burhanverse/etched/releases/latest">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 3.5v11m0 0 4-4m-4 4-4-4M5 16v3.5h14V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
-              Download for Android
+              Download v0.7.0
             </a>
             <a class="button button-quiet" href="https://github.com/Burhanverse/etched">Explore the source <span aria-hidden="true">↗</span></a>
           </div>
-          <p class="compatibility">ARM64 · Android 12 and up</p>
+          <p class="compatibility">ARM64 (arm64-v8a) · Android 12+ · GPL-3.0-only · No-updater build option</p>
         </div>
 
-        <div class="hero-art" aria-hidden="true">
-          <div class="art-orb art-orb-one"></div>
-          <div class="art-orb art-orb-two"></div>
-          <div class="art-glass art-glass-back"></div>
-          <div class="art-glass art-glass-front glass">
+        <div class="hero-art">
+          <div class="art-orb art-orb-one" aria-hidden="true"></div>
+          <div class="art-orb art-orb-two" aria-hidden="true"></div>
+
+          <figure class="hero-phone glass" aria-label="Preview of Etched Homepage on Android">
             <span class="glass-tint" aria-hidden="true"></span>
-            <div class="art-sun">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                <circle cx="12" cy="12" r="4" fill="currentColor" opacity=".38"/>
-                <circle cx="12" cy="12" r="2" fill="currentColor"/>
+            <img
+              src="./assets/homepage.webp"
+              alt="Etched browser start page showing the Etched logo, greeting, search bar, shortcut grid, and floating bottom pill bar."
+              width="640"
+              height="1313"
+              decoding="async"
+            >
+          </figure>
+
+          <div class="hero-badge glass" aria-hidden="true">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="hero-logo-wrap">
+              <svg viewBox="44 44 170 170">
+                <path
+                  d="M68.2469 91.6758C70.5339 87.6273 73.5344 83.8388 76.6857 80.4435C93.167 62.6805 115.566 54.7587 139.558 58.0108C152.197 59.7252 166.721 65.4087 170.889 78.6376C174.417 89.8292 167.953 104.879 160.209 112.878C157 116.194 152.207 120.792 147.145 120.371C142.357 119.975 141.591 114.761 141.462 110.92C141.208 103.206 142.996 87.9532 131.59 87.5461C124.58 87.294 116.813 93.5993 112.646 98.7185C104.691 108.482 99.5662 120.937 99.5852 133.67C99.5938 139.221 100.484 145.556 103.945 150.114C109.65 157.619 119.422 157.144 127.502 154.403C134.339 152.085 140.63 148.483 146.93 145.006C157.02 139.438 166.738 133.519 176 126.644C179.186 124.279 182.279 121.806 185.512 119.492C187.675 117.943 190.321 116.133 193.066 115.999C196.888 115.813 198.514 119.513 199.075 122.737C200.289 129.69 199.046 137.314 197.431 144.116C196.044 149.984 194.035 155.703 191.104 160.982C172.492 194.486 130.469 207.895 96.2852 190.498C88.1285 186.35 80.6542 180.154 74.7134 173.245C68.7362 166.29 64.296 157.971 61.4035 149.298C58.608 140.915 57.4807 131.64 58.1549 122.816C59.0143 111.605 62.7525 101.398 68.2469 91.6758Z"
+                  fill="currentColor"
+                  fill-rule="evenodd"
+                  clip-rule="evenodd"
+                />
               </svg>
             </div>
-            <span class="art-caption">A little more breathing room</span>
+            <div>
+              <strong>Etched 0.7.0</strong>
+              <span>GeckoView · Zero telemetry</span>
+            </div>
           </div>
         </div>
       </section>
@@ -79,64 +140,310 @@
       <section class="section-wrap feature-section" id="features" aria-labelledby="features-title">
         <div class="section-heading">
           <p class="eyebrow">Made for the everyday</p>
-          <h2 id="features-title">A calmer way to browse.</h2>
-          <p>Familiar essentials, shaped around a softer and more considered interface.</p>
+          <h2 id="features-title">Everything you need, shaped calmly.</h2>
+          <p>Built around GeckoView with practical privacy defaults, smooth controls, and no clutter.</p>
         </div>
+
         <div class="feature-grid">
           <article class="feature-card glass">
             <span class="glass-tint" aria-hidden="true"></span>
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24">
                 <path class="icon-muted" d="M3.38 5.08C3 5.62 3 7.22 3 10.42v1.57c0 5.64 4.24 8.38 6.9 9.54.72.31 1.08.47 2.1.47s1.38-.16 2.1-.47c2.66-1.16 6.9-3.9 6.9-9.54v-1.57c0-3.2 0-4.8-.38-5.34-.38-.54-1.88-1.05-4.89-2.08l-.57-.2C13.6 2.27 12.81 2 12 2s-1.6.27-3.16.8l-.57.2c-3.01 1.03-4.51 1.54-4.89 2.08Z"/>
-                <path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
-            <h3>Protection, built in</h3>
-            <p>Etched Shield brings together GeckoView tracking protection and local EasyList and EasyPrivacy filters.</p>
+            <h3>Etched Shield</h3>
+            <p>GeckoView Tracking Protection, local EasyList and EasyPrivacy rules, cosmetic ad hiding, cookie-banner rejection, link cleaning, popup blocking, custom rules, DoH, GPC, and HTTPS-Only.</p>
           </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect class="icon-muted" x="3" y="4" width="18" height="12" rx="3"/>
+                <rect x="6" y="7" width="12" height="13" rx="3" fill="currentColor" opacity=".75"/>
+              </svg>
+            </div>
+            <h3>Tabs, Spaces &amp; Split View</h3>
+            <p>Cover Flow, Grid, List, and Stack switchers, Spaces with pinned essentials and folders, side-by-side Split View, idle archiving, undo close, and clean lazy tab restoration.</p>
+          </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <circle class="icon-muted" cx="11" cy="11" r="7"/>
+                <path d="m16.5 16.5 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h3>Bottom Search &amp; Private Engine</h3>
+            <p>Bottom-docked IME-animated omnibox with quick engine switching, live suggestions, inline autocomplete, custom search URLs, and a separate search engine option for private tabs.</p>
+          </article>
+
           <article class="feature-card glass">
             <span class="glass-tint" aria-hidden="true"></span>
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24">
                 <path class="icon-muted" d="M2 16c0-2.83 0-4.24.88-5.12S5.17 10 8 10h8c2.83 0 4.24 0 5.12.88S22 13.17 22 16s0 4.24-.88 5.12S18.83 22 16 22H8c-2.83 0-4.24 0-5.12-.88S2 18.83 2 16Z"/>
-                <path d="M6 10V8a6 6 0 0 1 12 0v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                <circle cx="12" cy="16" r="1.1" fill="currentColor"/>
+                <path d="M6 10V8a6 6 0 0 1 12 0v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                <circle cx="12" cy="16" r="1.4" fill="currentColor"/>
               </svg>
             </div>
-            <h3>Private tabs</h3>
-            <p>Keep a separate private session. Its browsing data is cleared when you close those tabs.</p>
+            <h3>Profiles &amp; Profile Lock</h3>
+            <p>Isolated profiles with separate cookies, storage, history, bookmarks, and tabs, plus per-profile device authentication lock and private tabs protected from screenshots and autofill.</p>
           </article>
+
           <article class="feature-card glass">
             <span class="glass-tint" aria-hidden="true"></span>
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24">
-                <path class="icon-muted" d="M21 11.1v5c0 3.1 0 4.6-.73 5.3a2 2 0 0 1-1.27.6c-.99.11-2.14-.91-4.45-2.95-1.02-.9-1.53-1.35-2.12-1.47a2.1 2.1 0 0 0-.88 0c-.59.12-1.1.57-2.12 1.47-2.31 2.04-3.46 3.06-4.45 2.95a2 2 0 0 1-1.27-.6C3 20.7 3 19.19 3 16.09V11.1C3 6.81 3 4.66 4.32 3.33 5.64 2 7.76 2 12 2s6.36 0 7.68 1.33C21 4.66 21 6.81 21 11.1Z"/>
-                <path d="M8.5 7h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                <rect class="icon-muted" x="3" y="3" width="8" height="8" rx="2.5"/>
+                <rect class="icon-muted" x="13" y="13" width="8" height="8" rx="2.5"/>
+                <rect x="13" y="3" width="8" height="8" rx="2.5" fill="currentColor" opacity=".7"/>
+                <rect x="3" y="13" width="8" height="8" rx="2.5" fill="currentColor" opacity=".7"/>
               </svg>
             </div>
-            <h3>Your browser, your way</h3>
-            <p>Choose how your tabs look and make the interface feel at home with a palette that adapts to your device.</p>
+            <h3>Extensions, Passkeys &amp; App Links</h3>
+            <p>Install WebExtensions (<code>.xpi</code>) including uBlock Origin with interactive popups, manage built-ins in Etched XT, sign in with passkeys and system autofill, and confirm App Links before leaving.</p>
+          </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path class="icon-muted" d="M6.5 18.5h11a4 4 0 0 0 .8-7.92A5.5 5.5 0 0 0 7.7 9.2 4.2 4.2 0 0 0 6.5 18.5Z"/>
+                <path d="M12 10.5v5.5m0 0-2.2-2.2M12 16l2.2-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Mozilla Sync &amp; Encrypted Backups</h3>
+            <p>Opt-in, unofficial Mozilla sync with read-only preview first and gated writes. Local folder and WebDAV backups use AES-256-GCM encryption, schedules, previews, and safety snapshots.</p>
+          </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect class="icon-muted" x="2.5" y="4.5" width="19" height="15" rx="3"/>
+                <path d="M12 4.5v15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2.5 2.5"/>
+              </svg>
+            </div>
+            <h3>Adaptive &amp; Foldable UI</h3>
+            <p>Tablet glass tab strip on expanded windows, two-pane Settings, capped 560dp reading panels, landscape handling, automatic desktop default on wide screens, and tabletop/book foldable postures.</p>
+          </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path class="icon-muted" d="M12 3.5c4.7 0 8.5 3.8 8.5 8.5s-3.8 8.5-8.5 8.5S3.5 16.7 3.5 12 7.3 3.5 12 3.5Z"/>
+                <path d="M12 7.5v6m0 0 2.8-2.8M12 13.5 9.2 10.7M8.5 16.5h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Downloads, Media &amp; Widgets</h3>
+            <p>Full-screen Downloads, Bookmarks, and History pages; native pause/resume/multi-part and blob downloads; PiP and background audio; standalone Web Apps, Quick Settings tile, widget, and Share sheet.</p>
+          </article>
+
+          <article class="feature-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path class="icon-muted" d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/>
+                <circle cx="15.5" cy="8.5" r="2.2" fill="currentColor" opacity=".8"/>
+              </svg>
+            </div>
+            <h3>Glass, Themes &amp; Translation</h3>
+            <p>Hardware-blurred frosted glass with backdrop film grain, System/Light/Dark/Black AMOLED themes, Material You, live page-color matching, floating or docked bars, and on-device or opt-in Yandex translation.</p>
           </article>
         </div>
+
+        <p class="features-more">
+          <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/FEATURES.md">Read the full feature list &amp; settings map <span aria-hidden="true">↗</span></a>
+        </p>
       </section>
 
       <section class="section-wrap screenshots-section" id="screenshots" aria-labelledby="screenshots-title">
         <div class="section-heading">
           <p class="eyebrow">A closer look</p>
-          <h2 id="screenshots-title">A familiar place to land.</h2>
-          <p>App screenshots will go here when they're ready.</p>
+          <h2 id="screenshots-title">Real captures from Android.</h2>
+          <p>Tap any screenshot to inspect it up close. Captured directly from Etched with no mockups or staged chrome.</p>
         </div>
+
         <div class="screenshot-grid">
-          <div class="screenshot-placeholder glass" role="img" aria-label="Screenshot placeholder. Image not supplied yet.">
+          <figure class="shot-card glass">
             <span class="glass-tint" aria-hidden="true"></span>
-            <span>Screenshot placeholder</span>
-            <small>Waiting for an image</small>
-          </div>
-          <div class="screenshot-placeholder glass" role="img" aria-label="Screenshot placeholder. Image not supplied yet.">
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="0"
+              data-shot-title="Homepage"
+              data-shot-caption="Start page with the Etched logo, greeting, search bar, customizable shortcuts, and floating bottom pill bar."
+              aria-label="Enlarge Homepage screenshot"
+            >
+              <img
+                src="./assets/homepage.webp"
+                alt="Etched Homepage showing the Etched logo, greeting, search bar, Add shortcut tile, customize button, and floating bottom pill bar with search engine icon."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Homepage</strong>
+              <span>Start page &amp; floating pill</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
             <span class="glass-tint" aria-hidden="true"></span>
-            <span>Screenshot placeholder</span>
-            <small>Waiting for an image</small>
-          </div>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="1"
+              data-shot-title="Command Sheet"
+              data-shot-caption="Customizable 4×2 action grid, per-site Shield toggle, Edit mode, and floating navigation row."
+              aria-label="Enlarge Command Sheet screenshot"
+            >
+              <img
+                src="./assets/command-sheet.webp"
+                alt="Etched Command Sheet showing the Etched header, Shield On toggle, Edit button, Find, Reopen, Bookmarks, History, Downloads, Desktop, Translate, Settings tiles, and bottom navigation row."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Command Sheet</strong>
+              <span>Editable 4×2 actions &amp; Shield</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="2"
+              data-shot-title="Tab Switcher"
+              data-shot-caption="Cover Flow card stack with quick layout switch, private mode toggle, search, and new tab controls."
+              aria-label="Enlarge Tab Switcher screenshot"
+            >
+              <img
+                src="./assets/tab-switcher.webp"
+                alt="Etched Cover Flow tab switcher showing Start page in front, GitHub tab peeking behind, and private, search, and new tab buttons below."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Tab Switcher</strong>
+              <span>Cover Flow, Grid, List &amp; Stack</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="3"
+              data-shot-title="Appearance &amp; Glass"
+              data-shot-caption="System, Light, Dark, and pure Black previews alongside Material You, active tab colors, and Frosted Glass controls."
+              aria-label="Enlarge Appearance settings screenshot"
+            >
+              <img
+                src="./assets/appearance.webp"
+                alt="Etched Appearance settings showing System, Light, Dark, and Black theme cards, Material You accent swatches, active tab colors, status bar matching, Frosted Glass toggle, and tab switcher styles."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Appearance</strong>
+              <span>AMOLED Black, Material You &amp; glass</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="4"
+              data-shot-title="Privacy &amp; Security"
+              data-shot-caption="Tracking Protection, cookie isolation, Etched Shield, GPC, link cleaning, popup blocking, DoH, and HTTPS-Only."
+              aria-label="Enlarge Privacy &amp; Security screenshot"
+            >
+              <img
+                src="./assets/privacy.webp"
+                alt="Etched Privacy and Security settings showing Tracking protection Standard, Isolate cross-site cookies, Etched Shield, Global Privacy Control, Clean tracking links, Block popups and redirects, DNS over HTTPS, and HTTPS-Only mode."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Privacy &amp; Security</strong>
+              <span>Shield, ETP, DoH &amp; HTTPS-Only</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="5"
+              data-shot-title="Grouped Settings"
+              data-shot-caption="Organized sections for personalization, browsing tools, profiles, extensions, sync, and encrypted backups."
+              aria-label="Enlarge Settings screen screenshot"
+            >
+              <img
+                src="./assets/settings.webp"
+                alt="Etched Settings main screen grouped into Personalize (Appearance, Homepage, Profiles) and Browsing (Tabs and startup, Search, Translation, Downloads, Web apps, Extensions, Privacy and security)."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>Settings</strong>
+              <span>Grouped &amp; clean navigation</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card glass">
+            <span class="glass-tint" aria-hidden="true"></span>
+            <button
+              class="shot-button"
+              type="button"
+              data-shot-index="6"
+              data-shot-title="About Etched"
+              data-shot-caption="Release notes, source repository, issue tracker, privacy policy, licenses, and GeckoView runtime details."
+              aria-label="Enlarge About page screenshot"
+            >
+              <img
+                src="./assets/about.webp"
+                alt="Etched About page showing the Etched logo, version info, What's new, Source code, Report an issue, Privacy and licenses, GeckoView 162 Lite label, and Mozilla non-affiliation notice."
+                width="640"
+                height="1313"
+                loading="lazy"
+                decoding="async"
+              >
+            </button>
+            <figcaption>
+              <strong>About</strong>
+              <span>Engine info, links &amp; licenses</span>
+            </figcaption>
+          </figure>
         </div>
       </section>
 
@@ -146,31 +453,112 @@
           <div class="privacy-icon feature-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
               <path class="icon-muted" d="M2 12c0-1.4 4.48-7 10-7s10 5.6 10 7-4.48 7-10 7S2 13.4 2 12Z"/>
-              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
             </svg>
           </div>
-          <div>
+          <div class="privacy-body">
             <p class="eyebrow">Privacy, without the mystery</p>
-            <h2 id="privacy-title">Your browsing stays yours.</h2>
+            <h2 id="privacy-title">Clear about what stays local and what connects.</h2>
             <p>
-              History, bookmarks, tabs, downloads, and settings are stored in Android’s private app storage. Etched includes no analytics or remote crash-reporting SDKs. Optional backup features can send data to a destination you choose.
+              Etched includes zero analytics, ad, or remote crash-reporting SDKs and disables Android cloud backup (<code>allowBackup="false"</code>). Because real transparency means naming defaults too, here is how network traffic works out of the box.
             </p>
-            <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/PRIVACY.md">Read the privacy details <span aria-hidden="true">↗</span></a>
+            <div class="privacy-columns">
+              <div class="privacy-subcard">
+                <h3>Stays on your device</h3>
+                <p>Bookmarks, history, open and closed tabs, Spaces, profiles, settings, site permissions, hashed favicons, downloads, and KeyStore-wrapped secrets.</p>
+              </div>
+              <div class="privacy-subcard">
+                <h3>Default &amp; optional connections</h3>
+                <p>Live search suggestions (on in regular tabs, off in private), GitHub update checks (omitted in no-updater builds), direct site favicons, and GeckoView Safe Browsing / Remote Settings. Translation, add-ons, remote filter lists, DoH, encrypted backups, and unofficial Mozilla sync are opt-in.</p>
+              </div>
+            </div>
+            <div class="privacy-links">
+              <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/PRIVACY.md">Read Privacy Policy <span aria-hidden="true">↗</span></a>
+              <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/SECURITY.md">Security Policy <span aria-hidden="true">↗</span></a>
+              <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/TERMS.md">Terms of Use <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-wrap download-section" id="download" aria-labelledby="download-title">
+        <div class="download-card glass">
+          <span class="glass-tint" aria-hidden="true"></span>
+          <div>
+            <p class="eyebrow">Open source · GPL-3.0-only</p>
+            <h2 id="download-title">Ready to try Etched 0.7.0?</h2>
+            <p>
+              Download the signed <code>arm64-v8a</code> APK (Android 12+) with matching <code>SHA256SUMS</code> and APK v2/v3 signatures. Self-builders targeting stores or F-Droid can disable the in-app updater with <code>-Petched.updaterEnabled=false</code>.
+            </p>
+          </div>
+          <div class="download-actions">
+            <a class="button button-primary" href="https://github.com/Burhanverse/etched/releases/latest">
+              Get latest release
+            </a>
+            <a class="text-link" href="https://github.com/Burhanverse/etched/blob/gecko/core-ui/src/main/assets/CHANGELOG.txt">View changelog <span aria-hidden="true">↗</span></a>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="site-footer section-wrap">
-      <a class="footer-brand" href="#top">etched</a>
-      <p class="footer-note">Made with care for the open web.</p>
+      <div class="footer-brand-block">
+        <a class="footer-brand" href="#top">
+          <svg class="brand-mark" viewBox="44 44 170 170" aria-hidden="true">
+            <path
+              d="M68.2469 91.6758C70.5339 87.6273 73.5344 83.8388 76.6857 80.4435C93.167 62.6805 115.566 54.7587 139.558 58.0108C152.197 59.7252 166.721 65.4087 170.889 78.6376C174.417 89.8292 167.953 104.879 160.209 112.878C157 116.194 152.207 120.792 147.145 120.371C142.357 119.975 141.591 114.761 141.462 110.92C141.208 103.206 142.996 87.9532 131.59 87.5461C124.58 87.294 116.813 93.5993 112.646 98.7185C104.691 108.482 99.5662 120.937 99.5852 133.67C99.5938 139.221 100.484 145.556 103.945 150.114C109.65 157.619 119.422 157.144 127.502 154.403C134.339 152.085 140.63 148.483 146.93 145.006C157.02 139.438 166.738 133.519 176 126.644C179.186 124.279 182.279 121.806 185.512 119.492C187.675 117.943 190.321 116.133 193.066 115.999C196.888 115.813 198.514 119.513 199.075 122.737C200.289 129.69 199.046 137.314 197.431 144.116C196.044 149.984 194.035 155.703 191.104 160.982C172.492 194.486 130.469 207.895 96.2852 190.498C88.1285 186.35 80.6542 180.154 74.7134 173.245C68.7362 166.29 64.296 157.971 61.4035 149.298C58.608 140.915 57.4807 131.64 58.1549 122.816C59.0143 111.605 62.7525 101.398 68.2469 91.6758Z"
+              fill="currentColor"
+              fill-rule="evenodd"
+              clip-rule="evenodd"
+            />
+          </svg>
+          <span>etched</span>
+        </a>
+        <p class="footer-note">Built on GeckoView. Not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation.</p>
+      </div>
       <div class="footer-links">
         <a href="https://github.com/Burhanverse/etched">Source</a>
+        <a href="https://github.com/Burhanverse/etched/blob/gecko/FEATURES.md">Features</a>
+        <a href="https://github.com/Burhanverse/etched/releases">Releases</a>
+        <a href="https://github.com/Burhanverse/etched/blob/gecko/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/Burhanverse/etched/blob/gecko/TERMS.md">Terms</a>
+        <a href="https://github.com/Burhanverse/etched/blob/gecko/LICENSES.md">Licenses</a>
         <a href="https://github.com/Burhanverse/etched/blob/gecko/LICENSE">GPL-3.0</a>
         <span>Solar icons by 480 Design · CC BY 4.0</span>
       </div>
     </footer>
 
-    <script src="./grain.js"></script>
+    <dialog class="lightbox glass" id="shot-lightbox" aria-labelledby="lightbox-title">
+      <span class="glass-tint" aria-hidden="true"></span>
+      <div class="lightbox-inner">
+        <div class="lightbox-header">
+          <div>
+            <h3 id="lightbox-title" data-lightbox-title>Screenshot</h3>
+            <p data-lightbox-caption></p>
+          </div>
+          <button class="lightbox-control" type="button" data-lightbox-close aria-label="Close screenshot preview">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="lightbox-stage">
+          <button class="lightbox-control lightbox-nav" type="button" data-lightbox-prev aria-label="Previous screenshot">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 6.5 9 12l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <img class="lightbox-image" data-lightbox-img src="./assets/homepage.webp" alt="" width="640" height="1313">
+          <button class="lightbox-control lightbox-nav" type="button" data-lightbox-next aria-label="Next screenshot">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9.5 6.5 15 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="./grain.js" defer></script>
+    <script src="./site.js" defer></script>
   </body>
 </html>
