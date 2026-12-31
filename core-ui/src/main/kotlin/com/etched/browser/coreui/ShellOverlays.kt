@@ -269,7 +269,6 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
                 navCallbacks.onNavigate(it)
             },
             onDismiss = {
-                ui.menuInitialDownloads = false
                 ui.overlay = EtchedOverlay.NONE
             },
             bookmarks = tabState.bookmarks,
@@ -485,6 +484,62 @@ internal fun ShellOverlayScreensLayer(
                 securityCallbacks = securityCallbacks,
             )
         }
+        EtchedOverlay.BOOKMARKS -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_BOOKMARKS",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            com.etched.browser.coreui.screens.BookmarksScreen(
+                bookmarks = tabState.bookmarks,
+                glassEnabled = settings.glassEnabled,
+                faviconFor = navCallbacks.faviconFor,
+                onOpenUrl = { url ->
+                    ui.overlay = EtchedOverlay.NONE
+                    navCallbacks.onNavigate(url)
+                },
+                onDeleteBookmark = navCallbacks.onDeleteBookmark,
+                onRenameBookmark = navCallbacks.onRenameBookmark,
+                onSetBookmarkFolder = navCallbacks.onSetBookmarkFolder,
+                onBack = { ui.overlay = EtchedOverlay.NONE },
+            )
+        }
+        EtchedOverlay.HISTORY -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_HISTORY",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            com.etched.browser.coreui.screens.HistoryScreen(
+                history = tabState.history,
+                isPrivate = tabState.currentState.isPrivate,
+                glassEnabled = settings.glassEnabled,
+                faviconStateFor = navCallbacks.faviconStateFor,
+                onOpenUrl = { url ->
+                    ui.overlay = EtchedOverlay.NONE
+                    navCallbacks.onNavigate(url)
+                },
+                onDeleteHistory = navCallbacks.onDeleteHistory,
+                onBack = { ui.overlay = EtchedOverlay.NONE },
+            )
+        }
+        EtchedOverlay.DOWNLOADS -> com.etched.browser.coreui.theme.BackdropLayerHost(
+            id = "screen_DOWNLOADS",
+            kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
+        ) {
+            com.etched.browser.coreui.screens.DownloadsScreen(
+                downloads = tabState.downloads,
+                glassEnabled = settings.glassEnabled,
+                onPageOpened = downloadCallbacks.onDownloadsPageOpened,
+                onOpen = downloadCallbacks.onOpenCompletedDownload,
+                onShare = downloadCallbacks.onShareCompletedDownload,
+                onPause = downloadCallbacks.onPauseDownload,
+                onResume = downloadCallbacks.onResumeDownload,
+                onCancel = downloadCallbacks.onCancelDownload,
+                onRename = downloadCallbacks.onRenameDownload,
+                onManualUrl = downloadCallbacks.onManualDownloadUrl,
+                onDeleteRequest = { ui.downloadDeleteCandidate = it },
+                onClearFinishedRequest = { ui.showClearDownloadsConfirm = true },
+                onOptionsRequest = { ui.downloadOptionsItem = it },
+                onBack = { ui.overlay = EtchedOverlay.NONE },
+            )
+        }
         EtchedOverlay.EXTENSIONS -> com.etched.browser.coreui.theme.BackdropLayerHost(
             id = "screen_EXTENSIONS",
             kind = com.etched.browser.coreui.theme.BackdropLayerKind.FULLSCREEN_SCREEN,
@@ -671,11 +726,7 @@ internal fun ShellMenuOverlay(
     CommandSheet(
         state = currentState,
         isStartPage = isStartPage,
-        initialShowDownloads = ui.menuInitialDownloads,
         isBookmarked = tabState.isBookmarked,
-        bookmarks = tabState.bookmarks,
-        history = tabState.history,
-        downloads = tabState.downloads,
         extensions = securityState.extensions,
         trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
         blockedCountOnTab = securityState.blockedRequests[currentState.tabId].orEmpty().size,
@@ -683,7 +734,6 @@ internal fun ShellMenuOverlay(
         glassEnabled = settings.glassEnabled,
         glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         onDismiss = {
-            ui.menuInitialDownloads = false
             ui.overlay = EtchedOverlay.NONE
         },
         onBack = navCallbacks.onBack,
@@ -714,11 +764,7 @@ internal fun ShellMenuOverlay(
             }
         },
         onRemoveExtension = securityCallbacks.onRemoveExtension,
-        onDeleteBookmark = navCallbacks.onDeleteBookmark,
-        onRenameBookmark = navCallbacks.onRenameBookmark,
-        onSetBookmarkFolder = navCallbacks.onSetBookmarkFolder,
         onToggleReader = navCallbacks.onToggleReader,
-        faviconFor = navCallbacks.faviconFor,
         faviconStateFor = navCallbacks.faviconStateFor,
         extensionIcons = securityState.extensionIcons,
         tabActions = securityState.tabActions[currentState.tabId].orEmpty(),
@@ -726,23 +772,18 @@ internal fun ShellMenuOverlay(
             ui.initialExtensionDetailId = id
             ui.overlay = EtchedOverlay.EXTENSIONS
         },
-        onDeleteHistory = navCallbacks.onDeleteHistory,
-        onOpenSystemDownloads = downloadCallbacks.onOpenSystemDownloads,
-        onOpenDownload = downloadCallbacks.onOpenCompletedDownload,
-        onShareDownload = downloadCallbacks.onShareCompletedDownload,
-        onPauseDownload = downloadCallbacks.onPauseDownload,
-        onResumeDownload = downloadCallbacks.onResumeDownload,
-        onCancelDownload = downloadCallbacks.onCancelDownload,
-        onDeleteDownload = downloadCallbacks.onDeleteDownload,
-        onRenameDownload = downloadCallbacks.onRenameDownload,
-        onClearFinishedDownloads = downloadCallbacks.onClearFinishedDownloads,
-        onManualDownloadUrl = downloadCallbacks.onManualDownloadUrl,
-        onSetDownloadSpeedLimit = downloadCallbacks.onSetDownloadSpeedLimit,
-        onSetDownloadParts = downloadCallbacks.onSetDownloadParts,
-        onDownloadsPageOpened = downloadCallbacks.onDownloadsPageOpened,
-        onDeleteDownloadRequest = { ui.downloadDeleteCandidate = it },
-        onClearFinishedRequest = { ui.showClearDownloadsConfirm = true },
-        onShowDownloadOptions = { ui.downloadOptionsItem = it },
+        onOpenBookmarks = {
+            navCallbacks.onCaptureOverlaySnapshot()
+            ui.overlay = EtchedOverlay.BOOKMARKS
+        },
+        onOpenHistory = {
+            navCallbacks.onCaptureOverlaySnapshot()
+            ui.overlay = EtchedOverlay.HISTORY
+        },
+        onOpenDownloads = {
+            navCallbacks.onCaptureOverlaySnapshot()
+            ui.overlay = EtchedOverlay.DOWNLOADS
+        },
         onOpenUrl = navCallbacks.onNavigate,
         onOpenExtensions = { ui.overlay = EtchedOverlay.EXTENSIONS },
         onOpenEtchedXt = {

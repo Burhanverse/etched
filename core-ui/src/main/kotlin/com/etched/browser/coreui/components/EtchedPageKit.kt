@@ -25,11 +25,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -117,6 +120,8 @@ fun EtchedPage(
     onClose: (() -> Unit)? = null,
     showHeader: Boolean = true,
     scrollEnabled: Boolean = true,
+    horizontalContentPadding: Dp = EtchedUiTokens.ScreenMargin,
+    applyImePadding: Boolean = false,
     maxContentWidth: Dp = Dp.Unspecified,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
@@ -129,12 +134,17 @@ fun EtchedPage(
             } else {
                 Modifier.fillMaxSize()
             }
+            val bottomInsetMod = if (applyImePadding) {
+                Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            } else {
+                Modifier.navigationBarsPadding()
+            }
             Box(
                 modifier = baseMod
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(top = 12.dp)
-                    .navigationBarsPadding()
+                    .then(bottomInsetMod)
                     .padding(bottom = 24.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -172,7 +182,7 @@ fun EtchedPage(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = EtchedUiTokens.ScreenMargin),
+                            .padding(horizontal = horizontalContentPadding),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         content = content,
                     )

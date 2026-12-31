@@ -812,9 +812,8 @@ internal fun rememberShellSystemChromeEffects(
 
     LaunchedEffect(mediaAndPromptsState.openDownloadsNonce) {
         if (mediaAndPromptsState.openDownloadsNonce > 0) {
-            ui.menuInitialDownloads = true
             navCallbacks.onCaptureOverlaySnapshot()
-            ui.overlay = EtchedOverlay.MENU
+            ui.overlay = EtchedOverlay.DOWNLOADS
         }
     }
     LaunchedEffect(securityState.extensionInstallEvent) {
@@ -896,7 +895,10 @@ internal fun ShellBackDispatchEffect(
     }
     RegisterBackHandler(
         BackPriority.PAGE,
-        enabled = ui.overlay == EtchedOverlay.EXTENSIONS ||
+        enabled = ui.overlay == EtchedOverlay.BOOKMARKS ||
+            ui.overlay == EtchedOverlay.HISTORY ||
+            ui.overlay == EtchedOverlay.DOWNLOADS ||
+            ui.overlay == EtchedOverlay.EXTENSIONS ||
             ui.overlay == EtchedOverlay.CLEAR_DATA ||
             ui.overlay == EtchedOverlay.SETTINGS ||
             ui.overlay == EtchedOverlay.SITE_PANEL ||

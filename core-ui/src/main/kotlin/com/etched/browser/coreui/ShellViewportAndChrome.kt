@@ -957,7 +957,6 @@ internal fun BoxScope.ShellChromeAndFindLayer(
                     ui.overlay = EtchedOverlay.OMNIBOX
                 },
                 onOpenMenu = {
-                    ui.menuInitialDownloads = false
                     navCallbacks.onCaptureOverlaySnapshot()
                     ui.overlay = EtchedOverlay.MENU
                 },

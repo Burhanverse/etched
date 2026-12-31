@@ -188,6 +188,9 @@ enum class EtchedOverlay {
     MENU,
     TAB_SWITCHER,
     SETTINGS,
+    BOOKMARKS,
+    HISTORY,
+    DOWNLOADS,
     EXTENSIONS,
     SITE_PANEL,
     CLEAR_DATA,
@@ -215,7 +218,6 @@ internal class ShellUiState(
         }
 
     var switcherInitialArchive by mutableStateOf(false)
-    var menuInitialDownloads by mutableStateOf(false)
     var initialExtensionDetailId by mutableStateOf<String?>(null)
     var showCastSheet by mutableStateOf(false)
     var downloadDeleteCandidate by mutableStateOf<DownloadItem?>(null)

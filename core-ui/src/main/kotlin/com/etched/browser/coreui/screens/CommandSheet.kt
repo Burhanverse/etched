@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,12 +100,8 @@ import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.coreui.theme.SnapshotBlurBackdrop
 import com.etched.browser.coreui.theme.rememberAnimationsEnabled
 import com.etched.browser.engineapi.AmoOriginPolicy
-import com.etched.browser.engineapi.BookmarkRecord
 import com.etched.browser.engineapi.BuiltInExtensions
-import com.etched.browser.browser.download.DownloadEta
-import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.ExtensionInfo
-import com.etched.browser.engineapi.HistoryRecord
 import com.etched.browser.engineapi.TabRuntimeState
 import com.etched.browser.engineapi.UrlParser
 import dev.chrisbanes.haze.hazeSource
@@ -134,9 +129,6 @@ internal val COMMAND_SHEET_TILES = listOf(
 
 private enum class SheetSubDrawer {
     MAIN,
-    BOOKMARKS,
-    HISTORY,
-    DOWNLOADS,
     EXTENSIONS,
     SEND_TO_DEVICE,
 }
@@ -145,9 +137,6 @@ private enum class SheetSubDrawer {
 fun CommandSheet(
     state: TabRuntimeState,
     isBookmarked: Boolean,
-    bookmarks: List<BookmarkRecord>,
-    history: List<HistoryRecord>,
-    downloads: List<DownloadItem>,
     extensions: List<ExtensionInfo> = emptyList(),
     trackingProtectionEnabled: Boolean = true,
     blockedCountOnTab: Int = 0,
@@ -168,33 +157,14 @@ fun CommandSheet(
     onSetExtensionEnabled: (String, Boolean) -> Unit = { _, _ -> },
     onOpenExtensionOptions: (String) -> Unit = {},
     onRemoveExtension: (String) -> Unit = {},
-    onDeleteBookmark: (String) -> Unit = {},
-    onRenameBookmark: (String, String) -> Unit = { _, _ -> },
-    onSetBookmarkFolder: (String, String) -> Unit = { _, _ -> },
     onToggleReader: () -> Unit = {},
-    faviconFor: (String) -> Bitmap? = { null },
     faviconStateFor: (String, Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     extensionIcons: Map<String, Bitmap> = emptyMap(),
     tabActions: Map<String, com.etched.browser.engineapi.ExtensionActionState> = emptyMap(),
     onOpenExtensionDetail: (String) -> Unit = {},
-    onDeleteHistory: (String) -> Unit = {},
-    onOpenSystemDownloads: () -> Unit = {},
-    onOpenDownload: (DownloadItem) -> Unit = {},
-    onShareDownload: (DownloadItem) -> Unit = {},
-    onPauseDownload: (String) -> Unit = {},
-    onResumeDownload: (String) -> Unit = {},
-    onCancelDownload: (String) -> Unit = {},
-    onDeleteDownload: (String) -> Unit = {},
-    onRenameDownload: (String, String) -> Unit = { _, _ -> },
-    onRetryDownload: (String) -> Unit = {},
-    onClearFinishedDownloads: () -> Unit = {},
-    onManualDownloadUrl: (String) -> Unit = {},
-    onSetDownloadSpeedLimit: (String, Long) -> Unit = { _, _ -> },
-    onSetDownloadParts: (String, Int) -> Unit = { _, _ -> },
-    onDownloadsPageOpened: () -> Unit = {},
-    onDeleteDownloadRequest: (DownloadItem) -> Unit = {},
-    onClearFinishedRequest: () -> Unit = {},
-    onShowDownloadOptions: (DownloadItem) -> Unit = {},
+    onOpenBookmarks: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenEtchedXt: () -> Unit = {},
@@ -215,14 +185,11 @@ fun CommandSheet(
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
     isStartPage: Boolean = false,
-    initialShowDownloads: Boolean = false,
 ) {
     val hazeState = rememberHazeState()
     val animationsEnabled = rememberAnimationsEnabled()
     val scope = rememberCoroutineScope()
-    var drawer by remember(initialShowDownloads) {
-        mutableStateOf(if (initialShowDownloads) SheetSubDrawer.DOWNLOADS else SheetSubDrawer.MAIN)
-    }
+    var drawer by remember { mutableStateOf(SheetSubDrawer.MAIN) }
     var editTilesMode by remember { mutableStateOf(false) }
     val sheetLayout = remember(commandSheetLayoutJson) {
         com.etched.browser.browser.CommandSheetLayout.decode(commandSheetLayoutJson)
@@ -235,22 +202,6 @@ fun CommandSheet(
         }
     }
     var extMenuTarget by remember { mutableStateOf<String?>(null) }
-    var drawerFilter by remember { mutableStateOf("") }
-    val downloadEta = remember { DownloadEta() }
-    androidx.compose.runtime.LaunchedEffect(downloads) {
-        downloads.forEach { downloadEta.observe(it) }
-    }
-    // DL-04: lazily init the download manager when the Downloads drawer actually opens
-    // (keying only on `downloads` missed the open transition after a process restart,
-    // leaving the page permanently empty despite persisted rows).
-    androidx.compose.runtime.LaunchedEffect(drawer) {
-        if (drawer == SheetSubDrawer.DOWNLOADS) onDownloadsPageOpened()
-    }
-    var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
-    var editingBookmarkTitle by remember { mutableStateOf("") }
-    var editingBookmarkFolder by remember { mutableStateOf("") }
-    // null = all folders, "" = unsorted
-    var folderFilter by remember { mutableStateOf<String?>(null) }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     var isDismissing by remember { mutableStateOf(false) }
     val sheetOffsetY = remember { Animatable(if (animationsEnabled) 1200f else 0f) }
@@ -450,9 +401,6 @@ fun CommandSheet(
 
                 if (drawer != SheetSubDrawer.MAIN) {
                     val label = when (drawer) {
-                        SheetSubDrawer.BOOKMARKS -> "Bookmarks"
-                        SheetSubDrawer.HISTORY -> "History"
-                        SheetSubDrawer.DOWNLOADS -> "Downloads"
                         SheetSubDrawer.EXTENSIONS -> "Extensions"
                         SheetSubDrawer.SEND_TO_DEVICE -> "Send to device"
                         SheetSubDrawer.MAIN -> ""
@@ -470,234 +418,6 @@ fun CommandSheet(
                     ) {
                     EtchedFrostedSection {
                         when (drawer) {
-                            SheetSubDrawer.BOOKMARKS -> {
-                                EtchedTonalField(
-                                    value = drawerFilter,
-                                    onValueChange = { drawerFilter = it },
-                                    placeholder = "Search bookmarks",
-                                    leadingIcon = SolarIcons.SEARCH,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                )
-                                val folders = bookmarks.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
-                                if (folders.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
-                                    ) {
-                                        (listOf<String?>(null, "") + folders).forEach { f ->
-                                            val active = folderFilter == f
-                                            EtchedGlassChip(
-                                                label = when (f) {
-                                                    null -> "All"
-                                                    "" -> "Unsorted"
-                                                    else -> f
-                                                },
-                                                containerColor = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                                                contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                                selected = active,
-                                                onClick = { folderFilter = f },
-                                            )
-                                        }
-                                    }
-                                }
-                                val filtered = bookmarks.filter {
-                                    (folderFilter == null || it.folder == folderFilter) &&
-                                        (
-                                            drawerFilter.isBlank() ||
-                                                it.title.contains(drawerFilter, ignoreCase = true) ||
-                                                it.url.contains(drawerFilter, ignoreCase = true)
-                                            )
-                                }
-                                if (filtered.isEmpty()) {
-                                    EtchedFrostedCard(hazeState, glassEnabled) {
-                                        Text("No matching bookmarks.", modifier = Modifier.padding(16.dp))
-                                    }
-                                } else {
-                                    filtered.forEachIndexed { i, b ->
-                                        EtchedFrostedCard(
-                                            hazeState = hazeState,
-                                            glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, filtered.size),
-                                            onClick = {
-                                                onOpenUrl(b.url)
-                                                onDismiss()
-                                            },
-                                        ) {
-                                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    val icon = faviconFor(b.url)
-                                                    if (icon != null && !icon.isRecycled) {
-                                                        Image(
-                                                            bitmap = icon.asImageBitmap(),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)),
-                                                        )
-                                                    } else {
-                                                        SolarIcon(SolarIcons.BOOKMARK, null, tint = scheme.primary, modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize))
-                                                    }
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(b.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        Text(
-                                                            if (b.folder.isNotBlank() && folderFilter == null) "${b.folder} · ${UrlParser.displayHost(b.url)}"
-                                                            else UrlParser.displayHost(b.url),
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = scheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                    EtchedRoundButton(
-                                                        icon = SolarIcons.OUTLINE_EDIT,
-                                                        contentDescription = "Edit bookmark",
-                                                        contentColor = scheme.onSurfaceVariant,
-                                                        onClick = {
-                                                            editingBookmarkUrl = if (editingBookmarkUrl == b.url) null else b.url
-                                                            editingBookmarkTitle = b.title
-                                                            editingBookmarkFolder = b.folder
-                                                        },
-                                                    )
-                                                    EtchedRoundButton(
-                                                        icon = SolarIcons.OUTLINE_TRASH,
-                                                        contentDescription = "Delete bookmark",
-                                                        contentColor = scheme.error,
-                                                        onClick = { onDeleteBookmark(b.url) },
-                                                    )
-                                                }
-                                                if (editingBookmarkUrl == b.url) {
-                                                    Spacer(Modifier.height(8.dp))
-                                                    EtchedTonalField(
-                                                        value = editingBookmarkTitle,
-                                                        onValueChange = { editingBookmarkTitle = it },
-                                                        placeholder = "Name",
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                    )
-                                                    Spacer(Modifier.height(6.dp))
-                                                    EtchedControlRow(verticalAlignment = Alignment.CenterVertically) {
-                                                        EtchedTonalField(
-                                                            value = editingBookmarkFolder,
-                                                            onValueChange = { editingBookmarkFolder = it },
-                                                            placeholder = "Folder (empty = unsorted)",
-                                                            modifier = Modifier.weight(1f),
-                                                        )
-                                                        EtchedActionPill(
-                                                            label = "Save",
-                                                            style = EtchedPillStyle.TONAL,
-                                                        ) {
-                                                            if (editingBookmarkTitle != b.title) onRenameBookmark(b.url, editingBookmarkTitle)
-                                                            if (editingBookmarkFolder.trim() != b.folder) onSetBookmarkFolder(b.url, editingBookmarkFolder)
-                                                            editingBookmarkUrl = null
-                                                        }
-                                                    }
-                                                    if (folders.isNotEmpty()) {
-                                                        Row(
-                                                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            folders.forEach { f ->
-                                                                Text(
-                                                                    f,
-                                                                    style = MaterialTheme.typography.labelMedium,
-                                                                    color = scheme.primary,
-                                                                    modifier = Modifier
-                                                                        .clip(CircleShape)
-                                                                        .etchedClickable(CircleShape) { editingBookmarkFolder = f }
-                                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            SheetSubDrawer.HISTORY -> {
-                                EtchedTonalField(
-                                    value = drawerFilter,
-                                    onValueChange = { drawerFilter = it },
-                                    placeholder = "Search history",
-                                    leadingIcon = SolarIcons.SEARCH,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                )
-                                val filtered = history.filter {
-                                    drawerFilter.isBlank() ||
-                                        it.title.contains(drawerFilter, ignoreCase = true) ||
-                                        it.url.contains(drawerFilter, ignoreCase = true)
-                                }
-                                if (filtered.isEmpty()) {
-                                    EtchedFrostedCard(hazeState, glassEnabled) {
-                                        Text("No matching history.", modifier = Modifier.padding(16.dp))
-                                    }
-                                } else {
-                                    filtered.forEachIndexed { i, h ->
-                                        EtchedFrostedCard(
-                                            hazeState = hazeState,
-                                            glassEnabled = glassEnabled,
-                                            position = segmentPositionFor(i, filtered.size),
-                                            onClick = {
-                                                onOpenUrl(h.url)
-                                                onDismiss()
-                                            },
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                FaviconImage(
-                                                    state = faviconStateFor(h.url, state.isPrivate),
-                                                    size = 20.dp,
-                                                    cornerRadius = 5.dp,
-                                                    chipBackgroundColor = scheme.surfaceContainerHigh,
-                                                ) {
-                                                    SolarIcon(SolarIcons.HISTORY, null, tint = scheme.primary, modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize))
-                                                }
-                                                Spacer(Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(h.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(UrlParser.displayHost(h.url), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
-                                                }
-                                                EtchedRoundButton(
-                                                    icon = SolarIcons.OUTLINE_TRASH,
-                                                    contentDescription = "Delete history entry",
-                                                    contentColor = scheme.error,
-                                                    onClick = { onDeleteHistory(h.url) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            SheetSubDrawer.DOWNLOADS -> {
-                                DownloadsDrawerContent(
-                                    downloads = downloads,
-                                    eta = downloadEta,
-                                    hazeState = hazeState,
-                                    glassEnabled = glassEnabled,
-                                    onOpen = { item ->
-                                        onOpenDownload(item)
-                                    },
-                                    onShare = onShareDownload,
-                                    onPause = onPauseDownload,
-                                    onResume = { id ->
-                                        // FAILED rows resume via retry semantics in the manager.
-                                        onResumeDownload(id)
-                                    },
-                                    onCancel = onCancelDownload,
-                                    onDelete = onDeleteDownload,
-                                    onRename = onRenameDownload,
-                                    onClearFinished = onClearFinishedDownloads,
-                                    onManualUrl = onManualDownloadUrl,
-                                    onSetSpeedLimit = onSetDownloadSpeedLimit,
-                                    onSetParts = onSetDownloadParts,
-                                    onDeleteRequest = onDeleteDownloadRequest,
-                                    onClearRequest = onClearFinishedRequest,
-                                    onOptionsRequest = onShowDownloadOptions,
-                                )
-                            }
                             SheetSubDrawer.EXTENSIONS -> {
                                 val userExts = BuiltInExtensions.filterUserExtensions(extensions)
                                     .sortedWith(
@@ -1196,19 +916,28 @@ fun CommandSheet(
                         id = "bookmarks",
                         label = "Bookmarks",
                         icon = SolarIcons.BOOKMARK,
-                        onActivate = { drawer = SheetSubDrawer.BOOKMARKS },
+                        onActivate = {
+                            onDismiss()
+                            onOpenBookmarks()
+                        },
                     ),
                     "history" to CommandTileBinding(
                         id = "history",
                         label = "History",
                         icon = SolarIcons.HISTORY,
-                        onActivate = { drawer = SheetSubDrawer.HISTORY },
+                        onActivate = {
+                            onDismiss()
+                            onOpenHistory()
+                        },
                     ),
                     "downloads" to CommandTileBinding(
                         id = "downloads",
                         label = "Downloads",
                         icon = SolarIcons.DOWNLOAD,
-                        onActivate = { drawer = SheetSubDrawer.DOWNLOADS },
+                        onActivate = {
+                            onDismiss()
+                            onOpenDownloads()
+                        },
                     ),
                     "desktop" to CommandTileBinding(
                         id = "desktop",

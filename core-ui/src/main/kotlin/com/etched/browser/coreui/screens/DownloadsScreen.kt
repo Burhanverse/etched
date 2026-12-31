@@ -9,14 +9,18 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,8 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,23 +49,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.download.DownloadEta
 import com.etched.browser.coreui.components.EtchedActionPill
+import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedControlRow
-import com.etched.browser.coreui.components.EtchedFrostedCard
 import com.etched.browser.coreui.components.EtchedGlassChip
+import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRoundButton
-import com.etched.browser.coreui.components.SegmentPosition
+import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
 import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.overlays.EtchedSheet
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.DownloadItem
 import com.etched.browser.engineapi.DownloadStatus
+import com.etched.browser.engineapi.DownloadWaitReason
 import com.etched.browser.engineapi.ExternalDownloadRequest
-import dev.chrisbanes.haze.HazeState
 import java.net.URI
 import java.util.Locale
 
@@ -85,41 +89,25 @@ internal fun formatDownloadEta(seconds: Long?): String = when {
     else -> "${seconds / 3600}h ${(seconds % 3600) / 60}m left"
 }
 
-internal enum class DownloadCategory(val label: String) {
-    ALL("All"), ACTIVE("Active"), MEDIA("Media"), DOCS("Docs"), APKS("APKs")
+internal fun filterAndSortDownloads(items: List<DownloadItem>, query: String): List<DownloadItem> {
+    val trimmed = query.trim()
+    val filtered = if (trimmed.isEmpty()) {
+        items
+    } else {
+        items.filter { item ->
+            item.filename.contains(trimmed, ignoreCase = true) ||
+                item.host.contains(trimmed, ignoreCase = true)
+        }
+    }
+    return filtered.sortedByDescending { it.createdAt }
 }
 
-internal enum class DownloadSort(val label: String) {
-    NEWEST("Newest"), OLDEST("Oldest"), NAME("Name"), LARGEST("Largest")
-}
+internal fun shouldShowDownloadProgress(item: DownloadItem): Boolean =
+    item.status in DownloadStatus.NOT_FINISHED &&
+        (item.progressPercent >= 0 || item.status == DownloadStatus.FINALIZING)
 
-internal fun sortDownloads(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem> = when (sort) {
-    DownloadSort.NEWEST -> items.sortedByDescending { it.createdAt }
-    DownloadSort.OLDEST -> items.sortedBy { it.createdAt }
-    DownloadSort.NAME -> items.sortedWith(
-        compareBy<DownloadItem> { it.filename.lowercase(Locale.ROOT) }
-            .thenByDescending { it.createdAt },
-    )
-    DownloadSort.LARGEST -> items.sortedWith(
-        compareByDescending<DownloadItem> { it.totalBytes.takeIf { size -> size >= 0L } ?: Long.MIN_VALUE }
-            .thenByDescending { it.createdAt },
-    )
-}
-
-internal fun downloadCategoryOf(item: DownloadItem): Set<DownloadCategory> {
-    val ext = item.filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
-    val mime = item.mimeType?.lowercase(Locale.ROOT).orEmpty()
-    val out = mutableSetOf<DownloadCategory>()
-    if (item.status in DownloadStatus.NOT_FINISHED) out += DownloadCategory.ACTIVE
-    if (mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/") ||
-        ext in setOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mkv", "webm", "mp3", "wav", "flac", "m4a")
-    ) out += DownloadCategory.MEDIA
-    if (ext in setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "epub", "csv") ||
-        mime == "application/pdf"
-    ) out += DownloadCategory.DOCS
-    if (ext == "apk" || ext == "apks" || mime.contains("android.package")) out += DownloadCategory.APKS
-    return out
-}
+internal fun hasFinishedDownloads(items: List<DownloadItem>): Boolean =
+    items.any { it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED }
 
 internal fun hostOf(request: ExternalDownloadRequest): String =
     runCatching { URI(request.url).host }.getOrNull().takeUnless { it.isNullOrBlank() }
@@ -190,21 +178,21 @@ fun DuplicateDownloadSheet(
         Column(verticalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap)) {
             EtchedActionPill(
                 label = "Open existing",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                tier = ControlTier.SMALL,
                 style = EtchedPillStyle.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onOpenExisting,
             )
             EtchedActionPill(
                 label = "Download again",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                tier = ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onDownloadAgain,
             )
             EtchedActionPill(
                 label = "Cancel",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                tier = ControlTier.SMALL,
                 style = EtchedPillStyle.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onCancel,
@@ -234,7 +222,7 @@ fun DownloadOptionsSheet(
         Text("Speed limit", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         EtchedControlRow(
-            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+            tier = ControlTier.SMALL,
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         ) {
             speedOptions.forEach { (value, label) ->
@@ -253,7 +241,7 @@ fun DownloadOptionsSheet(
         Text("Parallel parts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         EtchedControlRow(
-            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+            tier = ControlTier.SMALL,
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         ) {
             partOptions.forEach { (value, label) ->
@@ -278,198 +266,305 @@ fun DownloadOptionsSheet(
     }
 }
 
+/**
+ * Full-screen frosted-glass Downloads page matching Etched XT's layout and spacing.
+ */
 @Composable
-fun DownloadsDrawerContent(
+fun DownloadsScreen(
     downloads: List<DownloadItem>,
-    eta: DownloadEta,
-    hazeState: HazeState?,
     glassEnabled: Boolean,
+    onPageOpened: () -> Unit,
     onOpen: (DownloadItem) -> Unit,
-    onShare: (DownloadItem) -> Unit = {},
+    onShare: (DownloadItem) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
-    onDelete: (String) -> Unit,
     onRename: (String, String) -> Unit,
-    onClearFinished: () -> Unit,
     onManualUrl: (String) -> Unit,
-    onSetSpeedLimit: (String, Long) -> Unit,
-    onSetParts: (String, Int) -> Unit,
-    onDismissSheet: () -> Unit = {},
-    onDeleteRequest: (DownloadItem) -> Unit = {},
-    onClearRequest: () -> Unit = {},
-    onOptionsRequest: (DownloadItem) -> Unit = {},
+    onDeleteRequest: (DownloadItem) -> Unit,
+    onClearFinishedRequest: () -> Unit,
+    onOptionsRequest: (DownloadItem) -> Unit,
+    onBack: () -> Unit,
 ) {
-    var category by remember { mutableStateOf(DownloadCategory.ALL) }
-    var sort by remember { mutableStateOf(DownloadSort.NEWEST) }
-    var query by remember { mutableStateOf("") }
-    var manualUrl by remember { mutableStateOf("") }
-    var renamingId by remember { mutableStateOf<String?>(null) }
-    var renameText by remember { mutableStateOf("") }
-    // Dialogs/sheets are hoisted to the shell overlay slot (DL-15): fillMaxSize
-    // overlays rendered inside this scrollable drawer would land off-screen.
+    LaunchedEffect(Unit) {
+        onPageOpened()
+    }
 
     val scheme = MaterialTheme.colorScheme
-    val filtered = sortDownloads(downloads.filter { item ->
-        val inCategory = category == DownloadCategory.ALL || category in downloadCategoryOf(item)
-        val matchesQuery = query.isBlank() ||
-            item.filename.contains(query, ignoreCase = true) ||
-            item.host.contains(query, ignoreCase = true)
-        inCategory && matchesQuery
-    }, sort)
-    val hasFinished = downloads.any { it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED }
-
-    // Category chips
-    EtchedControlRow(
-        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-    ) {
-        DownloadCategory.entries.forEach { cat ->
-            val selected = cat == category
-            EtchedGlassChip(
-                label = cat.label,
-                containerColor = if (selected) scheme.primaryContainer
-                else scheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                onClick = { category = cat },
-            )
-        }
+    val downloadEta = remember { DownloadEta() }
+    LaunchedEffect(downloads) {
+        downloads.forEach { downloadEta.observe(it) }
     }
-    Spacer(Modifier.height(10.dp))
-    EtchedControlRow(
-        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Sort", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        DownloadSort.entries.forEach { option ->
-            val selected = option == sort
-            EtchedGlassChip(
-                label = option.label,
-                containerColor = if (selected) scheme.secondaryContainer
-                else scheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-                onClick = { sort = option },
-            )
-        }
-    }
-    Spacer(Modifier.height(10.dp))
 
-    // Search + manual URL (borderless glass fields)
-    val queryState = rememberSyncedTextFieldState(value = query, onValueChange = { query = it })
-    BasicTextField(
-        state = queryState,
-        lineLimits = TextFieldLineLimits.SingleLine,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-        cursorBrush = SolidColor(scheme.primary),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = EtchedUiTokens.ControlHeight)
-            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .semantics { contentDescription = "Search downloads" },
-        decorator = { inner ->
-            if (queryState.text.isEmpty()) {
-                Text("Search downloads", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            }
-            inner()
-        },
-    )
-    Spacer(Modifier.height(10.dp))
-    EtchedControlRow(
-        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    var query by remember { mutableStateOf("") }
+    val manualUrlState = rememberTextFieldState(initialText = "")
+    var renamingId by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    val filtered = remember(downloads, query) { filterAndSortDownloads(downloads, query) }
+    val hasFinished = remember(downloads) { hasFinishedDownloads(downloads) }
+
+    EtchedPage(
+        title = "Downloads",
+        glassEnabled = glassEnabled,
+        scrollEnabled = false,
+        horizontalContentPadding = 0.dp,
+        applyImePadding = true,
+        onBack = onBack,
     ) {
-        val manualUrlState = rememberSyncedTextFieldState(value = manualUrl, onValueChange = { manualUrl = it })
-        BasicTextField(
-            state = manualUrlState,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
+        EtchedTonalField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "Search downloads",
+            leadingIcon = SolarIcons.SEARCH,
             modifier = Modifier
-                .weight(1f)
-                .heightIn(min = EtchedUiTokens.ControlHeight)
-                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
-                .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .semantics { contentDescription = "Download URL" },
-            decorator = { inner ->
-                if (manualUrlState.text.isEmpty()) {
-                    Text("Paste a download URL", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-                inner()
-            },
+                .fillMaxWidth()
+                .padding(horizontal = EtchedUiTokens.ScreenMargin)
+                .semantics { contentDescription = "Search downloads" },
         )
-        EtchedRoundButton(
-            icon = SolarIcons.DOWNLOAD,
-            contentDescription = "Add download URL",
-            containerColor = scheme.primaryContainer,
-            contentColor = scheme.onPrimaryContainer,
-            onClick = {
-                val url = manualUrlState.text.toString()
-                if (url.isNotBlank()) {
-                    onManualUrl(url.trim())
-                    manualUrlState.clearText()
-                    manualUrl = ""
+
+        EtchedControlRow(
+            tier = ControlTier.LARGE,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = EtchedUiTokens.ScreenMargin),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
+                    .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
+                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    BasicTextField(
+                        state = manualUrlState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                        cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Download URL" },
+                        decorator = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (manualUrlState.text.isEmpty()) {
+                                    Text(
+                                        text = "Paste a download URL",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
                 }
-            },
-        )
-    }
-
-    if (hasFinished) {
-        Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            EtchedActionPill(
-                label = "Clear finished",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                style = EtchedPillStyle.DESTRUCTIVE,
-                onClick = onClearRequest,
-            )
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-
-    if (filtered.isEmpty()) {
-        EtchedFrostedCard(hazeState, glassEnabled) {
-            Text("No downloads yet.", modifier = Modifier.padding(16.dp))
-        }
-    } else {
-        filtered.forEachIndexed { index, item ->
-            val position = when {
-                filtered.size == 1 -> SegmentPosition.SINGLE
-                index == 0 -> SegmentPosition.TOP
-                index == filtered.lastIndex -> SegmentPosition.BOTTOM
-                else -> SegmentPosition.MIDDLE
+                if (manualUrlState.text.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(EtchedUiTokens.SmallControlHeight)
+                            .etchedClickable(CircleShape, onClickLabel = "Clear download URL") {
+                                manualUrlState.clearText()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SolarIcon(
+                            icon = SolarIcons.OUTLINE_CLOSE,
+                            contentDescription = "Clear",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
+                        )
+                    }
+                }
             }
-            DownloadRow(
-                item = item,
-                position = position,
-                etaSeconds = eta.secondsLeft(item),
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                isRenaming = renamingId == item.id,
-                renameText = renameText,
-                onRenameTextChange = { renameText = it },
-                onOpen = { onOpen(item) },
-                onShare = { onShare(item) },
-                onPause = { onPause(item.id) },
-                onResume = { onResume(item.id) },
-                onCancel = { onCancel(item.id) },
-                onDelete = { onDeleteRequest(item) },
-                onRenameStart = {
-                    renamingId = item.id
-                    renameText = item.filename
+            EtchedRoundButton(
+                icon = SolarIcons.DOWNLOAD,
+                contentDescription = "Download URL",
+                tier = ControlTier.LARGE,
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+                onClick = {
+                    val url = manualUrlState.text.toString().trim()
+                    if (url.isNotEmpty()) {
+                        onManualUrl(url)
+                        manualUrlState.clearText()
+                    }
                 },
-                onRenameConfirm = {
-                    onRename(item.id, renameText)
-                    renamingId = null
-                },
-                onRenameCancel = { renamingId = null },
-                onOptions = { onOptionsRequest(item) },
             )
-            Spacer(Modifier.height(6.dp))
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = EtchedUiTokens.ScreenMargin,
+                end = EtchedUiTokens.ScreenMargin,
+                top = 8.dp,
+                bottom = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                downloads.isEmpty() -> {
+                    item(key = "empty_state") {
+                        EtchedCard(glassEnabled = glassEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(EtchedUiTokens.ListThumbSize)
+                                        .clip(CircleShape)
+                                        .background(scheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SolarIcon(
+                                        icon = SolarIcons.DOWNLOAD,
+                                        contentDescription = null,
+                                        tint = scheme.onSecondaryContainer,
+                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "No downloads yet",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "Files you download will appear here.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                filtered.isEmpty() -> {
+                    item(key = "no_results_state") {
+                        EtchedCard(glassEnabled = glassEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(EtchedUiTokens.ListThumbSize)
+                                        .clip(CircleShape)
+                                        .background(scheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SolarIcon(
+                                        icon = SolarIcons.SEARCH,
+                                        contentDescription = null,
+                                        tint = scheme.onSecondaryContainer,
+                                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "No matching downloads",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "No downloads match \"$query\".",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                                    .clip(CircleShape)
+                                    .etchedClickable(CircleShape, onClickLabel = "Clear search") {
+                                        query = ""
+                                    }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Clear search",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = scheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    items(items = filtered, key = { it.id }) { item ->
+                        DownloadRow(
+                            item = item,
+                            etaSeconds = downloadEta.secondsLeft(item),
+                            glassEnabled = glassEnabled,
+                            isRenaming = renamingId == item.id,
+                            renameText = renameText,
+                            onRenameTextChange = { renameText = it },
+                            onOpen = { onOpen(item) },
+                            onShare = { onShare(item) },
+                            onPause = { onPause(item.id) },
+                            onResume = { onResume(item.id) },
+                            onCancel = { onCancel(item.id) },
+                            onDelete = { onDeleteRequest(item) },
+                            onRenameStart = {
+                                renamingId = item.id
+                                renameText = item.filename
+                            },
+                            onRenameConfirm = {
+                                onRename(item.id, renameText)
+                                renamingId = null
+                            },
+                            onRenameCancel = { renamingId = null },
+                            onOptions = { onOptionsRequest(item) },
+                        )
+                    }
+                }
+            }
+
+            if (hasFinished) {
+                item(key = "clear_finished") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                                .clip(CircleShape)
+                                .etchedClickable(CircleShape, onClickLabel = "Clear finished downloads") {
+                                    onClearFinishedRequest()
+                                }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Clear finished",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -477,9 +572,7 @@ fun DownloadsDrawerContent(
 @Composable
 private fun DownloadRow(
     item: DownloadItem,
-    position: SegmentPosition,
     etaSeconds: Long?,
-    hazeState: HazeState?,
     glassEnabled: Boolean,
     isRenaming: Boolean,
     renameText: String,
@@ -497,14 +590,15 @@ private fun DownloadRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val percent = item.progressPercent
+    val showProgress = shouldShowDownloadProgress(item)
     val statusText = when (item.status) {
         DownloadStatus.COMPLETE -> "Saved · ${formatDownloadBytes(item.bytesDownloaded)}"
         DownloadStatus.FAILED -> item.failure?.message ?: "Failed"
         DownloadStatus.CANCELLED -> "Cancelled"
         DownloadStatus.PAUSED -> when (item.waitReason) {
-            com.etched.browser.engineapi.DownloadWaitReason.OFFLINE ->
+            DownloadWaitReason.OFFLINE ->
                 "Waiting for network · ${formatDownloadBytes(item.bytesDownloaded)}"
-            com.etched.browser.engineapi.DownloadWaitReason.UNMETERED_ONLY ->
+            DownloadWaitReason.UNMETERED_ONLY ->
                 "Waiting for Wi-Fi · ${formatDownloadBytes(item.bytesDownloaded)}"
             else -> "Paused · ${formatDownloadBytes(item.bytesDownloaded)}"
         }
@@ -513,144 +607,156 @@ private fun DownloadRow(
         DownloadStatus.CONNECTING -> "Connecting…"
         DownloadStatus.RETRYING -> "Retrying…"
         DownloadStatus.DOWNLOADING -> listOfNotNull(
-            "${formatDownloadBytes(item.bytesDownloaded)}" +
+            formatDownloadBytes(item.bytesDownloaded) +
                 if (item.totalBytes > 0L) " / ${formatDownloadBytes(item.totalBytes)}" else "",
             formatDownloadSpeed(item.speedBytesPerSec).takeIf { it.isNotEmpty() },
             formatDownloadEta(etaSeconds).takeIf { it.isNotEmpty() },
             percent.takeIf { it >= 0 }?.let { "$it%" },
         ).joinToString(" · ")
     }
-    EtchedFrostedCard(
-        hazeState = hazeState,
+    EtchedCard(
         glassEnabled = glassEnabled,
-        position = position,
-        onClick = if (item.status == DownloadStatus.COMPLETE) onOpen else null,
+        verticalPadding = 14.dp,
+        onClick = if (item.status == DownloadStatus.COMPLETE && !isRenaming) onOpen else null,
+        onClickLabel = if (item.status == DownloadStatus.COMPLETE && !isRenaming) "Open ${item.filename}" else null,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(EtchedUiTokens.ListThumbSize).clip(CircleShape).background(scheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (item.status == DownloadStatus.COMPLETE) {
-                        SolarIcon(SolarIcons.CHECK, contentDescription = "Download complete", modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
-                    } else {
-                        SolarIcon(
-                            SolarIcons.DOWNLOAD,
-                            contentDescription = null,
-                            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    if (isRenaming) {
-                        val renameState = rememberSyncedTextFieldState(
-                            value = renameText,
-                            onValueChange = onRenameTextChange,
-                        )
-                        BasicTextField(
-                            state = renameState,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                            cursorBrush = SolidColor(scheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = EtchedUiTokens.ControlHeight)
-                                .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
-                                .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
-                                .semantics { contentDescription = "New file name" },
-                        )
-                    } else {
-                        Text(
-                            text = item.filename,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (item.status == DownloadStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(EtchedUiTokens.ListThumbSize)
+                    .clip(CircleShape)
+                    .background(if (item.status == DownloadStatus.COMPLETE) scheme.primaryContainer else scheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (item.status == DownloadStatus.COMPLETE) {
+                    SolarIcon(
+                        SolarIcons.CHECK,
+                        contentDescription = "Download complete",
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                    )
+                } else {
+                    SolarIcon(
+                        SolarIcons.DOWNLOAD,
+                        contentDescription = null,
+                        tint = scheme.onSecondaryContainer,
+                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                    )
                 }
             }
-            // Thin progress bar (transform only, no relayout)
-            if (percent >= 0 || item.status == DownloadStatus.FINALIZING) {
-                val fraction = if (item.status == DownloadStatus.FINALIZING) {
-                    item.finalizingProgress / 100f
+            Column(modifier = Modifier.weight(1f)) {
+                if (isRenaming) {
+                    val renameState = rememberSyncedTextFieldState(
+                        value = renameText,
+                        onValueChange = onRenameTextChange,
+                    )
+                    BasicTextField(
+                        state = renameState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                        cursorBrush = SolidColor(scheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = EtchedUiTokens.ControlHeight)
+                            .clip(RoundedCornerShape(EtchedUiTokens.FieldCornerRadius))
+                            .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .semantics { contentDescription = "New file name" },
+                    )
                 } else {
-                    percent.coerceAtLeast(0) / 100f
+                    Text(
+                        text = item.filename,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.status == DownloadStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
+            }
+        }
+        if (showProgress) {
+            val fraction = if (item.status == DownloadStatus.FINALIZING) {
+                item.finalizingProgress / 100f
+            } else {
+                percent.coerceAtLeast(0) / 100f
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f)),
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
+                        .graphicsLayer {
+                            scaleX = fraction.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
                         .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .graphicsLayer {
-                                scaleX = fraction.coerceIn(0f, 1f)
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            }
-                            .clip(CircleShape)
-                            .background(scheme.primary),
-                    )
-                }
+                        .background(scheme.primary),
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isRenaming) {
-                    DownloadIconButton(SolarIcons.CHECK, "Save name", onRenameConfirm)
-                    DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel rename", onRenameCancel)
-                } else {
-                    when (item.status) {
-                        DownloadStatus.COMPLETE -> {
-                            DownloadIconButton(SolarIcons.SHARE, "Share download", onShare)
-                            DownloadIconButton(SolarIcons.OUTLINE_EDIT, "Rename download", onRenameStart)
-                            DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isRenaming) {
+                DownloadIconButton(SolarIcons.CHECK, "Save name", onRenameConfirm)
+                DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel rename", onRenameCancel)
+            } else {
+                when (item.status) {
+                    DownloadStatus.COMPLETE -> {
+                        DownloadIconButton(SolarIcons.SHARE, "Share download", onShare)
+                        DownloadIconButton(SolarIcons.OUTLINE_EDIT, "Rename download", onRenameStart)
+                        DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
+                    }
+                    DownloadStatus.FAILED -> {
+                        if (item.retryEnabled) {
+                            DownloadIconButton(SolarIcons.PLAY, "Retry download", onResume)
                         }
-                        DownloadStatus.FAILED -> {
-                            if (item.retryEnabled) {
-                                DownloadIconButton(SolarIcons.PLAY, "Retry download", onResume)
-                            }
-                            DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
+                        DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
+                    }
+                    DownloadStatus.CANCELLED -> {
+                        DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
+                    }
+                    DownloadStatus.PAUSED -> {
+                        DownloadIconButton(
+                            SolarIcons.PLAY,
+                            if (item.waitReason == DownloadWaitReason.UNMETERED_ONLY) {
+                                "Download anyway"
+                            } else {
+                                "Resume download"
+                            },
+                            onResume,
+                        )
+                        DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel download", onCancel)
+                        DownloadIconButton(SolarIcons.TUNING, "Download options", onOptions)
+                    }
+                    else -> {
+                        if (item.status in DownloadStatus.ACTIVELY_WORKING || item.status == DownloadStatus.QUEUED) {
+                            DownloadIconButton(SolarIcons.PAUSE, "Pause download", onPause)
                         }
-                        DownloadStatus.CANCELLED -> {
-                            DownloadIconButton(SolarIcons.OUTLINE_TRASH, "Delete download", onDelete)
-                        }
-                        DownloadStatus.PAUSED -> {
-                            DownloadIconButton(
-                                SolarIcons.PLAY,
-                                if (item.waitReason == com.etched.browser.engineapi.DownloadWaitReason.UNMETERED_ONLY) {
-                                    "Download anyway"
-                                } else {
-                                    "Resume download"
-                                },
-                                onResume,
-                            )
-                            DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel download", onCancel)
-                            DownloadIconButton(SolarIcons.TUNING, "Download options", onOptions)
-                        }
-                        else -> {
-                            if (item.status in DownloadStatus.ACTIVELY_WORKING || item.status == DownloadStatus.QUEUED) {
-                                DownloadIconButton(SolarIcons.PAUSE, "Pause download", onPause)
-                            }
-                            DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel download", onCancel)
-                            DownloadIconButton(SolarIcons.TUNING, "Download options", onOptions)
-                        }
+                        DownloadIconButton(SolarIcons.OUTLINE_CLOSE, "Cancel download", onCancel)
+                        DownloadIconButton(SolarIcons.TUNING, "Download options", onOptions)
                     }
                 }
             }
@@ -663,7 +769,7 @@ private fun DownloadIconButton(icon: SolarIcons, description: String, onClick: (
     EtchedRoundButton(
         icon = icon,
         contentDescription = description,
-        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+        tier = ControlTier.SMALL,
         onClick = onClick,
     )
 }
