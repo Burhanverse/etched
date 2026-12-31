@@ -63,26 +63,31 @@ fun SplitViewLayout(
             .fillMaxSize()
             .background(scheme.background),
     ) {
-        val isLandscape = maxWidth > maxHeight
-        val dividerGapDp = 14.dp
+        val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+        val ratio = splitState.ratio.coerceIn(0.2f, 0.8f)
+        val panes = com.etched.browser.browser.FoldableLayoutRules.resolveSplitPanes(
+            containerWidthDp = maxWidth.value,
+            containerHeightDp = maxHeight.value,
+            defaultRatio = ratio,
+            defaultDividerGapDp = 14f,
+            foldable = foldable,
+        )
+        val isLandscape = panes.sideBySide
+        val dividerGapDp = panes.dividerGapDp.dp
         val touchTargetDp = 48.dp
         val totalSpanPx = with(density) {
             ((if (isLandscape) maxWidth else maxHeight) - dividerGapDp).toPx().coerceAtLeast(1f)
         }
-        val gapPx = with(density) { dividerGapDp.toPx() }
         val touchTargetPx = with(density) { touchTargetDp.toPx() }
-        val ratio = splitState.ratio.coerceIn(0.2f, 0.8f)
-        val usableWidth = (maxWidth - dividerGapDp).coerceAtLeast(2.dp)
-        val usableHeight = (maxHeight - dividerGapDp).coerceAtLeast(2.dp)
-        val primaryWidth = if (isLandscape) (usableWidth * ratio).coerceAtLeast(1.dp) else maxWidth.coerceAtLeast(1.dp)
-        val primaryHeight = if (isLandscape) maxHeight.coerceAtLeast(1.dp) else (usableHeight * ratio).coerceAtLeast(1.dp)
-        val secondaryWidth = if (isLandscape) (usableWidth * (1f - ratio)).coerceAtLeast(1.dp) else maxWidth.coerceAtLeast(1.dp)
-        val secondaryHeight = if (isLandscape) maxHeight.coerceAtLeast(1.dp) else (usableHeight * (1f - ratio)).coerceAtLeast(1.dp)
-        val secondaryOffsetX = if (isLandscape) primaryWidth + dividerGapDp else 0.dp
-        val secondaryOffsetY = if (isLandscape) 0.dp else primaryHeight + dividerGapDp
+        val primaryWidth = panes.primary.width.dp.coerceAtLeast(1.dp)
+        val primaryHeight = panes.primary.height.dp.coerceAtLeast(1.dp)
+        val secondaryWidth = panes.secondary.width.dp.coerceAtLeast(1.dp)
+        val secondaryHeight = panes.secondary.height.dp.coerceAtLeast(1.dp)
+        val secondaryOffsetX = panes.secondary.left.dp
+        val secondaryOffsetY = panes.secondary.top.dp
 
         // Keep both pane slots at fixed positions in the composition tree across orientation
-        // changes so neither AndroidView unmounts or drops its SurfaceView.
+        // and fold posture changes so neither AndroidView unmounts or drops its SurfaceView.
         SplitPaneBox(
             focused = splitState.focusedPane == SplitPane.PRIMARY,
             onFocus = { onFocusPane(SplitPane.PRIMARY) },
@@ -99,14 +104,14 @@ fun SplitViewLayout(
         )
 
         // Overlay the divider hit target above both panes so adjacent GeckoViews do not steal drags.
-        val seamCenterPx = ratio * totalSpanPx + gapPx / 2f
+        val seamCenterPx = with(density) { panes.dividerCenterDp.dp.toPx() }
         val overlayOffsetPx = (seamCenterPx - touchTargetPx / 2f).roundToInt()
         SplitDividerBar(
             isLandscape = isLandscape,
             totalSpanPx = totalSpanPx,
             currentRatio = ratio,
-            onRatioChange = onRatioChange,
-            onRatioSettle = onRatioSettle,
+            onRatioChange = { if (!panes.hingeLocked) onRatioChange(it) },
+            onRatioSettle = { if (!panes.hingeLocked) onRatioSettle() },
             onSwapPanes = onSwapPanes,
             onExitSplit = onExitSplit,
             modifier = if (isLandscape) {

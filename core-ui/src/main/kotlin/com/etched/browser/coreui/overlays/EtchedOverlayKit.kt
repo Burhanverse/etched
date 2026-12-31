@@ -262,6 +262,11 @@ fun EtchedDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
     val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
     val maxDialogHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
         windowHeightDp = windowInfo.heightDp,
         defaultFraction = 0.82f,
@@ -325,6 +330,7 @@ fun EtchedDialog(
                 shape = RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius),
                 elevated = true,
                 modifier = Modifier
+                    .padding(start = hingeStartPadDp)
                     .padding(horizontal = com.etched.browser.coreui.theme.EtchedUiTokens.ScreenMargin)
                     .imePadding()
                     .widthIn(max = 420.dp)
@@ -494,6 +500,11 @@ fun EtchedSheet(
         topEnd = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
     )
     val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
     val maxH = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
         windowHeightDp = windowInfo.heightDp,
         defaultFraction = maxHeightFraction,
@@ -536,6 +547,7 @@ fun EtchedSheet(
                 elevated = true,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(start = hingeStartPadDp)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                     .fillMaxWidth()

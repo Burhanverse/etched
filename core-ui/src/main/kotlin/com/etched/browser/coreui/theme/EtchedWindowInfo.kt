@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.EtchedAdaptiveLayout
 import com.etched.browser.browser.EtchedWindowMetrics
+import com.etched.browser.browser.FoldableState
 import kotlin.math.roundToInt
 
 /**
@@ -26,6 +27,11 @@ import kotlin.math.roundToInt
  */
 val LocalEtchedWindowInfo = compositionLocalOf {
     EtchedWindowMetrics.fromDp(widthDp = 360, heightDp = 800)
+}
+
+/** Active foldable posture and separating hinge bounds for the current window. */
+val LocalEtchedFoldableState = compositionLocalOf {
+    FoldableState()
 }
 
 /** Shared dp constants derived from [EtchedAdaptiveLayout]. */

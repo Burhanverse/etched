@@ -267,6 +267,11 @@ fun CommandSheet(
     val tokens = EtchedThemeTokens.colors
     val scheme = MaterialTheme.colorScheme
     val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+    val hingeStartPadDp = com.etched.browser.browser.FoldableLayoutRules.hingeAvoidanceStartOffsetDp(
+        containerWidthDp = windowInfo.widthDp,
+        foldable = foldable,
+    )?.dp ?: 0.dp
     val isAnchoredPopup = com.etched.browser.browser.EtchedAdaptiveLayout.shouldUseAnchoredCommandMenu(windowInfo.widthClass)
     val maxSheetHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
         windowHeightDp = windowInfo.heightDp,
@@ -361,6 +366,7 @@ fun CommandSheet(
             } else {
                 Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(start = hingeStartPadDp)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                     .fillMaxWidth()

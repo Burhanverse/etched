@@ -111,6 +111,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.window:window:1.5.0")
 
     testImplementation("junit:junit:4.13.2")
 }

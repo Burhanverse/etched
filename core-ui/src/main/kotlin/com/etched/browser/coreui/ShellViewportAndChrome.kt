@@ -350,10 +350,21 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                     )
                 }
         } else {
+            val foldable = com.etched.browser.coreui.theme.LocalEtchedFoldableState.current
+            val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+            val tabletopVideoHeightDp = com.etched.browser.browser.FoldableLayoutRules.tabletopVideoHeightDp(
+                containerHeightDp = windowInfo.heightDp,
+                foldable = foldable,
+                videoActive = currentState.isFullscreen || (mediaState?.isActive == true && mediaState.hasVideo),
+            )
             val topPadDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
             val leftPadDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
             val rightPadDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
-            val bottomPadDp = with(density) { safeArea.appliedBottomPx.coerceAtLeast(0).toDp() }
+            val bottomPadDp = if (tabletopVideoHeightDp != null) {
+                (windowInfo.heightDp - tabletopVideoHeightDp).coerceAtLeast(0).dp
+            } else {
+                with(density) { safeArea.appliedBottomPx.coerceAtLeast(0).toDp() }
+            }
             Modifier
                 .zIndex(0f)
                 .then(
