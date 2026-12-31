@@ -1,0 +1,7 @@
+- Sync tabs, bookmarks, and spaces with a Mozilla account
+- Encrypted backup and restore to device or cloud storage
+- Lock individual browsing profiles with device authentication
+- Open downloads, bookmarks, and history as full pages
+- Separate search engine setting for private tabs
+- Vertical card stack tab switcher and bottom-docked search bar
+- Fixed tab restore previews, split view screens, and app links

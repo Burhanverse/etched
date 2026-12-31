@@ -20,8 +20,8 @@ android {
         applicationId = "com.etched.browser"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.6.2"
+        versionCode = 12
+        versionName = "0.7.0"
 
         val gitCommit = providers.exec {
             commandLine("git", "rev-parse", "--short", "HEAD")

@@ -1,5 +1,27 @@
 # Etched Changelog
 
+## 0.7.0 (2026-12-31)
+
+### New
+- Sync tabs, bookmarks, and spaces with a Mozilla account.
+- Encrypted backup and restore to device or cloud storage.
+- Lock individual browsing profiles with device authentication.
+- Open downloads, bookmarks, and history as full pages.
+- Choose a separate search engine for private tabs.
+
+### Improved
+- Vertical card stack and spaces menu in tab switcher.
+- Bottom-docked search bar with search engine picker.
+- Refined frosted glass blur, grain, and popup menus.
+- Smarter background tab memory management and grouped settings.
+
+### Fixed
+- Show restore progress and clear stale tab previews.
+- Prevent blank screens on split view and app resume.
+- Confirm before opening external apps from links.
+- Keep private tabs isolated and preserve active forms.
+- Clearer error pages and safer permission and alert prompts.
+
 ## 0.6.2 (2026-12-27)
 
 ### Improved
@@ -60,23 +82,5 @@
 - Safer tab saving and recovery across app restarts.
 - More accurate pull to refresh sensitivity and settling.
 - Consistent docked and floating bars across screen sizes.
-
-## 0.5.2 (2026-12-21)
-
-### New
-- Show a launch alert when an update is available.
-- Toggle launch update alerts in About update settings.
-- Swipe away floating notification banners at any time.
-
-### Improved
-- Smoother blurred menus, sheets, and tab overview transitions.
-- Faster scrolling across lists, settings, and the tab switcher.
-- Smoother page loading progress inside the address bar.
-
-### Fixed
-- Page loading progress stays accurate when switching tabs.
-- Prevented crashes when starting downloads or media in background.
-- Keep your place when changing system font size or language.
-- Prevented rare crashes from unexpected page or number data.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)

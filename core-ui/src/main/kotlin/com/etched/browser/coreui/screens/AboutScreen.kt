@@ -86,8 +86,8 @@ import java.text.DateFormat
 import java.util.Date
 
 data class EtchedAboutInfo(
-    val versionName: String = "0.6.2",
-    val versionCode: Int = 11,
+    val versionName: String = "0.7.0",
+    val versionCode: Int = 12,
     val buildType: String = "release",
     val commitHash: String = "unknown",
     val geckoViewVersion: String = "162.0.20261214154921",
