@@ -211,14 +211,90 @@ class TabSuspensionRestoreTest {
         assertFalse("Idle tab must stay open until onSessionStateSerialized completes", idleSession.closed)
 
         val flushedPayload = """{"url":"https://idle.example","history":["https://a.example","https://idle.example"],"scrollY":640}"""
+        tm.onFirstContentfulPaint(tIdle)
+        assertTrue(tm.runtimeStates.value[tIdle]?.hasFirstContentfulPaint == true)
         tm.onSessionStateSerialized(tIdle, flushedPayload)
         assertTrue("Idle tab must close after flushed state arrives", idleSession.closed)
+        assertFalse(
+            "Suspended non-blank tab must reset first-paint flag so reopen shows neutral cover",
+            tm.runtimeStates.value[tIdle]?.hasFirstContentfulPaint == true,
+        )
 
         // Re-selecting the suspended tab restores the exact flushed state on a new session.
         tm.selectTab(tIdle)
         val restoredSession = engine.sessionsByTab[tIdle]!!.last()
         assertTrue(restoredSession !== idleSession)
         assertEquals(listOf(flushedPayload), restoredSession.restoredStates)
+        assertFalse(tm.runtimeStates.value[tIdle]?.hasFirstContentfulPaint == true)
+    }
+
+    @Test
+    fun `crash resets first paint until recovery paints or shows error`() {
+        val engine = FakeEngine()
+        val tm = newManager(engine)
+        val tWeb = tm.openNewTab("https://crash.example", isPrivate = false)
+        tm.onFirstContentfulPaint(tWeb)
+        assertTrue(tm.runtimeStates.value[tWeb]?.hasFirstContentfulPaint == true)
+
+        tm.onPageLoadEvent(
+            tWeb,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL,
+                url = "https://crash.example",
+                success = false,
+            ),
+        )
+        assertFalse(tm.runtimeStates.value[tWeb]?.hasFirstContentfulPaint == true)
+
+        tm.onStateChanged(tWeb) { it.copy(errorMessage = "This page crashed.") }
+        assertTrue(tm.runtimeStates.value[tWeb]?.hasFirstContentfulPaint == true)
+    }
+
+    @Test
+    fun `private tab fresh load and fast switching isolate progress and first paint`() {
+        val engine = FakeEngine()
+        val tm = newManager(engine)
+        val priv = tm.openNewTab("https://priv.example", isPrivate = true)
+        tm.onPageLoadEvent(
+            priv,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.PAGE_START,
+                url = "https://priv.example",
+            ),
+        )
+        assertTrue(tm.runtimeStates.value[priv]?.loadProgress?.visible == true)
+
+        val tabA = tm.openNewTab("https://a.example", isPrivate = false)
+        val tabB = tm.openNewTab("https://b.example", isPrivate = false)
+        tm.selectTab(tabA)
+        tm.selectTab(tabB)
+        tm.onPageLoadEvent(
+            tabA,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.SESSION_RESTORE_START,
+                url = "https://a.example",
+            ),
+        )
+        tm.onPageLoadEvent(
+            tabA,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.PAGE_START,
+                url = "https://a.example",
+            ),
+        )
+        tm.onPageLoadEvent(
+            tabA,
+            com.etched.browser.engineapi.PageLoadEvent(
+                kind = com.etched.browser.engineapi.PageLoadEventKind.PROGRESS_CHANGE,
+                progress = 45,
+            ),
+        )
+        tm.onFirstContentfulPaint(tabA)
+
+        assertTrue(tm.runtimeStates.value[tabA]?.hasFirstContentfulPaint == true)
+        assertEquals(45, tm.runtimeStates.value[tabA]?.progress)
+        assertFalse(tm.runtimeStates.value[tabB]?.hasFirstContentfulPaint == true)
+        assertEquals(0, tm.runtimeStates.value[tabB]?.progress)
     }
 
     @Test

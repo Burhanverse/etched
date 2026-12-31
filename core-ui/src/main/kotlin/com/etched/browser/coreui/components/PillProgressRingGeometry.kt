@@ -180,5 +180,5 @@ object PillProgressRingGeometry {
         }
 
     fun initialVisualAlpha(loadProgress: TabLoadProgress): Float =
-        if (loadProgress.phase == LoadProgressPhase.IDLE) 0f else 1f
+        if (loadProgress.phase == LoadProgressPhase.IDLE || !loadProgress.visible) 0f else 1f
 }

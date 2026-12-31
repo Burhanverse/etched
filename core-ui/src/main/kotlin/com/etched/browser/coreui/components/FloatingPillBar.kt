@@ -176,8 +176,10 @@ fun FloatingPillBar(
             else -> TabLoadProgress()
         }
     }
-    val showLoaderIndicator = !suppressProgressBar && effectiveProgress.phase == LoadProgressPhase.LOADING
-    val isRingActive = effectiveProgress.phase != LoadProgressPhase.IDLE
+    val showLoaderIndicator = !suppressProgressBar &&
+        effectiveProgress.phase == LoadProgressPhase.LOADING &&
+        effectiveProgress.visible
+    val isRingActive = effectiveProgress.phase != LoadProgressPhase.IDLE && effectiveProgress.visible
 
     val displayProgress = remember(tabId) {
         mutableFloatStateOf(
@@ -196,8 +198,8 @@ fun FloatingPillBar(
     val latestBriefFinish by rememberUpdatedState(effectiveProgress.isBriefFinish)
     val latestSuppressProgressBar by rememberUpdatedState(suppressProgressBar)
 
-    LaunchedEffect(tabId, effectiveProgress.progress, animationsEnabled) {
-        if (!animationsEnabled && effectiveProgress.phase == LoadProgressPhase.LOADING) {
+    LaunchedEffect(tabId, effectiveProgress.progress, effectiveProgress.visible, animationsEnabled) {
+        if (!animationsEnabled && effectiveProgress.phase == LoadProgressPhase.LOADING && effectiveProgress.visible) {
             val target = (effectiveProgress.progress / 100f).coerceIn(0.08f, 0.99f)
             displayProgress.floatValue = maxOf(displayProgress.floatValue, target)
         }
@@ -207,6 +209,7 @@ fun FloatingPillBar(
         tabId,
         effectiveProgress.phase,
         effectiveProgress.generation,
+        effectiveProgress.visible,
         animationsEnabled,
     ) {
         when (effectiveProgress.phase) {
@@ -218,8 +221,24 @@ fun FloatingPillBar(
             LoadProgressPhase.LOADING -> {
                 val isNewNav = effectiveProgress.generation != lastGeneration.longValue
                 lastGeneration.longValue = effectiveProgress.generation
-                if (isNewNav) {
-                    displayProgress.floatValue = 0.08f
+                if (!effectiveProgress.visible) {
+                    barAlpha.floatValue = 0f
+                    if (isNewNav) {
+                        displayProgress.floatValue = 0f
+                    }
+                    return@LaunchedEffect
+                }
+                val wasHidden = barAlpha.floatValue <= 0.001f
+                if (isNewNav || wasHidden) {
+                    val elapsed = if (latestStartedAtMs > 0L) {
+                        (android.os.SystemClock.elapsedRealtime() - latestStartedAtMs).coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                    displayProgress.floatValue = PillProgressRingGeometry.loadingTargetProgress(
+                        realProgress = latestRealProgress,
+                        elapsedMs = elapsed,
+                    )
                 }
                 barAlpha.floatValue = 1f
                 if (!animationsEnabled) {

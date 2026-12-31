@@ -527,7 +527,8 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
         )
     }
     AnimatedVisibility(
-        visible = !isRestoring && !isStartPage && visualState.showColdStartThumb &&
+        visible = !isRestoring && !isStartPage && visualState.showUnpaintedWebCover &&
+            !tabState.splitViewState.isActive &&
             ui.overlay == EtchedOverlay.NONE && !mediaAndPromptsState.isInPipMode,
         enter = androidx.compose.animation.EnterTransition.None,
         exit = if (animationsEnabled) {
@@ -536,26 +537,12 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
             androidx.compose.animation.ExitTransition.None
         },
     ) {
-        val coldThumb = visualState.coldStartThumb?.takeUnless(Bitmap::isRecycled)
-        val coverTopDp = with(density) { safeArea.appliedTopPx.coerceAtLeast(0).toDp() }
-        val coverLeftDp = with(density) { safeArea.appliedLeftPx.coerceAtLeast(0).toDp() }
-        val coverRightDp = with(density) { safeArea.appliedRightPx.coerceAtLeast(0).toDp() }
+        // Keep a neutral cover until first paint; never overlay a stale tab thumbnail.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(EtchedThemeTokens.colors.canvas)
-                .padding(start = coverLeftDp, top = coverTopDp, end = coverRightDp),
-        ) {
-            if (coldThumb != null) {
-                Image(
-                    bitmap = coldThumb.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+                .background(EtchedThemeTokens.colors.canvas),
+        )
     }
 
     if (isStartPage) {

@@ -260,6 +260,15 @@ class PillProgressRingGeometryTest {
         assertEquals(0.42f, PillProgressRingGeometry.initialVisualProgress(cancelling, nowMs = 2_000L), 0.001f)
         assertEquals(1f, PillProgressRingGeometry.initialVisualAlpha(cancelling), 0.001f)
 
+        val hiddenRestore = TabLoadProgress(
+            phase = LoadProgressPhase.LOADING,
+            progress = 32,
+            generation = 3L,
+            visible = false,
+            startedAtMs = 1_000L,
+        )
+        assertEquals(0f, PillProgressRingGeometry.initialVisualAlpha(hiddenRestore), 0.001f)
+
         val idle = TabLoadProgress()
         assertEquals(0f, PillProgressRingGeometry.initialVisualProgress(idle, nowMs = 2_000L), 0.001f)
         assertEquals(0f, PillProgressRingGeometry.initialVisualAlpha(idle), 0.001f)

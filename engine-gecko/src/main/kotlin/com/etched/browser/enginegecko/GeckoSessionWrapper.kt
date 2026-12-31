@@ -324,7 +324,7 @@ internal class GeckoSessionWrapper(
                 if (pendingNonBlankTargetUrl != null && !nonBlankNavigationStarted) {
                     return
                 }
-                if (!success || userStopped) {
+                if (!success || userStopped || nonBlankNavigationStarted) {
                     pendingNonBlankTargetUrl = null
                     nonBlankNavigationStarted = false
                 }

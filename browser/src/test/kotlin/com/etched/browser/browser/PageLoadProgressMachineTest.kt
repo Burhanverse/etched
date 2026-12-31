@@ -24,16 +24,21 @@ class PageLoadProgressMachineTest {
 
     private class Harness {
         var now: Long = 1_000L
+        val shows = mutableListOf<ScheduledTimer>()
         val finishes = mutableListOf<ScheduledTimer>()
         val cancels = mutableListOf<ScheduledTimer>()
         val watchdogs = mutableListOf<ScheduledTimer>()
 
         val machine = PageLoadProgressMachine(
             nowMs = { now },
+            scheduleShow = { tabId, gen, delay -> shows += ScheduledTimer(tabId, gen, delay) },
             scheduleFinish = { tabId, gen, delay -> finishes += ScheduledTimer(tabId, gen, delay) },
             scheduleCancel = { tabId, gen, delay -> cancels += ScheduledTimer(tabId, gen, delay) },
             scheduleWatchdog = { tabId, gen, delay -> watchdogs += ScheduledTimer(tabId, gen, delay) },
         )
+
+        fun fireLatestShow(tabId: String) =
+            shows.lastOrNull { it.tabId == tabId }?.let { machine.onShowTimeout(it.tabId, it.generation) }
 
         fun fireLatestFinish(tabId: String) =
             finishes.lastOrNull { it.tabId == tabId }?.let { machine.onFinishTimeout(it.tabId, it.generation) }
@@ -156,15 +161,133 @@ class PageLoadProgressMachineTest {
     }
 
     @Test
-    fun `session restore suppresses initial page start then allows subsequent navigation`() {
+    fun `real session restore delays indicator then reveals progress and finishes`() {
         val h = Harness()
         h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://example.com"))
-        val restoredStart = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
-        assertEquals(LoadProgressPhase.IDLE, restoredStart.phase)
-        assertFalse(restoredStart.visible)
+        // Ignored initial blank callback must not consume pending restore delay.
+        val blankStart = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "about:blank"))
+        assertEquals(LoadProgressPhase.IDLE, blankStart.phase)
+        assertFalse(blankStart.visible)
 
+        val restoredStart = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
+        assertEquals(LoadProgressPhase.LOADING, restoredStart.phase)
+        assertFalse("Restore load must wait briefly before showing indicator", restoredStart.visible)
+        assertEquals(PageLoadProgressMachine.RESTORE_SHOW_DELAY_MS, h.shows.last().delayMs)
+
+        // Progress arriving during delay is accumulated monotonically.
+        h.now += 80L
+        val earlyProgress = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 28))
+        assertFalse(earlyProgress.visible)
+        assertEquals(28, earlyProgress.progress)
+
+        // Redirect during delay keeps the same generation and stays hidden until timer fires.
+        val redirected = h.machine.onEvent(
+            "t1",
+            PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://www.example.com", isRedirect = true),
+        )
+        assertEquals(restoredStart.generation, redirected.generation)
+        assertFalse(redirected.visible)
+
+        h.now += PageLoadProgressMachine.RESTORE_SHOW_DELAY_MS
+        val shown = h.fireLatestShow("t1")
+        assertNotNull(shown)
+        assertEquals(LoadProgressPhase.LOADING, shown!!.phase)
+        assertTrue(shown.visible)
+        assertEquals(28, shown.progress)
+
+        val laterProgress = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 80))
+        assertTrue(laterProgress.visible)
+        assertEquals(80, laterProgress.progress)
+
+        val finishing = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://www.example.com", success = true))
+        assertEquals(LoadProgressPhase.FINISHING, finishing.phase)
+        assertTrue(finishing.visible)
+        assertEquals(100, finishing.progress)
+
+        val idle = h.fireLatestFinish("t1")
+        assertEquals(LoadProgressPhase.IDLE, idle?.phase)
+        assertFalse(idle?.visible == true)
+
+        // Subsequent normal navigation shows immediately.
         val nextStart = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.org"))
         assertEquals(LoadProgressPhase.LOADING, nextStart.phase)
+        assertTrue(nextStart.visible)
+    }
+
+    @Test
+    fun `instant cached session restore completes without flashing indicator`() {
+        val h = Harness()
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://cached.example"))
+        val start = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://cached.example"))
+        assertEquals(LoadProgressPhase.LOADING, start.phase)
+        assertFalse(start.visible)
+
+        h.now += 60L
+        val stopped = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_STOP, url = "https://cached.example", success = true))
+        assertEquals(LoadProgressPhase.IDLE, stopped.phase)
+        assertFalse(stopped.visible)
+        assertEquals(0, stopped.progress)
+        assertNull(h.fireLatestShow("t1"))
+    }
+
+    @Test
+    fun `restore terminal events before show delay reset silently without flashing`() {
+        val terminals = listOf(
+            PageLoadEvent(PageLoadEventKind.LOAD_ERROR, success = false),
+            PageLoadEvent(PageLoadEventKind.STOP_REQUESTED, success = false),
+            PageLoadEvent(PageLoadEventKind.DOWNLOAD_HANDOFF, url = "https://example.com/file.pdf"),
+            PageLoadEvent(PageLoadEventKind.CRASH_OR_KILL, success = false),
+            PageLoadEvent(PageLoadEventKind.PAGE_STOP, success = false),
+        )
+        for (terminal in terminals) {
+            val h = Harness()
+            h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://example.com"))
+            h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
+            val result = h.machine.onEvent("t1", terminal)
+            assertEquals("Expected IDLE for ${terminal.kind}", LoadProgressPhase.IDLE, result.phase)
+            assertFalse(result.visible)
+            assertNull(h.fireLatestShow("t1"))
+        }
+    }
+
+    @Test
+    fun `progress past restore show delay reveals immediately even before timer callback`() {
+        val h = Harness()
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://example.com"))
+        h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://example.com"))
+        h.now += PageLoadProgressMachine.RESTORE_SHOW_DELAY_MS
+        val progressed = h.machine.onEvent("t1", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 40))
+        assertEquals(LoadProgressPhase.LOADING, progressed.phase)
+        assertTrue(progressed.visible)
+        assertEquals(40, progressed.progress)
+        assertNull(h.fireLatestShow("t1"))
+    }
+
+    @Test
+    fun `fast switching between two unrestored tabs isolates show timers and progress`() {
+        val h = Harness()
+        h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://a.example"))
+        val startA = h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://a.example"))
+        h.machine.onEvent("b", PageLoadEvent(PageLoadEventKind.SESSION_RESTORE_START, url = "https://b.example"))
+        val startB = h.machine.onEvent("b", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://b.example"))
+        h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 55))
+        h.machine.onEvent("b", PageLoadEvent(PageLoadEventKind.PROGRESS_CHANGE, progress = 18))
+
+        val shownA = h.fireLatestShow("a")
+        assertNotNull(shownA)
+        assertTrue(shownA!!.visible)
+        assertEquals(55, shownA.progress)
+        assertEquals(startA.generation, shownA.generation)
+
+        val currentB = h.machine.current("b")
+        assertFalse(currentB.visible)
+        assertEquals(18, currentB.progress)
+        assertEquals(startB.generation, currentB.generation)
+
+        // New navigation invalidates stale restore show timer.
+        val freshA = h.machine.onEvent("a", PageLoadEvent(PageLoadEventKind.PAGE_START, url = "https://new-a.example"))
+        assertTrue(freshA.visible)
+        assertNull(h.machine.onShowTimeout("a", startA.generation))
     }
 
     @Test

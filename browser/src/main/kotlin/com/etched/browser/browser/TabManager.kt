@@ -75,6 +75,7 @@ class TabManager(
     private val pendingCloses = LinkedHashMap<String, PendingClose>()
     private val loadGenerations = HashMap<String, Long>()
     private val freshTabIds = HashSet<String>()
+    private val progressShowRunnables = HashMap<String, Runnable>()
     private val progressCancelRunnables = HashMap<String, Runnable>()
     private val progressFinishRunnables = HashMap<String, Runnable>()
     private val progressWatchdogRunnables = HashMap<String, Runnable>()
@@ -238,6 +239,13 @@ class TabManager(
             return
         }
         liveSessions.remove(tabId)
+        if (!isBlank) {
+            val currentMap = _runtimeStates.value
+            val prev = currentMap[tabId]
+            if (prev != null && prev.hasFirstContentfulPaint) {
+                _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = false))
+            }
+        }
         runCatching { expectedSession.close() }
     }
 
@@ -261,6 +269,15 @@ class TabManager(
 
     private val progressMachine: PageLoadProgressMachine = PageLoadProgressMachine(
         nowMs = { android.os.SystemClock.elapsedRealtime() },
+        scheduleShow = { tabId, generation, delayMs ->
+            progressShowRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                progressShowRunnables.remove(tabId)
+                progressMachine.onShowTimeout(tabId, generation)?.let { applyLoadProgress(tabId, it) }
+            }
+            progressShowRunnables[tabId] = r
+            mainHandler.postDelayed(r, delayMs)
+        },
         scheduleFinish = { tabId, generation, delayMs ->
             progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
@@ -1005,6 +1022,7 @@ class TabManager(
         latestStates.remove(tabId)
         loadGenerations.remove(tabId)
         freshTabIds.remove(tabId)
+        progressShowRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressCancelRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressFinishRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
         progressWatchdogRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
@@ -1108,11 +1126,23 @@ class TabManager(
 
     override fun onPageLoadEvent(tabId: String, event: PageLoadEvent) {
         val next = progressMachine.onEvent(tabId, event)
+        if (event.kind == com.etched.browser.engineapi.PageLoadEventKind.CRASH_OR_KILL) {
+            val currentMap = _runtimeStates.value
+            val prev = currentMap[tabId]
+            if (prev != null && prev.hasFirstContentfulPaint &&
+                !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(prev.url)
+            ) {
+                _runtimeStates.value = currentMap + (tabId to prev.copy(hasFirstContentfulPaint = false))
+            }
+        }
         applyLoadProgress(tabId, next)
         progressDebugObserver?.invoke(tabId, event, tabId == _selectedTabId.value, next)
     }
 
     private fun applyLoadProgress(tabId: String, next: TabLoadProgress) {
+        if (next.phase != LoadProgressPhase.LOADING || next.visible) {
+            progressShowRunnables.remove(tabId)?.let { mainHandler.removeCallbacks(it) }
+        }
         val currentMap = _runtimeStates.value
         val prev = currentMap[tabId] ?: TabRuntimeState(tabId = tabId)
         val loading = next.phase == LoadProgressPhase.LOADING

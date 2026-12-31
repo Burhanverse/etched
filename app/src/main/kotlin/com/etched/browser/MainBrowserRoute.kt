@@ -692,12 +692,10 @@ internal fun MainActivity.MainBrowserRoute() {
         }
         val pageStatusBarColor = if (settings.statusBarFollowsPage) activeResolved?.statusBarColor else null
         val activeBottomBarReport = selectedId?.let { bottomBarReports[it] }
-        val coldStartThumb = selectedId?.let { thumbnailsMap[it] }
         val shellVisualState = remember(
             displayedPalette,
             themeRefreshTick,
             pageStatusBarColor,
-            coldStartThumb,
             startupDecision.showWebColdStartCover,
             backdropSnapshots,
             inAppPipPageSnapshot,
@@ -710,8 +708,7 @@ internal fun MainActivity.MainBrowserRoute() {
                 paletteOverride = displayedPalette,
                 themeRefreshKey = themeRefreshTick,
                 pageStatusBarColor = pageStatusBarColor,
-                coldStartThumb = coldStartThumb,
-                showColdStartThumb = startupDecision.showWebColdStartCover,
+                showUnpaintedWebCover = startupDecision.showWebColdStartCover,
                 backdropSnapshots = backdropSnapshots,
                 inAppPipPageSnapshot = inAppPipPageSnapshot,
                 bottomBarReport = activeBottomBarReport,
