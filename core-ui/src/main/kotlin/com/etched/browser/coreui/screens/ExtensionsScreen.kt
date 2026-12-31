@@ -572,8 +572,12 @@ fun ExtensionPopupSheet(
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val config = androidx.compose.ui.platform.LocalConfiguration.current
-    val maxHeight = (config.screenHeightDp * 0.84f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.84f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val layerId = remember { "ext_popup_sheet" }
     val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
     val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(

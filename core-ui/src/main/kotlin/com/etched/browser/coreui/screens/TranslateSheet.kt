@@ -163,7 +163,12 @@ fun TranslateSheet(
         }
     }
 
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxSheetHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.80f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val sheetHaze = dev.chrisbanes.haze.rememberHazeState()
     val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
         id = "translate_sheet",

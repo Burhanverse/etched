@@ -87,7 +87,12 @@ fun LinkPeekSheet(
         zOrder = layerEntry.zOrder,
         sequence = layerEntry.sequence,
     )
-    val maxH = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxH = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.78f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val sheetShape = RoundedCornerShape(topStart = EtchedUiTokens.SheetCornerRadius, topEnd = EtchedUiTokens.SheetCornerRadius)
     val resolvedUrl = peekState.url.takeIf { it.isNotBlank() && it != "about:blank" } ?: request.url
     val host = UrlParser.displayHost(resolvedUrl)

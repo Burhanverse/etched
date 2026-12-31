@@ -258,7 +258,12 @@ fun EtchedDialog(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxDialogHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.82f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val depth = LocalOverlayStackDepth.current
     val layerId = remember { "dialog_${UUID.randomUUID()}" }
     val dialogHaze = rememberHazeState()
@@ -485,7 +490,12 @@ fun EtchedSheet(
         topStart = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
         topEnd = com.etched.browser.coreui.theme.EtchedUiTokens.SheetCornerRadius,
     )
-    val maxH = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxH = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = maxHeightFraction,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
 
     val portal = LocalOverlayPortal.current
     val overlayBody: @Composable BoxScope.() -> Unit = {

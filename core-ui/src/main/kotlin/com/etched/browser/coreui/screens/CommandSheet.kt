@@ -258,7 +258,12 @@ fun CommandSheet(
 
     val tokens = EtchedThemeTokens.colors
     val scheme = MaterialTheme.colorScheme
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxSheetHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.80f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val layerEntry = com.etched.browser.coreui.theme.rememberBackdropLayer(
         id = "command_sheet",

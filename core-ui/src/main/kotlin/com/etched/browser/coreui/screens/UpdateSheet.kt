@@ -158,7 +158,12 @@ fun UpdateSheet(
         else -> ""
     }
 
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.80f).dp
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val maxSheetHeight = com.etched.browser.browser.EtchedAdaptiveLayout.maxOverlayHeightDp(
+        windowHeightDp = windowInfo.heightDp,
+        defaultFraction = 0.80f,
+        isShortHeight = windowInfo.isShortHeight,
+    ).dp
     val sheetHaze = rememberHazeState()
     val layerEntry = rememberBackdropLayer(
         id = "update_sheet",

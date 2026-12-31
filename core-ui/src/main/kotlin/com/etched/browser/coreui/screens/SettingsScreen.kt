@@ -646,7 +646,8 @@ private fun AppearancePage(
 
     EtchedPage(title = "Appearance", glassEnabled = glass, onBack = onBack) {
         val config = androidx.compose.ui.platform.LocalConfiguration.current
-        val themeColumns = if (config.fontScale >= 1.2f || config.screenWidthDp < 380) 2 else 4
+        val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+        val themeColumns = if (config.fontScale >= 1.2f || windowInfo.widthDp < 380) 2 else 4
 
         SettingsCategoryLabel("Theme & colors")
         SettingsGroupedCard(glassEnabled = glass) {
