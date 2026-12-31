@@ -330,6 +330,40 @@ fun GlassAuditScreen(
                         )
                         Spacer(Modifier.height(16.dp))
                         Text(
+                            text = "Tablet tab strip (expanded width 840dp+)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        com.etched.browser.coreui.components.TabletTabStrip(
+                            tabs = listOf(
+                                com.etched.browser.engineapi.TabRecord(
+                                    id = "audit_1",
+                                    url = "https://github.com/Burhanverse/etched",
+                                    title = "Etched Browser",
+                                    lastActiveEpochMs = 1L,
+                                    pinned = true,
+                                ),
+                                com.etched.browser.engineapi.TabRecord(
+                                    id = "audit_2",
+                                    url = "https://developer.android.com",
+                                    title = "Android Developers",
+                                    lastActiveEpochMs = 2L,
+                                ),
+                            ),
+                            selectedTabId = "audit_2",
+                            isPrivate = false,
+                            activeSpaceName = "Work",
+                            activeProfile = null,
+                            showProfileIndicator = false,
+                            faviconStateFor = { _, _ -> com.etched.browser.browser.FaviconLoadState.None },
+                            glassEnabled = settings.glassEnabled,
+                            onSelectTab = {},
+                            onCloseTab = {},
+                            onNewTab = {},
+                            onOpenTabSwitcher = {},
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
                             text = "Docked bar (same controls, edge-to-edge glass)",
                             style = MaterialTheme.typography.labelMedium,
                         )

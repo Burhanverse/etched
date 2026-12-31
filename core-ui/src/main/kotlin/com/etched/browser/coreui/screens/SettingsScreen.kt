@@ -1196,6 +1196,13 @@ private fun TabsStartupPage(
                 checked = settings.restoreTabsOnLaunch,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(restoreTabsOnLaunch = it) } },
             )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LAYOUT_GRID,
+                title = "Show tab strip on tablets",
+                summary = if (settings.tabletTabStripEnabled) "Glass tab bar on wide windows (840dp+)" else "Hidden; use tab switcher",
+                checked = settings.tabletTabStripEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(tabletTabStripEnabled = it) } },
+            )
             SettingsGroupRow(
                 icon = SolarIcons.HISTORY,
                 title = "Closed-Tab History Size",

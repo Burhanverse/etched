@@ -132,6 +132,8 @@ data class BrowserSettings(
     val desktopByDefault: Boolean = false,
     /** True when the user explicitly toggled [desktopByDefault]; otherwise 720dp+ defaults on. */
     val desktopByDefaultUserSet: Boolean = false,
+    /** Show the glass tab strip at the top of expanded-width windows (840dp+). */
+    val tabletTabStripEnabled: Boolean = true,
     val forceDarkWeb: Boolean = false,
     val textZoomPercent: Int = 100,
     val backgroundAudioEnabled: Boolean = false,
@@ -437,6 +439,7 @@ class BrowserSettingsStore internal constructor(
         undoCloseWindowSeconds = prefs.getInt("undo_seconds", 6),
         desktopByDefault = prefs.getBoolean("desktop_default", false),
         desktopByDefaultUserSet = prefs.contains("desktop_default"),
+        tabletTabStripEnabled = prefs.getBoolean("tablet_tab_strip_enabled", true),
         forceDarkWeb = prefs.getBoolean("force_dark_web", false),
         textZoomPercent = prefs.getInt("text_zoom", 100),
         backgroundAudioEnabled = prefs.getBoolean("bg_audio", false),
@@ -828,6 +831,7 @@ class BrowserSettingsStore internal constructor(
             .putInt("closed_limit", next.closedTabHistoryLimit)
             .putString("new_tab_behavior", next.newTabBehavior.name)
             .putInt("undo_seconds", next.undoCloseWindowSeconds)
+            .putBoolean("tablet_tab_strip_enabled", next.tabletTabStripEnabled)
             .apply {
                 if (next.desktopByDefaultUserSet) {
                     putBoolean("desktop_default", next.desktopByDefault)

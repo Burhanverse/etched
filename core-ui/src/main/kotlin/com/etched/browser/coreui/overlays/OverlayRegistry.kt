@@ -37,6 +37,7 @@ object OverlayRegistry {
         RegisteredOverlay("tab_switcher", "TabSwitcherScreen", "FullscreenOverlay", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
         RegisteredOverlay("omnibox_overlay", "OmniboxOverlay", "FullscreenOverlay", "Omnibox", "screens/OmniboxOverlay.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
         RegisteredOverlay("etched_docked_bar", "FloatingPillBar(dockedFraction=1, rectangle)", "BottomBar", "Shell", "components/FloatingPillBar.kt", BackdropLayerKind.BROWSER_PAGE),
+        RegisteredOverlay("tablet_tab_strip", "TabletTabStrip", "TopBar", "Tabs", "components/TabletTabStrip.kt", BackdropLayerKind.BROWSER_PAGE),
         RegisteredOverlay("find_bar", "FindInPageBar", "BottomBar", "Shell", "components/FindInPageBar.kt", BackdropLayerKind.BROWSER_PAGE),
         RegisteredOverlay("tab_search_cluster", "TabSwitcherSearchCluster", "BottomBar", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
         RegisteredOverlay("tab_style_switcher", "TabStyleSwitcherButton", "HeaderControl", "Tabs", "screens/TabSwitcherScreen.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
