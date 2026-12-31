@@ -347,12 +347,7 @@ fun EtchedBrowserShell(
     val isRestoring = tabState.startupMode == com.etched.browser.engineapi.StartupShellMode.RESTORING
     val isStartPage = !isRestoring && currentState.url == "about:blank"
     val isTopToolbar = settings.toolbarPosition == ToolbarPosition.TOP
-    val resolvedSearchEngine = SearchEngine.resolve(
-        settings.searchEngineId,
-        settings.customSearchName,
-        settings.customSearchUrlTemplate,
-        settings.customSuggestUrlTemplate,
-    )
+    val resolvedSearchEngine = settings.resolveSearchEngine(currentState.isPrivate)
     val animationsEnabled = rememberAnimationsEnabled()
     val hideChrome = mediaAndPromptsState.isInPipMode || currentState.isFullscreen
     val density = LocalDensity.current

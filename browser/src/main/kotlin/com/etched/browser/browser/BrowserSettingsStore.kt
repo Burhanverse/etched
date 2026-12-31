@@ -91,6 +91,8 @@ data class BrowserSettings(
     /** Max simultaneous transfers; the rest wait QUEUED (Chrome-like). */
     val maxConcurrentDownloads: Int = 3,
     val searchEngineId: String = "ddg",
+    /** Empty string means "Same as normal tabs". */
+    val privateSearchEngineId: String = "",
     val searchSuggestionsEnabled: Boolean = true,
     /** Live remote suggestions from the default engine (regular tabs). */
     val remoteSuggestionsEnabled: Boolean = true,
@@ -168,6 +170,16 @@ data class BrowserSettings(
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
         edgeToEdgeSiteOverrides.entries.firstOrNull { it.key.equals(normalizedHost, ignoreCase = true) }?.value
+
+    fun resolveSearchEngine(isPrivate: Boolean): com.etched.browser.engineapi.SearchEngine =
+        com.etched.browser.engineapi.SearchEngine.resolveForTab(
+            isPrivate = isPrivate,
+            normalId = searchEngineId,
+            privateId = privateSearchEngineId,
+            customName = customSearchName,
+            customUrlTemplate = customSearchUrlTemplate,
+            customSuggestUrlTemplate = customSuggestUrlTemplate,
+        )
 }
 
 /** Normalizes a host for per-site settings keys (lowercase, no `www.` prefix). */
@@ -367,6 +379,7 @@ class BrowserSettingsStore internal constructor(
         downloadManualParts = prefs.getInt("download_manual_parts", 0),
         maxConcurrentDownloads = prefs.getInt("max_concurrent_downloads", 3),
         searchEngineId = prefs.getString("search_engine", "ddg") ?: "ddg",
+        privateSearchEngineId = prefs.getString("private_search_engine", "") ?: "",
         searchSuggestionsEnabled = prefs.getBoolean("search_suggestions", true),
         remoteSuggestionsEnabled = prefs.getBoolean("remote_suggestions", true),
         historySuggestionsEnabled = prefs.getBoolean("history_suggestions", true),
@@ -519,6 +532,7 @@ class BrowserSettingsStore internal constructor(
         out["downloadManualParts"] = s.downloadManualParts.toString()
         out["maxConcurrentDownloads"] = s.maxConcurrentDownloads.toString()
         out["searchEngineId"] = s.searchEngineId
+        out["privateSearchEngineId"] = s.privateSearchEngineId
         out["searchSuggestionsEnabled"] = s.searchSuggestionsEnabled.toString()
         out["remoteSuggestionsEnabled"] = s.remoteSuggestionsEnabled.toString()
         out["historySuggestionsEnabled"] = s.historySuggestionsEnabled.toString()
@@ -644,6 +658,11 @@ class BrowserSettingsStore internal constructor(
         values["searchEngineId"]?.takeIf { it.length in 1..32 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }?.let {
             s = s.copy(searchEngineId = it); applied++
         }
+        values["privateSearchEngineId"]?.takeIf {
+            it.isEmpty() || (it.length in 1..32 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' })
+        }?.let {
+            s = s.copy(privateSearchEngineId = it); applied++
+        }
         boolVal("searchSuggestionsEnabled")?.let { s = s.copy(searchSuggestionsEnabled = it); applied++ }
         boolVal("remoteSuggestionsEnabled")?.let { s = s.copy(remoteSuggestionsEnabled = it); applied++ }
         boolVal("historySuggestionsEnabled")?.let { s = s.copy(historySuggestionsEnabled = it); applied++ }
@@ -766,6 +785,7 @@ class BrowserSettingsStore internal constructor(
             .putInt("download_manual_parts", next.downloadManualParts)
             .putInt("max_concurrent_downloads", next.maxConcurrentDownloads)
             .putString("search_engine", next.searchEngineId)
+            .putString("private_search_engine", next.privateSearchEngineId)
             .putBoolean("search_suggestions", next.searchSuggestionsEnabled)
             .putBoolean("remote_suggestions", next.remoteSuggestionsEnabled)
             .putBoolean("history_suggestions", next.historySuggestionsEnabled)

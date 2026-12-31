@@ -258,15 +258,19 @@ internal fun MainActivity.MainBrowserRoute() {
         val faviconStates by faviconStore.states.collectAsStateWithLifecycle()
         val privateFaviconStates by faviconStore.privateStates.collectAsStateWithLifecycle()
 
-        LaunchedEffect(settings.searchEngineId, settings.customSearchUrlTemplate, engine.isStarted) {
+        LaunchedEffect(
+            settings.searchEngineId,
+            settings.privateSearchEngineId,
+            settings.customSearchUrlTemplate,
+            engine.isStarted,
+        ) {
             if (engine.isStarted) {
-                val activeEngine = com.etched.browser.engineapi.SearchEngine.resolve(
-                    settings.searchEngineId,
-                    settings.customSearchName,
-                    settings.customSearchUrlTemplate,
-                    settings.customSuggestUrlTemplate,
-                )
-                faviconStore.prefetchSearchEngine(activeEngine)
+                val normalEngine = settings.resolveSearchEngine(isPrivate = false)
+                faviconStore.prefetchSearchEngine(normalEngine)
+                val privateEngine = settings.resolveSearchEngine(isPrivate = true)
+                if (privateEngine.id != normalEngine.id) {
+                    faviconStore.prefetchSearchEngine(privateEngine)
+                }
             }
         }
 

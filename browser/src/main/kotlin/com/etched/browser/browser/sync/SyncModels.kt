@@ -313,6 +313,7 @@ object SyncSettingsPolicy {
 
     private val SEARCH_GROUP_KEYS = setOf(
         "searchEngineId",
+        "privateSearchEngineId",
         "customSearchName",
         "customSearchUrlTemplate",
         "customSuggestUrlTemplate",
@@ -389,6 +390,7 @@ object SyncSettingsPolicy {
             "dohProvider" -> DohProvider.entries.any { it.name == value }
             "dohCustomUrl" -> value.isEmpty() || (SyncIds.isAllowedSyncUrl(value) && value.lowercase().startsWith("https://"))
             "searchEngineId" -> value.length in 1..32 && value.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+            "privateSearchEngineId" -> value.isEmpty() || (value.length in 1..32 && value.all { it.isLetterOrDigit() || it == '_' || it == '-' })
             "customSearchName" -> value.length <= 64
             "customSearchUrlTemplate", "customSuggestUrlTemplate" ->
                 value.isEmpty() || (SyncIds.isAllowedSyncUrl(value) && value.contains("{searchTerms}"))
@@ -413,6 +415,7 @@ object SyncSettingsPolicy {
         "matchActiveTabColors" -> settings.matchActiveTabColors.toString()
         "statusBarFollowsPage" -> settings.statusBarFollowsPage.toString()
         "searchEngineId" -> settings.searchEngineId
+        "privateSearchEngineId" -> settings.privateSearchEngineId
         "customSearchName" -> settings.customSearchName
         "customSearchUrlTemplate" -> settings.customSearchUrlTemplate
         "customSuggestUrlTemplate" -> settings.customSuggestUrlTemplate
@@ -510,6 +513,7 @@ object SyncSettingsPolicy {
         "matchActiveTabColors" -> s.copy(matchActiveTabColors = v.toBoolean())
         "statusBarFollowsPage" -> s.copy(statusBarFollowsPage = v.toBoolean())
         "searchEngineId" -> s.copy(searchEngineId = v)
+        "privateSearchEngineId" -> s.copy(privateSearchEngineId = v)
         "customSearchName" -> s.copy(customSearchName = v)
         "customSearchUrlTemplate" -> s.copy(customSearchUrlTemplate = v)
         "customSuggestUrlTemplate" -> s.copy(customSuggestUrlTemplate = v)

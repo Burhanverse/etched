@@ -447,12 +447,7 @@ private fun SettingsMainPage(
     ).joinToString(" · ").ifBlank { "Sections hidden" }
     val profilesSummary = if (profilesState.profiles.size > 1) "${profilesState.profiles.size} profiles" else "Default"
     val tabsSummary = "${formatArchiveHours(settings.archiveAfterHours)} · ${settings.tabLayout.label}"
-    val searchSummary = SearchEngine.resolve(
-        settings.searchEngineId,
-        settings.customSearchName,
-        settings.customSearchUrlTemplate,
-        settings.customSuggestUrlTemplate,
-    ).name
+    val searchSummary = settings.resolveSearchEngine(isPrivate = false).name
     val translationSummary = com.etched.browser.engineapi.TranslationProvider.fromId(settings.translationDefaultProvider).displayName
     val downloadsSummary = if (downloadsCount > 0) "$downloadsCount in session" else "System Downloads"
     val webAppsSummary = if (webAppsCount == 1) "1 installed" else "$webAppsCount installed"
@@ -1373,18 +1368,19 @@ private fun SearchPage(
     var showEnginePicker by remember { mutableStateOf(false) }
     var showImageSearchConsent by remember { mutableStateOf(false) }
     var showImageEnginePicker by remember { mutableStateOf(false) }
+    var showPrivateEnginePicker by remember { mutableStateOf(false) }
     var showCustomEngineEditor by remember { mutableStateOf(false) }
     var customName by remember(settings.customSearchName) { mutableStateOf(settings.customSearchName) }
     var customTemplate by remember(settings.customSearchUrlTemplate) { mutableStateOf(settings.customSearchUrlTemplate) }
     var customSuggestTemplate by remember(settings.customSuggestUrlTemplate) {
         mutableStateOf(settings.customSuggestUrlTemplate)
     }
-    val currentEngine = SearchEngine.resolve(
-        settings.searchEngineId,
-        settings.customSearchName,
-        settings.customSearchUrlTemplate,
-        settings.customSuggestUrlTemplate,
-    )
+    val currentEngine = settings.resolveSearchEngine(isPrivate = false)
+    val privateEngineSummary = if (settings.privateSearchEngineId.isBlank()) {
+        "Same as normal tabs"
+    } else {
+        settings.resolveSearchEngine(isPrivate = true).name
+    }
 
     EtchedPage(title = "Search", glassEnabled = glass, onBack = onBack) {
         SettingsCategoryLabel("Engine")
@@ -1395,6 +1391,13 @@ private fun SearchPage(
                 summary = currentEngine.name,
                 showChevron = true,
                 onClick = { showEnginePicker = true },
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.PRIVATE,
+                title = "Private tab search engine",
+                summary = privateEngineSummary,
+                showChevron = true,
+                onClick = { showPrivateEnginePicker = true },
             )
             SettingsGroupRow(
                 icon = SolarIcons.GLOBE,
@@ -1549,6 +1552,23 @@ private fun SearchPage(
             glassEnabled = glass,
             onSelect = { id -> onUpdateSettings { it.copy(searchEngineId = id) } },
             onDismiss = { showEnginePicker = false },
+        )
+    }
+
+    if (showPrivateEnginePicker) {
+        val base = listOf("" to "Same as normal tabs") + SearchEngine.BUILT_IN.map { it.id to it.name }
+        val all = if (settings.customSearchUrlTemplate.contains("{q}")) {
+            base + ("custom" to settings.customSearchName.ifBlank { "Custom" })
+        } else {
+            base
+        }
+        EtchedPickerSheet(
+            title = "Private tab search engine",
+            options = all,
+            selected = settings.privateSearchEngineId,
+            glassEnabled = glass,
+            onSelect = { id -> onUpdateSettings { it.copy(privateSearchEngineId = id) } },
+            onDismiss = { showPrivateEnginePicker = false },
         )
     }
 

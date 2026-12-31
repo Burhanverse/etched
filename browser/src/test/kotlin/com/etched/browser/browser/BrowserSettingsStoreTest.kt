@@ -103,6 +103,7 @@ class BrowserSettingsStoreTest {
             maxConcurrentDownloads = 5,
             downloadManualParts = 4,
             searchEngineId = "custom",
+            privateSearchEngineId = "brave",
             searchSuggestionsEnabled = false,
             remoteSuggestionsEnabled = false,
             historySuggestionsEnabled = false,
@@ -208,6 +209,60 @@ class BrowserSettingsStoreTest {
         assertEquals(TabLayoutMode.LIST, TabLayoutMode.GRID.next())
         assertEquals(TabLayoutMode.STACK, TabLayoutMode.LIST.next())
         assertEquals(TabLayoutMode.COVER_FLOW, TabLayoutMode.STACK.next())
+    }
+
+    @Test
+    fun privateSearchEngineRoundTripsAndOldBackupDefaultsToSameAsNormal() {
+        val prefs = FakeSharedPreferences()
+        val store = BrowserSettingsStore(prefs)
+        assertEquals("", store.state.value.privateSearchEngineId)
+        store.update { it.copy(searchEngineId = "google", privateSearchEngineId = "brave") }
+        val reloaded = BrowserSettingsStore(prefs)
+        assertEquals("brave", reloaded.state.value.privateSearchEngineId)
+        assertEquals("google", reloaded.state.value.resolveSearchEngine(isPrivate = false).id)
+        assertEquals("brave", reloaded.state.value.resolveSearchEngine(isPrivate = true).id)
+
+        val exported = reloaded.exportAllSettingsForBackup()
+        assertEquals("brave", exported["privateSearchEngineId"])
+        val restoreStore = BrowserSettingsStore(FakeSharedPreferences())
+        restoreStore.applyRestoredSnapshotSettings(exported, replaceMode = true)
+        assertEquals("brave", restoreStore.state.value.privateSearchEngineId)
+
+        // Old backup missing privateSearchEngineId defaults to "" (same as normal tabs)
+        val oldBackup = exported.toMutableMap().apply { remove("privateSearchEngineId") }
+        val oldStore = BrowserSettingsStore(FakeSharedPreferences())
+        oldStore.applyRestoredSnapshotSettings(oldBackup, replaceMode = true)
+        assertEquals("", oldStore.state.value.privateSearchEngineId)
+        assertEquals(
+            oldStore.state.value.resolveSearchEngine(false).id,
+            oldStore.state.value.resolveSearchEngine(true).id,
+        )
+
+        // Invalid value is ignored safely
+        val badStore = BrowserSettingsStore(FakeSharedPreferences())
+        badStore.applyRestoredSnapshotSettings(mapOf("privateSearchEngineId" to "bad id!"), replaceMode = true)
+        assertEquals("", badStore.state.value.privateSearchEngineId)
+
+        // SyncSettingsPolicy round-trip and validation
+        assertEquals(
+            "brave",
+            com.etched.browser.browser.sync.SyncSettingsPolicy.readSettingValue(
+                reloaded.state.value,
+                "privateSearchEngineId",
+            ),
+        )
+        assertEquals(
+            true,
+            com.etched.browser.browser.sync.SyncSettingsPolicy.validateValue("privateSearchEngineId", ""),
+        )
+        assertEquals(
+            true,
+            com.etched.browser.browser.sync.SyncSettingsPolicy.validateValue("privateSearchEngineId", "brave"),
+        )
+        assertEquals(
+            false,
+            com.etched.browser.browser.sync.SyncSettingsPolicy.validateValue("privateSearchEngineId", "bad id!"),
+        )
     }
 
     @Test

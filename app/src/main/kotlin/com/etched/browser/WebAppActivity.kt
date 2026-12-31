@@ -329,15 +329,8 @@ class WebAppActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun currentSearchEngine(): SearchEngine {
-        val s = settingsStore.state.value
-        return SearchEngine.resolve(
-            s.searchEngineId,
-            s.customSearchName,
-            s.customSearchUrlTemplate,
-            s.customSuggestUrlTemplate,
-        )
-    }
+    private fun currentSearchEngine(isPrivate: Boolean): SearchEngine =
+        settingsStore.state.value.resolveSearchEngine(isPrivate)
 
     private val sessionListener = object : EngineSessionListener {
         override fun onStateChanged(tabId: String, updater: (TabRuntimeState) -> TabRuntimeState) {
@@ -382,7 +375,7 @@ class WebAppActivity : ComponentActivity() {
         }
 
         override fun onOpenNewTab(url: String, isPrivate: Boolean) {
-            when (val cls = UrlParser.classify(url, currentSearchEngine())) {
+            when (val cls = UrlParser.classify(url, currentSearchEngine(isPrivate))) {
                 is UrlClassification.ExternalIntent -> mainHandler.post { pendingExternalUri = cls.uri }
                 is UrlClassification.Url -> {
                     val rec = appRecord

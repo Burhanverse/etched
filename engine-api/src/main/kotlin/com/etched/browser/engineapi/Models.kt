@@ -466,6 +466,23 @@ data class SearchEngine(
             }
             return byId(id)
         }
+
+        /**
+         * Resolves the effective search engine for a tab, honoring [privateId] only in private
+         * tabs. Empty/blank [privateId] means "Same as normal tabs"; unknown or invalid custom
+         * ids fall back safely to the default built-in engine.
+         */
+        fun resolveForTab(
+            isPrivate: Boolean,
+            normalId: String,
+            privateId: String,
+            customName: String,
+            customUrlTemplate: String,
+            customSuggestUrlTemplate: String = "",
+        ): SearchEngine {
+            val effectiveId = if (isPrivate && privateId.isNotBlank()) privateId else normalId
+            return resolve(effectiveId, customName, customUrlTemplate, customSuggestUrlTemplate)
+        }
     }
 }
 

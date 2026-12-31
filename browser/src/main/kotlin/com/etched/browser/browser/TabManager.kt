@@ -485,7 +485,7 @@ class TabManager(
         val parsed = if (url == "about:blank" || url == "about:empty") {
             url
         } else {
-            when (val c = UrlParser.classify(url, currentSearchEngine(), source)) {
+            when (val c = UrlParser.classify(url, currentSearchEngine(isPrivate), source)) {
                 is UrlClassification.Url -> c.url
                 is UrlClassification.Search -> c.searchUrl
                 is UrlClassification.ExternalIntent,
@@ -564,7 +564,7 @@ class TabManager(
         val id = _selectedTabId.value ?: openNewTab("about:blank", false)
         val currentRec = _tabs.value.firstOrNull { it.id == id }
         val isPrivate = currentRec?.isPrivate == true
-        val classification = UrlParser.classify(rawInput, currentSearchEngine(), source)
+        val classification = UrlParser.classify(rawInput, currentSearchEngine(isPrivate), source)
         val targetUrl = when (classification) {
             is UrlClassification.Blocked,
             is UrlClassification.UnknownScheme,
@@ -1353,7 +1353,7 @@ class TabManager(
             }
             val nextUrl = update.url?.trim()
             if (!nextUrl.isNullOrEmpty()) {
-                val classified = UrlParser.classify(nextUrl, currentSearchEngine(), InputSource.EXTENSION)
+                val classified = UrlParser.classify(nextUrl, currentSearchEngine(rec.isPrivate), InputSource.EXTENSION)
                 if (classified is UrlClassification.Url) {
                     loadUrlInTab(tabId, classified.url)
                 }
@@ -1440,12 +1440,8 @@ class TabManager(
         )
     }
 
-    private fun currentSearchEngine(): SearchEngine {
-        val s = settings.state.value
-        return SearchEngine.resolve(
-            s.searchEngineId, s.customSearchName, s.customSearchUrlTemplate, s.customSuggestUrlTemplate,
-        )
-    }
+    private fun currentSearchEngine(isPrivate: Boolean): SearchEngine =
+        settings.state.value.resolveSearchEngine(isPrivate)
 
     fun defaultNewTabUrl(): String = when (settings.state.value.newTabBehavior) {
         NewTabBehavior.START_PAGE -> "about:blank"

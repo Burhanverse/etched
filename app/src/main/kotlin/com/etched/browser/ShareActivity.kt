@@ -58,23 +58,22 @@ class ShareActivity : ComponentActivity() {
 
         val appContainer = (application as EtchedApp).container
         val settings = appContainer.settingsStore.state.value
-        val targetUrl = when (parsed) {
-            is ParsedSharePayload.WebUrl -> parsed.url
-            is ParsedSharePayload.SearchQuery -> {
-                val engine = SearchEngine.resolve(
-                    settings.searchEngineId,
-                    settings.customSearchName,
-                    settings.customSearchUrlTemplate,
-                    settings.customSuggestUrlTemplate,
-                )
-                (UrlParser.classify(
-                    parsed.query,
-                    engine = engine,
-                    source = com.etched.browser.engineapi.InputSource.SHARE_IN,
-                ) as? com.etched.browser.engineapi.UrlClassification.Search)?.searchUrl ?: parsed.query
+        val resolveTargetUrl: (Boolean) -> String = { isPrivate ->
+            when (parsed) {
+                is ParsedSharePayload.WebUrl -> parsed.url
+                is ParsedSharePayload.SearchQuery -> {
+                    val engine = settings.resolveSearchEngine(isPrivate)
+                    (UrlParser.classify(
+                        parsed.query,
+                        engine = engine,
+                        source = com.etched.browser.engineapi.InputSource.SHARE_IN,
+                    ) as? com.etched.browser.engineapi.UrlClassification.Search)?.searchUrl ?: parsed.query
+                }
+                ParsedSharePayload.Unsupported -> ""
             }
-            ParsedSharePayload.Unsupported -> ""
         }
+        val targetUrl = resolveTargetUrl(false)
+        val privateTargetUrl = resolveTargetUrl(true)
         val title = when (parsed) {
             is ParsedSharePayload.WebUrl -> parsed.title ?: UrlParser.displayHost(parsed.url)
             is ParsedSharePayload.SearchQuery -> parsed.query
@@ -100,7 +99,7 @@ class ShareActivity : ComponentActivity() {
                     finish()
                 },
                 onOpenPrivate = {
-                    launchInEtched(targetUrl, isPrivate = true)
+                    launchInEtched(privateTargetUrl, isPrivate = true)
                     finish()
                 },
                 onSaveBookmark = {

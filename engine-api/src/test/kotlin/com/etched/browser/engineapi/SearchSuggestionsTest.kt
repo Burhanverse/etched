@@ -214,6 +214,42 @@ class SearchSuggestionsTest {
     }
 
     @Test
+    fun `resolveForTab selects private engine only in private tabs with safe fallbacks`() {
+        val customTpl = "https://search.example/?q={q}"
+        val customSuggest = "https://search.example/suggest?q={searchTerms}"
+        // Empty privateId follows normal engine
+        assertEquals(
+            "google",
+            SearchEngine.resolveForTab(true, "google", "", "My", customTpl, customSuggest).id,
+        )
+        // Distinct private engine used only when isPrivate = true
+        assertEquals(
+            "google",
+            SearchEngine.resolveForTab(false, "google", "brave", "My", customTpl, customSuggest).id,
+        )
+        val priv = SearchEngine.resolveForTab(true, "google", "brave", "My", customTpl, customSuggest)
+        assertEquals("brave", priv.id)
+        assertEquals(
+            "https://search.brave.com/api/suggest?q={searchTerms}",
+            SuggestEndpoints.forEngine(priv)?.first,
+        )
+        // Custom engine allowed in private tabs when valid
+        assertEquals(
+            "custom",
+            SearchEngine.resolveForTab(true, "google", "custom", "SearXNG", customTpl, customSuggest).id,
+        )
+        // Missing or invalid custom engine falls back safely to default built-in (ddg), never leaking to normal google
+        assertEquals(
+            "ddg",
+            SearchEngine.resolveForTab(true, "google", "custom", "Broken", "https://search.example/no-placeholder").id,
+        )
+        assertEquals(
+            "ddg",
+            SearchEngine.resolveForTab(true, "google", "unknown_id", "", "").id,
+        )
+    }
+
+    @Test
     fun `engine override applies per session then reverts`() {
         val state = EngineOverrideState()
         val ddg = SearchEngine.byId("ddg")

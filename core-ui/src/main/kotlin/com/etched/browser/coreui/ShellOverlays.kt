@@ -290,7 +290,18 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
                 navCallbacks.onSelectTab(it)
             },
             availableEngines = SearchEngine.BUILT_IN +
-                if (resolvedSearchEngine.id == "custom") listOf(resolvedSearchEngine) else emptyList(),
+                if (settings.customSearchUrlTemplate.contains("{q}")) {
+                    listOf(
+                        SearchEngine.resolve(
+                            "custom",
+                            settings.customSearchName,
+                            settings.customSearchUrlTemplate,
+                            settings.customSuggestUrlTemplate,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
             onSetAsDefaultEngine = navCallbacks.onSetDefaultSearchEngine,
             onManageEngines = {
                 ui.settingsPageOverride = SettingsDestination.SEARCH
