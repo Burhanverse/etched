@@ -125,6 +125,7 @@ fun EtchedPage(
     maxContentWidth: Dp = Dp.Unspecified,
     scrollState: ScrollState = rememberScrollState(),
     hazeState: HazeState = rememberHazeState(),
+    trailingAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     EtchedAmbientBackdrop(hazeState = hazeState) {
@@ -164,7 +165,7 @@ fun EtchedPage(
                         } else {
                             EtchedUiTokens.ScreenMargin
                         }
-                        val endPad = if (onClose != null && onBack == null) {
+                        val endPad = if (trailingAction != null || (onClose != null && onBack == null)) {
                             (EtchedUiTokens.ScreenMargin - tier.touchInset).coerceAtLeast(0.dp)
                         } else {
                             EtchedUiTokens.ScreenMargin
@@ -176,6 +177,7 @@ fun EtchedPage(
                                 hazeState = hazeState,
                                 onBack = onBack,
                                 onClose = onClose,
+                                trailingAction = trailingAction,
                             )
                         }
                     }
@@ -199,6 +201,7 @@ fun EtchedHeader(
     hazeState: HazeState? = LocalEtchedPageHazeState.current,
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tier = ControlTier.MEDIUM
@@ -227,7 +230,9 @@ fun EtchedHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (onClose != null && onBack == null) {
+        if (trailingAction != null) {
+            trailingAction()
+        } else if (onClose != null && onBack == null) {
             GlassIconButton(
                 icon = SolarIcons.OUTLINE_CLOSE,
                 contentDescription = "Close",

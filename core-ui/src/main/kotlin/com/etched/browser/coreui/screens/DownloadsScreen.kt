@@ -56,6 +56,8 @@ import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.EtchedTonalField
+import com.etched.browser.coreui.components.GlassIconButton
+import com.etched.browser.coreui.components.LocalEtchedPageHazeState
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import com.etched.browser.coreui.icons.SolarIcon
@@ -284,6 +286,7 @@ fun DownloadsScreen(
     onDeleteRequest: (DownloadItem) -> Unit,
     onClearFinishedRequest: () -> Unit,
     onOptionsRequest: (DownloadItem) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
@@ -311,6 +314,16 @@ fun DownloadsScreen(
         horizontalContentPadding = 0.dp,
         applyImePadding = true,
         onBack = onBack,
+        trailingAction = {
+            GlassIconButton(
+                icon = SolarIcons.SETTINGS,
+                contentDescription = "Download settings",
+                hazeState = LocalEtchedPageHazeState.current,
+                glassEnabled = glassEnabled,
+                tier = ControlTier.MEDIUM,
+                onClick = onOpenSettings,
+            )
+        },
     ) {
         EtchedTonalField(
             value = query,

@@ -548,6 +548,12 @@ internal fun ShellOverlayScreensLayer(
                 onDeleteRequest = { ui.downloadDeleteCandidate = it },
                 onClearFinishedRequest = { ui.showClearDownloadsConfirm = true },
                 onOptionsRequest = { ui.downloadOptionsItem = it },
+                onOpenSettings = {
+                    ui.openSettingsPage(
+                        page = SettingsDestination.DOWNLOADS,
+                        returnTo = EtchedOverlay.DOWNLOADS,
+                    )
+                },
                 onBack = { ui.overlay = EtchedOverlay.NONE },
             )
         }
@@ -798,8 +804,7 @@ internal fun ShellMenuOverlay(
         onOpenUrl = navCallbacks.onNavigate,
         onOpenExtensions = { ui.overlay = EtchedOverlay.EXTENSIONS },
         onOpenEtchedXt = {
-            ui.settingsPageOverride = SettingsDestination.ETCHED_XT
-            ui.overlay = EtchedOverlay.SETTINGS
+            ui.openSettingsPage(SettingsDestination.ETCHED_XT, returnTo = null)
         },
         onTriggerExtensionAction = securityCallbacks.onTriggerExtensionAction,
         onOpenFindBar = {
@@ -815,8 +820,7 @@ internal fun ShellMenuOverlay(
         onReopenClosed = { navCallbacks.onReopenClosed(null) },
         onOpenSitePanel = { ui.overlay = EtchedOverlay.SITE_PANEL },
         onOpenSettings = {
-            ui.settingsPageOverride = SettingsDestination.MAIN
-            ui.overlay = EtchedOverlay.SETTINGS
+            ui.openSettingsPage(SettingsDestination.MAIN, returnTo = null)
         },
         onAddToHomeScreen = webAppsCallbacks.onRequestAddToHome,
         splitViewActive = tabState.splitViewState.isActive,
@@ -938,7 +942,7 @@ internal fun ShellSettingsOverlay(
         webAppsState = webAppsState,
         webAppsCallbacks = webAppsCallbacks,
         onOpenUpdateSheet = onOpenUpdateSheet,
-        onClose = { ui.overlay = EtchedOverlay.NONE },
+        onClose = { ui.closeSettingsOverlay() },
     )
 }
 

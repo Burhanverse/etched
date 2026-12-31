@@ -3,6 +3,8 @@
 
 package com.etched.browser.coreui
 
+import androidx.compose.runtime.mutableStateOf
+import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.coreui.screens.filterAndSortDownloads
 import com.etched.browser.coreui.screens.hasFinishedDownloads
 import com.etched.browser.coreui.screens.shouldShowDownloadProgress
@@ -55,5 +57,25 @@ class DownloadsScreenTest {
         assertFalse(hasFinishedDownloads(listOf(downloads[0].copy(status = DownloadStatus.CANCELLED))))
         assertTrue(hasFinishedDownloads(listOf(downloads[0].copy(status = DownloadStatus.COMPLETE))))
         assertTrue(hasFinishedDownloads(listOf(downloads[0].copy(status = DownloadStatus.FAILED))))
+    }
+
+    @Test
+    fun downloadSettingsBackReturnsToDownloadsAndClearsReturnTarget() {
+        val ui = ShellUiState(
+            overlayState = mutableStateOf(EtchedOverlay.DOWNLOADS),
+            settingsPageOverrideState = mutableStateOf(SettingsDestination.MAIN),
+        )
+        ui.openSettingsPage(SettingsDestination.DOWNLOADS, returnTo = EtchedOverlay.DOWNLOADS)
+        assertEquals(EtchedOverlay.SETTINGS, ui.overlay)
+        assertEquals(SettingsDestination.DOWNLOADS, ui.settingsPageOverride)
+        ui.closeSettingsOverlay()
+        assertEquals(EtchedOverlay.DOWNLOADS, ui.overlay)
+        assertEquals(SettingsDestination.MAIN, ui.settingsPageOverride)
+        assertEquals(null, ui.settingsReturnOverlay)
+
+        // Subsequent normal Settings open closes to NONE
+        ui.openSettingsPage(SettingsDestination.MAIN)
+        ui.closeSettingsOverlay()
+        assertEquals(EtchedOverlay.NONE, ui.overlay)
     }
 }

@@ -217,6 +217,24 @@ internal class ShellUiState(
             settingsPageOverrideState.value = value
         }
 
+    var settingsReturnOverlay by mutableStateOf<EtchedOverlay?>(null)
+
+    fun openSettingsPage(
+        page: SettingsDestination,
+        returnTo: EtchedOverlay? = null,
+    ) {
+        settingsPageOverride = page
+        settingsReturnOverlay = returnTo
+        overlay = EtchedOverlay.SETTINGS
+    }
+
+    fun closeSettingsOverlay() {
+        val target = settingsReturnOverlay ?: EtchedOverlay.NONE
+        settingsReturnOverlay = null
+        settingsPageOverride = SettingsDestination.MAIN
+        overlay = target
+    }
+
     var switcherInitialArchive by mutableStateOf(false)
     var initialExtensionDetailId by mutableStateOf<String?>(null)
     var showCastSheet by mutableStateOf(false)

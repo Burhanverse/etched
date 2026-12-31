@@ -904,10 +904,12 @@ internal fun ShellBackDispatchEffect(
             ui.overlay == EtchedOverlay.SITE_PANEL ||
             ui.overlay == EtchedOverlay.ONBOARDING,
     ) {
-        ui.overlay = if (ui.overlay == EtchedOverlay.EXTENSIONS || ui.overlay == EtchedOverlay.CLEAR_DATA) {
-            EtchedOverlay.SETTINGS
+        if (ui.overlay == EtchedOverlay.SETTINGS) {
+            ui.closeSettingsOverlay()
+        } else if (ui.overlay == EtchedOverlay.EXTENSIONS || ui.overlay == EtchedOverlay.CLEAR_DATA) {
+            ui.overlay = EtchedOverlay.SETTINGS
         } else {
-            EtchedOverlay.NONE
+            ui.overlay = EtchedOverlay.NONE
         }
     }
     BackHandler(enabled = true) {
