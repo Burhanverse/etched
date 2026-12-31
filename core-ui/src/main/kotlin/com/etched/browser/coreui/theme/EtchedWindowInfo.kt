@@ -3,12 +3,16 @@
 
 package com.etched.browser.coreui.theme
 
+import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.etched.browser.browser.EtchedAdaptiveLayout
@@ -17,8 +21,8 @@ import kotlin.math.roundToInt
 
 /**
  * Single shared window-class source for the current window (fold, unfold, rotate,
- * split-screen, multi-window). Never read `LocalConfiguration.current.screenWidthDp`
- * or `screenHeightDp` directly inside UI composables.
+ * split-screen, multi-window). Never read window dimensions from `LocalConfiguration`
+ * directly inside UI composables.
  */
 val LocalEtchedWindowInfo = compositionLocalOf {
     EtchedWindowMetrics.fromDp(widthDp = 360, heightDp = 800)
@@ -31,6 +35,33 @@ object EtchedAdaptiveDimens {
     val TabletCommandPopupMaxWidth: Dp = EtchedAdaptiveLayout.TABLET_COMMAND_POPUP_MAX_WIDTH_DP.dp
     val SettingsListPaneWidth: Dp = EtchedAdaptiveLayout.SETTINGS_LIST_PANE_WIDTH_DP.dp
     val TabStripHeight: Dp = EtchedAdaptiveLayout.TAB_STRIP_HEIGHT_DP.dp
+}
+
+/**
+ * Prevents Android's fullscreen extract IME editor from covering the viewport
+ * on short-height windows (such as phone landscape).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun NoExtractUiTextInput(
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    InterceptPlatformTextInput(
+        interceptor = { request, nextHandler ->
+            val wrapped = PlatformTextInputMethodRequest { outAttributes ->
+                val connection = request.createInputConnection(outAttributes)
+                outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                connection
+            }
+            nextHandler.startInputMethod(wrapped)
+        },
+        content = content,
+    )
 }
 
 /**

@@ -84,6 +84,33 @@ class EtchedWindowClassTest {
     }
 
     @Test
+    fun `vertical cover stack stays within bounds across phone, landscape, foldable, and tablet`() {
+        val viewports = listOf(360 to 800, 800 to 360, 673 to 841, 1280 to 800)
+        for ((wDp, hDp) in viewports) {
+            val w = wDp * 2f
+            val h = hDp * 2f
+            val metrics = VerticalCoverStackLayout.computeMetrics(
+                containerWidthPx = w,
+                containerHeightPx = h,
+                density = 2f,
+            )
+            assertTrue("cardWidth > 0 for ${wDp}x$hDp", metrics.cardWidthPx > 0f && metrics.cardWidthPx <= w)
+            assertTrue("cardHeight > 0 for ${wDp}x$hDp", metrics.cardHeightPx > 0f && metrics.cardHeightPx <= h)
+            val bounds = VerticalCoverStackLayout.computeRenderedBounds(
+                index = 2,
+                scrollPosition = 2f,
+                containerWidthPx = w,
+                containerHeightPx = h,
+                metrics = metrics,
+            )
+            assertTrue("top >= 0 for ${wDp}x$hDp (was ${bounds.top})", bounds.top >= -0.5f)
+            assertTrue("bottom <= h for ${wDp}x$hDp (was ${bounds.bottom} > $h)", bounds.bottom <= h + 0.5f)
+            assertTrue("left >= 0 for ${wDp}x$hDp", bounds.left >= -0.5f)
+            assertTrue("right <= w for ${wDp}x$hDp", bounds.right <= w + 0.5f)
+        }
+    }
+
+    @Test
     fun `core-ui contains no scattered screenWidthDp or screenHeightDp reads`() {
         var dir: File? = File(System.getProperty("user.dir") ?: ".")
         while (dir != null && !File(dir, "settings.gradle.kts").exists()) {

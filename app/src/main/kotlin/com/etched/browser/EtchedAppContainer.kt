@@ -348,6 +348,9 @@ class EtchedAppContainer(private val app: Application) {
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
                 appLinkHandler.clearTabSession(tabId)
             },
+            smallestScreenWidthDpProvider = {
+                appContext.resources?.configuration?.smallestScreenWidthDp ?: 0
+            },
             onLinkLongPressCallback = { req ->
                 uiBridge?.onLinkLongPress(req)
             },

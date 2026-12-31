@@ -24,10 +24,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,6 +194,7 @@ fun StartPage(
 
     EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier) {
         androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
             val density = androidx.compose.ui.platform.LocalDensity.current
             var heroHeightPx by remember { mutableIntStateOf(0) }
             val statusTopDp = with(density) {
@@ -197,13 +203,28 @@ fun StartPage(
             val availDp = (maxHeight.value - statusTopDp - HomepageLayout.BOTTOM_PADDING.value)
                 .coerceAtLeast(0f)
             val heroHeightDp = if (heroHeightPx > 0) heroHeightPx / density.density else 212f
-            val heroTopDp = ((availDp * HomepageLayout.HERO_CENTER_FRACTION) - heroHeightDp / 2f)
-                .coerceAtLeast(16f)
-        Column(
+            val heroTopDp = if (windowInfo.isShortHeight) {
+                16f
+            } else {
+                ((availDp * HomepageLayout.HERO_CENTER_FRACTION) - heroHeightDp / 2f)
+                    .coerceAtLeast(16f)
+            }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(
+                    androidx.compose.foundation.layout.WindowInsets.displayCutout.only(
+                        androidx.compose.foundation.layout.WindowInsetsSides.Horizontal,
+                    ),
+                )
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = HomepageLayout.BOTTOM_PADDING),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -473,12 +494,18 @@ fun StartPage(
             }
 
         }
+        }
 
         if (!isPrivate && homepageSettings != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
+                    .windowInsetsPadding(
+                        androidx.compose.foundation.layout.WindowInsets.displayCutout.only(
+                            androidx.compose.foundation.layout.WindowInsetsSides.Horizontal,
+                        ),
+                    )
                     .padding(
                         top = HomepageLayout.CUSTOMIZE_TOP - EtchedUiTokens.MediumTouchInset,
                         end = 20.dp - EtchedUiTokens.MediumTouchInset,

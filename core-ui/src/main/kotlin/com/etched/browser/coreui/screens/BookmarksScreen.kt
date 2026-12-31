@@ -18,7 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -100,12 +105,16 @@ fun BookmarksScreen(
         filterBookmarks(bookmarks, folderFilter, query)
     }
 
+    val windowInfo = com.etched.browser.coreui.theme.LocalEtchedWindowInfo.current
+    val useBookmarkGrid = com.etched.browser.browser.EtchedAdaptiveLayout.shouldUseBookmarkGrid(windowInfo)
+
     EtchedPage(
         title = "Bookmarks",
         glassEnabled = glassEnabled,
         scrollEnabled = false,
         horizontalContentPadding = 0.dp,
         applyImePadding = true,
+        maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified,
         onBack = onBack,
     ) {
         EtchedTonalField(
@@ -115,6 +124,7 @@ fun BookmarksScreen(
             leadingIcon = SolarIcons.SEARCH,
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                 .padding(horizontal = EtchedUiTokens.ScreenMargin)
                 .semantics { contentDescription = "Search bookmarks" },
         )
@@ -124,6 +134,7 @@ fun BookmarksScreen(
                 tier = ControlTier.SMALL,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = EtchedUiTokens.ScreenMargin),
             ) {
@@ -148,9 +159,61 @@ fun BookmarksScreen(
             }
         }
 
+        if (useBookmarkGrid && bookmarks.isNotEmpty() && filtered.isNotEmpty()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(
+                    minSize = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.AdaptiveGridCellMin,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(
+                    start = EtchedUiTokens.ScreenMargin,
+                    end = EtchedUiTokens.ScreenMargin,
+                    top = 8.dp,
+                    bottom = 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                gridItems(items = filtered, key = { it.url }) { bookmark ->
+                    val isEditing = editingBookmarkUrl == bookmark.url
+                    val icon = remember(bookmark.url) { faviconFor(bookmark.url) }
+                    BookmarkRow(
+                        bookmark = bookmark,
+                        showFolderPrefix = bookmark.folder.isNotBlank() && folderFilter == null,
+                        icon = icon,
+                        folders = folders,
+                        glassEnabled = glassEnabled,
+                        isEditing = isEditing,
+                        editingTitle = editingBookmarkTitle,
+                        editingFolder = editingBookmarkFolder,
+                        onEditingTitleChange = { editingBookmarkTitle = it },
+                        onEditingFolderChange = { editingBookmarkFolder = it },
+                        onOpen = { onOpenUrl(bookmark.url) },
+                        onToggleEdit = {
+                            editingBookmarkUrl = if (isEditing) null else bookmark.url
+                            editingBookmarkTitle = bookmark.title
+                            editingBookmarkFolder = bookmark.folder
+                        },
+                        onSaveEdit = {
+                            if (editingBookmarkTitle != bookmark.title) {
+                                onRenameBookmark(bookmark.url, editingBookmarkTitle)
+                            }
+                            if (editingBookmarkFolder.trim() != bookmark.folder) {
+                                onSetBookmarkFolder(bookmark.url, editingBookmarkFolder)
+                            }
+                            editingBookmarkUrl = null
+                        },
+                        onDelete = { onDeleteBookmark(bookmark.url) },
+                    )
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = com.etched.browser.coreui.theme.EtchedAdaptiveDimens.MaxContentWidth)
                 .weight(1f),
             contentPadding = PaddingValues(
                 start = EtchedUiTokens.ScreenMargin,
@@ -306,6 +369,7 @@ fun BookmarksScreen(
                     }
                 }
             }
+        }
         }
     }
 }

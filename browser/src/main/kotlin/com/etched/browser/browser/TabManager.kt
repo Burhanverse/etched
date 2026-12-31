@@ -60,6 +60,7 @@ class TabManager(
     private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
     private val onSplitTabInvalidated: (tabId: String) -> Unit = {},
     private val onSessionAttachedCallback: (tabId: String) -> Unit = {},
+    private val smallestScreenWidthDpProvider: () -> Int = { 0 },
 ) : EngineSessionListener {
 
     private data class PendingClose(
@@ -1083,12 +1084,13 @@ class TabManager(
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
         val ctxId = if (rec.isPrivate) null else profileContextIdResolver(rec.profileId)
         val session = engine.createSession(rec.id, rec.isPrivate, this, ctxId)
+        val defaultDesktop = settings.state.value.effectiveDesktopByDefault(smallestScreenWidthDpProvider())
         val wantDesktop = !UrlParser.isExtensionPage(rec.url) &&
-            (rec.desktopMode || settings.state.value.desktopByDefault)
+            (rec.desktopMode || defaultDesktop)
         if (wantDesktop) {
             // Apply before restore/load; no reload needed on a fresh session.
             session.setDesktopMode(true, reloadPage = false)
-            if (settings.state.value.desktopByDefault && !rec.desktopMode) {
+            if (defaultDesktop && !rec.desktopMode) {
                 rec.desktopMode = true
             }
         }
