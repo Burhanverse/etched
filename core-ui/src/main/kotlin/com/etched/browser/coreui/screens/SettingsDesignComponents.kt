@@ -30,10 +30,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +57,9 @@ import com.etched.browser.browser.TabLayoutMode
 import com.etched.browser.browser.ThemeMode
 import com.etched.browser.browser.ToolbarPosition
 import com.etched.browser.coreui.components.EtchedControlRow
+import com.etched.browser.coreui.components.EtchedListRow
+import com.etched.browser.coreui.components.EtchedRowMetrics
+import com.etched.browser.coreui.components.LocalEtchedCardPadsHorizontally
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -73,7 +75,7 @@ import com.etched.browser.coreui.theme.rememberAnimationsEnabled
  * - RadioGroup / Switch semantics, >= 48dp touch targets, RTL-safe, reduced-motion aware.
  */
 
-/** Small accent label placed directly above a grouped settings card. */
+/** Small accent label placed directly above a grouped settings card, aligned to the card's content edge. */
 @Composable
 internal fun SettingsCategoryLabel(
     text: String,
@@ -85,7 +87,7 @@ internal fun SettingsCategoryLabel(
         color = MaterialTheme.colorScheme.primary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp),
+        modifier = modifier.padding(start = EtchedRowMetrics.ContentPadding, top = 6.dp, bottom = 2.dp),
     )
 }
 
@@ -105,13 +107,15 @@ internal fun SettingsGroupedCard(
         elevated = highlighted,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(EtchedUiTokens.CardInnerInset),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            content = content,
-        )
+        CompositionLocalProvider(LocalEtchedCardPadsHorizontally provides true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = EtchedRowMetrics.ContentPadding, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -125,70 +129,15 @@ internal fun SettingsGroupRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val titleColor = when {
-        destructive -> scheme.error
-        else -> scheme.onSurface
-    }
-    val iconTint = when {
-        destructive -> scheme.error
-        else -> scheme.onSurfaceVariant
-    }
-    val rowShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-            .alpha(if (enabled) 1f else 0.42f)
-            .clip(rowShape)
-            .then(
-                if (onClick != null && enabled) {
-                    Modifier.etchedClickable(rowShape, onClickLabel = title, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (icon != null) {
-            SolarIcon(
-                icon = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = titleColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!summary.isNullOrBlank()) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (showChevron) {
-            SolarIcon(
-                icon = SolarIcons.CHEVRON_RIGHT,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
-            )
-        }
-    }
-}
+) = EtchedListRow(
+    title = title,
+    summary = summary,
+    icon = icon,
+    showChevron = showChevron,
+    destructive = destructive,
+    enabled = enabled,
+    onClick = onClick,
+)
 
 /** Switch row inside a [SettingsGroupedCard] with accessible Switch role and 48dp+ target. */
 @Composable
@@ -199,70 +148,20 @@ internal fun SettingsGroupSwitchRow(
     checked: Boolean,
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val rowShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = EtchedUiTokens.ControlHeight)
-            .alpha(if (enabled) 1f else 0.42f)
-            .clip(rowShape)
-            .etchedClickable(
-                shape = rowShape,
-                enabled = enabled,
-                onClickLabel = title,
-            ) { onCheckedChange(!checked) }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (icon != null) {
-            SolarIcon(
-                icon = icon,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!summary.isNullOrBlank()) {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = scheme.onPrimaryContainer,
-                checkedTrackColor = scheme.primaryContainer,
-                uncheckedThumbColor = scheme.onSurfaceVariant,
-                uncheckedTrackColor = scheme.surfaceContainerHighest,
-                uncheckedBorderColor = Color.Transparent,
-                checkedBorderColor = Color.Transparent,
-            ),
-        )
-    }
-}
+) = EtchedListRow(
+    title = title,
+    summary = summary,
+    icon = icon,
+    checked = checked,
+    enabled = enabled,
+    onCheckedChange = onCheckedChange,
+)
 
 /**
- * Expanding pill switcher for 2–4 short text options:
- * - Selected pill grows smoothly with accent fill and a leading dot.
- * - Optional helper text below describes the current choice inside a stable-height slot.
+ * Equal-width segmented pill switcher for 2–4 short text options:
+ * - Every segment shares equal width; selection uses accent fill and a bottom indicator dot
+ *   (or fixed alpha-only marker) so toggling selection never shifts any label.
+ * - Optional helper text below aligns cleanly to the card's content edge.
  * - Full `selectableGroup` + `Role.RadioButton` accessibility semantics.
  */
 @Composable
@@ -280,15 +179,15 @@ internal fun <T> SettingsExpandingPill(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.42f),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .alpha(if (enabled) 1f else 0.48f)
+            .padding(vertical = EtchedRowMetrics.VerticalPadding),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!title.isNullOrBlank()) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onSurface,
-                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
         EtchedControlRow(
@@ -298,15 +197,6 @@ internal fun <T> SettingsExpandingPill(
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
-                val weight by animateFloatAsState(
-                    targetValue = if (isSelected) 1.55f else 1f,
-                    animationSpec = if (animationsEnabled) {
-                        spring(stiffness = Spring.StiffnessMediumLow)
-                    } else {
-                        tween(0)
-                    },
-                    label = "pillWeight",
-                )
                 val bg by animateColorAsState(
                     targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
                     animationSpec = tween(if (animationsEnabled) EtchedMotion.COLOR_CROSSFADE_MS else 0),
@@ -319,7 +209,7 @@ internal fun <T> SettingsExpandingPill(
                 )
                 Box(
                     modifier = Modifier
-                        .weight(weight)
+                        .weight(1f)
                         .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
                         .selectable(
                             selected = isSelected,
@@ -329,7 +219,7 @@ internal fun <T> SettingsExpandingPill(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = EtchedUiTokens.SmallControlHeight)
@@ -339,18 +229,8 @@ internal fun <T> SettingsExpandingPill(
                                 horizontal = EtchedUiTokens.SmallPaddingHorizontal,
                                 vertical = EtchedUiTokens.SmallPaddingVertical,
                             ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(fg),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                        }
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(
@@ -360,27 +240,19 @@ internal fun <T> SettingsExpandingPill(
                             color = fg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
             }
         }
         if (helperText != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 20.dp)
-                    .padding(horizontal = 2.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = helperText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

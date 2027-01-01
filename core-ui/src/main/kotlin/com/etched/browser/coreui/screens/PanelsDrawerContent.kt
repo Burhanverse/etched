@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -65,12 +67,17 @@ import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.FaviconImage
+import com.etched.browser.coreui.components.LocalEtchedPageBottomReserve
+import com.etched.browser.coreui.components.LocalEtchedPageDrawsBackdrop
+import com.etched.browser.coreui.components.LocalEtchedPageHazeState
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.components.etchedCombinedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedDialog
 import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedAdaptiveDimens
+import com.etched.browser.coreui.theme.EtchedAmbientBackdrop
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.coreui.theme.GlassSurface
 import com.etched.browser.engineapi.EssentialRecord
@@ -140,54 +147,56 @@ internal fun PanelsDrawerContent(
     val isPrivate = tabState.currentState.isPrivate
     val hazeState = rememberHazeState()
     val scheme = MaterialTheme.colorScheme
+    var showCustomizer by remember { mutableStateOf(false) }
 
     if (isProfileLocked) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(scheme.surfaceContainerLowest)
-                .drawerClosePanDirect(drawer)
-                .padding(start = contentStartInset),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
+        EtchedAmbientBackdrop(hazeState = hazeState, modifier = modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
-                    .padding(24.dp)
-                    .widthIn(max = 320.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .fillMaxSize()
+                    .drawerClosePanDirect(drawer)
+                    .padding(start = contentStartInset),
+                contentAlignment = Alignment.Center,
             ) {
-                SolarIcon(
-                    icon = SolarIcons.LOCK,
-                    contentDescription = "Profile is locked",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(com.etched.browser.coreui.theme.ControlTier.LARGE.iconSize),
-                )
-                Text(
-                    text = "Profile is locked",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = "Unlock to view bookmarks, spaces, history, and downloads.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-                com.etched.browser.coreui.components.EtchedActionPill(
-                    label = "Unlock",
-                    tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
-                    style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
-                    onClick = onUnlockProfile,
-                )
+                Column(
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .widthIn(max = 320.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.LOCK,
+                        contentDescription = "Profile is locked",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(ControlTier.LARGE.iconSize),
+                    )
+                    Text(
+                        text = "Profile is locked",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = "Unlock to view bookmarks, spaces, history, and downloads.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    EtchedActionPill(
+                        label = "Unlock",
+                        tier = ControlTier.MEDIUM,
+                        style = EtchedPillStyle.PRIMARY,
+                        onClick = onUnlockProfile,
+                    )
+                }
             }
         }
         return
     }
 
-    Box(
+    EtchedAmbientBackdrop(
+        hazeState = hazeState,
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.surfaceContainerLowest)
             .then(
                 rememberDrawerClosePan(
                     drawer = drawer,
@@ -195,19 +204,21 @@ internal fun PanelsDrawerContent(
                 ),
             ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = contentStartInset),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        CompositionLocalProvider(
+            LocalEtchedPageDrawsBackdrop provides false,
+            LocalEtchedPageHazeState provides hazeState,
+            LocalEtchedPageBottomReserve provides 88.dp,
         ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) { pageIndex ->
+                    .fillMaxSize()
+                    .padding(start = contentStartInset),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize(),
+                ) { pageIndex ->
                 val page = visiblePages.getOrNull(pageIndex) ?: return@HorizontalPager
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -285,9 +296,9 @@ internal fun PanelsDrawerContent(
                 }
             }
 
-            if (visiblePages.size > 1) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -298,7 +309,18 @@ internal fun PanelsDrawerContent(
                         glassEnabled = settings.glassEnabled,
                         shape = CircleShape,
                         elevated = true,
-                        modifier = Modifier.widthIn(max = EtchedAdaptiveDimens.MaxContentWidth),
+                        modifier = Modifier
+                            .widthIn(max = EtchedAdaptiveDimens.MaxContentWidth)
+                            .etchedCombinedClickable(
+                                shape = CircleShape,
+                                onClickLabel = "Panels switcher",
+                                onLongClickLabel = "Customize panels",
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showCustomizer = true
+                                },
+                                onClick = {},
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -323,15 +345,21 @@ internal fun PanelsDrawerContent(
                                         .background(
                                             if (selectedPage) scheme.primaryContainer else scheme.surfaceContainerHigh.copy(alpha = 0f),
                                         )
-                                        .etchedClickable(
+                                        .etchedCombinedClickable(
                                             shape = CircleShape,
                                             onClickLabel = page.label,
-                                        ) {
-                                            if (pagerState.currentPage != idx) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                                scope.launch { pagerState.animateScrollToPage(idx) }
-                                            }
-                                        }
+                                            onLongClickLabel = "Customize panels",
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showCustomizer = true
+                                            },
+                                            onClick = {
+                                                if (pagerState.currentPage != idx) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                                }
+                                            },
+                                        )
                                         .semantics {
                                             selected = selectedPage
                                             role = Role.Tab
@@ -351,6 +379,116 @@ internal fun PanelsDrawerContent(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showCustomizer) {
+        EtchedDialog(
+            title = "Customize panels",
+            confirmLabel = "Done",
+            dismissLabel = null,
+            onConfirm = { showCustomizer = false },
+            onDismiss = { showCustomizer = false },
+        ) {
+            Text(
+                text = "Reorder or hide panels. At least one panel stays visible.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            PanelsCustomizerList(
+                config = config,
+                onUpdateSettings = navCallbacks.onUpdateSettings,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PanelsCustomizerList(
+    config: PanelsDrawerConfig,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        config.order.forEachIndexed { idx, page ->
+            val isVisible = config.isVisible(page)
+            val canHide = config.canHide(page)
+            val icon = when (page) {
+                PanelsDrawerPage.BOOKMARKS -> SolarIcons.BOOKMARK
+                PanelsDrawerPage.SPACES -> SolarIcons.TABS
+                PanelsDrawerPage.HISTORY -> SolarIcons.HISTORY
+                PanelsDrawerPage.DOWNLOADS -> SolarIcons.DOWNLOAD
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(com.etched.browser.coreui.components.EtchedRowMetrics.IconTitleGap),
+            ) {
+                Box(
+                    modifier = Modifier.size(com.etched.browser.coreui.components.EtchedRowMetrics.IconSlotSize),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = icon,
+                        contentDescription = null,
+                        tint = if (isVisible) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                    )
+                }
+                Text(
+                    text = page.label,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                EtchedRoundButton(
+                    icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                    contentDescription = "Move ${page.label} up",
+                    tier = ControlTier.SMALL,
+                    enabled = idx > 0,
+                    modifier = Modifier.graphicsLayer { rotationZ = 180f },
+                    onClick = {
+                        val next = config.move(page, -1)
+                        onUpdateSettings {
+                            it.copy(
+                                panelsDrawerOrder = next.encodeOrder(),
+                                panelsDrawerLastPage = next.lastPage.id,
+                            )
+                        }
+                    },
+                )
+                EtchedRoundButton(
+                    icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                    contentDescription = "Move ${page.label} down",
+                    tier = ControlTier.SMALL,
+                    enabled = idx < config.order.lastIndex,
+                    onClick = {
+                        val next = config.move(page, 1)
+                        onUpdateSettings {
+                            it.copy(
+                                panelsDrawerOrder = next.encodeOrder(),
+                                panelsDrawerLastPage = next.lastPage.id,
+                            )
+                        }
+                    },
+                )
+                com.etched.browser.coreui.components.EtchedSwitch(
+                    checked = isVisible,
+                    enabled = !isVisible || canHide,
+                    onCheckedChange = { checked ->
+                        val next = config.setVisible(page, checked)
+                        onUpdateSettings {
+                            it.copy(
+                                panelsDrawerHidden = next.encodeHidden(),
+                                panelsDrawerLastPage = next.lastPage.id,
+                            )
+                        }
+                    },
+                )
             }
         }
     }

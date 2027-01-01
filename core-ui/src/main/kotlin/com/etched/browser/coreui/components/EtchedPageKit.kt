@@ -104,6 +104,54 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 val LocalEtchedPageHazeState = compositionLocalOf<HazeState?> { null }
+val LocalEtchedPageDrawsBackdrop = compositionLocalOf { true }
+val LocalEtchedPageBottomReserve = compositionLocalOf { 24.dp }
+val LocalEtchedCardPadsHorizontally = compositionLocalOf { false }
+
+/**
+ * Shared row and card alignment metrics for every settings page, panel, and sheet row.
+ * All titles and descriptions align to `cardEdge + ContentPadding + IconSlotSize + IconTitleGap`.
+ */
+object EtchedRowMetrics {
+    val PageMargin: Dp = EtchedUiTokens.ScreenMargin
+    val ContentPadding: Dp = 16.dp
+    val VerticalPadding: Dp = 10.dp
+    val IconSlotSize: Dp = EtchedUiTokens.LargeControlIconSize
+    val IconTitleGap: Dp = 12.dp
+    val TrailingGap: Dp = 12.dp
+    val TrailingColumnWidth: Dp = 52.dp
+}
+
+/** Single Material 3 switch style and size shared across Etched. */
+@Composable
+fun EtchedSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = scheme.onPrimary,
+            checkedTrackColor = scheme.primary,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = scheme.outline,
+            uncheckedTrackColor = scheme.surfaceContainerHighest,
+            uncheckedBorderColor = Color.Transparent,
+            disabledCheckedThumbColor = scheme.onPrimary.copy(alpha = 0.6f),
+            disabledCheckedTrackColor = scheme.primary.copy(alpha = 0.4f),
+            disabledCheckedBorderColor = Color.Transparent,
+            disabledUncheckedThumbColor = scheme.outline.copy(alpha = 0.6f),
+            disabledUncheckedTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
+            disabledUncheckedBorderColor = Color.Transparent,
+        ),
+    )
+}
 
 enum class EtchedChipTone {
     NEUTRAL,
@@ -129,8 +177,12 @@ fun EtchedPage(
     trailingAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    EtchedAmbientBackdrop(hazeState = hazeState) {
-        CompositionLocalProvider(LocalEtchedPageHazeState provides hazeState) {
+    val drawsBackdrop = LocalEtchedPageDrawsBackdrop.current
+    val inheritedHaze = LocalEtchedPageHazeState.current
+    val bottomReserve = LocalEtchedPageBottomReserve.current
+    val effectiveHaze = if (drawsBackdrop) hazeState else (inheritedHaze ?: hazeState)
+    val pageBody: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalEtchedPageHazeState provides effectiveHaze) {
             val baseMod = if (scrollEnabled) {
                 Modifier.fillMaxSize().verticalScroll(scrollState)
             } else {
@@ -152,7 +204,7 @@ fun EtchedPage(
                     .then(cutoutMod)
                     .padding(top = 12.dp)
                     .then(bottomInsetMod)
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = bottomReserve),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val widthMod = if (maxContentWidth != Dp.Unspecified) {
@@ -180,7 +232,7 @@ fun EtchedPage(
                             EtchedHeader(
                                 title = title,
                                 glassEnabled = glassEnabled,
-                                hazeState = hazeState,
+                                hazeState = effectiveHaze,
                                 onBack = onBack,
                                 onClose = onClose,
                                 trailingAction = trailingAction,
@@ -197,6 +249,13 @@ fun EtchedPage(
                 }
             }
         }
+    }
+    if (drawsBackdrop) {
+        EtchedAmbientBackdrop(hazeState = hazeState) {
+            pageBody()
+        }
+    } else {
+        pageBody()
     }
 }
 
@@ -275,17 +334,19 @@ fun EtchedCard(
         glassEnabled = glassEnabled,
         shape = shape,
         blurRadius = 36.dp,
-        elevated = true,
+        elevated = false,
         tintOverride = if (highlighted) scheme.primaryContainer.copy(alpha = 0.65f) else null,
         innerModifier = clickMod,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = verticalPadding),
-            content = content,
-        )
+        CompositionLocalProvider(LocalEtchedCardPadsHorizontally provides true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = EtchedRowMetrics.ContentPadding, vertical = verticalPadding),
+                content = content,
+            )
+        }
     }
 }
 
@@ -307,9 +368,7 @@ fun EtchedSection(
                 text = title,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .semantics { heading() },
+                modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -346,17 +405,30 @@ fun EtchedStatusChip(
     }
 }
 
+/**
+ * Single shared row component for navigation, switch, status, and choice rows across Etched.
+ * Keeps a fixed leading icon slot, aligned title/description/footnote column, and a fixed
+ * trailing column so switches and chevrons stay centered in one vertical column and wrap cleanly
+ * at large font scales.
+ */
 @Composable
-fun EtchedRow(
-    icon: SolarIcons? = null,
+fun EtchedListRow(
     title: String,
     summary: String? = null,
+    footnote: String? = null,
+    icon: SolarIcons? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    reserveIconSlot: Boolean = false,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    destructive: Boolean = false,
+    emphasizedTitle: Boolean = false,
     enabled: Boolean = true,
     showChevron: Boolean = false,
     valueText: String? = null,
     statusChip: Pair<String, EtchedChipTone>? = null,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
-    titleMaxLines: Int = 1,
+    checked: Boolean? = null,
+    onCheckedChange: ((Boolean) -> Unit)? = null,
+    titleMaxLines: Int = 2,
     summaryMaxLines: Int = 2,
     role: Role? = null,
     onClick: (() -> Unit)? = null,
@@ -364,41 +436,74 @@ fun EtchedRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val clickMod = if (onClick != null) {
-        Modifier.etchedClickable(
-            shape = RoundedCornerShape(16.dp),
+    val cardPadsHorizontally = LocalEtchedCardPadsHorizontally.current
+    val horizontalPad = if (cardPadsHorizontally) 0.dp else EtchedRowMetrics.ContentPadding
+    val isSwitchRow = checked != null && onCheckedChange != null
+    val titleColor = if (destructive) scheme.error else scheme.onSurface
+    val resolvedIconTint = if (destructive) scheme.error else iconTint
+    val rowShape = RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius)
+    val effectiveRole = role ?: if (isSwitchRow) Role.Switch else if (onClick != null) Role.Button else null
+
+    val clickMod = when {
+        isSwitchRow -> Modifier
+            .etchedClickable(
+                shape = rowShape,
+                enabled = enabled,
+                onClickLabel = onClickLabel ?: title,
+                role = effectiveRole,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .semantics(mergeDescendants = true) {
+                stateDescription = if (!enabled) "Disabled" else if (checked) "On" else "Off"
+            }
+        onClick != null -> Modifier.etchedClickable(
+            shape = rowShape,
             enabled = enabled,
             onClickLabel = onClickLabel ?: listOfNotNull(title, summary).joinToString(", "),
-            role = role ?: Role.Button,
+            role = effectiveRole,
             onClick = onClick,
         )
-    } else {
-        Modifier
+        else -> Modifier
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = EtchedUiTokens.CapsuleHeight)
-            .alpha(if (enabled) 1f else 0.56f)
+            .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+            .alpha(if (enabled) 1f else 0.48f)
             .then(clickMod)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = horizontalPad, vertical = EtchedRowMetrics.VerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            SolarIcon(
-                icon = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-            )
-            Spacer(Modifier.width(12.dp))
+        if (icon != null || leadingContent != null || reserveIconSlot) {
+            Box(
+                modifier = Modifier.size(EtchedRowMetrics.IconSlotSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    leadingContent != null -> leadingContent()
+                    icon != null -> SolarIcon(
+                        icon = icon,
+                        contentDescription = null,
+                        tint = resolvedIconTint,
+                        modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                    )
+                }
+            }
+            Spacer(Modifier.width(EtchedRowMetrics.IconTitleGap))
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = scheme.onSurface,
+                style = if (emphasizedTitle) {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                } else {
+                    MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                },
+                color = titleColor,
                 maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -409,6 +514,14 @@ fun EtchedRow(
                     color = scheme.onSurfaceVariant,
                     maxLines = summaryMaxLines,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!footnote.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = footnote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
                 )
             }
         }
@@ -426,20 +539,74 @@ fun EtchedRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(10.dp))
-            trailing()
-        } else if (showChevron) {
-            Spacer(Modifier.width(8.dp))
-            SolarIcon(
-                icon = SolarIcons.CHEVRON_RIGHT,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
-            )
+        when {
+            isSwitchRow -> {
+                Spacer(Modifier.width(EtchedRowMetrics.TrailingGap))
+                Box(
+                    modifier = Modifier.width(EtchedRowMetrics.TrailingColumnWidth),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EtchedSwitch(
+                        checked = checked,
+                        enabled = enabled,
+                        onCheckedChange = null,
+                    )
+                }
+            }
+            trailing != null -> {
+                Spacer(Modifier.width(EtchedRowMetrics.TrailingGap))
+                trailing()
+            }
+            showChevron -> {
+                Spacer(Modifier.width(EtchedRowMetrics.TrailingGap))
+                Box(
+                    modifier = Modifier.width(EtchedRowMetrics.TrailingColumnWidth),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SolarIcon(
+                        icon = SolarIcons.CHEVRON_RIGHT,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(EtchedUiTokens.InlineIndicatorSize),
+                    )
+                }
+            }
         }
     }
 }
+
+@Composable
+fun EtchedRow(
+    icon: SolarIcons? = null,
+    title: String,
+    summary: String? = null,
+    enabled: Boolean = true,
+    showChevron: Boolean = false,
+    valueText: String? = null,
+    statusChip: Pair<String, EtchedChipTone>? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    titleMaxLines: Int = 2,
+    summaryMaxLines: Int = 2,
+    role: Role? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) = EtchedListRow(
+    title = title,
+    summary = summary,
+    icon = icon,
+    iconTint = iconTint,
+    enabled = enabled,
+    showChevron = showChevron,
+    valueText = valueText,
+    statusChip = statusChip,
+    titleMaxLines = titleMaxLines,
+    summaryMaxLines = summaryMaxLines,
+    role = role,
+    onClick = onClick,
+    onClickLabel = onClickLabel,
+    trailing = trailing,
+)
 
 @Composable
 fun EtchedSwitchRow(
@@ -448,74 +615,19 @@ fun EtchedSwitchRow(
     summary: String,
     checked: Boolean,
     enabled: Boolean = true,
-    titleMaxLines: Int = 1,
+    titleMaxLines: Int = 2,
     summaryMaxLines: Int = 2,
     onCheckedChange: (Boolean) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = EtchedUiTokens.CapsuleHeight)
-            .alpha(if (enabled) 1f else 0.56f)
-            .etchedClickable(
-                shape = RoundedCornerShape(16.dp),
-                enabled = enabled,
-                onClickLabel = title,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
-            )
-            .semantics(mergeDescendants = true) {
-                stateDescription = if (!enabled) "Disabled" else if (checked) "On" else "Off"
-            }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SolarIcon(
-            icon = icon,
-            contentDescription = null,
-            tint = scheme.primary,
-            modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = scheme.onSurface,
-                maxLines = titleMaxLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = summaryMaxLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = scheme.onPrimary,
-                checkedTrackColor = scheme.primary,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = scheme.outline,
-                uncheckedTrackColor = scheme.surfaceContainerHighest,
-                uncheckedBorderColor = Color.Transparent,
-                disabledCheckedThumbColor = scheme.onPrimary.copy(alpha = 0.6f),
-                disabledCheckedTrackColor = scheme.primary.copy(alpha = 0.4f),
-                disabledCheckedBorderColor = Color.Transparent,
-                disabledUncheckedThumbColor = scheme.outline.copy(alpha = 0.6f),
-                disabledUncheckedTrackColor = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                disabledUncheckedBorderColor = Color.Transparent,
-            ),
-        )
-    }
-}
+) = EtchedListRow(
+    title = title,
+    summary = summary,
+    icon = icon,
+    checked = checked,
+    enabled = enabled,
+    titleMaxLines = titleMaxLines,
+    summaryMaxLines = summaryMaxLines,
+    onCheckedChange = onCheckedChange,
+)
 
 @Composable
 fun EtchedEmptyState(
@@ -664,6 +776,7 @@ fun <T> EtchedPickerSheet(
     options: List<Pair<T, String>>,
     selected: T,
     @Suppress("UNUSED_PARAMETER") glassEnabled: Boolean,
+    leadingContent: ((T) -> (@Composable () -> Unit))? = null,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -672,6 +785,7 @@ fun <T> EtchedPickerSheet(
         options = options,
         selectedIds = setOf(selected),
         multiSelect = false,
+        leadingContent = leadingContent,
         onConfirm = { picked -> picked.firstOrNull()?.let(onSelect) },
         onDismiss = onDismiss,
     )

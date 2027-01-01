@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.etched.browser.coreui.theme.EtchedThemeTokens
+import com.etched.browser.coreui.theme.etchedSoftShadow
 import kotlin.math.roundToInt
 
 /**
@@ -39,7 +40,7 @@ fun PipVideoViewportHost(
 ) {
     val hostModifier = if (isMiniPlayerMode) {
         modifier
-            .shadow(12.dp, RoundedCornerShape(20.dp), clip = false)
+            .etchedSoftShadow(shape = RoundedCornerShape(20.dp), elevation = 10.dp, yOffset = 2.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     } else {

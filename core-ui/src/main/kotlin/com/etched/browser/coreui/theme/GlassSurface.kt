@@ -133,12 +133,12 @@ internal fun computeSnapshotLayerGeometry(
 fun Modifier.etchedSoftShadow(
     shape: Shape,
     elevation: Dp = 8.dp,
-    yOffset: Dp = 3.dp,
+    yOffset: Dp = 2.dp,
     shadowColor: Color? = null,
 ): Modifier = composed {
     val isDark = EtchedThemeTokens.colors.isDark
     val baseColor = shadowColor ?: MaterialTheme.colorScheme.scrim
-    val alpha = if (isDark) 0.30f else 0.13f
+    val alpha = if (isDark) 0.16f else 0.08f
     val resolvedColor = baseColor.copy(alpha = alpha).toArgb()
 
     this.drawWithCache {
@@ -199,12 +199,12 @@ internal data class CachedShadowKey(
 fun Modifier.etchedCachedSoftShadow(
     cornerRadius: Dp,
     elevation: Dp = 12.dp,
-    yOffset: Dp = 3.dp,
+    yOffset: Dp = 2.dp,
     shadowColor: Color? = null,
 ): Modifier = composed {
     val isDark = EtchedThemeTokens.colors.isDark
     val baseColor = shadowColor ?: MaterialTheme.colorScheme.scrim
-    val alpha = if (isDark) 0.30f else 0.13f
+    val alpha = if (isDark) 0.16f else 0.08f
     val resolvedColor = baseColor.copy(alpha = alpha).toArgb()
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerRadius.toPx() }
@@ -414,7 +414,7 @@ fun GlassSurface(
     blurRadius: Dp = 36.dp,
     elevated: Boolean = false,
     /** Soft shadow offset; negative draws the shadow upward (docked bottom bar). */
-    shadowYOffset: Dp = 3.dp,
+    shadowYOffset: Dp = 2.dp,
     /** Base tint alpha override (dock uses a stronger floor than the pill clamp). */
     tintAlphaOverride: Float? = null,
     /** Set when this surface sits over an already-blurred [SnapshotBlurBackdrop] to avoid redundant Haze passes. */

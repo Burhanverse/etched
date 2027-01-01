@@ -1451,68 +1451,10 @@ private fun TabsStartupPage(
         }
         SettingsCategoryLabel("Panels drawer")
         SettingsGroupedCard(glassEnabled = glass) {
-            drawerConfig.order.forEachIndexed { idx, page ->
-                val isVisible = drawerConfig.isVisible(page)
-                val canHide = drawerConfig.canHide(page)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = page.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    com.etched.browser.coreui.components.EtchedRoundButton(
-                        icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
-                        contentDescription = "Move ${page.label} up",
-                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                        enabled = idx > 0,
-                        modifier = Modifier.graphicsLayer { rotationZ = 180f },
-                        onClick = {
-                            val next = drawerConfig.move(page, -1)
-                            onUpdateSettings {
-                                it.copy(
-                                    panelsDrawerOrder = next.encodeOrder(),
-                                    panelsDrawerLastPage = next.lastPage.id,
-                                )
-                            }
-                        },
-                    )
-                    com.etched.browser.coreui.components.EtchedRoundButton(
-                        icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
-                        contentDescription = "Move ${page.label} down",
-                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                        enabled = idx < drawerConfig.order.lastIndex,
-                        onClick = {
-                            val next = drawerConfig.move(page, 1)
-                            onUpdateSettings {
-                                it.copy(
-                                    panelsDrawerOrder = next.encodeOrder(),
-                                    panelsDrawerLastPage = next.lastPage.id,
-                                )
-                            }
-                        },
-                    )
-                    androidx.compose.material3.Switch(
-                        checked = isVisible,
-                        enabled = !isVisible || canHide,
-                        onCheckedChange = { checked ->
-                            val next = drawerConfig.setVisible(page, checked)
-                            onUpdateSettings {
-                                it.copy(
-                                    panelsDrawerHidden = next.encodeHidden(),
-                                    panelsDrawerLastPage = next.lastPage.id,
-                                )
-                            }
-                        },
-                    )
-                }
-            }
+            PanelsCustomizerList(
+                config = drawerConfig,
+                onUpdateSettings = onUpdateSettings,
+            )
         }
 
         SettingsCategoryLabel("Navigation")
@@ -2037,11 +1979,21 @@ private fun SearchPage(
         } else {
             base
         }
+        val namesById = all.toMap()
         EtchedPickerSheet(
             title = "Default Search Engine",
             options = all,
             selected = settings.searchEngineId,
             glassEnabled = glass,
+            leadingContent = { id ->
+                {
+                    com.etched.browser.coreui.components.SearchEngineLogo(
+                        engineId = id,
+                        engineName = namesById[id].orEmpty(),
+                        size = com.etched.browser.coreui.theme.EtchedUiTokens.MediumControlIconSize,
+                    )
+                }
+            },
             onSelect = { id -> onUpdateSettings { it.copy(searchEngineId = id) } },
             onDismiss = { showEnginePicker = false },
         )
@@ -2054,11 +2006,21 @@ private fun SearchPage(
         } else {
             base
         }
+        val namesById = all.toMap()
         EtchedPickerSheet(
             title = "Private tab search engine",
             options = all,
             selected = settings.privateSearchEngineId,
             glassEnabled = glass,
+            leadingContent = { id ->
+                {
+                    com.etched.browser.coreui.components.SearchEngineLogo(
+                        engineId = id,
+                        engineName = namesById[id].orEmpty(),
+                        size = com.etched.browser.coreui.theme.EtchedUiTokens.MediumControlIconSize,
+                    )
+                }
+            },
             onSelect = { id -> onUpdateSettings { it.copy(privateSearchEngineId = id) } },
             onDismiss = { showPrivateEnginePicker = false },
         )

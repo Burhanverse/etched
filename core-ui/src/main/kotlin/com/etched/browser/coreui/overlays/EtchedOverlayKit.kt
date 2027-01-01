@@ -908,6 +908,7 @@ fun <T> EtchedChoiceSheet(
     options: List<Pair<T, String>>,
     selectedIds: Set<T>,
     multiSelect: Boolean = false,
+    leadingContent: ((T) -> (@Composable () -> Unit))? = null,
     onConfirm: (List<T>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -958,6 +959,10 @@ fun <T> EtchedChoiceSheet(
                         onCheckedChange = null,
                     )
                     Spacer(Modifier.width(10.dp))
+                }
+                if (leadingContent != null) {
+                    leadingContent(value)()
+                    Spacer(Modifier.width(12.dp))
                 }
                 Text(
                     text = label,

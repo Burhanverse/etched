@@ -3,11 +3,14 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.components.searchEngineLogoRes
 import com.etched.browser.coreui.screens.MOCK_H
 import com.etched.browser.coreui.screens.MOCK_W
-import com.etched.browser.coreui.screens.OnboardingDemoFeature
+import com.etched.browser.engineapi.SearchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -15,21 +18,27 @@ import java.io.File
 class OnboardingDemosTest {
 
     @Test
-    fun mockPhoneGeometryAndFeatureHighlightsMatchExpectedAppCapabilities() {
-        assertEquals(400f, MOCK_W, 0.01f)
-        assertEquals(620f, MOCK_H, 0.01f)
-        assertEquals(
-            listOf("Panels drawer", "Link peek", "Essentials", "Gestures"),
-            OnboardingDemoFeature.entries.map { it.label },
-        )
+    fun allBuiltInSearchEnginesHaveLocalLogosAndCustomUsesLetterTile() {
+        SearchEngine.BUILT_IN.forEach { engine ->
+            assertNotNull("Missing bundled logo for ${engine.id}", searchEngineLogoRes(engine.id))
+        }
+        assertNull(searchEngineLogoRes("custom"))
+        assertNull(searchEngineLogoRes(""))
     }
 
     @Test
-    fun demosHaveZeroTaraBrandingPhotosOrOutlinesAndPauseWhenInactive() {
+    fun onboardingUsesSingleSharedFrameZeroOutlinesAndNoDecorativeRings() {
+        assertEquals(400f, MOCK_W, 0.01f)
+        assertEquals(620f, MOCK_H, 0.01f)
         val repoRoot = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
             .firstOrNull { File(it, "settings.gradle.kts").isFile }
             ?: return
         val demos = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/OnboardingDemos.kt").readText()
+        val flow = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/OnboardingFlow.kt").readText()
+
+        assertFalse(demos.contains(".border("))
+        assertFalse(demos.contains(".shadow("))
+        assertFalse(demos.contains("WelcomeEtchedMark"))
         assertFalse(demos.contains("onboarding_aurora"))
         assertFalse(demos.contains("onboarding_cafe"))
         assertFalse(demos.contains("onboarding_bike"))
@@ -37,12 +46,16 @@ class OnboardingDemosTest {
             .filterNot { it.trimStart().startsWith("//") }
             .joinToString("\n")
         assertFalse(codeOnly.contains("tara", ignoreCase = true))
-        assertFalse(demos.contains(".border("))
-        assertTrue(demos.contains("if (!active) return@LaunchedEffect"))
-        assertTrue(demos.contains("if (!animationsEnabled)"))
-        assertTrue(demos.contains("Bookmarks"))
-        assertTrue(demos.contains("Spaces"))
-        assertTrue(demos.contains("History"))
-        assertTrue(demos.contains("Downloads"))
+
+        assertTrue(flow.contains("sharedDemoHeight"))
+        assertTrue(flow.contains("OnboardingWelcomeDemo"))
+        assertTrue(flow.contains("OnboardingSearchDemo"))
+        assertTrue(flow.contains("OnboardingPrivacyDemo"))
+        assertTrue(flow.contains("OnboardingSyncDemo"))
+        assertTrue(flow.contains("OnboardingDefaultBrowserDemo"))
+        assertTrue(flow.contains("OnboardingStartDemo"))
+        assertTrue(flow.contains("OnboardingPanelsDemo"))
+        assertFalse(flow.contains("Zero Telemetry"))
+        assertFalse(flow.contains("EtchedStatusChip"))
     }
 }

@@ -12,8 +12,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +23,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,9 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,9 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import com.etched.browser.browser.BackPriority
 import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.NewTabBehavior
@@ -75,14 +70,13 @@ import com.etched.browser.browser.onboardingPath
 import com.etched.browser.browser.sync.SyncUiState
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedActionPill
-import com.etched.browser.coreui.components.EtchedChipTone
 import com.etched.browser.coreui.components.EtchedGlassChip
 import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRow
 import com.etched.browser.coreui.components.EtchedSection
-import com.etched.browser.coreui.components.EtchedStatusChip
 import com.etched.browser.coreui.components.EtchedSwitchRow
 import com.etched.browser.coreui.components.GlassIconButton
+import com.etched.browser.coreui.components.SearchEngineLogo
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -111,65 +105,72 @@ internal val OnboardingChoicesSaver = listSaver<OnboardingChoices, Any>(
     },
 )
 
-private fun isDefaultBrowser(context: Context): Boolean {
-    val roleManager = context.getSystemService(RoleManager::class.java)
-    return if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
-        roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
-    } else {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
-        val resolved = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
-        resolved == context.packageName
-    }
-}
-
 /**
- * Paged onboarding flow with animated demos, shared-X transitions, and delta-only persistence.
- * Never enables Mozilla sync writes.
+ * Minimal paged onboarding: identical shared demo frame across every step, one title,
+ * one short line, at most one control group, and one primary button.
  */
 @Composable
 fun OnboardingFlow(
     settings: BrowserSettings,
     initialChoices: OnboardingChoices,
     glassEnabled: Boolean,
-    syncState: SyncUiState,
-    syncCallbacks: ShellSyncCallbacks,
-    onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
-    onImportBookmarks: () -> Unit,
-    brandLogo: @Composable (Modifier) -> Unit = { m -> SolarIcon(SolarIcons.GLOBE, contentDescription = "Etched", modifier = m) },
+    defaultBrowserHeld: Boolean = false,
+    syncState: SyncUiState = SyncUiState(),
+    syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
+    onImportBookmarks: () -> Unit = {},
+    onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
+    brandLogo: @Composable (Modifier) -> Unit = { m ->
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_etched_logo),
+            contentDescription = null,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+            modifier = m,
+        )
+    },
     onFinish: (OnboardingChoices) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val animationsEnabled = rememberAnimationsEnabled()
     val scheme = MaterialTheme.colorScheme
     val hazeState = rememberHazeState()
+    val animationsEnabled = rememberAnimationsEnabled()
 
+    var stepName by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME.name) }
+    val step = runCatching { OnboardingStep.valueOf(stepName) }.getOrDefault(OnboardingStep.WELCOME)
     var choices by rememberSaveable(stateSaver = OnboardingChoicesSaver) { mutableStateOf(initialChoices) }
-    var step by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
     var forward by remember { mutableStateOf(true) }
-    var uBlockStatus by rememberSaveable { mutableStateOf("Optional") }
-    var highlight by rememberSaveable { mutableStateOf(OnboardingDemoFeature.PANELS) }
-    var welcomeReady by rememberSaveable { mutableStateOf(!animationsEnabled) }
-    var defaultBrowserHeld by remember { mutableStateOf(isDefaultBrowser(context)) }
+    var uBlockStatus by remember { mutableStateOf("Optional") }
 
-    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        defaultBrowserHeld = isDefaultBrowser(context)
-    }
-    val openDefaultBrowserPrompt = {
-        val roleManager = context.getSystemService(RoleManager::class.java)
-        val launched = if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER) && !roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)) {
-            runCatching { roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER)) }.isSuccess
-        } else {
-            false
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val held = runCatching {
+            val rm = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+            rm?.isRoleHeld(RoleManager.ROLE_BROWSER) == true
+        }.getOrDefault(false)
+        if (held) {
+            val offersDefault = !held
+            val p = onboardingPath(offersDefaultBrowser = offersDefault)
+            val curIdx = p.indexOf(step).coerceAtLeast(0)
+            stepName = p.getOrElse(curIdx + 1) { OnboardingStep.START }.name
         }
-        if (!launched) {
-            val primary = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
+    }
+
+    val openDefaultBrowserPrompt = {
+        val rm = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+        val intent = if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+            rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER)
+        } else {
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (runCatching { context.startActivity(primary) }.isFailure) {
-                runCatching { context.startActivity(fallback) }
+        }
+        runCatching { roleLauncher.launch(intent) }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
             }
         }
     }
@@ -181,7 +182,7 @@ fun OnboardingFlow(
     fun go(target: OnboardingStep) {
         forward = path.indexOf(target) >= index
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        step = target
+        stepName = target.name
     }
 
     fun next() {
@@ -193,9 +194,7 @@ fun OnboardingFlow(
     }
 
     LaunchedEffect(defaultBrowserHeld, step) {
-        if (defaultBrowserHeld && step == OnboardingStep.DEFAULT_BROWSER) {
-            next()
-        }
+        if (defaultBrowserHeld && step == OnboardingStep.DEFAULT_BROWSER) next()
     }
 
     RegisterBackHandler(BackPriority.PAGE, enabled = index > 0) { back() }
@@ -212,20 +211,12 @@ fun OnboardingFlow(
             SearchEngine.BUILT_IN
         }
     }
+    val chosenEngine = remember(availableEngines, choices.searchEngineId) {
+        availableEngines.firstOrNull { it.id == choices.searchEngineId } ?: SearchEngine.BUILT_IN.first()
+    }
 
-    val onWelcome = step == OnboardingStep.WELCOME
-    val chromeAlpha by animateFloatAsState(
-        targetValue = if (!onWelcome || welcomeReady) 1f else 0f,
-        animationSpec = tween(if (animationsEnabled) 650 else 0),
-        label = "onboardingChromeAlpha",
-    )
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        OnboardingAmbientFog(
-            flowing = animationsEnabled,
-            emphasized = onWelcome,
-        )
-        Column(
+    EtchedAmbientBackdrop(hazeState = hazeState) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = EtchedAdaptiveDimens.MaxContentWidth)
@@ -234,388 +225,304 @@ fun OnboardingFlow(
                 .navigationBarsPadding()
                 .padding(horizontal = EtchedUiTokens.ScreenMargin),
         ) {
-            // Top bar: Back, progress dots, Skip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
-                    .padding(vertical = 8.dp),
-            ) {
-                if (index > 0) {
-                    GlassIconButton(
-                        icon = SolarIcons.LINEAR_BACK,
-                        contentDescription = "Back",
-                        tier = ControlTier.MEDIUM,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        onClick = ::back,
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
-                }
-
-                Row(
+            // Identical demo height & vertical position across every page, scaled strictly per screen.
+            val sharedDemoHeight = (maxHeight * 0.44f).coerceIn(180.dp, 360.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Minimal top bar: Back, progress dots, Skip
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .alpha(chromeAlpha)
-                        .semantics { contentDescription = "Step ${index + 1} of ${path.size}" },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                        .padding(vertical = 6.dp),
                 ) {
-                    path.indices.forEach { i ->
-                        val active = i == index
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (active) 22.dp else 6.dp,
-                            animationSpec = tween(if (animationsEnabled) 250 else 0),
-                            label = "onboardingDotWidth",
-                        )
-                        val dotColor by animateColorAsState(
-                            targetValue = if (active) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.28f),
-                            animationSpec = tween(if (animationsEnabled) 250 else 0),
-                            label = "onboardingDotColor",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(dotWidth)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                    }
-                }
-
-                val canSkip = step == OnboardingStep.SEARCH || step == OnboardingStep.PRIVACY || step == OnboardingStep.START
-                if (canSkip) {
-                    EtchedGlassChip(
-                        label = "Skip",
-                        tier = ControlTier.MEDIUM,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        contentColor = scheme.onSurfaceVariant,
-                        onClickLabel = "Skip step",
-                        onClick = { go(step.skipTarget(path)) },
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                    )
-                }
-            }
-
-            AnimatedContent(
-                targetState = step,
-                transitionSpec = {
-                    if (!animationsEnabled) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else {
-                        val dir = if (forward) 1 else -1
-                        (slideInHorizontally(tween(380, delayMillis = 50)) { it / 6 * dir } + fadeIn(tween(240, delayMillis = 90)))
-                            .togetherWith(slideOutHorizontally(tween(360)) { -it / 6 * dir } + fadeOut(tween(110)))
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                label = "onboardingStep",
-            ) { shown ->
-                val isCurrent = shown == step
-                when (shown) {
-                    OnboardingStep.WELCOME -> PictureOverText(
-                        minPictureHeight = 180.dp,
-                        picture = {
-                            WelcomeEtchedMark(
-                                animationsEnabled = animationsEnabled,
-                                active = isCurrent,
-                                onReady = { welcomeReady = true },
-                                brandLogo = brandLogo,
-                            )
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 16.dp)
-                                .graphicsLayer {
-                                    alpha = chromeAlpha
-                                    translationY = (1f - chromeAlpha) * 16.dp.toPx()
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = "Welcome to Etched",
-                                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = scheme.onSurface,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Private, frosted-glass browsing built on GeckoView with Material You.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = scheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            EtchedStatusChip(
-                                text = "Zero Telemetry · Local-First",
-                                tone = EtchedChipTone.PRIMARY,
-                                horizontalPaddingDp = 14,
-                                verticalPaddingDp = 6,
-                            )
-                        }
-                    }
-
-                    OnboardingStep.SEARCH -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        StepHeader("Choose search", "Pick your default search engine. You can also set a separate engine for private tabs in Settings.")
-                        Spacer(Modifier.height(18.dp))
-                        EtchedSection(title = "Search engines", glassEnabled = glassEnabled) {
-                            availableEngines.forEach { engine ->
-                                val selected = choices.searchEngineId == engine.id
-                                EtchedRow(
-                                    icon = SolarIcons.SEARCH,
-                                    title = engine.name,
-                                    summary = if (selected) "Selected" else null,
-                                    showChevron = false,
-                                    trailing = if (selected) {
-                                        {
-                                            SolarIcon(
-                                                SolarIcons.CHECK,
-                                                contentDescription = "Selected",
-                                                tint = scheme.primary,
-                                                modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
-                                            )
-                                        }
-                                    } else null,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        choices = choices.copy(searchEngineId = engine.id)
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    OnboardingStep.PRIVACY -> PictureOverText(
-                        minPictureHeight = 220.dp,
-                        picture = {
-                            OnboardingAdBlockDemo(
-                                blocking = choices.blocksAdsAndTrackers,
-                                cookieMode = choices.cookies,
-                                active = isCurrent,
-                                animationsEnabled = animationsEnabled,
-                            )
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            StepHeader("Privacy by default", "Etched Shield blocks ads, trackers, cookie banners, tracking links, and popups locally.")
-                            Spacer(Modifier.height(14.dp))
-                            EtchedSection(title = "Shield defaults", glassEnabled = glassEnabled) {
-                                EtchedSwitchRow(
-                                    icon = SolarIcons.SHIELD,
-                                    title = "Block ads & trackers",
-                                    summary = "EasyList & EasyPrivacy core rules",
-                                    checked = choices.blocksAdsAndTrackers,
-                                    onCheckedChange = { choices = choices.copy(blocksAdsAndTrackers = it) },
-                                )
-                                SettingsExpandingPill(
-                                    title = "Cookie banners",
-                                    options = listOf(
-                                        CookieBannerMode.DECLINE to "Reject all",
-                                        CookieBannerMode.ACCEPT to "Accept all",
-                                        CookieBannerMode.OFF to "Off",
-                                    ),
-                                    selected = choices.cookies,
-                                    helperText = "Can also be paused per site from the Shield panel.",
-                                    onSelect = { choices = choices.copy(cookies = it) },
-                                )
-                            }
-                        }
-                    }
-
-                    OnboardingStep.SYNC_RESTORE -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        OnboardingRestoreStep(
-                            syncState = syncState,
-                            callbacks = syncCallbacks,
+                    if (index > 0) {
+                        GlassIconButton(
+                            icon = SolarIcons.LINEAR_BACK,
+                            contentDescription = "Back",
+                            tier = ControlTier.MEDIUM,
+                            hazeState = hazeState,
                             glassEnabled = glassEnabled,
-                            onImportBookmarks = onImportBookmarks,
-                            onStartFresh = ::next,
-                            onRestoreComplete = ::next,
+                            onClick = ::back,
+                            modifier = Modifier.align(Alignment.CenterStart),
                         )
                     }
 
-                    OnboardingStep.DEFAULT_BROWSER -> PictureOverText(
-                        minPictureHeight = 200.dp,
-                        picture = {
-                            OnboardingDefaultBrowserDemo(
-                                active = isCurrent,
-                                animationsEnabled = animationsEnabled,
-                            )
-                        },
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .semantics { contentDescription = "Step ${index + 1} of ${path.size}" },
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            StepHeader("Make Etched default", "Open web links from messages, mail, and notes directly in Etched.")
+                        path.indices.forEach { i ->
+                            val active = i == index
+                            val dotWidth by animateDpAsState(
+                                targetValue = if (active) 22.dp else 6.dp,
+                                animationSpec = tween(if (animationsEnabled) 250 else 0),
+                                label = "onboardingDotWidth",
+                            )
+                            val dotColor by animateColorAsState(
+                                targetValue = if (active) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                animationSpec = tween(if (animationsEnabled) 250 else 0),
+                                label = "onboardingDotColor",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(dotWidth)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
                         }
                     }
 
-                    OnboardingStep.START -> PictureOverText(
-                        minPictureHeight = 200.dp,
-                        picture = {
-                            OnboardingStartPhonePreview(
-                                behavior = choices.newTabBehavior,
-                                brandLogo = brandLogo,
-                                animationsEnabled = animationsEnabled,
-                            )
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            StepHeader("New tab start", "Choose what opens whenever you create a new tab.")
-                            Spacer(Modifier.height(14.dp))
-                            EtchedSection(title = "New tabs open to", glassEnabled = glassEnabled) {
-                                NewTabBehavior.entries.forEach { behavior ->
-                                    val selected = choices.newTabBehavior == behavior
-                                    EtchedRow(
-                                        icon = if (behavior == NewTabBehavior.START_PAGE) SolarIcons.TABS else SolarIcons.ADD,
-                                        title = if (behavior == NewTabBehavior.START_PAGE) "Start page" else "Blank tab",
-                                        summary = if (behavior == NewTabBehavior.START_PAGE) {
-                                            "Search bar, shortcuts, and recently closed"
-                                        } else {
-                                            "Quiet empty page"
-                                        },
-                                        showChevron = false,
-                                        trailing = if (selected) {
-                                            {
-                                                SolarIcon(
-                                                    SolarIcons.CHECK,
-                                                    contentDescription = "Selected",
-                                                    tint = scheme.primary,
-                                                    modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
-                                                )
-                                            }
-                                        } else null,
-                                        onClick = { choices = choices.copy(newTabBehavior = behavior) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    OnboardingStep.MORE -> PictureOverText(
-                        minPictureHeight = 200.dp,
-                        picture = {
-                            OnboardingMorePhoneDemo(
-                                feature = highlight,
-                                brandLogo = brandLogo,
-                                active = isCurrent,
-                                animationsEnabled = animationsEnabled,
-                            )
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            StepHeader("More to discover", "Tap a highlight to watch it in action, or jump straight in.")
-                            Spacer(Modifier.height(12.dp))
-                            @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                OnboardingDemoFeature.entries.forEach { item ->
-                                    val active = item == highlight
-                                    EtchedGlassChip(
-                                        label = item.label,
-                                        tier = ControlTier.SMALL,
-                                        hazeState = hazeState,
-                                        glassEnabled = glassEnabled,
-                                        contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-                                        onClickLabel = item.label,
-                                        onClick = { highlight = item },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            EtchedSection(title = "Optional add-on", glassEnabled = glassEnabled) {
-                                EtchedRow(
-                                    icon = SolarIcons.EXTENSIONS,
-                                    title = "Install uBlock Origin",
-                                    summary = "Additional content blocker from Mozilla Add-ons",
-                                    valueText = uBlockStatus,
-                                    showChevron = true,
-                                    onClick = {
-                                        if (uBlockStatus == "Optional" || uBlockStatus == "Retry") {
-                                            uBlockStatus = "Installing…"
-                                            onInstallUBlock { res ->
-                                                uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                    val canSkip = step == OnboardingStep.SEARCH ||
+                        step == OnboardingStep.PRIVACY ||
+                        step == OnboardingStep.DEFAULT_BROWSER ||
+                        step == OnboardingStep.START
+                    if (canSkip) {
+                        EtchedGlassChip(
+                            label = "Skip",
+                            tier = ControlTier.MEDIUM,
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            contentColor = scheme.onSurfaceVariant,
+                            onClickLabel = "Skip step",
+                            onClick = { go(step.skipTarget(path)) },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                     }
                 }
-            }
 
-            // Bottom CTA
-            val primaryLabel = when (step) {
-                OnboardingStep.WELCOME -> "Get started"
-                OnboardingStep.DEFAULT_BROWSER -> "Set as default"
-                OnboardingStep.MORE -> "Start browsing"
-                else -> "Continue"
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(chromeAlpha)
-                    .padding(top = 12.dp, bottom = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EtchedActionPill(
-                    label = primaryLabel,
-                    style = EtchedPillStyle.PRIMARY,
-                    enabled = !onWelcome || welcomeReady,
-                    onClick = {
-                        when (step) {
-                            OnboardingStep.DEFAULT_BROWSER -> openDefaultBrowserPrompt()
-                            else -> next()
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        if (!animationsEnabled) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(tween(340, delayMillis = 40)) { it / 6 * dir } + fadeIn(tween(220, delayMillis = 70)))
+                                .togetherWith(slideOutHorizontally(tween(300)) { -it / 6 * dir } + fadeOut(tween(110)))
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (step == OnboardingStep.DEFAULT_BROWSER) {
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    label = "onboardingStep",
+                ) { shown ->
+                    val isCurrent = shown == step
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sharedDemoHeight)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when (shown) {
+                                OnboardingStep.WELCOME -> OnboardingWelcomeDemo(brandLogo = brandLogo)
+                                OnboardingStep.SEARCH -> OnboardingSearchDemo(
+                                    engine = chosenEngine,
+                                    animationsEnabled = animationsEnabled,
+                                    active = isCurrent,
+                                )
+                                OnboardingStep.PRIVACY -> OnboardingPrivacyDemo(
+                                    blocking = choices.blocksAdsAndTrackers,
+                                    cookieMode = choices.cookies,
+                                    active = isCurrent,
+                                    animationsEnabled = animationsEnabled,
+                                )
+                                OnboardingStep.SYNC_RESTORE -> OnboardingSyncDemo(
+                                    active = isCurrent,
+                                    animationsEnabled = animationsEnabled,
+                                )
+                                OnboardingStep.DEFAULT_BROWSER -> OnboardingDefaultBrowserDemo(
+                                    active = isCurrent,
+                                    animationsEnabled = animationsEnabled,
+                                )
+                                OnboardingStep.START -> OnboardingStartDemo(
+                                    behavior = choices.newTabBehavior,
+                                    brandLogo = brandLogo,
+                                )
+                                OnboardingStep.MORE -> OnboardingPanelsDemo(
+                                    brandLogo = brandLogo,
+                                    active = isCurrent,
+                                    animationsEnabled = animationsEnabled,
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = 8.dp, bottom = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            when (shown) {
+                                OnboardingStep.WELCOME -> {
+                                    StepHeader("Welcome to Etched", "Private, frosted-glass browsing on GeckoView.")
+                                }
+                                OnboardingStep.SEARCH -> {
+                                    StepHeader("Choose search", "Pick your default search engine.")
+                                    Spacer(Modifier.height(12.dp))
+                                    EtchedSection(glassEnabled = glassEnabled) {
+                                        availableEngines.forEach { engine ->
+                                            val selected = choices.searchEngineId == engine.id
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) scheme.primaryContainer.copy(alpha = 0.65f)
+                                                        else scheme.surfaceContainerHigh.copy(alpha = 0f),
+                                                    )
+                                                    .etchedClickable(CircleShape, onClickLabel = engine.name) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                        choices = choices.copy(searchEngineId = engine.id)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                SearchEngineLogo(engine = engine, size = EtchedUiTokens.MediumControlIconSize)
+                                                Text(
+                                                    text = engine.name,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    ),
+                                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (selected) {
+                                                    SolarIcon(
+                                                        icon = SolarIcons.CHECK,
+                                                        contentDescription = "Selected",
+                                                        tint = scheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                OnboardingStep.PRIVACY -> {
+                                    StepHeader("Privacy by default", "Block ads, trackers, and cookie banners.")
+                                    Spacer(Modifier.height(12.dp))
+                                    EtchedSection(glassEnabled = glassEnabled) {
+                                        EtchedSwitchRow(
+                                            icon = SolarIcons.SHIELD,
+                                            title = "Block ads & trackers",
+                                            summary = "Local EasyList & EasyPrivacy rules",
+                                            checked = choices.blocksAdsAndTrackers,
+                                            onCheckedChange = { choices = choices.copy(blocksAdsAndTrackers = it) },
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        SettingsExpandingPill(
+                                            title = "Cookie banners",
+                                            options = listOf(
+                                                CookieBannerMode.DECLINE to "Reject all",
+                                                CookieBannerMode.ACCEPT to "Accept all",
+                                                CookieBannerMode.OFF to "Off",
+                                            ),
+                                            selected = choices.cookies,
+                                            onSelect = { choices = choices.copy(cookies = it) },
+                                        )
+                                    }
+                                }
+                                OnboardingStep.SYNC_RESTORE -> {
+                                    StepHeader("Sync & restore", "Sign in or bring back a backup.")
+                                    Spacer(Modifier.height(12.dp))
+                                    OnboardingRestoreStep(
+                                        syncState = syncState,
+                                        callbacks = syncCallbacks,
+                                        glassEnabled = glassEnabled,
+                                        onImportBookmarks = onImportBookmarks,
+                                        onStartFresh = ::next,
+                                        onRestoreComplete = ::next,
+                                        showHeader = false,
+                                    )
+                                }
+                                OnboardingStep.DEFAULT_BROWSER -> {
+                                    StepHeader("Make Etched default", "Open web links directly in Etched.")
+                                }
+                                OnboardingStep.START -> {
+                                    StepHeader("New tab start", "Choose what opens on a new tab.")
+                                    Spacer(Modifier.height(12.dp))
+                                    EtchedSection(glassEnabled = glassEnabled) {
+                                        NewTabBehavior.entries.forEach { behavior ->
+                                            val selected = choices.newTabBehavior == behavior
+                                            EtchedRow(
+                                                icon = if (behavior == NewTabBehavior.START_PAGE) SolarIcons.TABS else SolarIcons.ADD,
+                                                title = if (behavior == NewTabBehavior.START_PAGE) "Start page" else "Blank tab",
+                                                showChevron = false,
+                                                trailing = if (selected) {
+                                                    {
+                                                        SolarIcon(
+                                                            SolarIcons.CHECK,
+                                                            contentDescription = "Selected",
+                                                            tint = scheme.primary,
+                                                            modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                                                        )
+                                                    }
+                                                } else null,
+                                                onClick = { choices = choices.copy(newTabBehavior = behavior) },
+                                            )
+                                        }
+                                    }
+                                }
+                                OnboardingStep.MORE -> {
+                                    StepHeader("Swipe for panels", "Swipe left on home for bookmarks, spaces, and history.")
+                                    Spacer(Modifier.height(12.dp))
+                                    EtchedSection(glassEnabled = glassEnabled) {
+                                        EtchedRow(
+                                            icon = SolarIcons.EXTENSIONS,
+                                            title = "Install uBlock Origin",
+                                            valueText = uBlockStatus,
+                                            showChevron = true,
+                                            onClick = {
+                                                if (uBlockStatus == "Optional" || uBlockStatus == "Retry") {
+                                                    uBlockStatus = "Installing…"
+                                                    onInstallUBlock { res ->
+                                                        uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Single primary CTA per page
+                val primaryLabel = when (step) {
+                    OnboardingStep.WELCOME -> "Get started"
+                    OnboardingStep.DEFAULT_BROWSER -> "Set as default"
+                    OnboardingStep.MORE -> "Start browsing"
+                    else -> "Continue"
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 14.dp),
+                ) {
                     EtchedActionPill(
-                        label = "Not now",
-                        style = EtchedPillStyle.SECONDARY,
-                        onClick = ::next,
+                        label = primaryLabel,
+                        style = EtchedPillStyle.PRIMARY,
+                        onClick = {
+                            when (step) {
+                                OnboardingStep.DEFAULT_BROWSER -> openDefaultBrowserPrompt()
+                                else -> next()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -632,7 +539,7 @@ private fun StepHeader(title: String, subtitle: String) {
         color = scheme.onSurface,
         textAlign = TextAlign.Center,
     )
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(4.dp))
     Text(
         text = subtitle,
         style = MaterialTheme.typography.bodyMedium,

@@ -700,7 +700,7 @@ private fun TranslateToggleRow(
             color = scheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Switch(
+        com.etched.browser.coreui.components.EtchedSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
         )

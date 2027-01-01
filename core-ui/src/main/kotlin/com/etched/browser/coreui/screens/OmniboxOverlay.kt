@@ -735,12 +735,6 @@ fun OmniboxOverlay(
                         modifier = engineModifier,
                         contentAlignment = Alignment.Center,
                     ) {
-                        val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(effectiveEngine)
-                        val engineIconState = if (engineIconUrl != null) {
-                            faviconStateFor(engineIconUrl, false)
-                        } else {
-                            FaviconLoadState.None
-                        }
                         Row(
                             modifier = Modifier
                                 .height(EtchedUiTokens.MediumControlHeight)
@@ -759,19 +753,10 @@ fun OmniboxOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            FaviconImage(
-                                state = engineIconState,
+                            com.etched.browser.coreui.components.SearchEngineLogo(
+                                engine = effectiveEngine,
                                 size = OmniboxLayout.ICON_SIZE,
-                                chipBackgroundColor = engineChipBg,
-                                animationsEnabled = animationsEnabled,
-                            ) {
-                                SolarIcon(
-                                    SolarIcons.SEARCH,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
-                                )
-                            }
+                            )
                             if (chipTappable) {
                                 SolarIcon(
                                     icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
@@ -901,12 +886,6 @@ fun OmniboxOverlay(
         if (chipTappable && showEngineMenu) {
             val scheme = MaterialTheme.colorScheme
             val menuItems = availableEngines.map { engine ->
-                val engineIconUrl = FaviconUrlPolicy.searchEngineIconUrl(engine)
-                val engineIconState = if (engineIconUrl != null) {
-                    faviconStateFor(engineIconUrl, false)
-                } else {
-                    FaviconLoadState.None
-                }
                 EtchedMenuOption(
                     id = engine.id,
                     label = engine.name,
@@ -915,36 +894,10 @@ fun OmniboxOverlay(
                             modifier = Modifier.size(28.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            FaviconImage(
-                                state = engineIconState,
+                            com.etched.browser.coreui.components.SearchEngineLogo(
+                                engine = engine,
                                 size = OmniboxLayout.ICON_SIZE,
-                                chipBackgroundColor = scheme.surfaceContainerHigh,
-                                animationsEnabled = animationsEnabled,
-                            ) {
-                                if (engine.id == "custom") {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(scheme.primaryContainer),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = engine.name.take(1).uppercase(),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = scheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                } else {
-                                    SolarIcon(
-                                        icon = SolarIcons.SEARCH,
-                                        contentDescription = null,
-                                        tint = scheme.primary,
-                                        modifier = Modifier.size(OmniboxLayout.ICON_SIZE),
-                                    )
-                                }
-                            }
+                            )
                         }
                     },
                     selected = engine.id == effectiveEngine.id,

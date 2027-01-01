@@ -77,6 +77,7 @@ fun OnboardingRestoreStep(
     onImportBookmarks: () -> Unit,
     onStartFresh: () -> Unit,
     onRestoreComplete: () -> Unit,
+    showHeader: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     var mode by remember { mutableStateOf(OnboardingRestoreMode.MENU) }
@@ -126,40 +127,42 @@ fun OnboardingRestoreStep(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .size(76.dp)
-            .clip(CircleShape)
-            .background(scheme.primaryContainer.copy(alpha = 0.42f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        SolarIcon(
-            icon = if (mode == OnboardingRestoreMode.MOZILLA_NOTICE) SolarIcons.RELOAD else SolarIcons.DOWNLOAD,
-            contentDescription = null,
-            tint = scheme.primary,
-            modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
+    if (showHeader) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(scheme.primaryContainer.copy(alpha = 0.42f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SolarIcon(
+                icon = if (mode == OnboardingRestoreMode.MOZILLA_NOTICE) SolarIcons.RELOAD else SolarIcons.DOWNLOAD,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Sync or restore",
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = scheme.onSurface,
+            textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Sign in to Mozilla sync, restore an encrypted backup, or skip and start fresh.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Spacer(Modifier.height(20.dp))
     }
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text = "Sync or restore",
-        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        color = scheme.onSurface,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = "Sign in to Mozilla sync, restore an encrypted backup, or skip and start fresh.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 12.dp),
-    )
-    Spacer(Modifier.height(20.dp))
 
     when (mode) {
         OnboardingRestoreMode.MENU -> {
-            EtchedSection(title = "Optional setup", glassEnabled = glassEnabled) {
+            EtchedSection(title = if (showHeader) "Optional setup" else null, glassEnabled = glassEnabled) {
                 EtchedRow(
                     icon = SolarIcons.RELOAD,
                     title = "Sign in to sync",

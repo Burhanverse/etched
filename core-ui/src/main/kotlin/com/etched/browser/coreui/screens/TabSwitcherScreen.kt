@@ -1873,7 +1873,7 @@ private fun GridTabCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.73f)
-            .shadow(elevation = if (isSelected) 12.dp else 4.dp, shape = shape)
+            .etchedCachedSoftShadow(cornerRadius = 24.dp, elevation = if (isSelected) 10.dp else 4.dp)
             .clip(shape)
             .background(scheme.surfaceContainerHigh)
             .combinedClickable(

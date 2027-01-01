@@ -804,19 +804,10 @@ fun FloatingPillBar(
                                 modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
                             )
                         } else if (isStartPage) {
-                            FaviconImage(
-                                state = effectiveFaviconState,
+                            SearchEngineLogo(
+                                engine = searchEngine,
                                 size = EtchedUiTokens.FaviconBadgeSize,
-                                chipBackgroundColor = chipBg,
-                                animationsEnabled = animationsEnabled,
-                            ) {
-                                SolarIcon(
-                                    icon = SolarIcons.SEARCH,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(EtchedUiTokens.FaviconBadgeSize),
-                                )
-                            }
+                            )
                         } else if (!isRestoring && compactDisplay.isExtensionPage) {
                             if (extIcon != null && !extIcon.isRecycled) {
                                 Image(

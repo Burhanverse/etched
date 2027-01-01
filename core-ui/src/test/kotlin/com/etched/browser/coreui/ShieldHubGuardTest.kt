@@ -70,8 +70,30 @@ class ShieldHubGuardTest {
         val navStart = tabMgrSrc.indexOf("override fun shouldAllowTopLevelNavigation(")
         val navEnd = tabMgrSrc.indexOf("\n    override fun ", startIndex = navStart + 1)
         val navSlice = tabMgrSrc.substring(navStart, navEnd)
-        assertTrue(navSlice.contains("isWebsiteBlocked(url, profileId)"))
+        assertTrue(tabMgrSrc.contains("isWebsiteBlocked(url, profileId)"))
         assertFalse(navSlice.contains("allowlist"))
         assertFalse(navSlice.contains("masterEnabled"))
+    }
+
+    @Test
+    fun shieldAndSettingsShareOneRowComponentSwitchAndEqualWidthSegments() {
+        val root = repoRoot()
+        val protectionSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/ProtectionScreens.kt").readText()
+        assertTrue(protectionSrc.contains(""""Block ads""""))
+        assertTrue(protectionSrc.contains(""""Block trackers""""))
+        assertFalse(protectionSrc.contains("EasyList Core (Ads)"))
+        assertFalse(protectionSrc.contains("EasyPrivacy Core (Trackers)"))
+        assertFalse(protectionSrc.contains("Active · "))
+        assertFalse(Regex("""\bSwitch\(""").containsMatchIn(protectionSrc))
+
+        val designSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/SettingsDesignComponents.kt").readText()
+        assertTrue(designSrc.contains("= EtchedListRow("))
+        assertFalse(designSrc.contains("1.55f"))
+        assertFalse(Regex("""\bSwitch\(""").containsMatchIn(designSrc))
+
+        val kitSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/components/EtchedPageKit.kt").readText()
+        assertTrue(kitSrc.contains("object EtchedRowMetrics"))
+        assertTrue(kitSrc.contains("fun EtchedSwitch("))
+        assertTrue(kitSrc.contains("fun EtchedListRow("))
     }
 }

@@ -80,3 +80,7 @@
 ## Midori Android (adapted)
 - **License:** MPL-2.0
 - **Source:** https://github.com/goastian/midori-android
+
+## Simple Icons
+- **License:** CC0-1.0
+- **Source:** https://github.com/simple-icons/simple-icons

@@ -568,17 +568,9 @@ fun EtchedToggleRow(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Switch(
+            EtchedSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    uncheckedBorderColor = Color.Transparent,
-                ),
             )
         }
     }

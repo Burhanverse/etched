@@ -634,7 +634,7 @@ fun CommandSheet(
                                                     }
                                                 }
                                                 Spacer(Modifier.width(8.dp))
-                                                androidx.compose.material3.Switch(
+                                                com.etched.browser.coreui.components.EtchedSwitch(
                                                     checked = ext.enabled,
                                                     enabled = !notAllowedPrivate && ext.installError == null,
                                                     onCheckedChange = { onSetExtensionEnabled(ext.id, it) },
