@@ -1083,301 +1083,36 @@ fun OnboardingScreen(
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
     onImportBookmarks: () -> Unit = {},
+    settings: BrowserSettings = BrowserSettings(),
+    filterConfig: com.etched.browser.engineapi.FilterRuleConfig = com.etched.browser.engineapi.FilterRuleConfig(),
+    onApplyChoices: (
+        initial: com.etched.browser.browser.OnboardingChoices,
+        finalChoices: com.etched.browser.browser.OnboardingChoices,
+    ) -> Unit = { _, _ -> },
     onFinish: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var step by remember { mutableIntStateOf(0) }
-    var uBlockStatus by remember { mutableStateOf("Optional") }
-    val scheme = MaterialTheme.colorScheme
-    val totalSteps = 4
-
-    val openDefaultApps = {
-        val primary = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val launched = runCatching { context.startActivity(primary) }.isSuccess
-        if (!launched) {
-            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { context.startActivity(fallback) }
-        }
+    val initialChoices = remember {
+        com.etched.browser.browser.OnboardingChoices.fromCurrent(settings, filterConfig)
     }
-
-    com.etched.browser.coreui.theme.RegisterBackHandler(
-        com.etched.browser.browser.BackPriority.PAGE,
-        enabled = step > 0,
-    ) {
-        step--
-    }
-
-    EtchedPage(
-        title = "Welcome",
+    OnboardingFlow(
+        settings = settings,
+        initialChoices = initialChoices,
         glassEnabled = glassEnabled,
-        showHeader = false,
-        scrollEnabled = false,
-        onBack = if (step > 0) ({ step-- }) else null,
-    ) {
-        val hazeState = LocalEtchedPageHazeState.current
-
-        // Top navigation & progress indicator row
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
-        ) {
-            if (step > 0) {
-                Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                    GlassIconButton(
-                        icon = SolarIcons.LINEAR_BACK,
-                        contentDescription = "Back",
-                        tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        onClick = { step-- },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(EtchedUiTokens.ControlGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(totalSteps) { idx ->
-                    val active = idx == step
-                    Box(
-                        modifier = Modifier
-                            .width(if (active) 28.dp else 8.dp)
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (active) scheme.primary
-                                else scheme.onSurfaceVariant.copy(alpha = 0.28f),
-                            ),
-                    )
-                }
-            }
-
-            if (step < totalSteps - 1) {
-                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                    EtchedGlassChip(
-                        label = "Skip",
-                        tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
-                        hazeState = hazeState,
-                        glassEnabled = glassEnabled,
-                        contentColor = scheme.onSurfaceVariant,
-                        onClickLabel = "Skip onboarding",
-                        onClick = onFinish,
-                    )
-                }
-            }
-        }
-
-        // Vertically centered hero + unique feature showcase
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            when (step) {
-                0 -> {
-                    Box(
-                        modifier = Modifier
-                            .size(96.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer.copy(alpha = 0.42f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_etched_logo),
-                            contentDescription = "Etched",
-                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.primary),
-                            modifier = Modifier.size(60.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = "Etched",
-                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = scheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Private, frosted-glass browsing built for Material You.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    EtchedStatusChip(
-                        text = "Zero Telemetry · Local-First",
-                        tone = EtchedChipTone.PRIMARY,
-                        horizontalPaddingDp = 14,
-                        verticalPaddingDp = 6,
-                    )
-                    Spacer(Modifier.height(22.dp))
-                    EtchedSection(
-                        title = "Privacy & protection",
-                        glassEnabled = glassEnabled,
-                    ) {
-                        EtchedRow(
-                            icon = SolarIcons.SHIELD,
-                            title = "Etched Shield & cookie banners",
-                            summary = "Blocks ads, trackers, and cookie prompts locally",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.PRIVATE,
-                            title = "Private tab lock (optional)",
-                            summary = "Protect private tabs with biometrics or screen lock",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.EXTENSIONS,
-                            title = "Add-ons (optional)",
-                            summary = "Install uBlock Origin and compatible .xpi add-ons",
-                        )
-                    }
-                }
-                1 -> {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer.copy(alpha = 0.42f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SolarIcon(
-                            icon = SolarIcons.TABS,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(EtchedUiTokens.HeroIconSize),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Built for how you browse",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Organize tabs and translate pages on your device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    EtchedSection(title = "Workspace & tools", glassEnabled = glassEnabled) {
-                        EtchedRow(
-                            icon = SolarIcons.PROFILES,
-                            title = "Profiles & Spaces",
-                            summary = "Group tabs in Spaces; optional separate profiles",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.LAYOUT_GRID,
-                            title = "Split view",
-                            summary = "Browse two tabs side by side in one window",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.GLOBE,
-                            title = "On-device translation",
-                            summary = "Translate pages locally without sending text online",
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.LOCK,
-                            title = "Sync & backup (optional)",
-                            summary = "Mozilla sync (unofficial) or encrypted local/WebDAV backups",
-                        )
-                    }
-                }
-                2 -> {
-                    OnboardingRestoreStep(
-                        syncState = syncState,
-                        callbacks = syncCallbacks,
-                        glassEnabled = glassEnabled,
-                        onImportBookmarks = onImportBookmarks,
-                        onStartFresh = { step = 3 },
-                        onRestoreComplete = { step = 3 },
-                    )
-                }
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer.copy(alpha = 0.42f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_etched_logo),
-                            contentDescription = "Etched",
-                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.primary),
-                            modifier = Modifier.size(EtchedUiTokens.HeroLogoSmallSize),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Ready to browse",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Optional quick setup before you start.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    EtchedSection(title = "Quick setup (optional)", glassEnabled = glassEnabled) {
-                        EtchedRow(
-                            icon = SolarIcons.PHONE,
-                            title = "Set as default browser",
-                            summary = "Open web links in Etched automatically",
-                            showChevron = true,
-                            onClick = { openDefaultApps() },
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.EXTENSIONS,
-                            title = "Install uBlock Origin",
-                            summary = "Optional content blocker from the add-on store",
-                            valueText = uBlockStatus,
-                            showChevron = true,
-                            onClick = {
-                                if (uBlockStatus == "Optional" || uBlockStatus == "Retry") {
-                                    uBlockStatus = "Installing…"
-                                    onInstallUBlock { res ->
-                                        uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
-                                    }
-                                }
-                            },
-                        )
-                        EtchedRow(
-                            icon = SolarIcons.SEARCH,
-                            title = "Gesture navigation",
-                            summary = "Swipe pill left/right for tabs, or up for overview",
-                        )
-                    }
-                }
-            }
-        }
-
-        // Bottom primary CTA
-        EtchedActionPill(
-            label = if (step == 0) "Get Started" else if (step < totalSteps - 1) "Continue" else "Start Browsing",
-            style = EtchedPillStyle.PRIMARY,
-            onClick = { if (step < totalSteps - 1) step++ else onFinish() },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+        syncState = syncState,
+        syncCallbacks = syncCallbacks,
+        onInstallUBlock = onInstallUBlock,
+        onImportBookmarks = onImportBookmarks,
+        brandLogo = { logoModifier ->
+            Image(
+                painter = painterResource(R.drawable.ic_etched_logo),
+                contentDescription = "Etched",
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                modifier = logoModifier,
+            )
+        },
+        onFinish = { finalChoices ->
+            onApplyChoices(initialChoices, finalChoices)
+            onFinish()
+        },
+    )
 }

@@ -681,6 +681,22 @@ internal fun ShellOverlayScreensLayer(
                 syncState = syncState,
                 syncCallbacks = syncCallbacks,
                 onImportBookmarks = navCallbacks.onImportBookmarks,
+                settings = settings,
+                filterConfig = securityState.filterConfig,
+                onApplyChoices = { initial, finalChoices ->
+                    if (finalChoices != initial) {
+                        navCallbacks.onUpdateSettings { s ->
+                            finalChoices.applySettingsChanges(s, initial)
+                        }
+                        if (finalChoices.blocksAdsAndTrackers != initial.blocksAdsAndTrackers ||
+                            finalChoices.cookies != initial.cookies
+                        ) {
+                            securityCallbacks.onUpdateFilterConfig { cfg ->
+                                finalChoices.applyFilterChanges(cfg, initial)
+                            }
+                        }
+                    }
+                },
                 onFinish = {
                     navCallbacks.onUpdateSettings { s -> s.copy(onboardingCompleted = true) }
                     ui.overlay = EtchedOverlay.NONE
