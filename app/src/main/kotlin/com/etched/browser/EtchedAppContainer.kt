@@ -327,6 +327,20 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    val websiteBlockerManager: com.etched.browser.browser.blocker.WebsiteBlockerManager by lazy {
+        com.etched.browser.browser.blocker.WebsiteBlockerManager(
+            filesDir = appContext.filesDir,
+            userAgentProvider = { engine.currentUserAgent(desktopMode = false) },
+            onConfigMirrored = { encoded ->
+                settingsStore.update { s ->
+                    if (s.websiteBlockerJson == encoded) s else s.copy(websiteBlockerJson = encoded)
+                }
+            },
+        ).also { mgr ->
+            mgr.restoreFromBackupJsonIfEmpty(settingsStore.state.value.websiteBlockerJson)
+        }
+    }
+
     val tabManager: TabManager by lazy {
         TabManager(
             engine = engine,
@@ -391,6 +405,20 @@ class EtchedAppContainer(private val app: Application) {
                         kind = GlassToastKind.ACTION,
                         durationMs = 5_000L,
                         onAction = { tabManager.allowBlockedNavigation(tabId, event) },
+                    )
+                }
+            },
+            isWebsiteBlocked = { url, profileId ->
+                websiteBlockerManager.isBlocked(url, profileId)
+            },
+            onWebsiteBlockedCallback = { _, host ->
+                runOnMain {
+                    uiBridge?.onToast(
+                        message = "Blocked: $host",
+                        actionLabel = null,
+                        kind = GlassToastKind.INFO,
+                        durationMs = 3_000L,
+                        onAction = null,
                     )
                 }
             },

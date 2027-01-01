@@ -111,6 +111,7 @@ enum class SettingsDestination {
     SITE_SETTINGS,
     DATA_STORAGE,
     ETCHED_SHIELD,
+    WEBSITE_BLOCKER,
     ADVANCED,
     ABOUT,
     GLASS_AUDIT,
@@ -140,6 +141,13 @@ fun SettingsScreen(
     onRefreshAllRemoteLists: () -> Unit = {},
     onRemoveRemoteList: (id: String) -> Unit = {},
     onTestShieldUrl: (String) -> String? = { null },
+    websiteBlockerState: com.etched.browser.browser.blocker.WebsiteBlockerUiState =
+        com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
+    onSetBlockerEnabled: (Boolean) -> Unit = {},
+    onSetBlockerCategoryEnabled: (categoryId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onAddBlockerCustomSite: (String) -> Boolean = { false },
+    onRemoveBlockerCustomSite: (String) -> Unit = {},
+    onRefreshBlockerLists: () -> Unit = {},
     onOpenArchive: () -> Unit = {},
     onOpenExtensions: () -> Unit,
     onRefreshExtensions: () -> Unit = {},
@@ -254,6 +262,10 @@ fun SettingsScreen(
             onUpdateSettings = onUpdateSettings,
             onSetAppLockEnabled = onSetAppLockEnabled,
             onOpenEtchedShield = { navigateTo(SettingsDestination.ETCHED_SHIELD) },
+            onOpenWebsiteBlocker = { navigateTo(SettingsDestination.WEBSITE_BLOCKER) },
+            websiteBlockerState = websiteBlockerState,
+            activeProfileName = profilesState.activeProfile.name,
+            activeProfileId = profilesState.activeProfileId,
             onOpenDataStorage = { navigateTo(SettingsDestination.DATA_STORAGE) },
             onOpenSiteSettings = { navigateTo(SettingsDestination.SITE_SETTINGS) },
             onBack = navigateBack,
@@ -398,6 +410,18 @@ fun SettingsScreen(
             onRefreshRemoteList = onRefreshRemoteList,
             onRefreshAllRemoteLists = onRefreshAllRemoteLists,
             onRemoveRemoteList = onRemoveRemoteList,
+            onBack = navigateBack,
+        )
+        SettingsDestination.WEBSITE_BLOCKER -> WebsiteBlockerPage(
+            state = websiteBlockerState,
+            profileId = profilesState.activeProfileId,
+            profileName = profilesState.activeProfile.name,
+            glassEnabled = settings.glassEnabled,
+            onSetEnabled = onSetBlockerEnabled,
+            onSetCategoryEnabled = onSetBlockerCategoryEnabled,
+            onAddCustomSite = onAddBlockerCustomSite,
+            onRemoveCustomSite = onRemoveBlockerCustomSite,
+            onRefreshLists = onRefreshBlockerLists,
             onBack = navigateBack,
         )
         SettingsDestination.DATA_STORAGE -> DataStoragePage(
@@ -961,6 +985,11 @@ private fun PrivacyPage(
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onSetAppLockEnabled: (Boolean) -> Unit = { en -> onUpdateSettings { it.copy(appLockEnabled = en) } },
     onOpenEtchedShield: () -> Unit,
+    onOpenWebsiteBlocker: () -> Unit = {},
+    websiteBlockerState: com.etched.browser.browser.blocker.WebsiteBlockerUiState =
+        com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
+    activeProfileName: String = "Default",
+    activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     onBack: () -> Unit,
@@ -1023,6 +1052,21 @@ private fun PrivacyPage(
                 summary = shieldSummary,
                 showChevron = true,
                 onClick = onOpenEtchedShield,
+            )
+            val blockerProfile = websiteBlockerState.config.forProfile(activeProfileId)
+            val blockerSummary = if (!blockerProfile.enabled) {
+                "Off for $activeProfileName"
+            } else {
+                val catCount = blockerProfile.enabledCategories.size
+                val customCount = blockerProfile.customBlockedSites.size
+                "$catCount categories · $customCount custom ($activeProfileName)"
+            }
+            SettingsGroupRow(
+                icon = SolarIcons.LOCK,
+                title = "Website blocker",
+                summary = blockerSummary,
+                showChevron = true,
+                onClick = onOpenWebsiteBlocker,
             )
             SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
@@ -2594,4 +2638,145 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"
     bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+private fun WebsiteBlockerPage(
+    state: com.etched.browser.browser.blocker.WebsiteBlockerUiState,
+    profileId: String,
+    profileName: String,
+    glassEnabled: Boolean,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetCategoryEnabled: (categoryId: String, enabled: Boolean) -> Unit,
+    onAddCustomSite: (String) -> Boolean,
+    onRemoveCustomSite: (String) -> Unit,
+    onRefreshLists: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val profileCfg = state.config.forProfile(profileId)
+    var siteDraft by remember { mutableStateOf("") }
+    var siteError by remember { mutableStateOf<String?>(null) }
+
+    EtchedPage(title = "Website blocker", glassEnabled = glassEnabled, onBack = onBack) {
+        SettingsCategoryLabel("Profile: $profileName")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Enable website blocker",
+                summary = if (state.nativeReady) {
+                    "Blocks matching sites for $profileName"
+                } else {
+                    "Custom site rules active (native lists unavailable)"
+                },
+                checked = profileCfg.enabled,
+                onCheckedChange = onSetEnabled,
+            )
+            if (profileCfg.enabled && profileCfg.enabledCategories.isNotEmpty() && state.nativeReady) {
+                Spacer(Modifier.height(8.dp))
+                EtchedActionPill(
+                    label = if (state.updatingCategoryIds.isNotEmpty()) "Updating lists..." else "Update enabled lists",
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                    style = EtchedPillStyle.SECONDARY,
+                    enabled = state.updatingCategoryIds.isEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRefreshLists,
+                )
+            }
+        }
+
+        SettingsCategoryLabel("Category lists")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            com.etched.browser.browser.blocker.WebsiteBlockerCategoryId.entries.forEach { cat ->
+                val meta = state.config.categoryMeta[cat.id]
+                val isUpdating = cat.id in state.updatingCategoryIds
+                val checked = cat.id in profileCfg.enabledCategories
+                val status = when {
+                    isUpdating -> "Downloading over HTTPS..."
+                    meta?.lastError != null && meta.isDownloaded ->
+                        "${meta.domainCount} domains · Update failed (keeping previous)"
+                    meta?.lastError != null -> "Update failed: ${meta.lastError}"
+                    meta?.isDownloaded == true -> "${meta.domainCount} domains"
+                    checked -> "Will download when enabled"
+                    else -> cat.summary
+                }
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.GLOBE,
+                    title = cat.label,
+                    summary = status,
+                    checked = checked,
+                    onCheckedChange = { en -> onSetCategoryEnabled(cat.id, en) },
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Lists provided by HaGeZi DNS Blocklists (GPL-3.0). Lists download only when enabled, over HTTPS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SettingsCategoryLabel("Custom blocked sites")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            EtchedTonalField(
+                value = siteDraft,
+                onValueChange = {
+                    siteDraft = it
+                    siteError = null
+                },
+                placeholder = "example.com",
+                leadingIcon = SolarIcons.GLOBE,
+            )
+            if (siteError != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = siteError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            EtchedActionPill(
+                label = "Add site",
+                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                style = EtchedPillStyle.PRIMARY,
+                enabled = siteDraft.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val ok = onAddCustomSite(siteDraft)
+                    if (ok) {
+                        siteDraft = ""
+                        siteError = null
+                    } else {
+                        siteError = "Enter a valid domain like example.com"
+                    }
+                },
+            )
+            if (profileCfg.customBlockedSites.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                profileCfg.customBlockedSites.forEach { site ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = site,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        com.etched.browser.coreui.components.EtchedRoundButton(
+                            icon = SolarIcons.TRASH,
+                            contentDescription = "Remove $site",
+                            tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                            onClick = { onRemoveCustomSite(site) },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

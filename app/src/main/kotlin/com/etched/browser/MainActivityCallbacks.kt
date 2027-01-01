@@ -436,6 +436,23 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     onRefreshAllRemoteLists = { shieldViewModel.refreshAllRemoteLists() },
     onRemoveRemoteList = { id -> shieldViewModel.removeRemoteList(id) },
     onTestShieldUrl = { url -> shieldViewModel.testUrl(url) },
+    onSetBlockerEnabled = { en ->
+        appContainer.websiteBlockerManager.setProfileEnabled(activeProfileIdNow(), en)
+    },
+    onSetBlockerCategoryEnabled = { catId, en ->
+        com.etched.browser.browser.blocker.WebsiteBlockerCategoryId.byId(catId)?.let { cat ->
+            appContainer.websiteBlockerManager.setCategoryEnabled(activeProfileIdNow(), cat, en)
+        }
+    },
+    onAddBlockerCustomSite = { raw ->
+        appContainer.websiteBlockerManager.addCustomSite(activeProfileIdNow(), raw)
+    },
+    onRemoveBlockerCustomSite = { site ->
+        appContainer.websiteBlockerManager.removeCustomSite(activeProfileIdNow(), site)
+    },
+    onRefreshBlockerLists = {
+        appContainer.websiteBlockerManager.refreshEnabledCategories(activeProfileIdNow())
+    },
     onInstallUBlock = { cb -> extensionsViewModel.installUBlockOrigin(cb) },
     onInstallExtensionUrl = { url, cb -> extensionsViewModel.installFromUrl(url, cb) },
     onSetExtensionEnabled = { id, en -> extensionsViewModel.setEnabled(id, en) },

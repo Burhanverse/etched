@@ -50,6 +50,10 @@
 - **License:** GPL-3.0-or-later / CC BY-SA 3.0
 - **Source:** https://easylist.to/
 
+## HaGeZi DNS Blocklists
+- **License:** GPL-3.0
+- **Source:** https://github.com/hagezi/dns-blocklists
+
 ## DuckDuckGo Autoconsent
 - **License:** MPL-2.0
 - **Source:** https://github.com/duckduckgo/autoconsent

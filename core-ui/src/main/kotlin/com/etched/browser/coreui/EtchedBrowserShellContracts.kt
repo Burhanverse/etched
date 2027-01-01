@@ -92,6 +92,8 @@ data class ShellSecurityState(
     val extensionProcessDisabled: Boolean = false,
     val profileLockState: com.etched.browser.browser.ProfileLockState =
         com.etched.browser.browser.ProfileLockState(),
+    val websiteBlockerState: com.etched.browser.browser.blocker.WebsiteBlockerUiState =
+        com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
 )
 
 /**
@@ -282,6 +284,11 @@ data class ShellSecurityCallbacks(
     val onRefreshAllRemoteLists: () -> Unit = {},
     val onRemoveRemoteList: (id: String) -> Unit = {},
     val onTestShieldUrl: (String) -> String? = { null },
+    val onSetBlockerEnabled: (Boolean) -> Unit = {},
+    val onSetBlockerCategoryEnabled: (categoryId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    val onAddBlockerCustomSite: (String) -> Boolean = { false },
+    val onRemoveBlockerCustomSite: (String) -> Unit = {},
+    val onRefreshBlockerLists: () -> Unit = {},
     val onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     val onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
     val onSetExtensionEnabled: (String, Boolean) -> Unit,

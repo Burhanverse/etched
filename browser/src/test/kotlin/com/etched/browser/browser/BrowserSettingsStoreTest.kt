@@ -106,6 +106,7 @@ class BrowserSettingsStoreTest {
             clearOnExitCookies = false,
             clearOnExitCache = false,
             clearOnExitTabs = true,
+            websiteBlockerJson = """{"profiles":{"default":{"enabled":true}}}""",
             linkCleaningEnabled = false,
             popupBlockingEnabled = false,
             downloadLocation = "Downloads/Etched",

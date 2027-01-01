@@ -63,7 +63,7 @@ object AtomicFiles {
         }
     }
 
-    private fun moveReplacing(source: File, target: File) {
+    internal fun moveReplacing(source: File, target: File) {
         try {
             Files.move(
                 source.toPath(),

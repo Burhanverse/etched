@@ -89,6 +89,8 @@ data class BrowserSettings(
     val clearOnExitCookies: Boolean = true,
     val clearOnExitCache: Boolean = true,
     val clearOnExitTabs: Boolean = false,
+    /** Local-only mirror of per-profile website blocker config (carried in backups). */
+    val websiteBlockerJson: String = "",
     val linkCleaningEnabled: Boolean = true,
     val popupBlockingEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
@@ -419,6 +421,7 @@ class BrowserSettingsStore internal constructor(
         clearOnExitCookies = prefs.getBoolean("clear_on_exit_cookies", true),
         clearOnExitCache = prefs.getBoolean("clear_on_exit_cache", true),
         clearOnExitTabs = prefs.getBoolean("clear_on_exit_tabs", false),
+        websiteBlockerJson = prefs.getString("website_blocker_json", "") ?: "",
         linkCleaningEnabled = prefs.getBoolean("link_cleaning_enabled", true),
         popupBlockingEnabled = prefs.getBoolean("popup_blocking_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
@@ -596,6 +599,7 @@ class BrowserSettingsStore internal constructor(
         out["clearOnExitCookies"] = s.clearOnExitCookies.toString()
         out["clearOnExitCache"] = s.clearOnExitCache.toString()
         out["clearOnExitTabs"] = s.clearOnExitTabs.toString()
+        out["websiteBlockerJson"] = s.websiteBlockerJson
         out["linkCleaningEnabled"] = s.linkCleaningEnabled.toString()
         out["popupBlockingEnabled"] = s.popupBlockingEnabled.toString()
         out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
@@ -740,6 +744,9 @@ class BrowserSettingsStore internal constructor(
         boolVal("clearOnExitCookies")?.let { s = s.copy(clearOnExitCookies = it); applied++ }
         boolVal("clearOnExitCache")?.let { s = s.copy(clearOnExitCache = it); applied++ }
         boolVal("clearOnExitTabs")?.let { s = s.copy(clearOnExitTabs = it); applied++ }
+        values["websiteBlockerJson"]?.takeIf { it.length <= 32_768 }?.let {
+            s = s.copy(websiteBlockerJson = it); applied++
+        }
         boolVal("linkCleaningEnabled")?.let { s = s.copy(linkCleaningEnabled = it); applied++ }
         boolVal("popupBlockingEnabled")?.let { s = s.copy(popupBlockingEnabled = it); applied++ }
         boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
@@ -903,6 +910,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("clear_on_exit_cookies", next.clearOnExitCookies)
             .putBoolean("clear_on_exit_cache", next.clearOnExitCache)
             .putBoolean("clear_on_exit_tabs", next.clearOnExitTabs)
+            .putString("website_blocker_json", next.websiteBlockerJson)
             .putBoolean("link_cleaning_enabled", next.linkCleaningEnabled)
             .putBoolean("popup_blocking_enabled", next.popupBlockingEnabled)
             .putString("download_location", next.downloadLocation)

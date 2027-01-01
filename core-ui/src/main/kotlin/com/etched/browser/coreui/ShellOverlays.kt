@@ -941,6 +941,12 @@ internal fun ShellSettingsOverlay(
         onRefreshAllRemoteLists = securityCallbacks.onRefreshAllRemoteLists,
         onRemoveRemoteList = securityCallbacks.onRemoveRemoteList,
         onTestShieldUrl = securityCallbacks.onTestShieldUrl,
+        websiteBlockerState = securityState.websiteBlockerState,
+        onSetBlockerEnabled = securityCallbacks.onSetBlockerEnabled,
+        onSetBlockerCategoryEnabled = securityCallbacks.onSetBlockerCategoryEnabled,
+        onAddBlockerCustomSite = securityCallbacks.onAddBlockerCustomSite,
+        onRemoveBlockerCustomSite = securityCallbacks.onRemoveBlockerCustomSite,
+        onRefreshBlockerLists = securityCallbacks.onRefreshBlockerLists,
         onOpenArchive = {
             ui.switcherInitialArchive = true
             navCallbacks.onCaptureOverlaySnapshot()

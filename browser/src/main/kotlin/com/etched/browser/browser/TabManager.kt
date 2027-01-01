@@ -55,6 +55,8 @@ class TabManager(
     private val faviconStore: FaviconStore? = null,
     private val onNavigationSettledTrigger: (tabId: String, url: String) -> Unit = { _, _ -> },
     private val onNavigationBlockedCallback: (tabId: String, event: com.etched.browser.engineapi.BlockedNavigationEvent) -> Unit = { _, _ -> },
+    private val isWebsiteBlocked: (url: String, profileId: String) -> Boolean = { _, _ -> false },
+    private val onWebsiteBlockedCallback: (tabId: String, host: String) -> Unit = { _, _ -> },
     private val onPrivateTabOpenedCallback: (tabId: String, openerTabId: String?) -> Unit = { _, _ -> },
     private val onPrivateTabsClearedCallback: () -> Unit = {},
     private val onFrontTabChangedCallback: (tabId: String?, isPrivate: Boolean) -> Unit = { _, _ -> },
@@ -1406,6 +1408,17 @@ class TabManager(
 
     override fun onLinkLongPress(request: LinkPeekRequest) {
         mainHandler.post { onLinkLongPressCallback(request) }
+    }
+
+    override fun shouldAllowTopLevelNavigation(tabId: String, url: String, isRedirect: Boolean): Boolean {
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        val profileId = tab?.profileId ?: activeProfileId
+        if (isWebsiteBlocked(url, profileId)) {
+            val host = com.etched.browser.browser.blocker.WebsiteBlockerPolicy.extractHost(url) ?: url
+            onWebsiteBlockedCallback(tabId, host)
+            return false
+        }
+        return true
     }
 
     override fun onNavigationBlocked(
