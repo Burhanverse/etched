@@ -115,10 +115,12 @@ fun OnboardingFlow(
     initialChoices: OnboardingChoices,
     glassEnabled: Boolean,
     defaultBrowserHeld: Boolean = false,
+    extensions: List<ExtensionInfo> = emptyList(),
     syncState: SyncUiState = SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
     onImportBookmarks: () -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
+    onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
     brandLogo: @Composable (Modifier) -> Unit = { m ->
         androidx.compose.foundation.Image(
             painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_etched_logo),
@@ -139,7 +141,11 @@ fun OnboardingFlow(
     val step = runCatching { OnboardingStep.valueOf(stepName) }.getOrDefault(OnboardingStep.WELCOME)
     var choices by rememberSaveable(stateSaver = OnboardingChoicesSaver) { mutableStateOf(initialChoices) }
     var forward by remember { mutableStateOf(true) }
-    var uBlockStatus by remember { mutableStateOf("Optional") }
+    var installingExtKey by remember { mutableStateOf<String?>(null) }
+    var extStatusMsg by remember { mutableStateOf<String?>(null) }
+    val userExtensions = remember(extensions) {
+        com.etched.browser.engineapi.BuiltInExtensions.filterUserExtensions(extensions)
+    }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -363,10 +369,16 @@ fun OnboardingFlow(
                         ) {
                             when (shown) {
                                 OnboardingStep.WELCOME -> {
-                                    StepHeader("Welcome to Etched", "Private, frosted-glass browsing on GeckoView.")
+                                    StepHeader(
+                                        "Etched",
+                                        "The web, with room to breathe. Open-source GeckoView browsing with frosted glass, Etched Shield, Spaces, and encrypted backups.",
+                                    )
                                 }
                                 OnboardingStep.SEARCH -> {
-                                    StepHeader("Choose search", "Pick your default search engine.")
+                                    StepHeader(
+                                        "Bottom search",
+                                        "Quick engine switching, live suggestions, and a separate engine option for private tabs.",
+                                    )
                                     Spacer(Modifier.height(12.dp))
                                     EtchedSection(glassEnabled = glassEnabled) {
                                         availableEngines.forEach { engine ->
@@ -410,13 +422,16 @@ fun OnboardingFlow(
                                     }
                                 }
                                 OnboardingStep.PRIVACY -> {
-                                    StepHeader("Privacy by default", "Block ads, trackers, and cookie banners.")
+                                    StepHeader(
+                                        "Etched Shield",
+                                        "Tracking protection, local EasyList and EasyPrivacy rules, cosmetic ad hiding, and cookie-banner rejection.",
+                                    )
                                     Spacer(Modifier.height(12.dp))
                                     EtchedSection(glassEnabled = glassEnabled) {
                                         EtchedSwitchRow(
                                             icon = SolarIcons.SHIELD,
                                             title = "Block ads & trackers",
-                                            summary = "Local EasyList & EasyPrivacy rules",
+                                            summary = "Local EasyList and EasyPrivacy rules",
                                             checked = choices.blocksAdsAndTrackers,
                                             onCheckedChange = { choices = choices.copy(blocksAdsAndTrackers = it) },
                                         )
@@ -434,7 +449,10 @@ fun OnboardingFlow(
                                     }
                                 }
                                 OnboardingStep.SYNC_RESTORE -> {
-                                    StepHeader("Sync & restore", "Sign in or bring back a backup.")
+                                    StepHeader(
+                                        "Sync & backups",
+                                        "Opt-in unofficial Mozilla sync or AES-256-GCM encrypted backups.",
+                                    )
                                     Spacer(Modifier.height(12.dp))
                                     OnboardingRestoreStep(
                                         syncState = syncState,
@@ -447,25 +465,47 @@ fun OnboardingFlow(
                                     )
                                 }
                                 OnboardingStep.DEFAULT_BROWSER -> {
-                                    StepHeader("Make Etched default", "Open web links directly in Etched.")
+                                    StepHeader(
+                                        "Make Etched default",
+                                        "Open web links directly in Etched and confirm App Links before leaving.",
+                                    )
                                 }
                                 OnboardingStep.MORE -> {
-                                    StepHeader("Swipe for panels", "Swipe left on home for bookmarks, spaces, and history.")
+                                    StepHeader(
+                                        "Swipe for panels & add-ons",
+                                        "Swipe left on home for bookmarks, Spaces, history, and downloads. Install recommended add-ons anytime.",
+                                    )
                                     Spacer(Modifier.height(12.dp))
-                                    EtchedSection(glassEnabled = glassEnabled) {
-                                        EtchedRow(
-                                            icon = SolarIcons.EXTENSIONS,
-                                            title = "Install uBlock Origin",
-                                            valueText = uBlockStatus,
-                                            showChevron = true,
-                                            onClick = {
-                                                if (uBlockStatus == "Optional" || uBlockStatus == "Retry") {
-                                                    uBlockStatus = "Installing…"
-                                                    onInstallUBlock { res ->
-                                                        uBlockStatus = if (res.isSuccess) "Installed" else "Retry"
-                                                    }
+                                    EtchedSection(title = "Recommended extensions", glassEnabled = glassEnabled) {
+                                        RecommendedExtensionsListContent(
+                                            userExtensions = userExtensions,
+                                            installingKey = installingExtKey,
+                                            onInstall = { rec ->
+                                                installingExtKey = rec.idMatch
+                                                extStatusMsg = null
+                                                val callback: (Result<ExtensionInfo>) -> Unit = { res ->
+                                                    installingExtKey = null
+                                                    extStatusMsg = res.fold(
+                                                        onSuccess = { "Installed ${it.name}" },
+                                                        onFailure = { "Install failed: ${it.message}" },
+                                                    )
+                                                }
+                                                if (rec.isUBlock) {
+                                                    onInstallUBlock(callback)
+                                                } else {
+                                                    onInstallExtensionUrl(rec.xpiUrl, callback)
                                                 }
                                             },
+                                        )
+                                    }
+                                    extStatusMsg?.let { msg ->
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = msg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.primary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
                                 }
@@ -506,18 +546,26 @@ fun OnboardingFlow(
 @Composable
 private fun StepHeader(title: String, subtitle: String) {
     val scheme = MaterialTheme.colorScheme
-    Text(
-        text = title,
-        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-        color = scheme.onSurface,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 12.dp),
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = scheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

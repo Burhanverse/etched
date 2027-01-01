@@ -58,10 +58,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.etched.browser.coreui.R
 import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedCard
 import com.etched.browser.coreui.components.EtchedChipTone
@@ -95,6 +97,7 @@ data class RecommendedExtension(
     val summary: String,
     val xpiUrl: String,
     val icon: SolarIcons,
+    val iconRes: Int? = null,
     val isUBlock: Boolean = false,
 ) {
     fun isInstalledIn(extensions: List<ExtensionInfo>): Boolean =
@@ -111,6 +114,7 @@ val RECOMMENDED_EXTENSIONS: List<RecommendedExtension> = listOf(
         summary = "Wide-spectrum content blocker",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi",
         icon = SolarIcons.SHIELD,
+        iconRes = R.drawable.ic_ext_ublock,
         isUBlock = true,
     ),
     RecommendedExtension(
@@ -119,6 +123,7 @@ val RECOMMENDED_EXTENSIONS: List<RecommendedExtension> = listOf(
         summary = "Dark mode for every website",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi",
         icon = SolarIcons.MOON,
+        iconRes = R.drawable.ic_ext_darkreader,
     ),
     RecommendedExtension(
         idMatch = "privacy-badger",
@@ -126,6 +131,7 @@ val RECOMMENDED_EXTENSIONS: List<RecommendedExtension> = listOf(
         summary = "Stops invisible trackers automatically",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/privacy-badger17/latest.xpi",
         icon = SolarIcons.LOCK,
+        iconRes = R.drawable.ic_ext_privacy_badger,
     ),
     RecommendedExtension(
         idMatch = "446900e4-71c2-419f-a6a7-df9c091e268b",
@@ -133,6 +139,15 @@ val RECOMMENDED_EXTENSIONS: List<RecommendedExtension> = listOf(
         summary = "Open-source password manager",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi",
         icon = SolarIcons.LOCK,
+        iconRes = R.drawable.ic_ext_bitwarden,
+    ),
+    RecommendedExtension(
+        idMatch = "78272b6fa58f4a1abaac99321d503a20@proton.me",
+        name = "Proton Pass",
+        summary = "Encrypted passwords & email aliases",
+        xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/proton-pass/latest.xpi",
+        icon = SolarIcons.LOCK,
+        iconRes = R.drawable.ic_ext_proton_pass,
     ),
     RecommendedExtension(
         idMatch = "sponsorblocker",
@@ -140,15 +155,104 @@ val RECOMMENDED_EXTENSIONS: List<RecommendedExtension> = listOf(
         summary = "Skip YouTube sponsor segments",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi",
         icon = SolarIcons.PLAY,
+        iconRes = R.drawable.ic_ext_sponsorblock,
     ),
     RecommendedExtension(
-        idMatch = "consent-o-matic",
+        idMatch = "gdpr@cavi.au.dk",
         name = "Consent-O-Matic",
         summary = "Answers cookie pop-ups automatically",
         xpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/consent-o-matic/latest.xpi",
         icon = SolarIcons.SHIELD,
+        iconRes = R.drawable.ic_ext_consentomatic,
     ),
 )
+
+/** Clean local icon badge for recommended add-ons, with Solar fallback. */
+@Composable
+internal fun RecommendedExtensionIconBadge(
+    rec: RecommendedExtension,
+    size: Dp = EtchedUiTokens.LargeControlIconSize,
+    cornerRadius: Dp = EtchedUiTokens.FaviconCornerRadius,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(cornerRadius)
+    val isDark = com.etched.browser.coreui.theme.EtchedThemeTokens.colors.isDark
+    val tileBg = if (isDark) {
+        scheme.surfaceContainerHighest.copy(alpha = 0.72f)
+    } else {
+        scheme.surfaceContainerLowest.copy(alpha = 0.92f)
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(tileBg),
+        contentAlignment = Alignment.Center,
+    ) {
+        val resId = rec.iconRes
+        if (resId != null) {
+            Image(
+                painter = painterResource(id = resId),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(4.dp))),
+            )
+        } else {
+            SolarIcon(
+                icon = rec.icon,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(EtchedUiTokens.SmallControlIconSize),
+            )
+        }
+    }
+}
+
+enum class ExtensionsSubPage {
+    MAIN,
+    INSTALLED,
+    RECOMMENDED,
+    INSTALL_XPI,
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RecommendedExtensionsListContent(
+    userExtensions: List<ExtensionInfo>,
+    installingKey: String?,
+    onInstall: (RecommendedExtension) -> Unit,
+) {
+    RECOMMENDED_EXTENSIONS.forEach { rec ->
+        val isInstalled = rec.isInstalledIn(userExtensions)
+        val isRowInstalling = installingKey == rec.idMatch
+        EtchedListRow(
+            leadingContent = {
+                RecommendedExtensionIconBadge(
+                    rec = rec,
+                    size = EtchedUiTokens.LargeControlIconSize,
+                )
+            },
+            title = rec.name,
+            summary = rec.summary,
+            trailing = {
+                when {
+                    isRowInstalling -> LoadingIndicator(modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
+                    isInstalled -> EtchedStatusChip(text = "Installed", tone = EtchedChipTone.POSITIVE)
+                    else -> EtchedActionPill(
+                        label = "Install",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        style = EtchedPillStyle.PRIMARY,
+                        enabled = installingKey == null,
+                        onClick = { onInstall(rec) },
+                    )
+                }
+            },
+        )
+    }
+}
 
 @Composable
 internal fun ExtensionIconBadge(
@@ -192,6 +296,7 @@ fun ExtensionsScreen(
     extensionIcons: Map<String, Bitmap> = emptyMap(),
     glassEnabled: Boolean = true,
     initialExtensionId: String? = null,
+    initialSubPage: ExtensionsSubPage = ExtensionsSubPage.MAIN,
     extensionProcessDisabled: Boolean = false,
     onRestartExtensionProcess: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
@@ -210,20 +315,52 @@ fun ExtensionsScreen(
     onBack: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+    var subPage by remember(initialSubPage, initialExtensionId) {
+        mutableStateOf(if (initialExtensionId != null) ExtensionsSubPage.INSTALLED else initialSubPage)
+    }
     var selectedExtensionId by remember(initialExtensionId) { mutableStateOf(initialExtensionId) }
     var installingKey by remember { mutableStateOf<String?>(null) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var customXpiUrl by remember { mutableStateOf("") }
     val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
     val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
+    val privateCount = userExtensions.count { it.allowedInPrivate }
     val selectedExt = selectedExtensionId?.let { id -> userExtensions.firstOrNull { it.id == id } }
     val scheme = MaterialTheme.colorScheme
 
+    val navigateBackOneLevel: () -> Unit = {
+        when {
+            selectedExtensionId != null -> selectedExtensionId = null
+            subPage != ExtensionsSubPage.MAIN -> {
+                statusMsg = null
+                subPage = ExtensionsSubPage.MAIN
+            }
+            else -> onBack()
+        }
+    }
+
     com.etched.browser.coreui.theme.RegisterBackHandler(
         com.etched.browser.browser.BackPriority.PAGE,
-        enabled = selectedExtensionId != null,
+        enabled = selectedExtensionId != null || subPage != ExtensionsSubPage.MAIN,
     ) {
-        selectedExtensionId = null
+        navigateBackOneLevel()
+    }
+
+    val installRecommended: (RecommendedExtension) -> Unit = { rec ->
+        installingKey = rec.idMatch
+        statusMsg = null
+        val callback: (Result<ExtensionInfo>) -> Unit = { res ->
+            installingKey = null
+            statusMsg = res.fold(
+                onSuccess = { "Installed ${it.name}" },
+                onFailure = { "Install failed: ${it.message}" },
+            )
+        }
+        if (rec.isUBlock) {
+            onInstallUBlock(callback)
+        } else {
+            onInstallUrl(rec.xpiUrl, callback)
+        }
     }
 
     if (selectedExt != null) {
@@ -247,160 +384,190 @@ fun ExtensionsScreen(
         return
     }
 
-    EtchedPage(
-        title = "Extensions",
-        glassEnabled = glassEnabled,
-        onBack = onBack,
-    ) {
-        if (extensionProcessDisabled) {
-            EtchedCard(glassEnabled = glassEnabled) {
-                Text(
-                    text = "Extension process paused",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.error,
+    when (subPage) {
+        ExtensionsSubPage.MAIN -> EtchedPage(
+            title = "Extensions",
+            glassEnabled = glassEnabled,
+            onBack = onBack,
+        ) {
+            if (extensionProcessDisabled) {
+                EtchedCard(glassEnabled = glassEnabled) {
+                    Text(
+                        text = "Extension process paused",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.error,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Gecko paused extension spawning after repeated crashes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    EtchedActionPill(
+                        label = "Restart extensions",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        style = EtchedPillStyle.PRIMARY,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onRestartExtensionProcess,
+                    )
+                }
+            }
+
+            EtchedSection(title = "Manage", glassEnabled = glassEnabled) {
+                EtchedRow(
+                    icon = SolarIcons.EXTENSIONS,
+                    title = "Installed",
+                    summary = "${userExtensions.size} installed · $privateCount allowed in Private",
+                    showChevron = true,
+                    onClick = { subPage = ExtensionsSubPage.INSTALLED },
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Gecko paused extension spawning after repeated crashes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
+                EtchedRow(
+                    icon = SolarIcons.SHIELD,
+                    title = "Recommended",
+                    summary = "${RECOMMENDED_EXTENSIONS.size} curated add-ons",
+                    showChevron = true,
+                    onClick = {
+                        statusMsg = null
+                        subPage = ExtensionsSubPage.RECOMMENDED
+                    },
                 )
-                Spacer(Modifier.height(10.dp))
-                EtchedActionPill(
-                    label = "Restart extensions",
-                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                    style = EtchedPillStyle.PRIMARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onRestartExtensionProcess,
+                EtchedRow(
+                    icon = SolarIcons.GLOBE,
+                    title = "Browse add-ons",
+                    summary = "addons.mozilla.org · Tap Add to install",
+                    showChevron = true,
+                    onClick = onBrowseAmo,
+                )
+                EtchedRow(
+                    icon = SolarIcons.DOWNLOAD,
+                    title = "Install .xpi",
+                    summary = "Install from a signed .xpi URL",
+                    showChevron = true,
+                    onClick = {
+                        statusMsg = null
+                        subPage = ExtensionsSubPage.INSTALL_XPI
+                    },
+                )
+            }
+
+            EtchedSection(title = "Built-in", glassEnabled = glassEnabled) {
+                EtchedRow(
+                    icon = SolarIcons.SHIELD,
+                    title = "Etched XT",
+                    summary = "Core blocking, reader view, and PiP bridge",
+                    statusChip = "$activeBuiltInCount active" to EtchedChipTone.POSITIVE,
+                    showChevron = true,
+                    onClick = onOpenEtchedXt,
                 )
             }
         }
-        EtchedCard(glassEnabled = glassEnabled) {
-            EtchedRow(
-                icon = SolarIcons.GLOBE,
-                title = "Browse add-ons",
-                summary = "addons.mozilla.org · Tap Add to install",
-                showChevron = true,
-                onClick = onBrowseAmo,
-            )
+
+        ExtensionsSubPage.INSTALLED -> EtchedPage(
+            title = "Installed",
+            glassEnabled = glassEnabled,
+            onBack = navigateBackOneLevel,
+        ) {
+            if (userExtensions.isEmpty()) {
+                EtchedEmptyState(
+                    icon = SolarIcons.EXTENSIONS,
+                    title = "No extensions installed",
+                    message = "Go back to install a recommended add-on, browse addons.mozilla.org, or load an .xpi URL.",
+                    glassEnabled = glassEnabled,
+                )
+            } else {
+                EtchedSection(glassEnabled = glassEnabled) {
+                    userExtensions.forEach { ext ->
+                        EtchedListRow(
+                            leadingContent = {
+                                ExtensionIconBadge(
+                                    ext = ext,
+                                    bitmap = extensionIcons[ext.id],
+                                    size = EtchedUiTokens.LargeControlIconSize,
+                                )
+                            },
+                            title = ext.name,
+                            summary = "v${ext.version}${if (ext.allowedInPrivate) " · Private allowed" else ""}",
+                            statusChip = (if (ext.enabled) "Active" else "Off") to (
+                                if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL
+                            ),
+                            showChevron = true,
+                            onClick = { selectedExtensionId = ext.id },
+                        )
+                    }
+                }
+                EtchedFooterNote("Tap an extension to manage permissions, private browsing, or remove it.")
+            }
         }
 
-        EtchedSection(title = "Built-in", glassEnabled = glassEnabled) {
-            EtchedRow(
-                icon = SolarIcons.SHIELD,
-                title = "Etched XT",
-                summary = "Core blocking, reader view, and PiP bridge",
-                statusChip = "$activeBuiltInCount active" to EtchedChipTone.POSITIVE,
-                showChevron = true,
-                onClick = onOpenEtchedXt,
-            )
+        ExtensionsSubPage.RECOMMENDED -> EtchedPage(
+            title = "Recommended",
+            glassEnabled = glassEnabled,
+            onBack = navigateBackOneLevel,
+        ) {
+            EtchedSection(glassEnabled = glassEnabled) {
+                RecommendedExtensionsListContent(
+                    userExtensions = userExtensions,
+                    installingKey = installingKey,
+                    onInstall = installRecommended,
+                )
+            }
+            statusMsg?.let { msg ->
+                Text(
+                    text = msg,
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            EtchedFooterNote("Installed from addons.mozilla.org. Permissions are reviewed before enabling.")
         }
 
-        EtchedSection(title = "Recommended", glassEnabled = glassEnabled) {
-            RECOMMENDED_EXTENSIONS.forEach { rec ->
-                val isInstalled = rec.isInstalledIn(userExtensions)
-                val isRowInstalling = installingKey == rec.idMatch
-                EtchedListRow(
-                    icon = rec.icon,
-                    title = rec.name,
-                    summary = rec.summary,
-                    trailing = {
-                        when {
-                            isRowInstalling -> LoadingIndicator(modifier = Modifier.size(EtchedUiTokens.ControlIconSize))
-                            isInstalled -> EtchedStatusChip(text = "Installed", tone = EtchedChipTone.POSITIVE)
-                            else -> EtchedActionPill(
-                                label = "Install",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                                style = EtchedPillStyle.PRIMARY,
-                                enabled = installingKey == null,
-                                onClick = {
-                                    installingKey = rec.idMatch
-                                    statusMsg = null
-                                    val callback: (Result<ExtensionInfo>) -> Unit = { res ->
-                                        installingKey = null
-                                        statusMsg = res.fold(
-                                            onSuccess = { "Installed ${it.name}" },
-                                            onFailure = { "Install failed: ${it.message}" },
-                                        )
-                                    }
-                                    if (rec.isUBlock) {
-                                        onInstallUBlock(callback)
-                                    } else {
-                                        onInstallUrl(rec.xpiUrl, callback)
-                                    }
+        ExtensionsSubPage.INSTALL_XPI -> EtchedPage(
+            title = "Install .xpi",
+            glassEnabled = glassEnabled,
+            onBack = navigateBackOneLevel,
+        ) {
+            EtchedSection(title = "Signed extension URL", glassEnabled = glassEnabled) {
+                EtchedTonalField(
+                    value = customXpiUrl,
+                    onValueChange = { customXpiUrl = it },
+                    placeholder = "https://addons.mozilla.org/.../addon.xpi",
+                    leadingIcon = SolarIcons.GLOBE,
+                )
+                Spacer(Modifier.height(10.dp))
+                EtchedActionPill(
+                    label = if (installingKey == "custom_url") "Installing…" else "Install .xpi",
+                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                    style = EtchedPillStyle.PRIMARY,
+                    enabled = installingKey == null && customXpiUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        installingKey = "custom_url"
+                        statusMsg = null
+                        onInstallUrl(customXpiUrl.trim()) { res ->
+                            installingKey = null
+                            statusMsg = res.fold(
+                                onSuccess = {
+                                    customXpiUrl = ""
+                                    "Installed ${it.name}"
                                 },
+                                onFailure = { "Install failed: ${it.message}" },
                             )
                         }
                     },
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            EtchedTonalField(
-                value = customXpiUrl,
-                onValueChange = { customXpiUrl = it },
-                placeholder = "Install signed .xpi URL",
-                leadingIcon = SolarIcons.GLOBE,
-            )
-            Spacer(Modifier.height(8.dp))
-            EtchedActionPill(
-                label = "Install .xpi",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                style = EtchedPillStyle.TONAL,
-                enabled = installingKey == null && customXpiUrl.isNotBlank(),
-                onClick = {
-                    installingKey = "custom_url"
-                    statusMsg = null
-                    onInstallUrl(customXpiUrl.trim()) { res ->
-                        installingKey = null
-                        statusMsg = res.fold(
-                            onSuccess = { "Installed ${it.name}" },
-                            onFailure = { "Install failed: ${it.message}" },
-                        )
-                    }
-                },
-            )
-        }
-
-        statusMsg?.let { msg ->
-            Text(
-                text = msg,
-                color = scheme.primary,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-
-        if (userExtensions.isEmpty()) {
-            EtchedEmptyState(
-                icon = SolarIcons.EXTENSIONS,
-                title = "No user extensions installed",
-                message = "Install a recommended add-on above or add a signed .xpi URL.",
-                glassEnabled = glassEnabled,
-            )
-        } else {
-            EtchedSection(title = "Installed (${userExtensions.size})", glassEnabled = glassEnabled) {
-                userExtensions.forEach { ext ->
-                    EtchedListRow(
-                        leadingContent = {
-                            ExtensionIconBadge(
-                                ext = ext,
-                                bitmap = extensionIcons[ext.id],
-                                size = EtchedUiTokens.LargeControlIconSize,
-                            )
-                        },
-                        title = ext.name,
-                        summary = "v${ext.version}${if (ext.allowedInPrivate) " · Private allowed" else ""}",
-                        statusChip = (if (ext.enabled) "Active" else "Off") to (
-                            if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL
-                        ),
-                        showChevron = true,
-                        onClick = { selectedExtensionId = ext.id },
-                    )
-                }
+            statusMsg?.let { msg ->
+                Text(
+                    text = msg,
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
+            EtchedFooterNote("Only signed Mozilla WebExtension (.xpi) packages over HTTPS are installed.")
         }
-
-        EtchedFooterNote("Tap an extension to manage permissions, private browsing, or remove it.")
     }
 }
 

@@ -84,3 +84,7 @@
 ## Simple Icons
 - **License:** CC0-1.0
 - **Source:** https://github.com/simple-icons/simple-icons
+
+## Open-Meteo Weather API
+- **License:** CC BY 4.0
+- **Source:** https://open-meteo.com/

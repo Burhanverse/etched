@@ -253,6 +253,7 @@ fun SettingsScreen(
             profilesState = profilesState,
             webAppsCount = webAppsState.installedApps.size,
             onNavigate = navigateTo,
+            onOpenExtensions = onOpenExtensions,
             onClose = onClose,
         )
         SettingsDestination.APPEARANCE -> AppearancePage(
@@ -530,6 +531,7 @@ fun SettingsScreen(
                     onNavigate = { dest ->
                         backStack = listOf(SettingsDestination.MAIN, dest)
                     },
+                    onOpenExtensions = onOpenExtensions,
                     onClose = onClose,
                 )
             }
@@ -558,6 +560,7 @@ private fun SettingsMainPage(
     webAppsCount: Int = 0,
     applyHorizontalCutout: Boolean = true,
     onNavigate: (SettingsDestination) -> Unit,
+    onOpenExtensions: () -> Unit = { onNavigate(SettingsDestination.EXTENSIONS) },
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -661,7 +664,7 @@ private fun SettingsMainPage(
                 title = "Extensions",
                 summary = extSummary,
                 showChevron = true,
-                onClick = { onNavigate(SettingsDestination.EXTENSIONS) },
+                onClick = onOpenExtensions,
             )
             SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
@@ -1627,6 +1630,12 @@ internal fun HomepageSettingsContent(
             onClick = onClearClosedTabs,
         )
     }
+
+    HomepageWeatherSettingsSection(
+        settings = settings,
+        glassEnabled = glassEnabled,
+        onUpdateSettings = onUpdateSettings,
+    )
 }
 
 @Composable
@@ -2073,17 +2082,28 @@ private fun ExtensionsSettingsPage(
     onBack: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
-    val scheme = MaterialTheme.colorScheme
     val glass = settings.glassEnabled
     val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
     val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
     val privateCount = userExtensions.count { it.allowedInPrivate }
-    var installingKey by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf<String?>(null) }
 
     EtchedPage(title = "Extensions", glassEnabled = glass, onBack = onBack) {
         SettingsCategoryLabel("Manage")
         SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
+                icon = SolarIcons.EXTENSIONS,
+                title = "Installed",
+                summary = "${userExtensions.size} installed · $privateCount allowed in Private",
+                showChevron = true,
+                onClick = onOpenExtensionsManager,
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.SHIELD,
+                title = "Recommended",
+                summary = "${RECOMMENDED_EXTENSIONS.size} curated add-ons",
+                showChevron = true,
+                onClick = onOpenExtensionsManager,
+            )
             SettingsGroupRow(
                 icon = SolarIcons.GLOBE,
                 title = "Browse add-ons",
@@ -2092,71 +2112,23 @@ private fun ExtensionsSettingsPage(
                 onClick = onBrowseAmo,
             )
             SettingsGroupRow(
+                icon = SolarIcons.DOWNLOAD,
+                title = "Install .xpi",
+                summary = "Install from a signed .xpi URL",
+                showChevron = true,
+                onClick = onOpenExtensionsManager,
+            )
+        }
+
+        SettingsCategoryLabel("Built-in")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupRow(
                 icon = SolarIcons.SHIELD,
                 title = "Etched XT",
                 summary = "$activeBuiltInCount active · Built-in extensions",
                 showChevron = true,
                 onClick = onOpenEtchedXt,
             )
-            SettingsGroupRow(
-                icon = SolarIcons.EXTENSIONS,
-                title = "Installed Extensions",
-                summary = "${userExtensions.size} installed · $privateCount allowed in Private",
-                showChevron = true,
-                onClick = onOpenExtensionsManager,
-            )
-        }
-
-        SettingsCategoryLabel("Recommended")
-        SettingsGroupedCard(glassEnabled = glass) {
-            RECOMMENDED_EXTENSIONS.forEach { rec ->
-                val installed = rec.isInstalledIn(userExtensions)
-                val busy = installingKey == rec.idMatch
-                com.etched.browser.coreui.components.EtchedListRow(
-                    icon = rec.icon,
-                    title = rec.name,
-                    summary = rec.summary,
-                    trailing = {
-                        when {
-                            installed -> com.etched.browser.coreui.components.EtchedStatusChip(
-                                text = "Installed",
-                                tone = com.etched.browser.coreui.components.EtchedChipTone.POSITIVE,
-                            )
-                            busy -> Text(
-                                text = "Installing…",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurfaceVariant,
-                            )
-                            else -> EtchedActionPill(
-                                label = "Install",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
-                                style = EtchedPillStyle.PRIMARY,
-                                enabled = installingKey == null,
-                                onClick = {
-                                    installingKey = rec.idMatch
-                                    statusText = null
-                                    val callback: (Result<ExtensionInfo>) -> Unit = { res ->
-                                        installingKey = null
-                                        statusText = res.fold(
-                                            onSuccess = { "Installed ${it.name}" },
-                                            onFailure = { "Install failed: ${it.message}" },
-                                        )
-                                    }
-                                    if (rec.isUBlock) {
-                                        onInstallUBlock(callback)
-                                    } else {
-                                        onInstallExtensionUrl(rec.xpiUrl, callback)
-                                    }
-                                },
-                            )
-                        }
-                    },
-                )
-            }
-            statusText?.let { msg ->
-                Spacer(Modifier.height(6.dp))
-                Text(msg, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
-            }
         }
     }
 }

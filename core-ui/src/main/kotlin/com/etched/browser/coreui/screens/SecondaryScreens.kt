@@ -497,6 +497,26 @@ fun StartPage(
         }
 
         if (!isPrivate && homepageSettings != null) {
+            HomepageWeatherPill(
+                settings = homepageSettings,
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                isPrivate = isPrivate,
+                onOpenCustomize = onShowCustomizeSheet,
+                onOpenCreditUrl = onOpenUrl,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .windowInsetsPadding(
+                        androidx.compose.foundation.layout.WindowInsets.displayCutout.only(
+                            androidx.compose.foundation.layout.WindowInsetsSides.Horizontal,
+                        ),
+                    )
+                    .padding(
+                        top = HomepageLayout.CUSTOMIZE_TOP - EtchedUiTokens.MediumTouchInset,
+                        start = 20.dp,
+                    ),
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1235,7 +1255,9 @@ fun ClearDataScreen(
 @Composable
 fun OnboardingScreen(
     glassEnabled: Boolean = true,
+    extensions: List<com.etched.browser.engineapi.ExtensionInfo> = emptyList(),
     onInstallUBlock: ((Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit) -> Unit,
+    onInstallExtensionUrl: (String, (Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
     syncState: com.etched.browser.browser.sync.SyncUiState = com.etched.browser.browser.sync.SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
     onImportBookmarks: () -> Unit = {},
@@ -1254,9 +1276,11 @@ fun OnboardingScreen(
         settings = settings,
         initialChoices = initialChoices,
         glassEnabled = glassEnabled,
+        extensions = extensions,
         syncState = syncState,
         syncCallbacks = syncCallbacks,
         onInstallUBlock = onInstallUBlock,
+        onInstallExtensionUrl = onInstallExtensionUrl,
         onImportBookmarks = onImportBookmarks,
         brandLogo = { logoModifier ->
             Image(

@@ -678,7 +678,9 @@ internal fun ShellOverlayScreensLayer(
         ) {
             OnboardingScreen(
                 glassEnabled = settings.glassEnabled,
+                extensions = securityState.extensions,
                 onInstallUBlock = securityCallbacks.onInstallUBlock,
+                onInstallExtensionUrl = securityCallbacks.onInstallExtensionUrl,
                 syncState = syncState,
                 syncCallbacks = syncCallbacks,
                 onImportBookmarks = navCallbacks.onImportBookmarks,

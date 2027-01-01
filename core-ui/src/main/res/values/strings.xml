@@ -115,15 +115,15 @@
     <string name="about_row_licenses">Open-source licenses</string>
     <string name="about_row_licenses_sub">GeckoView (MPL-2.0), Solar Icons by 480 Design (CC BY 4.0)</string>
     <string name="about_row_privacy">Privacy</string>
-    <string name="about_row_privacy_sub">Zero telemetry and local-only browsing data</string>
-    <string name="about_row_privacy_short_sub">Zero telemetry; browsing data stays on your device</string>
+    <string name="about_row_privacy_sub">No analytics SDKs; clear about defaults and opt-ins</string>
+    <string name="about_row_privacy_short_sub">No analytics or crash SDKs; local-first data</string>
     <string name="about_row_source_code">Source code</string>
     <string name="about_row_source_code_sub">github.com/Burhanverse/etched</string>
     <string name="about_row_report_issue">Report an issue</string>
     <string name="about_row_report_issue_sub">github.com/Burhanverse/etched/issues</string>
     <string name="about_row_report_issue_short_sub">Bug reports &amp; feedback on GitHub</string>
     <string name="about_row_privacy_licenses">Privacy &amp; licenses</string>
-    <string name="about_row_privacy_licenses_sub">Zero telemetry, open-source licenses &amp; GPL-3.0</string>
+    <string name="about_row_privacy_licenses_sub">Privacy policy, open-source licenses &amp; GPL-3.0</string>
     <string name="about_privacy_licenses_title">Privacy &amp; licenses</string>
     <string name="about_row_license_gpl">License: GPL-3.0</string>
     <string name="about_row_license_gpl_sub">GNU General Public License v3.0</string>
@@ -137,7 +137,7 @@
     <string name="about_row_advanced_sub">Device &amp; diagnostics</string>
     <string name="about_footer_engine_format">GeckoView %1$s (Lite)</string>
     <string name="about_footer_copy_debug_a11y">Copy debug info</string>
-    <string name="about_trademark_footer">Built on GeckoView. Etched is not affiliated with Mozilla.</string>
+    <string name="about_trademark_footer">Built on GeckoView. Not affiliated with Mozilla; Firefox is a trademark of the Mozilla Foundation.</string>
     <string name="about_update_settings_title">Update settings</string>
     <string name="about_advanced_title">Advanced</string>
     <string name="about_advanced_card_diagnostics">Device &amp; diagnostics</string>
@@ -157,12 +157,12 @@
     <string name="about_copied_toast">Copied</string>
     <string name="about_privacy_title">Privacy</string>
     <string name="about_privacy_card_local">Stored on your device</string>
-    <string name="about_privacy_card_local_body">Your tabs, history, bookmarks, downloads, and site permissions stay on your device. Private tabs stay in memory only and are cleared when closed.</string>
+    <string name="about_privacy_card_local_body">Bookmarks, history, open and closed tabs, Spaces, profiles, settings, site permissions, hashed favicons, downloads, and KeyStore-wrapped secrets stay on your device. Private tabs are cleared when closed.</string>
     <string name="about_privacy_card_telemetry">No telemetry</string>
-    <string name="about_privacy_card_telemetry_body">Etched sends no analytics, crash beacons, usage metrics, or advertising identifiers. It uses GeckoView Lite without engine telemetry.</string>
+    <string name="about_privacy_card_telemetry_body">Etched includes zero analytics, ad, or remote crash-reporting SDKs and disables Android cloud backup. It runs on GeckoView Lite without engine telemetry.</string>
     <string name="about_privacy_card_network">Network connections</string>
-    <string name="about_privacy_card_network_body_updater">Etched connects only to websites you visit and features you choose: anonymous GitHub Releases update checks (at most once every 24 hours, no identifiers), optional search suggestions in normal tabs, filter lists you subscribe to, and optional Yandex web translation only after you give consent.</string>
-    <string name="about_privacy_card_network_body_no_updater">Etched connects only to websites you visit and features you choose: optional search suggestions in normal tabs, filter lists you subscribe to, and optional Yandex web translation only after you give consent.</string>
+    <string name="about_privacy_card_network_body_updater">Default connections include live search suggestions in regular tabs, direct site favicons, anonymous GitHub Releases update checks, and GeckoView Safe Browsing / Remote Settings. Translation, add-ons, remote filter lists, DoH, encrypted backups, and unofficial Mozilla sync are opt-in.</string>
+    <string name="about_privacy_card_network_body_no_updater">Default connections include live search suggestions in regular tabs, direct site favicons, and GeckoView Safe Browsing / Remote Settings. Translation, add-ons, remote filter lists, DoH, encrypted backups, and unofficial Mozilla sync are opt-in.</string>
     <string name="about_loading">Loading…</string>
     <string name="about_back">Back</string>
 </resources>

@@ -62,6 +62,8 @@ class OnboardingDemosTest {
         assertFalse(flow.contains("OnboardingStartDemo"))
         assertFalse(flow.contains("OnboardingStep.START"))
         assertTrue(flow.contains("OnboardingPanelsDemo"))
+        assertTrue(flow.contains("RecommendedExtensionsListContent"))
+        assertTrue(flow.contains("\"Etched\""))
         assertFalse(flow.contains("Zero Telemetry"))
         assertFalse(flow.contains("EtchedStatusChip"))
     }

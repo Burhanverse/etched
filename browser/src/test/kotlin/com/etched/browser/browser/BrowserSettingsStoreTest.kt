@@ -181,6 +181,18 @@ class BrowserSettingsStoreTest {
             panelsDrawerLastPage = "downloads",
             searchEssentialsEnabled = false,
             searchEssentialsSource = "custom",
+            homepageWeatherEnabled = true,
+            homepageWeatherUseLocation = true,
+            homepageWeatherCity = "London, United Kingdom",
+            homepageWeatherLat = 51.51,
+            homepageWeatherLon = -0.13,
+            homepageWeatherUnits = com.etched.browser.browser.weather.WeatherUnits.FAHRENHEIT,
+            homepageWeatherStyle = com.etched.browser.browser.weather.WeatherWidgetStyle.LARGE,
+            homepageWeatherShowCondition = false,
+            homepageWeatherShowTemp = false,
+            homepageWeatherShowHighLow = true,
+            homepageWeatherShowFeelsLike = true,
+            homepageWeatherShowRain = true,
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.

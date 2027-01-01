@@ -421,6 +421,11 @@ internal fun OnboardingWelcomeDemo(
     val fullPath = remember {
         PathParser().parsePathString(ETCHED_MARK_PATH).toPath()
     }
+    val markBounds = remember(fullPath) {
+        fullPath.getBounds()
+    }
+    val markCenterX = markBounds.left + markBounds.width / 2f
+    val markCenterY = markBounds.top + markBounds.height / 2f
     val pathMeasure = remember(fullPath) {
         PathMeasure().apply { setPath(fullPath, false) }
     }
@@ -457,8 +462,8 @@ internal fun OnboardingWelcomeDemo(
                 },
         ) {
             val scaleFactor = min(size.width, size.height) / 220f
-            val tx = (size.width - 256f * scaleFactor) / 2f
-            val ty = (size.height - 256f * scaleFactor) / 2f
+            val tx = size.width / 2f - markCenterX * scaleFactor
+            val ty = size.height / 2f - markCenterY * scaleFactor
             val haloStrength = (0.28f + 0.36f * haloPhase.value) * fillAlpha.value
             val haloScale = 0.94f + 0.08f * haloPhase.value
 
@@ -466,7 +471,7 @@ internal fun OnboardingWelcomeDemo(
                 scale(scaleFactor, scaleFactor, pivot = Offset.Zero) {
                     // Breathing multi-lobe halo adapted from ic_splash_dark.xml
                     if (haloStrength > 0.01f) {
-                        scale(haloScale, haloScale, pivot = Offset(128f, 128f)) {
+                        scale(haloScale, haloScale, pivot = Offset(markCenterX, markCenterY)) {
                             listOf(
                                 Triple(134f, 84f, 76f),
                                 Triple(84f, 126f, 76f),

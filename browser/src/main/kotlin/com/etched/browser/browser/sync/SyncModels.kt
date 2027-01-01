@@ -364,6 +364,18 @@ object SyncSettingsPolicy {
         "homepageFillMostVisited",
         "homepageShortcutsFirst",
         "homepageRecentClosedCount",
+        "homepageWeatherEnabled",
+        "homepageWeatherUseLocation",
+        "homepageWeatherCity",
+        "homepageWeatherLat",
+        "homepageWeatherLon",
+        "homepageWeatherUnits",
+        "homepageWeatherStyle",
+        "homepageWeatherShowCondition",
+        "homepageWeatherShowTemp",
+        "homepageWeatherShowHighLow",
+        "homepageWeatherShowFeelsLike",
+        "homepageWeatherShowRain",
         "newTabBehavior",
         "restoreTabsOnLaunch",
         "archiveAfterHours",
@@ -413,6 +425,11 @@ object SyncSettingsPolicy {
             "accentIndex" -> value.toIntOrNull()?.let { it in 0..32 } == true
             "homepageShortcutsRows" -> value.toIntOrNull()?.let { it in 1..3 } == true
             "homepageRecentClosedCount" -> value.toIntOrNull()?.let { it in 1..8 } == true
+            "homepageWeatherCity" -> value.length <= 120
+            "homepageWeatherLat" -> value.isEmpty() || value.toDoubleOrNull()?.let { it in -90.0..90.0 } == true
+            "homepageWeatherLon" -> value.isEmpty() || value.toDoubleOrNull()?.let { it in -180.0..180.0 } == true
+            "homepageWeatherUnits" -> com.etched.browser.browser.weather.WeatherUnits.entries.any { it.name == value }
+            "homepageWeatherStyle" -> com.etched.browser.browser.weather.WeatherWidgetStyle.entries.any { it.name == value }
             "archiveAfterHours" -> value.toIntOrNull()?.let { it in 1..720 } == true
             "closedTabHistoryLimit" -> value.toIntOrNull()?.let { it in 5..100 } == true
             "undoCloseWindowSeconds" -> value.toIntOrNull()?.let { it in 0..30 } == true
@@ -475,6 +492,18 @@ object SyncSettingsPolicy {
         "homepageFillMostVisited" -> settings.homepageFillMostVisited.toString()
         "homepageShortcutsFirst" -> settings.homepageShortcutsFirst.toString()
         "homepageRecentClosedCount" -> settings.homepageRecentClosedCount.toString()
+        "homepageWeatherEnabled" -> settings.homepageWeatherEnabled.toString()
+        "homepageWeatherUseLocation" -> settings.homepageWeatherUseLocation.toString()
+        "homepageWeatherCity" -> settings.homepageWeatherCity
+        "homepageWeatherLat" -> settings.homepageWeatherLat?.toString().orEmpty()
+        "homepageWeatherLon" -> settings.homepageWeatherLon?.toString().orEmpty()
+        "homepageWeatherUnits" -> settings.homepageWeatherUnits.name
+        "homepageWeatherStyle" -> settings.homepageWeatherStyle.name
+        "homepageWeatherShowCondition" -> settings.homepageWeatherShowCondition.toString()
+        "homepageWeatherShowTemp" -> settings.homepageWeatherShowTemp.toString()
+        "homepageWeatherShowHighLow" -> settings.homepageWeatherShowHighLow.toString()
+        "homepageWeatherShowFeelsLike" -> settings.homepageWeatherShowFeelsLike.toString()
+        "homepageWeatherShowRain" -> settings.homepageWeatherShowRain.toString()
         "newTabBehavior" -> settings.newTabBehavior.name
         "restoreTabsOnLaunch" -> settings.restoreTabsOnLaunch.toString()
         "archiveAfterHours" -> settings.archiveAfterHours.toString()
@@ -589,6 +618,28 @@ object SyncSettingsPolicy {
         "homepageFillMostVisited" -> s.copy(homepageFillMostVisited = v.toBoolean())
         "homepageShortcutsFirst" -> s.copy(homepageShortcutsFirst = v.toBoolean())
         "homepageRecentClosedCount" -> s.copy(homepageRecentClosedCount = v.toInt())
+        "homepageWeatherEnabled" -> s.copy(homepageWeatherEnabled = v.toBoolean())
+        "homepageWeatherUseLocation" -> s.copy(homepageWeatherUseLocation = v.toBoolean())
+        "homepageWeatherCity" -> s.copy(homepageWeatherCity = v.take(120))
+        "homepageWeatherLat" -> s.copy(
+            homepageWeatherLat = v.takeIf { it.isNotEmpty() }?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+                ?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it) },
+        )
+        "homepageWeatherLon" -> s.copy(
+            homepageWeatherLon = v.takeIf { it.isNotEmpty() }?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+                ?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it) },
+        )
+        "homepageWeatherUnits" -> s.copy(
+            homepageWeatherUnits = com.etched.browser.browser.weather.WeatherUnits.valueOf(v),
+        )
+        "homepageWeatherStyle" -> s.copy(
+            homepageWeatherStyle = com.etched.browser.browser.weather.WeatherWidgetStyle.valueOf(v),
+        )
+        "homepageWeatherShowCondition" -> s.copy(homepageWeatherShowCondition = v.toBoolean())
+        "homepageWeatherShowTemp" -> s.copy(homepageWeatherShowTemp = v.toBoolean())
+        "homepageWeatherShowHighLow" -> s.copy(homepageWeatherShowHighLow = v.toBoolean())
+        "homepageWeatherShowFeelsLike" -> s.copy(homepageWeatherShowFeelsLike = v.toBoolean())
+        "homepageWeatherShowRain" -> s.copy(homepageWeatherShowRain = v.toBoolean())
         "newTabBehavior" -> s.copy(newTabBehavior = NewTabBehavior.valueOf(v))
         "restoreTabsOnLaunch" -> s.copy(restoreTabsOnLaunch = v.toBoolean())
         "archiveAfterHours" -> s.copy(archiveAfterHours = v.toInt())
