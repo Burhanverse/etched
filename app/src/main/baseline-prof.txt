@@ -1,0 +1,18 @@
+# Adapted from Tara Browser (https://github.com/Kjell6/Tara-Browser), GPL-3.0
+# App entry and first composition. Library profiles only cover AndroidX.
+HSPLcom/etched/browser/EtchedApp;->onCreate()V
+HSPLcom/etched/browser/EtchedAppContainer;-><init>(Landroid/app/Application;)V
+HSPLcom/etched/browser/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/etched/browser/coreui/EtchedBrowserShellKt;->EtchedBrowserShell**(**)**
+# Shell chrome, frosted glass surfaces, and primary overlays.
+HPLcom/etched/browser/coreui/theme/GlassSurfaceKt;->GlassSurface**(**)**
+HPLcom/etched/browser/coreui/theme/GlassSurfaceKt;->SnapshotBlurBackdrop**(**)**
+HPLcom/etched/browser/coreui/screens/PanelsDrawerKt;->**(**)**
+HPLcom/etched/browser/coreui/screens/PanelsDrawerContentKt;->PanelsDrawerContent**(**)**
+HPLcom/etched/browser/coreui/screens/VerticalCoverStackKt;->VerticalCoverStack**(**)**
+HPLcom/etched/browser/coreui/screens/OmniboxOverlayKt;->OmniboxOverlay**(**)**
+HPLcom/etched/browser/coreui/screens/SecondaryScreensKt;->StartPage**(**)**
+HPLcom/etched/browser/coreui/components/UiKitKt;->etchedClickable**(**)**
+# GeckoView input and scrolling hot paths.
+HPLorg/mozilla/geckoview/GeckoView;->onTouchEvent(**)**
+HPLorg/mozilla/geckoview/PanZoomController;->onTouchEvent(**)**

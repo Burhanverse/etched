@@ -478,27 +478,31 @@ fun GlassSurface(
         density = density.density,
         minViewportDimPx = minOf(rootView.width, rootView.height).toFloat(),
     )
-    val snapshotFadeAlpha by animateFloatAsState(
+    val snapshotFadeAlphaState = animateFloatAsState(
         targetValue = if (allowSnapshotBlur) 1f else 0f,
         animationSpec = tween(durationMillis = if (animationsEnabled) EtchedMotion.BACKDROP_FADE_MS else 0),
         label = "glassSnapshotFade",
     )
 
+    val coordsMod = if (allowSnapshotBlur) {
+        Modifier
+            .onGloballyPositioned { coords ->
+                posInRoot = coords.positionInRoot()
+                selfSize = coords.size
+            }
+            .onSizeChanged { selfSize = it }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .then(shadowMod)
-            .onGloballyPositioned { coords ->
-                if (allowSnapshotBlur) {
-                    posInRoot = coords.positionInRoot()
-                    selfSize = coords.size
-                }
-            }
-            .onSizeChanged { selfSize = it }
+            .then(coordsMod)
             .graphicsLayer {
                 clip = true
                 this.shape = shape
-            }
-            .clip(shape),
+            },
     ) {
         when {
             preBlurredBackdrop && glassEnabled && !reduceTransparency -> {
@@ -614,7 +618,7 @@ fun GlassSurface(
                             modifier = Modifier
                                 .size(width = layerWDp, height = layerHDp)
                                 .graphicsLayer {
-                                    alpha = snapshotFadeAlpha
+                                    alpha = snapshotFadeAlphaState.value
                                     translationX = geom.translationXPx
                                     translationY = geom.translationYPx
                                     renderEffect = snapshotBlurEffect
@@ -625,7 +629,7 @@ fun GlassSurface(
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .graphicsLayer { alpha = snapshotFadeAlpha }
+                                .graphicsLayer { alpha = snapshotFadeAlphaState.value }
                                 .glassFilmGrain(effectiveGrainAlpha),
                         )
                     }

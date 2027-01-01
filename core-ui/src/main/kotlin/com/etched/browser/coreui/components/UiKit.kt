@@ -113,26 +113,28 @@ fun Modifier.etchedClickable(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled()
-    val targetScale = if (pressed && enabled) 0.96f else 1f
-    val scale = if (!animationsEnabled) {
-        targetScale
-    } else {
-        androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetScale,
-            animationSpec = if (pressed) {
-                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
-            } else {
-                EtchedMotion.PressReleaseSpring
-            },
-            label = "etchedPressScale",
-        ).value
-    }
+    val pressSpec = EtchedMotion.specOrSnap<Float>(
+        animationsEnabled = animationsEnabled,
+        dampingRatio = EtchedMotion.DampingTilePress,
+        stiffness = EtchedMotion.StiffnessTilePress,
+    )
+    val scaleState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressScale else 1f,
+        animationSpec = pressSpec,
+        label = "etchedPressScale",
+    )
+    val alphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressAlpha else 1f,
+        animationSpec = pressSpec,
+        label = "etchedPressAlpha",
+    )
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+            alpha = alphaState.value
         }
         .clip(shape)
         .clickable(
@@ -157,26 +159,28 @@ fun Modifier.etchedCombinedClickable(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled()
-    val targetScale = if (pressed && enabled) 0.96f else 1f
-    val scale = if (!animationsEnabled) {
-        targetScale
-    } else {
-        androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetScale,
-            animationSpec = if (pressed) {
-                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
-            } else {
-                EtchedMotion.PressReleaseSpring
-            },
-            label = "etchedCombinedPressScale",
-        ).value
-    }
+    val pressSpec = EtchedMotion.specOrSnap<Float>(
+        animationsEnabled = animationsEnabled,
+        dampingRatio = EtchedMotion.DampingTilePress,
+        stiffness = EtchedMotion.StiffnessTilePress,
+    )
+    val scaleState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressScale else 1f,
+        animationSpec = pressSpec,
+        label = "etchedCombinedPressScale",
+    )
+    val alphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressAlpha else 1f,
+        animationSpec = pressSpec,
+        label = "etchedCombinedPressAlpha",
+    )
     val rippleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+            alpha = alphaState.value
         }
         .clip(shape)
         .combinedClickable(
@@ -193,6 +197,7 @@ fun Modifier.etchedCombinedClickable(
 /**
  * Press-scale modifier driven by a shared [interactionSource] so touch feedback stays synced
  * with an outer 48dp invisible hit target while scaling only the visual surface.
+ * Values are read inside [graphicsLayer] so press frames avoid recomposition and offscreen layers.
  */
 fun Modifier.etchedPressScale(
     interactionSource: InteractionSource,
@@ -200,24 +205,26 @@ fun Modifier.etchedPressScale(
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled()
-    val targetScale = if (pressed && enabled) 0.96f else 1f
-    val scale = if (!animationsEnabled) {
-        targetScale
-    } else {
-        androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetScale,
-            animationSpec = if (pressed) {
-                tween(durationMillis = EtchedMotion.PRESS_DOWN_MS)
-            } else {
-                EtchedMotion.PressReleaseSpring
-            },
-            label = "etchedPressScale",
-        ).value
-    }
+    val pressSpec = EtchedMotion.specOrSnap<Float>(
+        animationsEnabled = animationsEnabled,
+        dampingRatio = EtchedMotion.DampingTilePress,
+        stiffness = EtchedMotion.StiffnessTilePress,
+    )
+    val scaleState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressScale else 1f,
+        animationSpec = pressSpec,
+        label = "etchedPressScale",
+    )
+    val alphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled) EtchedMotion.TilePressAlpha else 1f,
+        animationSpec = pressSpec,
+        label = "etchedPressAlpha",
+    )
     this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-        compositingStrategy = if (scale != 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
+        alpha = alphaState.value
     }
 }
 
