@@ -231,6 +231,8 @@ internal fun MainActivity.buildNavCallbacks(
     onMoveTabToFolder = { tabId, folderId -> tabManager.setTabFolder(tabId, folderId) },
     onAddEssential = { url, title -> spacesStore.addEssential(activeProfileIdNow(), url, title) },
     onRemoveEssential = { essentialId -> spacesStore.removeEssential(activeProfileIdNow(), essentialId) },
+    onRenameEssential = { essentialId, title -> spacesStore.renameEssential(activeProfileIdNow(), essentialId, title) },
+    onMoveEssential = { essentialId, offset -> spacesStore.moveEssential(activeProfileIdNow(), essentialId, offset) },
     onUndoClose = { tabManager.undoLastClose() },
     onReopenClosed = { tabManager.reopenClosedTab(it) },
     onRestoreArchived = { tabManager.restoreArchivedTab(it) },

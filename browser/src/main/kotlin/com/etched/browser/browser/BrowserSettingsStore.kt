@@ -174,6 +174,10 @@ data class BrowserSettings(
     val panelsDrawerOrder: String = PanelsDrawerConfig.DEFAULT_ORDER,
     val panelsDrawerHidden: String = "",
     val panelsDrawerLastPage: String = PanelsDrawerPage.SPACES.id,
+    /** Search essentials grid above the omnibox before typing. */
+    val searchEssentialsEnabled: Boolean = true,
+    /** Empty = auto (Zen when signed in, else Custom); or "custom" / "zen". */
+    val searchEssentialsSource: String = "",
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -493,6 +497,8 @@ class BrowserSettingsStore internal constructor(
         panelsDrawerHidden = prefs.getString("panels_drawer_hidden", "") ?: "",
         panelsDrawerLastPage = prefs.getString("panels_drawer_last_page", PanelsDrawerPage.SPACES.id)
             ?: PanelsDrawerPage.SPACES.id,
+        searchEssentialsEnabled = prefs.getBoolean("search_essentials_enabled", true),
+        searchEssentialsSource = prefs.getString("search_essentials_source", "") ?: "",
     )
 
     /**
@@ -604,6 +610,8 @@ class BrowserSettingsStore internal constructor(
         out["commandSheetLayoutJson"] = s.commandSheetLayoutJson
         out["panelsDrawerOrder"] = s.panelsDrawerOrder
         out["panelsDrawerHidden"] = s.panelsDrawerHidden
+        out["searchEssentialsEnabled"] = s.searchEssentialsEnabled.toString()
+        out["searchEssentialsSource"] = s.searchEssentialsSource
         return out
     }
 
@@ -766,6 +774,10 @@ class BrowserSettingsStore internal constructor(
             val cfg = PanelsDrawerConfig.decode(s.panelsDrawerOrder, it, s.panelsDrawerLastPage)
             s = s.copy(panelsDrawerHidden = cfg.encodeHidden(), panelsDrawerLastPage = cfg.lastPage.id); applied++
         }
+        boolVal("searchEssentialsEnabled")?.let { s = s.copy(searchEssentialsEnabled = it); applied++ }
+        values["searchEssentialsSource"]?.takeIf { it == "" || it == "custom" || it == "zen" }?.let {
+            s = s.copy(searchEssentialsSource = it); applied++
+        }
 
         persistSettings(s)
         return applied
@@ -881,6 +893,8 @@ class BrowserSettingsStore internal constructor(
             .putString("panels_drawer_order", next.panelsDrawerOrder)
             .putString("panels_drawer_hidden", next.panelsDrawerHidden)
             .putString("panels_drawer_last_page", next.panelsDrawerLastPage)
+            .putBoolean("search_essentials_enabled", next.searchEssentialsEnabled)
+            .putString("search_essentials_source", next.searchEssentialsSource)
             .putStringSet("locked_profile_ids", next.lockedProfileIds.toSet())
             .putBoolean("legacy_private_lock_removed_notice", next.legacyPrivateLockRemovedNoticePending)
             .remove("private_tab_lock_enabled")

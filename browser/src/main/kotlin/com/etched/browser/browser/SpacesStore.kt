@@ -295,6 +295,44 @@ class SpacesStore(
         if (removed) onSpacesChanged?.invoke()
     }
 
+    fun renameEssential(profileId: String, essentialId: String, title: String) {
+        val clean = title.trim().take(64)
+        val changed = synchronized(lock) {
+            ensureLoadedLocked()
+            val idx = allEssentials.indexOfFirst { it.profileId == profileId && it.id == essentialId }
+            if (idx < 0) return@synchronized false
+            val cur = allEssentials[idx]
+            allEssentials[idx] = cur.copy(title = clean.ifBlank { SearchEssentialsRules.hostOf(cur.url).ifEmpty { cur.url } })
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
+        }
+        if (changed) onSpacesChanged?.invoke()
+    }
+
+    fun moveEssential(profileId: String, essentialId: String, offset: Int) {
+        if (offset == 0) return
+        val moved = synchronized(lock) {
+            ensureLoadedLocked()
+            val scoped = allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder }.toMutableList()
+            val index = scoped.indexOfFirst { it.id == essentialId }
+            val target = index + offset
+            if (index < 0 || target !in scoped.indices) return@synchronized false
+            scoped.add(target, scoped.removeAt(index))
+            val reindexed = scoped.mapIndexed { order, rec -> rec.copy(sortOrder = order) }
+            allEssentials.removeAll { it.profileId == profileId }
+            allEssentials.addAll(reindexed)
+            writeToDiskLocked(userMutation = true)
+            if (_state.value.profileId == profileId) {
+                publishLocked(profileId)
+            }
+            true
+        }
+        if (moved) onSpacesChanged?.invoke()
+    }
+
     fun deleteForProfile(profileId: String) {
         synchronized(lock) {
             ensureLoadedLocked()

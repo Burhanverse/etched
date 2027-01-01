@@ -223,6 +223,8 @@ data class ShellNavigationCallbacks(
     val onMoveTabToFolder: (String, String?) -> Unit = { _, _ -> },
     val onAddEssential: (String, String) -> Unit = { _, _ -> },
     val onRemoveEssential: (String) -> Unit = {},
+    val onRenameEssential: (String, String) -> Unit = { _, _ -> },
+    val onMoveEssential: (String, Int) -> Unit = { _, _ -> },
 )
 
 /** Engine viewport, safe-area inset, IME ownership, and pull-gesture hooks. */

@@ -173,6 +173,14 @@ fun SettingsScreen(
     onDeleteTranslationModel: (String) -> Unit = {},
     onDeleteAllTranslationModels: () -> Unit = {},
     onClearTranslationLanguageSetting: (String) -> Unit = {},
+    searchEssentialsCustom: List<com.etched.browser.engineapi.EssentialRecord> = emptyList(),
+    searchEssentialsZen: List<com.etched.browser.browser.SearchEssentialItem> = emptyList(),
+    zenSignedIn: Boolean = false,
+    searchEssentialsFaviconStateFor: (String) -> com.etched.browser.browser.FaviconLoadState = { com.etched.browser.browser.FaviconLoadState.None },
+    onAddSearchEssential: (String, String) -> Unit = { _, _ -> },
+    onRenameSearchEssential: (String, String) -> Unit = { _, _ -> },
+    onMoveSearchEssential: (String, Int) -> Unit = { _, _ -> },
+    onRemoveSearchEssential: (String) -> Unit = {},
     onRemoveTranslationNeverSite: (String) -> Unit = {},
     updaterState: com.etched.browser.coreui.ShellUpdaterState = com.etched.browser.coreui.ShellUpdaterState(),
     updaterCallbacks: com.etched.browser.coreui.ShellUpdaterCallbacks = com.etched.browser.coreui.ShellUpdaterCallbacks(),
@@ -267,6 +275,14 @@ fun SettingsScreen(
         SettingsDestination.SEARCH -> SearchPage(
             settings = settings,
             highlightedItemId = null,
+            searchEssentialsCustom = searchEssentialsCustom,
+            searchEssentialsZen = searchEssentialsZen,
+            zenSignedIn = zenSignedIn,
+            searchEssentialsFaviconStateFor = searchEssentialsFaviconStateFor,
+            onAddSearchEssential = onAddSearchEssential,
+            onRenameSearchEssential = onRenameSearchEssential,
+            onMoveSearchEssential = onMoveSearchEssential,
+            onRemoveSearchEssential = onRemoveSearchEssential,
             onUpdateSettings = onUpdateSettings,
             onClearSearchHistory = onClearSearchHistory,
             onBack = navigateBack,
@@ -1501,6 +1517,14 @@ private fun HomepageSettingsPage(
 private fun SearchPage(
     settings: BrowserSettings,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
+    searchEssentialsCustom: List<com.etched.browser.engineapi.EssentialRecord> = emptyList(),
+    searchEssentialsZen: List<com.etched.browser.browser.SearchEssentialItem> = emptyList(),
+    zenSignedIn: Boolean = false,
+    searchEssentialsFaviconStateFor: (String) -> com.etched.browser.browser.FaviconLoadState = { com.etched.browser.browser.FaviconLoadState.None },
+    onAddSearchEssential: (String, String) -> Unit = { _, _ -> },
+    onRenameSearchEssential: (String, String) -> Unit = { _, _ -> },
+    onMoveSearchEssential: (String, Int) -> Unit = { _, _ -> },
+    onRemoveSearchEssential: (String) -> Unit = {},
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearSearchHistory: () -> Unit = {},
     rememberedAppLinkCount: Int = 0,
@@ -1594,6 +1618,142 @@ private fun SearchPage(
                         },
                     ) { Text("Save & Select") }
                 }
+            }
+        }
+
+        val customEssentialItems = remember(searchEssentialsCustom) {
+            searchEssentialsCustom.map { com.etched.browser.browser.SearchEssentialItem.ofCustom(it) }
+        }
+        val storedEssSource = com.etched.browser.browser.SearchEssentialsSource.fromStorage(settings.searchEssentialsSource)
+        val activeEssSource = com.etched.browser.browser.SearchEssentialsRules.effectiveSource(storedEssSource, zenSignedIn)
+        val previewEssItems = remember(activeEssSource, customEssentialItems, searchEssentialsZen) {
+            com.etched.browser.browser.SearchEssentialsRules.previewItems(activeEssSource, customEssentialItems, searchEssentialsZen)
+        }
+        var showAddEssentialDialog by remember { mutableStateOf(false) }
+        var essentialRefusedMsg by remember { mutableStateOf<String?>(null) }
+        var renamingEssentialItem by remember { mutableStateOf<com.etched.browser.browser.SearchEssentialItem?>(null) }
+
+        SettingsCategoryLabel("Search essentials")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.TABS,
+                title = "Show in search",
+                summary = "Display quick essential tiles above the search bar before typing (hidden in private tabs)",
+                checked = settings.searchEssentialsEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(searchEssentialsEnabled = it) } },
+            )
+            if (settings.searchEssentialsEnabled) {
+                SettingsExpandingPill(
+                    title = "Essentials source",
+                    options = listOf(
+                        "custom" to "Custom",
+                        "zen" to "Synced",
+                    ),
+                    selected = activeEssSource.storageValue,
+                    helperText = if (!zenSignedIn && storedEssSource == com.etched.browser.browser.SearchEssentialsSource.ZEN) {
+                        "Signed out — showing your custom essentials until you sign back in."
+                    } else if (activeEssSource == com.etched.browser.browser.SearchEssentialsSource.ZEN) {
+                        "Showing synced essentials from Mozilla sync (read-only here)."
+                    } else {
+                        "Long-press a tile to rename, reorder, or remove it."
+                    },
+                    onSelect = { choice ->
+                        if (choice == "zen" && !zenSignedIn) return@SettingsExpandingPill
+                        onUpdateSettings { s -> s.copy(searchEssentialsSource = choice) }
+                    },
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    val editable = activeEssSource == com.etched.browser.browser.SearchEssentialsSource.CUSTOM
+                    val canAdd = editable && customEssentialItems.size < com.etched.browser.browser.SearchEssentialsRules.CUSTOM_LIMIT
+                    if (!editable && previewEssItems.isEmpty()) {
+                        Text(
+                            text = "No synced essentials found yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        com.etched.browser.coreui.components.SearchEssentialsGrid(
+                            essentials = previewEssItems,
+                            faviconStateFor = searchEssentialsFaviconStateFor,
+                            showsAddTile = canAdd,
+                            onAdd = { showAddEssentialDialog = true },
+                            onRename = if (editable) ({ item -> renamingEssentialItem = item }) else null,
+                            onMove = if (editable) {
+                                { item, offset -> item.customId?.let { id -> onMoveSearchEssential(id, offset) } }
+                            } else {
+                                null
+                            },
+                            onRemove = if (editable) {
+                                { item -> item.customId?.let { id -> onRemoveSearchEssential(id) } }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showAddEssentialDialog) {
+            var addressDraft by remember { mutableStateOf("") }
+            var nameDraft by remember { mutableStateOf("") }
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "Add essential",
+                confirmLabel = "Add",
+                dismissLabel = "Cancel",
+                confirmEnabled = addressDraft.isNotBlank(),
+                onConfirm = {
+                    val normalized = com.etched.browser.browser.SearchEssentialsRules.normalizeTypedUrl(addressDraft)
+                    showAddEssentialDialog = false
+                    when {
+                        normalized == null -> essentialRefusedMsg = "Enter a valid http or https website address."
+                        com.etched.browser.browser.SearchEssentialsRules.containsUrl(customEssentialItems, normalized) ->
+                            essentialRefusedMsg = "That site is already in your essentials."
+                        else -> onAddSearchEssential(normalized, nameDraft.trim())
+                    }
+                },
+                onDismiss = { showAddEssentialDialog = false },
+            ) {
+                EtchedTonalField(
+                    value = addressDraft,
+                    onValueChange = { addressDraft = it },
+                    placeholder = "example.com",
+                )
+                Spacer(Modifier.height(8.dp))
+                EtchedTonalField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    placeholder = "Name (optional)",
+                )
+            }
+        }
+        essentialRefusedMsg?.let { msg ->
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "Could not add essential",
+                message = msg,
+                confirmLabel = "OK",
+                dismissLabel = null,
+                onConfirm = { essentialRefusedMsg = null },
+                onDismiss = { essentialRefusedMsg = null },
+            )
+        }
+        renamingEssentialItem?.let { item ->
+            var draft by remember(item.id) { mutableStateOf(item.title) }
+            com.etched.browser.coreui.overlays.EtchedDialog(
+                title = "Rename essential",
+                confirmLabel = "Save",
+                dismissLabel = "Cancel",
+                onConfirm = {
+                    item.customId?.let { id -> onRenameSearchEssential(id, draft) }
+                    renamingEssentialItem = null
+                },
+                onDismiss = { renamingEssentialItem = null },
+            ) {
+                EtchedTonalField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = "Name",
+                )
             }
         }
 

@@ -878,6 +878,8 @@ fun EtchedBrowserShell(
                                         animationsEnabled = animationsEnabled,
                                         resolvedSearchEngine = resolvedSearchEngine,
                                         navCallbacks = navCallbacks,
+                                        isProfileLocked = isActiveProfileLocked,
+                                        syncCallbacks = syncCallbacks,
                                     )
                                     ShellOverlayScreensLayer(
                                         settings = settings,

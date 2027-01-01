@@ -238,6 +238,8 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
     animationsEnabled: Boolean,
     resolvedSearchEngine: SearchEngine,
     navCallbacks: ShellNavigationCallbacks,
+    isProfileLocked: Boolean = false,
+    syncCallbacks: com.etched.browser.coreui.screens.ShellSyncCallbacks = com.etched.browser.coreui.screens.ShellSyncCallbacks(),
 ) {
     val overlayDuration = if (animationsEnabled) EtchedMotion.OVERLAY_TRANSITION_MS else 0
     val currentState = tabState.currentState
@@ -309,6 +311,36 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
             },
             faviconStateFor = navCallbacks.faviconStateFor,
             cachedFaviconStateFor = navCallbacks.cachedFaviconStateFor,
+            searchEssentialsEnabled = settings.searchEssentialsEnabled,
+            isProfileLocked = isProfileLocked,
+            searchEssentials = remember(
+                settings.searchEssentialsEnabled,
+                settings.searchEssentialsSource,
+                syncCallbacks.zenSyncState.signedIn,
+                syncCallbacks.zenSyncState.spaces,
+                tabState.spacesState.essentials,
+                currentState.isPrivate,
+                isProfileLocked,
+            ) {
+                val custom = tabState.spacesState.essentials.map {
+                    com.etched.browser.browser.SearchEssentialItem.ofCustom(it)
+                }
+                val zen = syncCallbacks.zenSyncState.spaces
+                    .flatMap { it.essentials }
+                    .map { com.etched.browser.browser.SearchEssentialItem.ofZen(it.id, it.url, it.title) }
+                com.etched.browser.browser.SearchEssentialsRules.resolveItems(
+                    enabled = settings.searchEssentialsEnabled,
+                    storedSource = com.etched.browser.browser.SearchEssentialsSource.fromStorage(settings.searchEssentialsSource),
+                    signedIn = syncCallbacks.zenSyncState.signedIn,
+                    isPrivateTab = currentState.isPrivate,
+                    isProfileLocked = isProfileLocked,
+                    customItems = custom,
+                    zenItems = zen,
+                )
+            },
+            onRenameSearchEssential = navCallbacks.onRenameEssential,
+            onMoveSearchEssential = navCallbacks.onMoveEssential,
+            onRemoveSearchEssential = navCallbacks.onRemoveEssential,
         )
         }
     }
@@ -872,6 +904,18 @@ internal fun ShellSettingsOverlay(
         archivedCount = tabState.archivedTabs.size,
         aboutInfo = aboutInfo,
         initialPage = ui.settingsPageOverride,
+        searchEssentialsCustom = tabState.spacesState.essentials,
+        searchEssentialsZen = remember(syncCallbacks.zenSyncState.spaces) {
+            syncCallbacks.zenSyncState.spaces.flatMap { it.essentials }.map {
+                com.etched.browser.browser.SearchEssentialItem.ofZen(it.id, it.url, it.title)
+            }
+        },
+        zenSignedIn = syncCallbacks.zenSyncState.signedIn,
+        searchEssentialsFaviconStateFor = { url -> navCallbacks.cachedFaviconStateFor(url, false) },
+        onAddSearchEssential = navCallbacks.onAddEssential,
+        onRenameSearchEssential = navCallbacks.onRenameEssential,
+        onMoveSearchEssential = navCallbacks.onMoveEssential,
+        onRemoveSearchEssential = navCallbacks.onRemoveEssential,
         onUpdateSettings = navCallbacks.onUpdateSettings,
         onUpdateFilterConfig = securityCallbacks.onUpdateFilterConfig,
         onAddRemoteList = securityCallbacks.onAddRemoteList,

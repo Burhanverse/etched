@@ -164,6 +164,8 @@ class BrowserSettingsStoreTest {
             panelsDrawerOrder = "history,downloads,bookmarks,spaces",
             panelsDrawerHidden = "history",
             panelsDrawerLastPage = "downloads",
+            searchEssentialsEnabled = false,
+            searchEssentialsSource = "custom",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
