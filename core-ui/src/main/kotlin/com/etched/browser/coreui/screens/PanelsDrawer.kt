@@ -242,6 +242,173 @@ val LocalPanelsDrawer = staticCompositionLocalOf<PanelsDrawerState?> { null }
 internal fun PointerEvent.isSystemCancel(): Boolean =
     motionEvent == null && changes.all { !it.pressed }
 
+enum class DrawerOpenPanDecision {
+    WAIT,
+    CLAIM,
+    CANCEL,
+}
+
+/**
+ * Axis-locked gesture decision for opening the panels drawer from StartPage content.
+ * Strictly requires a leftward horizontal drag clearly exceeding vertical movement so
+ * taps, long-presses, vertical scroll, pull gestures, and rightward back swipes never conflict.
+ */
+object DrawerOpenPanPolicy {
+    const val HorizontalIntentRatio = 1.5f
+
+    fun decide(
+        dx: Float,
+        dy: Float,
+        touchSlop: Float,
+        alreadyConsumed: Boolean,
+        pressedPointerCount: Int,
+        isDrawerOpen: Boolean,
+    ): DrawerOpenPanDecision {
+        if (isDrawerOpen || alreadyConsumed || pressedPointerCount != 1) {
+            return DrawerOpenPanDecision.CANCEL
+        }
+        val distSq = dx * dx + dy * dy
+        if (distSq <= touchSlop * touchSlop) {
+            return DrawerOpenPanDecision.WAIT
+        }
+        return if (dx < 0f && abs(dx) > abs(dy) * HorizontalIntentRatio) {
+            DrawerOpenPanDecision.CLAIM
+        } else {
+            DrawerOpenPanDecision.CANCEL
+        }
+    }
+}
+
+/**
+ * Leftward horizontal pan anywhere on its host surface (e.g. StartPage or lock cover)
+ * that drags the browser card aside 1:1 with the finger using root coordinates.
+ */
+@Composable
+fun Modifier.drawerOpenPan(
+    drawer: PanelsDrawerState,
+    enabled: Boolean,
+): Modifier {
+    if (!enabled) return this
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val enabledNow by rememberUpdatedState(enabled)
+    return this
+        .onPlaced { coordinates = it }
+        .pointerInput(drawer) {
+            fun rootX(position: Offset): Float =
+                coordinates?.localToRoot(position)?.x ?: position.x
+            try {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                    )
+                    if (!enabledNow || drawer.isOpen) return@awaitEachGesture
+                    val startRootX = rootX(down.position)
+                    val tracker = VelocityTracker()
+                    var claimed = false
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent(
+                            pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                        )
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (event.isSystemCancel() || change == null || !enabledNow) {
+                            cancelled = true
+                            break
+                        }
+                        if (!change.pressed) break
+                        val pressedCount = event.changes.count { it.pressed }
+                        val curRootX = rootX(change.position)
+                        val dx = curRootX - startRootX
+                        val dy = change.position.y - down.position.y
+                        if (!claimed) {
+                            when (
+                                DrawerOpenPanPolicy.decide(
+                                    dx = dx,
+                                    dy = dy,
+                                    touchSlop = viewConfiguration.touchSlop,
+                                    alreadyConsumed = change.isConsumed,
+                                    pressedPointerCount = pressedCount,
+                                    isDrawerOpen = drawer.isOpen,
+                                )
+                            ) {
+                                DrawerOpenPanDecision.WAIT -> continue
+                                DrawerOpenPanDecision.CANCEL -> {
+                                    cancelled = true
+                                    break
+                                }
+                                DrawerOpenPanDecision.CLAIM -> {
+                                    claimed = true
+                                    tracker.addPosition(down.uptimeMillis, Offset(startRootX, 0f))
+                                }
+                            }
+                        } else if (pressedCount != 1) {
+                            cancelled = true
+                            break
+                        }
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, Offset(curRootX, 0f))
+                        drawer.track((startRootX - curRootX).coerceAtLeast(0f))
+                    }
+                    if (claimed) {
+                        drawer.endTracking(if (cancelled) 0f else -tracker.calculateVelocity().x)
+                    }
+                }
+            } finally {
+                if (drawer.isTracking) drawer.endTracking(0f)
+            }
+        }
+}
+
+/**
+ * Rightward horizontal pan that closes the drawer when dragging directly on a non-scrolling
+ * panel surface (such as the locked-profile placeholder inside the drawer).
+ */
+@Composable
+fun Modifier.drawerClosePanDirect(drawer: PanelsDrawerState): Modifier {
+    return this.pointerInput(drawer) {
+        try {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!drawer.isOpen) return@awaitEachGesture
+                val tracker = VelocityTracker()
+                var claimed = false
+                var cancelled = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (event.isSystemCancel() || change == null) {
+                        cancelled = true
+                        break
+                    }
+                    if (!change.pressed) break
+                    val dx = change.position.x - down.position.x
+                    val dy = change.position.y - down.position.y
+                    if (!claimed) {
+                        if (dx * dx + dy * dy <= viewConfiguration.touchSlop * viewConfiguration.touchSlop) {
+                            continue
+                        }
+                        if (dx <= 0f || abs(dx) <= abs(dy) * DrawerOpenPanPolicy.HorizontalIntentRatio) {
+                            cancelled = true
+                            break
+                        }
+                        claimed = true
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                    }
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    drawer.track(-dx.coerceAtLeast(0f))
+                }
+                if (claimed) {
+                    drawer.endTracking(if (cancelled) 0f else -tracker.calculateVelocity().x)
+                }
+            }
+        } finally {
+            if (drawer.isTracking) drawer.endTracking(0f)
+        }
+    }
+}
+
 @Composable
 fun rememberPanelsDrawerState(initiallyOpen: Boolean): PanelsDrawerState {
     val scope = rememberCoroutineScope()

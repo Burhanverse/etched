@@ -5,10 +5,13 @@
 package com.etched.browser.coreui
 
 import com.etched.browser.coreui.screens.DrawerMotion
+import com.etched.browser.coreui.screens.DrawerOpenPanDecision
+import com.etched.browser.coreui.screens.DrawerOpenPanPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class DrawerMotionTest {
     private val eps = 0.0001f
@@ -151,5 +154,72 @@ class DrawerMotionTest {
         assertEquals(400f, DrawerMotion.FlickVelocity.value, eps)
         assertEquals(0.35f, DrawerMotion.CommitFraction, eps)
         assertEquals(0.47f, DrawerMotion.MaxDim, eps)
+    }
+
+    @Test
+    fun openPanWaitsInsideTouchSlopSoTapsAndLongPressesFire() {
+        assertEquals(
+            DrawerOpenPanDecision.WAIT,
+            DrawerOpenPanPolicy.decide(dx = -8f, dy = 2f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        assertEquals(
+            DrawerOpenPanDecision.WAIT,
+            DrawerOpenPanPolicy.decide(dx = 0f, dy = 24f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+    }
+
+    @Test
+    fun openPanClaimsClearLeftwardDragAndRejectsVerticalRightwardOrMultiTouch() {
+        // Clear leftward horizontal drag claims
+        assertEquals(
+            DrawerOpenPanDecision.CLAIM,
+            DrawerOpenPanPolicy.decide(dx = -60f, dy = 10f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        // Vertical drag yields to StartPage scroll / PTR
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = -10f, dy = 60f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        // Diagonal drag cancels (must exceed 1.5:1 ratio)
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = -40f, dy = -30f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        // Rightward drag never opens drawer
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = 60f, dy = 0f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        // Multi-touch, already consumed, or already open cancel
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = -60f, dy = 0f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 2, isDrawerOpen = false),
+        )
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = -60f, dy = 0f, touchSlop = 24f, alreadyConsumed = true, pressedPointerCount = 1, isDrawerOpen = false),
+        )
+        assertEquals(
+            DrawerOpenPanDecision.CANCEL,
+            DrawerOpenPanPolicy.decide(dx = -60f, dy = 0f, touchSlop = 24f, alreadyConsumed = false, pressedPointerCount = 1, isDrawerOpen = true),
+        )
+    }
+
+    @Test
+    fun drawerGestureIsScopedToStartPageAndLockedCoverAndRemovedFromWebPages() {
+        val repoRoot = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .firstOrNull { File(it, "settings.gradle.kts").isFile }
+            ?: return
+        val shell = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/EtchedBrowserShell.kt").readText()
+        val viewport = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/ShellViewportAndChrome.kt").readText()
+        val content = File(repoRoot, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/PanelsDrawerContent.kt").readText()
+
+        assertFalse("Web-page DrawerGrip must be removed from EtchedBrowserShell", shell.contains("DrawerGrip("))
+        assertTrue("Omnibox/overlay must disable drawerOpenGestureEnabled", shell.contains("ui.overlay == EtchedOverlay.NONE"))
+        assertTrue("IME must disable drawerOpenGestureEnabled", shell.contains("!imeVisible"))
+        val startPageSlice = viewport.substringAfter("StartPage(").substringBefore("val extensionPageError")
+        assertTrue("StartPage must attach drawerOpenPan", startPageSlice.contains("Modifier.drawerOpenPan(drawer = panelsDrawer, enabled = true)"))
+        assertFalse("Empty pointerInput(Unit) {} must be removed from StartPage", startPageSlice.contains(".pointerInput(Unit) {}"))
+        assertTrue("Locked drawer must hide profile data behind lock state", content.contains("if (isProfileLocked)"))
     }
 }

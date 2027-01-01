@@ -161,6 +161,7 @@ import com.etched.browser.coreui.screens.SettingsDestination
 import com.etched.browser.coreui.screens.SettingsScreen
 import com.etched.browser.coreui.screens.ShortcutEditorSheet
 import com.etched.browser.coreui.screens.SitePanelSheet
+import com.etched.browser.coreui.screens.drawerOpenPan
 import com.etched.browser.coreui.screens.StartPage
 import com.etched.browser.coreui.screens.TabSwitcherScreen
 import com.etched.browser.coreui.theme.EtchedMotion
@@ -214,6 +215,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
     navCallbacks: ShellNavigationCallbacks,
     mediaAndPromptsCallbacks: ShellMediaAndPromptsCallbacks,
     onHomepageDrawn: () -> Unit = {},
+    drawerOpenGestureEnabled: Boolean = false,
     engineContentSlot: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -565,6 +567,7 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
 
     if (isStartPage) {
         val drawReported = remember { booleanArrayOf(false) }
+        val panelsDrawer = com.etched.browser.coreui.screens.LocalPanelsDrawer.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -633,7 +636,13 @@ internal fun BoxScope.ShellViewportAndMediaLayer(
                 .graphicsLayer {
                     renderEffect = if (startPageBlurAlphaState.value > 0.01f) staticStartPageBlur else null
                 }
-                .pointerInput(Unit) {},
+                .then(
+                    if (panelsDrawer != null && drawerOpenGestureEnabled) {
+                        Modifier.drawerOpenPan(drawer = panelsDrawer, enabled = true)
+                    } else {
+                        Modifier
+                    },
+                ),
         )
         }
     }

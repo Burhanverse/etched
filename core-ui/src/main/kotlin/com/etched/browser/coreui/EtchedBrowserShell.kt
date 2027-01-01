@@ -152,9 +152,9 @@ import com.etched.browser.coreui.screens.HomepageCustomizeSheet
 import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
-import com.etched.browser.coreui.screens.DrawerGrip
 import com.etched.browser.coreui.screens.DrawerMotion
 import com.etched.browser.coreui.screens.DrawerReturnStrip
+import com.etched.browser.coreui.screens.drawerOpenPan
 import com.etched.browser.coreui.screens.LocalPanelsDrawer
 import com.etched.browser.coreui.screens.PanelsDrawerContent
 import com.etched.browser.coreui.screens.SettingsDestination
@@ -681,7 +681,14 @@ fun EtchedBrowserShell(
             )
 
             val drawer = rememberPanelsDrawerState(initiallyOpen = false)
-            val drawerAllowed = !isActiveProfileLocked && !hideChrome && !mediaAndPromptsState.isInPipMode
+            val drawerAllowed = !hideChrome && !mediaAndPromptsState.isInPipMode
+            val drawerOpenGestureEnabled = drawerAllowed &&
+                !imeVisible &&
+                !findOpen &&
+                ui.overlay == EtchedOverlay.NONE &&
+                !ui.showCustomizeSheet &&
+                !ui.showAddShortcutSheet &&
+                ui.editingShortcut == null
             LaunchedEffect(drawerAllowed) {
                 if (!drawerAllowed && drawer.isOpen) drawer.closeImmediate()
             }
@@ -739,6 +746,8 @@ fun EtchedBrowserShell(
                                     ui.settingsPageOverride = dest
                                     ui.overlay = EtchedOverlay.SETTINGS
                                 },
+                                isProfileLocked = isActiveProfileLocked,
+                                onUnlockProfile = { securityCallbacks.onUnlockProfile(profilesState.activeProfileId) },
                                 modifier = Modifier.drawerBackLayer(drawer),
                             )
                         }
@@ -798,6 +807,7 @@ fun EtchedBrowserShell(
                                     navCallbacks = navCallbacks,
                                     mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
                                     onHomepageDrawn = viewportCallbacks.onHomepageDrawn,
+                                    drawerOpenGestureEnabled = drawerOpenGestureEnabled,
                                     engineContentSlot = engineContentSlot,
                                 )
                                 ShellChromeAndFindLayer(
@@ -845,15 +855,6 @@ fun EtchedBrowserShell(
                                     ui = ui,
                                     navCallbacks = navCallbacks,
                                 )
-                                if (drawerAllowed && !imeVisible && !findOpen && ui.overlay == EtchedOverlay.NONE) {
-                                    DrawerGrip(
-                                        drawer = drawer,
-                                        showsHandle = false,
-                                        modifier = Modifier
-                                            .align(Alignment.CenterEnd)
-                                            .zIndex(5f),
-                                    )
-                                }
                                 if (isActiveProfileLocked) {
                                     val activeProf = profilesState.activeProfile
                                     val others = profilesState.profiles.filter { it.id != activeProf.id }
@@ -867,7 +868,9 @@ fun EtchedBrowserShell(
                                         isAppLock = securityState.profileLockState.appLocked,
                                         onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
                                         onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
-                                        modifier = Modifier.zIndex(10f),
+                                        modifier = Modifier
+                                            .zIndex(10f)
+                                            .drawerOpenPan(drawer = drawer, enabled = drawerOpenGestureEnabled),
                                     )
                                 } else {
                                     ShellOmniboxAndTabSwitcherLayer(

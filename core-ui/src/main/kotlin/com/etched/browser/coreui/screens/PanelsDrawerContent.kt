@@ -93,6 +93,8 @@ internal fun PanelsDrawerContent(
     contentStartInset: Dp,
     onOpenUrl: (String) -> Unit,
     onOpenSettingsPage: (SettingsDestination) -> Unit,
+    isProfileLocked: Boolean = false,
+    onUnlockProfile: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val config = remember(
@@ -138,6 +140,49 @@ internal fun PanelsDrawerContent(
     val isPrivate = tabState.currentState.isPrivate
     val hazeState = rememberHazeState()
     val scheme = MaterialTheme.colorScheme
+
+    if (isProfileLocked) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(scheme.surfaceContainerLowest)
+                .drawerClosePanDirect(drawer)
+                .padding(start = contentStartInset),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(24.dp)
+                    .widthIn(max = 320.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SolarIcon(
+                    icon = SolarIcons.LOCK,
+                    contentDescription = "Profile is locked",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(com.etched.browser.coreui.theme.ControlTier.LARGE.iconSize),
+                )
+                Text(
+                    text = "Profile is locked",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = "Unlock to view bookmarks, spaces, history, and downloads.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                com.etched.browser.coreui.components.EtchedActionPill(
+                    label = "Unlock",
+                    tier = com.etched.browser.coreui.theme.ControlTier.MEDIUM,
+                    style = com.etched.browser.coreui.components.EtchedPillStyle.PRIMARY,
+                    onClick = onUnlockProfile,
+                )
+            }
+        }
+        return
+    }
 
     Box(
         modifier = modifier
