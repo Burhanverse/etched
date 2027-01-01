@@ -587,7 +587,7 @@ class EtchedAppContainer(private val app: Application) {
         val cfg = filterRuleStore.config.value
         engine.settings.setCookieBannerConfig(
             cfg.cookieBannerMode,
-            cfg.cookieBannerSitesOffFor(activeProfileIdNow()).toSet(),
+            cfg.cookieBannerSitesOffFor(activePid).toSet(),
         )
         engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
     }

@@ -40,7 +40,11 @@ class AutoconsentConfigTest {
         )
         val bgText = (bgCandidates.firstOrNull { it.isFile } ?: error("background.js not found"))
             .readText(Charsets.UTF_8)
-        assertFalse(bgText.contains("etchedCookieMode"))
+        assertTrue(bgText.contains("cookieModePrelude"))
+        assertTrue(bgText.contains("etchedCookieMode"))
+        assertTrue(bgText.contains("cookie_banner_click"))
+        assertTrue(bgText.contains("isCookieBannerOffUrl"))
+        assertFalse(bgText.contains("taraCookieMode"))
         assertFalse(bgText.contains("insertCSS"))
         assertTrue(bgText.contains("hostPortOf"))
     }
