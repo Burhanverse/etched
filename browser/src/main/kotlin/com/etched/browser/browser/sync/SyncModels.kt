@@ -361,6 +361,8 @@ object SyncSettingsPolicy {
         "translationDefaultProvider",
         "translationTargetLanguage",
         "commandSheetLayoutJson",
+        "panelsDrawerOrder",
+        "panelsDrawerHidden",
         "amoledBlack",
     ) + SEARCH_GROUP_KEYS + DOH_GROUP_KEYS
 
@@ -403,6 +405,8 @@ object SyncSettingsPolicy {
             "translationDefaultProvider" -> value == "on_device" || value == "yandex"
             "translationTargetLanguage" -> value.length <= 16 && value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
             "commandSheetLayoutJson" -> value.length <= 4096
+            "panelsDrawerOrder" -> com.etched.browser.browser.PanelsDrawerConfig.isValidOrderValue(value)
+            "panelsDrawerHidden" -> com.etched.browser.browser.PanelsDrawerConfig.isValidHiddenValue(value)
             else -> value == "true" || value == "false"
         }
     }
@@ -451,6 +455,8 @@ object SyncSettingsPolicy {
         "translationDefaultProvider" -> settings.translationDefaultProvider
         "translationTargetLanguage" -> settings.translationTargetLanguage
         "commandSheetLayoutJson" -> settings.commandSheetLayoutJson
+        "panelsDrawerOrder" -> settings.panelsDrawerOrder
+        "panelsDrawerHidden" -> settings.panelsDrawerHidden
         else -> null
     }
 
@@ -550,6 +556,14 @@ object SyncSettingsPolicy {
         "translationDefaultProvider" -> s.copy(translationDefaultProvider = v)
         "translationTargetLanguage" -> s.copy(translationTargetLanguage = v)
         "commandSheetLayoutJson" -> s.copy(commandSheetLayoutJson = com.etched.browser.browser.CommandSheetLayout.decode(v).encode())
+        "panelsDrawerOrder" -> {
+            val cfg = com.etched.browser.browser.PanelsDrawerConfig.decode(v, s.panelsDrawerHidden, s.panelsDrawerLastPage)
+            s.copy(panelsDrawerOrder = cfg.encodeOrder(), panelsDrawerLastPage = cfg.lastPage.id)
+        }
+        "panelsDrawerHidden" -> {
+            val cfg = com.etched.browser.browser.PanelsDrawerConfig.decode(s.panelsDrawerOrder, v, s.panelsDrawerLastPage)
+            s.copy(panelsDrawerHidden = cfg.encodeHidden(), panelsDrawerLastPage = cfg.lastPage.id)
+        }
         else -> s
     }
 }

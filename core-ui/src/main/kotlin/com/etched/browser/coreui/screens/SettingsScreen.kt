@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -1230,6 +1231,83 @@ private fun TabsStartupPage(
                 helperText = newTabHelper,
                 onSelect = { b -> onUpdateSettings { it.copy(newTabBehavior = b) } },
             )
+        }
+
+        val drawerConfig = remember(
+            settings.panelsDrawerOrder,
+            settings.panelsDrawerHidden,
+            settings.panelsDrawerLastPage,
+        ) {
+            com.etched.browser.browser.PanelsDrawerConfig.decode(
+                settings.panelsDrawerOrder,
+                settings.panelsDrawerHidden,
+                settings.panelsDrawerLastPage,
+            )
+        }
+        SettingsCategoryLabel("Panels drawer")
+        SettingsGroupedCard(glassEnabled = glass) {
+            drawerConfig.order.forEachIndexed { idx, page ->
+                val isVisible = drawerConfig.isVisible(page)
+                val canHide = drawerConfig.canHide(page)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = page.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    com.etched.browser.coreui.components.EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                        contentDescription = "Move ${page.label} up",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        enabled = idx > 0,
+                        modifier = Modifier.graphicsLayer { rotationZ = 180f },
+                        onClick = {
+                            val next = drawerConfig.move(page, -1)
+                            onUpdateSettings {
+                                it.copy(
+                                    panelsDrawerOrder = next.encodeOrder(),
+                                    panelsDrawerLastPage = next.lastPage.id,
+                                )
+                            }
+                        },
+                    )
+                    com.etched.browser.coreui.components.EtchedRoundButton(
+                        icon = SolarIcons.OUTLINE_CHEVRON_DOWN,
+                        contentDescription = "Move ${page.label} down",
+                        tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                        enabled = idx < drawerConfig.order.lastIndex,
+                        onClick = {
+                            val next = drawerConfig.move(page, 1)
+                            onUpdateSettings {
+                                it.copy(
+                                    panelsDrawerOrder = next.encodeOrder(),
+                                    panelsDrawerLastPage = next.lastPage.id,
+                                )
+                            }
+                        },
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = isVisible,
+                        enabled = !isVisible || canHide,
+                        onCheckedChange = { checked ->
+                            val next = drawerConfig.setVisible(page, checked)
+                            onUpdateSettings {
+                                it.copy(
+                                    panelsDrawerHidden = next.encodeHidden(),
+                                    panelsDrawerLastPage = next.lastPage.id,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         SettingsCategoryLabel("Navigation")

@@ -170,6 +170,10 @@ data class BrowserSettings(
     val reverseImageSearchEnabled: Boolean = false,
     val reverseImageSearchConsentGiven: Boolean = false,
     val reverseImageSearchEngine: String = "google_lens",
+    /** Panels drawer page ordering, hidden page IDs, and last opened page. */
+    val panelsDrawerOrder: String = PanelsDrawerConfig.DEFAULT_ORDER,
+    val panelsDrawerHidden: String = "",
+    val panelsDrawerLastPage: String = PanelsDrawerPage.SPACES.id,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -484,6 +488,11 @@ class BrowserSettingsStore internal constructor(
         reverseImageSearchConsentGiven = prefs.getBoolean("reverse_image_search_consent", false),
         reverseImageSearchEngine = prefs.getString("reverse_image_search_engine", "google_lens") ?: "google_lens",
         commandSheetLayoutJson = prefs.getString("command_sheet_layout_json", "") ?: "",
+        panelsDrawerOrder = prefs.getString("panels_drawer_order", PanelsDrawerConfig.DEFAULT_ORDER)
+            ?: PanelsDrawerConfig.DEFAULT_ORDER,
+        panelsDrawerHidden = prefs.getString("panels_drawer_hidden", "") ?: "",
+        panelsDrawerLastPage = prefs.getString("panels_drawer_last_page", PanelsDrawerPage.SPACES.id)
+            ?: PanelsDrawerPage.SPACES.id,
     )
 
     /**
@@ -593,6 +602,8 @@ class BrowserSettingsStore internal constructor(
         out["updaterNotifyOnLaunch"] = s.updaterNotifyOnLaunch.toString()
         out["singleProfileMode"] = s.singleProfileMode.toString()
         out["commandSheetLayoutJson"] = s.commandSheetLayoutJson
+        out["panelsDrawerOrder"] = s.panelsDrawerOrder
+        out["panelsDrawerHidden"] = s.panelsDrawerHidden
         return out
     }
 
@@ -747,6 +758,14 @@ class BrowserSettingsStore internal constructor(
             val normalized = CommandSheetLayout.decode(it).encode()
             s = s.copy(commandSheetLayoutJson = normalized); applied++
         }
+        values["panelsDrawerOrder"]?.takeIf { PanelsDrawerConfig.isValidOrderValue(it) }?.let {
+            val cfg = PanelsDrawerConfig.decode(it, s.panelsDrawerHidden, s.panelsDrawerLastPage)
+            s = s.copy(panelsDrawerOrder = cfg.encodeOrder(), panelsDrawerLastPage = cfg.lastPage.id); applied++
+        }
+        values["panelsDrawerHidden"]?.takeIf { PanelsDrawerConfig.isValidHiddenValue(it) }?.let {
+            val cfg = PanelsDrawerConfig.decode(s.panelsDrawerOrder, it, s.panelsDrawerLastPage)
+            s = s.copy(panelsDrawerHidden = cfg.encodeHidden(), panelsDrawerLastPage = cfg.lastPage.id); applied++
+        }
 
         persistSettings(s)
         return applied
@@ -859,6 +878,9 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("external_link_preview_enabled", next.externalLinkPreviewEnabled)
             .putString("app_links_mode", next.appLinksMode.name)
             .putString("command_sheet_layout_json", next.commandSheetLayoutJson)
+            .putString("panels_drawer_order", next.panelsDrawerOrder)
+            .putString("panels_drawer_hidden", next.panelsDrawerHidden)
+            .putString("panels_drawer_last_page", next.panelsDrawerLastPage)
             .putStringSet("locked_profile_ids", next.lockedProfileIds.toSet())
             .putBoolean("legacy_private_lock_removed_notice", next.legacyPrivateLockRemovedNoticePending)
             .remove("private_tab_lock_enabled")

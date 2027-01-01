@@ -33,6 +33,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -59,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -150,7 +152,16 @@ import com.etched.browser.coreui.screens.HomepageCustomizeSheet
 import com.etched.browser.coreui.screens.LinkPeekSheet
 import com.etched.browser.coreui.screens.OmniboxOverlay
 import com.etched.browser.coreui.screens.OnboardingScreen
+import com.etched.browser.coreui.screens.DrawerGrip
+import com.etched.browser.coreui.screens.DrawerMotion
+import com.etched.browser.coreui.screens.DrawerReturnStrip
+import com.etched.browser.coreui.screens.LocalPanelsDrawer
+import com.etched.browser.coreui.screens.PanelsDrawerContent
 import com.etched.browser.coreui.screens.SettingsDestination
+import com.etched.browser.coreui.screens.drawerBackLayer
+import com.etched.browser.coreui.screens.drawerCard
+import com.etched.browser.coreui.screens.rememberDisplayCornerRadius
+import com.etched.browser.coreui.screens.rememberPanelsDrawerState
 import com.etched.browser.coreui.screens.SettingsScreen
 import com.etched.browser.coreui.screens.ShortcutEditorSheet
 import com.etched.browser.coreui.screens.SitePanelSheet
@@ -666,8 +677,21 @@ fun EtchedBrowserShell(
                 findBarHeightPx = ui.findBarHeightPx,
             )
 
+            val drawer = rememberPanelsDrawerState(initiallyOpen = false)
+            val drawerAllowed = !isActiveProfileLocked && !hideChrome && !mediaAndPromptsState.isInPipMode
+            LaunchedEffect(drawerAllowed) {
+                if (!drawerAllowed && drawer.isOpen) drawer.closeImmediate()
+            }
+            RegisterBackHandler(
+                BackPriority.FIND_SELECTION,
+                enabled = drawerAllowed && drawer.isOpen &&
+                    (ui.overlay == EtchedOverlay.NONE || ui.overlay == EtchedOverlay.TAB_SWITCHER),
+            ) {
+                drawer.close()
+            }
+
             EtchedOverlayHost(
-                hasActiveOverlay = hasBlockingOverlay,
+                hasActiveOverlay = hasBlockingOverlay || drawer.isOpen,
                 backdrop = OverlayBackdropContext(
                     hazeState = if (isStartPage) pillHaze else null,
                     hasHazeSource = isStartPage,
@@ -684,183 +708,243 @@ fun EtchedBrowserShell(
                     )
                 },
                 content = {
-                    com.etched.browser.coreui.theme.rememberBackdropLayer(
-                        id = "browser_page",
-                        kind = com.etched.browser.coreui.theme.BackdropLayerKind.BROWSER_PAGE,
-                        source = if (isStartPage) {
-                            com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(pillHaze)
-                        } else {
-                            com.etched.browser.coreui.theme.BackdropLayerSource.Snapshot(
-                                bitmap = visualState.backdropSnapshots.overlaySnapshot,
-                                state = visualState.pillBackdropState,
-                                averageArgb = visualState.overlayBackdropArgb,
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        val widthPx = constraints.maxWidth.toFloat()
+                        val travelPx = with(density) {
+                            DrawerMotion.travel(widthPx, DrawerMotion.MaxTravel.toPx())
+                        }
+                        val widthDp = with(density) { widthPx.toDp() }
+                        val travelDp = with(density) { travelPx.toDp() }
+                        SideEffect { drawer.travelPx = travelPx }
+
+                        if (drawerAllowed) {
+                            PanelsDrawerContent(
+                                drawer = drawer,
+                                settings = settings,
+                                tabState = tabState,
+                                ui = ui,
+                                navCallbacks = navCallbacks,
+                                downloadCallbacks = downloadCallbacks,
+                                syncCallbacks = syncCallbacks,
+                                contentStartInset = (widthDp - travelDp).coerceAtLeast(0.dp),
+                                onOpenUrl = { url ->
+                                    ui.overlay = EtchedOverlay.NONE
+                                    navCallbacks.onNavigate(url)
+                                },
+                                onOpenSettingsPage = { dest ->
+                                    ui.settingsPageOverride = dest
+                                    ui.overlay = EtchedOverlay.SETTINGS
+                                },
+                                modifier = Modifier.drawerBackLayer(drawer),
                             )
-                        },
-                    )
-                    val safeArea = rememberShellSafeAreaState(
-                        settings = settings,
-                        tabState = tabState,
-                        ui = ui,
-                        isStartPage = isStartPage,
-                        isTopToolbar = isTopToolbar,
-                        isInPipMode = mediaAndPromptsState.isInPipMode,
-                        pillHiddenFraction = pillHiddenFraction,
-                        bottomDockFraction = bottomDockFraction,
-                        chromeOwnsIme = hasBlockingOverlay,
-                        animationsEnabled = animationsEnabled,
-                        viewportCallbacks = viewportCallbacks,
-                    )
-                    ShellViewportAndMediaLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        profilesState = profilesState,
-                        visualState = visualState,
-                        mediaAndPromptsState = mediaAndPromptsState,
-                        ui = ui,
-                        safeArea = safeArea,
-                        pillHaze = pillHaze,
-                        isRestoring = isRestoring,
-                        isStartPage = isStartPage,
-                        isTopToolbar = isTopToolbar,
-                        hideChrome = hideChrome,
-                        animationsEnabled = animationsEnabled,
-                        bottomDockFraction = bottomDockFraction,
-                        mediaChromeHiddenFraction = mediaChromeHiddenFraction,
-                        extensions = securityState.extensions,
-                        resolvedSearchEngine = resolvedSearchEngine,
-                        navCallbacks = navCallbacks,
-                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
-                        onHomepageDrawn = viewportCallbacks.onHomepageDrawn,
-                        engineContentSlot = engineContentSlot,
-                    )
-                    ShellChromeAndFindLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        profilesState = profilesState,
-                        profilesCallbacks = profilesCallbacks,
-                        visualState = visualState,
-                        ui = ui,
-                        safeArea = safeArea,
-                        pullVisual = pullVisual,
-                        pillHaze = pillHaze,
-                        isStartPage = isStartPage,
-                        isTopToolbar = isTopToolbar,
-                        hideChrome = hideChrome,
-                        animationsEnabled = animationsEnabled,
-                        pillHiddenFraction = pillHiddenFraction,
-                        bottomDockFraction = bottomDockFraction,
-                        securityState = securityState,
-                        resolvedSearchEngine = resolvedSearchEngine,
-                        translationState = translationState,
-                        translationCallbacks = translationCallbacks,
-                        showTranslateSheet = showTranslateSheet,
-                        onOpenTranslate = {
-                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
-                                navCallbacks.onCaptureOverlaySnapshot()
+                        }
+
+                        CompositionLocalProvider(
+                            LocalPanelsDrawer provides if (drawerAllowed) drawer else null,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawerCard(drawer, rememberDisplayCornerRadius()),
+                            ) {
+                                com.etched.browser.coreui.theme.rememberBackdropLayer(
+                                    id = "browser_page",
+                                    kind = com.etched.browser.coreui.theme.BackdropLayerKind.BROWSER_PAGE,
+                                    source = if (isStartPage) {
+                                        com.etched.browser.coreui.theme.BackdropLayerSource.LiveHaze(pillHaze)
+                                    } else {
+                                        com.etched.browser.coreui.theme.BackdropLayerSource.Snapshot(
+                                            bitmap = visualState.backdropSnapshots.overlaySnapshot,
+                                            state = visualState.pillBackdropState,
+                                            averageArgb = visualState.overlayBackdropArgb,
+                                        )
+                                    },
+                                )
+                                val safeArea = rememberShellSafeAreaState(
+                                    settings = settings,
+                                    tabState = tabState,
+                                    ui = ui,
+                                    isStartPage = isStartPage,
+                                    isTopToolbar = isTopToolbar,
+                                    isInPipMode = mediaAndPromptsState.isInPipMode,
+                                    pillHiddenFraction = pillHiddenFraction,
+                                    bottomDockFraction = bottomDockFraction,
+                                    chromeOwnsIme = hasBlockingOverlay,
+                                    animationsEnabled = animationsEnabled,
+                                    viewportCallbacks = viewportCallbacks,
+                                )
+                                ShellViewportAndMediaLayer(
+                                    settings = settings,
+                                    tabState = tabState,
+                                    profilesState = profilesState,
+                                    visualState = visualState,
+                                    mediaAndPromptsState = mediaAndPromptsState,
+                                    ui = ui,
+                                    safeArea = safeArea,
+                                    pillHaze = pillHaze,
+                                    isRestoring = isRestoring,
+                                    isStartPage = isStartPage,
+                                    isTopToolbar = isTopToolbar,
+                                    hideChrome = hideChrome,
+                                    animationsEnabled = animationsEnabled,
+                                    bottomDockFraction = bottomDockFraction,
+                                    mediaChromeHiddenFraction = mediaChromeHiddenFraction,
+                                    extensions = securityState.extensions,
+                                    resolvedSearchEngine = resolvedSearchEngine,
+                                    navCallbacks = navCallbacks,
+                                    mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                                    onHomepageDrawn = viewportCallbacks.onHomepageDrawn,
+                                    engineContentSlot = engineContentSlot,
+                                )
+                                ShellChromeAndFindLayer(
+                                    settings = settings,
+                                    tabState = tabState,
+                                    profilesState = profilesState,
+                                    profilesCallbacks = profilesCallbacks,
+                                    visualState = visualState,
+                                    ui = ui,
+                                    safeArea = safeArea,
+                                    pullVisual = pullVisual,
+                                    pillHaze = pillHaze,
+                                    isStartPage = isStartPage,
+                                    isTopToolbar = isTopToolbar,
+                                    hideChrome = hideChrome,
+                                    animationsEnabled = animationsEnabled,
+                                    pillHiddenFraction = pillHiddenFraction,
+                                    bottomDockFraction = bottomDockFraction,
+                                    securityState = securityState,
+                                    resolvedSearchEngine = resolvedSearchEngine,
+                                    translationState = translationState,
+                                    translationCallbacks = translationCallbacks,
+                                    showTranslateSheet = showTranslateSheet,
+                                    onOpenTranslate = {
+                                        if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                            navCallbacks.onCaptureOverlaySnapshot()
+                                        }
+                                        showTranslateSheet = true
+                                    },
+                                    updaterState = updaterState,
+                                    updaterCallbacks = updaterCallbacks,
+                                    showUpdateSheet = showUpdateSheet,
+                                    onOpenUpdateSheet = {
+                                        if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                            navCallbacks.onCaptureOverlaySnapshot()
+                                        }
+                                        showUpdateSheet = true
+                                    },
+                                    navCallbacks = navCallbacks,
+                                    viewportCallbacks = viewportCallbacks,
+                                )
+                                ShellHomepageSheetsLayer(
+                                    settings = settings,
+                                    tabState = tabState,
+                                    ui = ui,
+                                    navCallbacks = navCallbacks,
+                                )
+                                if (drawerAllowed && !imeVisible && !findOpen && ui.overlay == EtchedOverlay.NONE) {
+                                    DrawerGrip(
+                                        drawer = drawer,
+                                        showsHandle = false,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .zIndex(5f),
+                                    )
+                                }
+                                if (isActiveProfileLocked) {
+                                    val activeProf = profilesState.activeProfile
+                                    val others = profilesState.profiles.filter { it.id != activeProf.id }
+                                    com.etched.browser.coreui.screens.ProfileLockCover(
+                                        profileName = activeProf.name,
+                                        glassEnabled = settings.glassEnabled,
+                                        authenticating = securityState.profileLockState.authenticating,
+                                        unavailableMessage = securityState.profileLockState.authUnavailableMessage,
+                                        otherProfiles = others,
+                                        lockedProfileIds = securityState.profileLockState.lockedProfileIds,
+                                        onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
+                                        onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
+                                        modifier = Modifier.zIndex(10f),
+                                    )
+                                } else {
+                                    ShellOmniboxAndTabSwitcherLayer(
+                                        settings = settings,
+                                        tabState = tabState,
+                                        profilesState = profilesState,
+                                        profilesCallbacks = profilesCallbacks,
+                                        visualState = visualState,
+                                        ui = ui,
+                                        pillHaze = pillHaze,
+                                        isStartPage = isStartPage,
+                                        animationsEnabled = animationsEnabled,
+                                        resolvedSearchEngine = resolvedSearchEngine,
+                                        navCallbacks = navCallbacks,
+                                    )
+                                    ShellOverlayScreensLayer(
+                                        settings = settings,
+                                        tabState = tabState,
+                                        securityState = securityState,
+                                        visualState = visualState,
+                                        ui = ui,
+                                        pillHaze = pillHaze,
+                                        isStartPage = isStartPage,
+                                        findEnabled = findEnabled,
+                                        aboutInfo = aboutInfo,
+                                        translationState = translationState,
+                                        translationCallbacks = translationCallbacks,
+                                        showTranslateSheet = showTranslateSheet,
+                                        onOpenTranslate = {
+                                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                                navCallbacks.onCaptureOverlaySnapshot()
+                                            }
+                                            showTranslateSheet = true
+                                        },
+                                        onDismissTranslateSheet = { showTranslateSheet = false },
+                                        updaterState = updaterState,
+                                        updaterCallbacks = updaterCallbacks,
+                                        syncState = syncState,
+                                        syncCallbacks = syncCallbacks,
+                                        profilesState = profilesState,
+                                        profilesCallbacks = profilesCallbacks,
+                                        webAppsState = webAppsState,
+                                        webAppsCallbacks = webAppsCallbacks,
+                                        showUpdateSheet = showUpdateSheet,
+                                        onOpenUpdateSheet = {
+                                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
+                                                navCallbacks.onCaptureOverlaySnapshot()
+                                            }
+                                            showUpdateSheet = true
+                                        },
+                                        onDismissUpdateSheet = { showUpdateSheet = false },
+                                        toastController = toastController,
+                                        navCallbacks = navCallbacks,
+                                        downloadCallbacks = downloadCallbacks,
+                                        securityCallbacks = securityCallbacks,
+                                    )
+                                    ShellFloatingSheetsLayer(
+                                        settings = settings,
+                                        securityState = securityState,
+                                        visualState = visualState,
+                                        mediaAndPromptsState = mediaAndPromptsState,
+                                        ui = ui,
+                                        hideChrome = hideChrome,
+                                        navCallbacks = navCallbacks,
+                                        downloadCallbacks = downloadCallbacks,
+                                        securityCallbacks = securityCallbacks,
+                                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
+                                        peekContentSlot = peekContentSlot,
+                                        popupContentSlot = popupContentSlot,
+                                    )
+                                }
                             }
-                            showTranslateSheet = true
-                        },
-                        updaterState = updaterState,
-                        updaterCallbacks = updaterCallbacks,
-                        showUpdateSheet = showUpdateSheet,
-                        onOpenUpdateSheet = {
-                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
-                                navCallbacks.onCaptureOverlaySnapshot()
-                            }
-                            showUpdateSheet = true
-                        },
-                        navCallbacks = navCallbacks,
-                        viewportCallbacks = viewportCallbacks,
-                    )
-                    ShellHomepageSheetsLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        ui = ui,
-                        navCallbacks = navCallbacks,
-                    )
-                    if (isActiveProfileLocked) {
-                        val activeProf = profilesState.activeProfile
-                        val others = profilesState.profiles.filter { it.id != activeProf.id }
-                        com.etched.browser.coreui.screens.ProfileLockCover(
-                            profileName = activeProf.name,
-                            glassEnabled = settings.glassEnabled,
-                            authenticating = securityState.profileLockState.authenticating,
-                            unavailableMessage = securityState.profileLockState.authUnavailableMessage,
-                            otherProfiles = others,
-                            lockedProfileIds = securityState.profileLockState.lockedProfileIds,
-                            onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
-                            onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
-                            modifier = Modifier.zIndex(10f),
-                        )
-                    } else {
-                        ShellOmniboxAndTabSwitcherLayer(
-                            settings = settings,
-                            tabState = tabState,
-                            profilesState = profilesState,
-                            profilesCallbacks = profilesCallbacks,
-                            visualState = visualState,
-                            ui = ui,
-                            pillHaze = pillHaze,
-                            isStartPage = isStartPage,
-                            animationsEnabled = animationsEnabled,
-                            resolvedSearchEngine = resolvedSearchEngine,
-                            navCallbacks = navCallbacks,
-                        )
-                        ShellOverlayScreensLayer(
-                        settings = settings,
-                        tabState = tabState,
-                        securityState = securityState,
-                        visualState = visualState,
-                        ui = ui,
-                        pillHaze = pillHaze,
-                        isStartPage = isStartPage,
-                        findEnabled = findEnabled,
-                        aboutInfo = aboutInfo,
-                        translationState = translationState,
-                        translationCallbacks = translationCallbacks,
-                        showTranslateSheet = showTranslateSheet,
-                        onOpenTranslate = {
-                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
-                                navCallbacks.onCaptureOverlaySnapshot()
-                            }
-                            showTranslateSheet = true
-                        },
-                        onDismissTranslateSheet = { showTranslateSheet = false },
-                        updaterState = updaterState,
-                        updaterCallbacks = updaterCallbacks,
-                        syncState = syncState,
-                        syncCallbacks = syncCallbacks,
-                        profilesState = profilesState,
-                        profilesCallbacks = profilesCallbacks,
-                        webAppsState = webAppsState,
-                        webAppsCallbacks = webAppsCallbacks,
-                        showUpdateSheet = showUpdateSheet,
-                        onOpenUpdateSheet = {
-                            if (ui.overlay == EtchedOverlay.NONE && !isStartPage) {
-                                navCallbacks.onCaptureOverlaySnapshot()
-                            }
-                            showUpdateSheet = true
-                        },
-                        onDismissUpdateSheet = { showUpdateSheet = false },
-                        toastController = toastController,
-                        navCallbacks = navCallbacks,
-                        downloadCallbacks = downloadCallbacks,
-                        securityCallbacks = securityCallbacks,
-                    )
-                    ShellFloatingSheetsLayer(
-                        settings = settings,
-                        securityState = securityState,
-                        visualState = visualState,
-                        mediaAndPromptsState = mediaAndPromptsState,
-                        ui = ui,
-                        hideChrome = hideChrome,
-                        navCallbacks = navCallbacks,
-                        downloadCallbacks = downloadCallbacks,
-                        securityCallbacks = securityCallbacks,
-                        mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
-                        peekContentSlot = peekContentSlot,
-                        popupContentSlot = popupContentSlot,
-                    )
+                        }
+
+                        if (drawerAllowed) {
+                            DrawerReturnStrip(
+                                drawer = drawer,
+                                stripWidth = (widthDp - travelDp).coerceAtLeast(0.dp),
+                                modifier = Modifier.align(Alignment.TopStart),
+                            )
+                        }
                     }
                 },
                 overlays = {

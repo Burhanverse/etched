@@ -1310,6 +1310,16 @@ fun TabSwitcherScreen(
                 }
             }
         }
+        val panelsDrawer = LocalPanelsDrawer.current
+        if (panelsDrawer != null && !searchExpanded) {
+            DrawerGrip(
+                drawer = panelsDrawer,
+                showsHandle = true,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .zIndex(20f),
+            )
+        }
         EtchedAnchoredMenu(
             expanded = showOverflow,
             items = buildList {

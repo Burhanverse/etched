@@ -161,6 +161,9 @@ class BrowserSettingsStoreTest {
             reverseImageSearchEnabled = true,
             reverseImageSearchConsentGiven = true,
             reverseImageSearchEngine = "bing",
+            panelsDrawerOrder = "history,downloads,bookmarks,spaces",
+            panelsDrawerHidden = "history",
+            panelsDrawerLastPage = "downloads",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
