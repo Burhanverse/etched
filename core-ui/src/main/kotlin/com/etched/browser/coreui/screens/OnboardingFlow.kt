@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -231,8 +232,18 @@ fun OnboardingFlow(
                 .navigationBarsPadding()
                 .padding(horizontal = EtchedUiTokens.ScreenMargin),
         ) {
-            // Identical demo height & vertical position across every page, scaled strictly per screen.
-            val sharedDemoHeight = (maxHeight * 0.44f).coerceIn(180.dp, 360.dp)
+            // Identical demo frame budget and control-zone cap on every step across phone, landscape, and tablet.
+            val isShort = maxHeight < 520.dp
+            val sharedDemoHeight = if (isShort) {
+                (maxHeight * 0.34f).coerceIn(130.dp, 200.dp)
+            } else {
+                (maxHeight * 0.38f).coerceIn(190.dp, 320.dp)
+            }
+            val controlsMaxHeight = if (isShort) {
+                (maxHeight * 0.28f).coerceIn(96.dp, 150.dp)
+            } else {
+                (maxHeight * 0.32f).coerceIn(140.dp, 260.dp)
+            }
             Column(modifier = Modifier.fillMaxSize()) {
                 // Minimal top bar: Back, progress dots, Skip
                 Box(
@@ -320,194 +331,207 @@ fun OnboardingFlow(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(sharedDemoHeight)
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when (shown) {
-                                OnboardingStep.WELCOME -> OnboardingWelcomeDemo(
-                                    animationsEnabled = animationsEnabled,
-                                    active = isCurrent,
-                                )
-                                OnboardingStep.SEARCH -> OnboardingSearchDemo(
-                                    engine = chosenEngine,
-                                    animationsEnabled = animationsEnabled,
-                                    active = isCurrent,
-                                )
-                                OnboardingStep.PRIVACY -> OnboardingPrivacyDemo(
-                                    blocking = choices.blocksAdsAndTrackers,
-                                    cookieMode = choices.cookies,
-                                    active = isCurrent,
-                                    animationsEnabled = animationsEnabled,
-                                )
-                                OnboardingStep.SYNC_RESTORE -> OnboardingSyncDemo(
-                                    active = isCurrent,
-                                    animationsEnabled = animationsEnabled,
-                                )
-                                OnboardingStep.DEFAULT_BROWSER -> OnboardingDefaultBrowserDemo(
-                                    active = isCurrent,
-                                    animationsEnabled = animationsEnabled,
-                                )
-                                OnboardingStep.MORE -> OnboardingPanelsDemo(
-                                    brandLogo = brandLogo,
-                                    active = isCurrent,
-                                    animationsEnabled = animationsEnabled,
-                                )
-                            }
+                        // Top zone: centered title & subtitle directly below the progress bar.
+                        Spacer(Modifier.height(if (isShort) 4.dp else 10.dp))
+                        when (shown) {
+                            OnboardingStep.WELCOME -> StepHeader(
+                                "Etched",
+                                "The web, with room to breathe. Open-source GeckoView browsing with frosted glass, Etched Shield, Spaces, and encrypted backups.",
+                            )
+                            OnboardingStep.SEARCH -> StepHeader(
+                                "Bottom search",
+                                "Quick engine switching, live suggestions, and a separate engine option for private tabs.",
+                            )
+                            OnboardingStep.PRIVACY -> StepHeader(
+                                "Etched Shield",
+                                "Tracking protection, local EasyList and EasyPrivacy rules, cosmetic ad hiding, and cookie-banner rejection.",
+                            )
+                            OnboardingStep.SYNC_RESTORE -> StepHeader(
+                                "Sync & backups",
+                                "Opt-in unofficial Mozilla sync or AES-256-GCM encrypted backups.",
+                            )
+                            OnboardingStep.DEFAULT_BROWSER -> StepHeader(
+                                "Make Etched default",
+                                "Open web links directly in Etched and confirm App Links before leaving.",
+                            )
+                            OnboardingStep.MORE -> StepHeader(
+                                "Swipe for panels & add-ons",
+                                "Swipe left on home for bookmarks, Spaces, history, and downloads. Install recommended add-ons anytime.",
+                            )
                         }
 
-                        Column(
+                        // Flexible middle zone: demo centered evenly in the remaining space at a consistent frame size.
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(top = 8.dp, bottom = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .padding(vertical = if (isShort) 6.dp else 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            when (shown) {
-                                OnboardingStep.WELCOME -> {
-                                    StepHeader(
-                                        "Etched",
-                                        "The web, with room to breathe. Open-source GeckoView browsing with frosted glass, Etched Shield, Spaces, and encrypted backups.",
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(sharedDemoHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when (shown) {
+                                    OnboardingStep.WELCOME -> OnboardingWelcomeDemo(
+                                        animationsEnabled = animationsEnabled,
+                                        active = isCurrent,
+                                    )
+                                    OnboardingStep.SEARCH -> OnboardingSearchDemo(
+                                        engine = chosenEngine,
+                                        animationsEnabled = animationsEnabled,
+                                        active = isCurrent,
+                                    )
+                                    OnboardingStep.PRIVACY -> OnboardingPrivacyDemo(
+                                        blocking = choices.blocksAdsAndTrackers,
+                                        cookieMode = choices.cookies,
+                                        active = isCurrent,
+                                        animationsEnabled = animationsEnabled,
+                                    )
+                                    OnboardingStep.SYNC_RESTORE -> OnboardingSyncDemo(
+                                        active = isCurrent,
+                                        animationsEnabled = animationsEnabled,
+                                    )
+                                    OnboardingStep.DEFAULT_BROWSER -> OnboardingDefaultBrowserDemo(
+                                        active = isCurrent,
+                                        animationsEnabled = animationsEnabled,
+                                    )
+                                    OnboardingStep.MORE -> OnboardingPanelsDemo(
+                                        brandLogo = brandLogo,
+                                        active = isCurrent,
+                                        animationsEnabled = animationsEnabled,
                                     )
                                 }
-                                OnboardingStep.SEARCH -> {
-                                    StepHeader(
-                                        "Bottom search",
-                                        "Quick engine switching, live suggestions, and a separate engine option for private tabs.",
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    EtchedSection(glassEnabled = glassEnabled) {
-                                        availableEngines.forEach { engine ->
-                                            val selected = choices.searchEngineId == engine.id
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) scheme.primaryContainer.copy(alpha = 0.65f)
-                                                        else scheme.surfaceContainerHigh.copy(alpha = 0f),
+                            }
+                        }
+
+                        // Bottom controls zone: anchored right above the fixed primary button.
+                        val hasControls = shown == OnboardingStep.SEARCH ||
+                            shown == OnboardingStep.PRIVACY ||
+                            shown == OnboardingStep.SYNC_RESTORE ||
+                            shown == OnboardingStep.MORE
+                        if (hasControls) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = controlsMaxHeight)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                when (shown) {
+                                    OnboardingStep.SEARCH -> {
+                                        EtchedSection(glassEnabled = glassEnabled) {
+                                            availableEngines.forEach { engine ->
+                                                val selected = choices.searchEngineId == engine.id
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (selected) scheme.primaryContainer.copy(alpha = 0.65f)
+                                                            else scheme.surfaceContainerHigh.copy(alpha = 0f),
+                                                        )
+                                                        .etchedClickable(CircleShape, onClickLabel = engine.name) {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                            choices = choices.copy(searchEngineId = engine.id)
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    SearchEngineLogo(engine = engine, size = EtchedUiTokens.MediumControlIconSize)
+                                                    Text(
+                                                        text = engine.name,
+                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        ),
+                                                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                                        modifier = Modifier.weight(1f),
                                                     )
-                                                    .etchedClickable(CircleShape, onClickLabel = engine.name) {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                                        choices = choices.copy(searchEngineId = engine.id)
+                                                    if (selected) {
+                                                        SolarIcon(
+                                                            icon = SolarIcons.CHECK,
+                                                            contentDescription = "Selected",
+                                                            tint = scheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
+                                                        )
                                                     }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                SearchEngineLogo(engine = engine, size = EtchedUiTokens.MediumControlIconSize)
-                                                Text(
-                                                    text = engine.name,
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    ),
-                                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                if (selected) {
-                                                    SolarIcon(
-                                                        icon = SolarIcons.CHECK,
-                                                        contentDescription = "Selected",
-                                                        tint = scheme.onPrimaryContainer,
-                                                        modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
-                                                    )
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                OnboardingStep.PRIVACY -> {
-                                    StepHeader(
-                                        "Etched Shield",
-                                        "Tracking protection, local EasyList and EasyPrivacy rules, cosmetic ad hiding, and cookie-banner rejection.",
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    EtchedSection(glassEnabled = glassEnabled) {
-                                        EtchedSwitchRow(
-                                            icon = SolarIcons.SHIELD,
-                                            title = "Block ads & trackers",
-                                            summary = "Local EasyList and EasyPrivacy rules",
-                                            checked = choices.blocksAdsAndTrackers,
-                                            onCheckedChange = { choices = choices.copy(blocksAdsAndTrackers = it) },
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        SettingsExpandingPill(
-                                            title = "Cookie banners",
-                                            options = listOf(
-                                                CookieBannerMode.DECLINE to "Reject all",
-                                                CookieBannerMode.ACCEPT to "Accept all",
-                                                CookieBannerMode.OFF to "Off",
-                                            ),
-                                            selected = choices.cookies,
-                                            onSelect = { choices = choices.copy(cookies = it) },
+                                    OnboardingStep.PRIVACY -> {
+                                        EtchedSection(glassEnabled = glassEnabled) {
+                                            EtchedSwitchRow(
+                                                icon = SolarIcons.SHIELD,
+                                                title = "Block ads & trackers",
+                                                summary = "Local EasyList and EasyPrivacy rules",
+                                                checked = choices.blocksAdsAndTrackers,
+                                                onCheckedChange = { choices = choices.copy(blocksAdsAndTrackers = it) },
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            SettingsExpandingPill(
+                                                title = "Cookie banners",
+                                                options = listOf(
+                                                    CookieBannerMode.DECLINE to "Reject all",
+                                                    CookieBannerMode.ACCEPT to "Accept all",
+                                                    CookieBannerMode.OFF to "Off",
+                                                ),
+                                                selected = choices.cookies,
+                                                onSelect = { choices = choices.copy(cookies = it) },
+                                            )
+                                        }
+                                    }
+                                    OnboardingStep.SYNC_RESTORE -> {
+                                        OnboardingRestoreStep(
+                                            syncState = syncState,
+                                            callbacks = syncCallbacks,
+                                            glassEnabled = glassEnabled,
+                                            onImportBookmarks = onImportBookmarks,
+                                            onStartFresh = ::next,
+                                            onRestoreComplete = ::next,
+                                            showHeader = false,
                                         )
                                     }
-                                }
-                                OnboardingStep.SYNC_RESTORE -> {
-                                    StepHeader(
-                                        "Sync & backups",
-                                        "Opt-in unofficial Mozilla sync or AES-256-GCM encrypted backups.",
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    OnboardingRestoreStep(
-                                        syncState = syncState,
-                                        callbacks = syncCallbacks,
-                                        glassEnabled = glassEnabled,
-                                        onImportBookmarks = onImportBookmarks,
-                                        onStartFresh = ::next,
-                                        onRestoreComplete = ::next,
-                                        showHeader = false,
-                                    )
-                                }
-                                OnboardingStep.DEFAULT_BROWSER -> {
-                                    StepHeader(
-                                        "Make Etched default",
-                                        "Open web links directly in Etched and confirm App Links before leaving.",
-                                    )
-                                }
-                                OnboardingStep.MORE -> {
-                                    StepHeader(
-                                        "Swipe for panels & add-ons",
-                                        "Swipe left on home for bookmarks, Spaces, history, and downloads. Install recommended add-ons anytime.",
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    EtchedSection(title = "Recommended extensions", glassEnabled = glassEnabled) {
-                                        RecommendedExtensionsListContent(
-                                            userExtensions = userExtensions,
-                                            installingKey = installingExtKey,
-                                            onInstall = { rec ->
-                                                installingExtKey = rec.idMatch
-                                                extStatusMsg = null
-                                                val callback: (Result<ExtensionInfo>) -> Unit = { res ->
-                                                    installingExtKey = null
-                                                    extStatusMsg = res.fold(
-                                                        onSuccess = { "Installed ${it.name}" },
-                                                        onFailure = { "Install failed: ${it.message}" },
-                                                    )
-                                                }
-                                                if (rec.isUBlock) {
-                                                    onInstallUBlock(callback)
-                                                } else {
-                                                    onInstallExtensionUrl(rec.xpiUrl, callback)
-                                                }
-                                            },
-                                        )
+                                    OnboardingStep.MORE -> {
+                                        EtchedSection(title = "Recommended extensions", glassEnabled = glassEnabled) {
+                                            RecommendedExtensionsListContent(
+                                                userExtensions = userExtensions,
+                                                installingKey = installingExtKey,
+                                                onInstall = { rec ->
+                                                    installingExtKey = rec.idMatch
+                                                    extStatusMsg = null
+                                                    val callback: (Result<ExtensionInfo>) -> Unit = { res ->
+                                                        installingExtKey = null
+                                                        extStatusMsg = res.fold(
+                                                            onSuccess = { "Installed ${it.name}" },
+                                                            onFailure = { "Install failed: ${it.message}" },
+                                                        )
+                                                    }
+                                                    if (rec.isUBlock) {
+                                                        onInstallUBlock(callback)
+                                                    } else {
+                                                        onInstallExtensionUrl(rec.xpiUrl, callback)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        extStatusMsg?.let { msg ->
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = msg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.primary,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
                                     }
-                                    extStatusMsg?.let { msg ->
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = msg,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.primary,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
+                                    else -> Unit
                                 }
                             }
                         }
