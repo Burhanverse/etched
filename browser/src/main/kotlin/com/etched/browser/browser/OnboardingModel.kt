@@ -14,7 +14,6 @@ enum class OnboardingStep {
     PRIVACY,
     SYNC_RESTORE,
     DEFAULT_BROWSER,
-    START,
     MORE,
     ;
 
@@ -22,7 +21,6 @@ enum class OnboardingStep {
         val tail = path.drop(path.indexOf(this) + 1)
         return when (this) {
             SEARCH, PRIVACY -> tail.firstOrNull { it == SYNC_RESTORE } ?: MORE
-            START -> MORE
             else -> tail.firstOrNull() ?: MORE
         }
     }
@@ -38,7 +36,6 @@ fun onboardingPath(offersDefaultBrowser: Boolean): List<OnboardingStep> = buildL
     add(OnboardingStep.PRIVACY)
     add(OnboardingStep.SYNC_RESTORE)
     if (offersDefaultBrowser) add(OnboardingStep.DEFAULT_BROWSER)
-    add(OnboardingStep.START)
     add(OnboardingStep.MORE)
 }
 

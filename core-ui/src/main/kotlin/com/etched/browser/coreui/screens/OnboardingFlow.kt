@@ -152,7 +152,7 @@ fun OnboardingFlow(
             val offersDefault = !held
             val p = onboardingPath(offersDefaultBrowser = offersDefault)
             val curIdx = p.indexOf(step).coerceAtLeast(0)
-            stepName = p.getOrElse(curIdx + 1) { OnboardingStep.START }.name
+            stepName = p.getOrElse(curIdx + 1) { OnboardingStep.MORE }.name
         }
     }
 
@@ -278,8 +278,7 @@ fun OnboardingFlow(
 
                     val canSkip = step == OnboardingStep.SEARCH ||
                         step == OnboardingStep.PRIVACY ||
-                        step == OnboardingStep.DEFAULT_BROWSER ||
-                        step == OnboardingStep.START
+                        step == OnboardingStep.DEFAULT_BROWSER
                     if (canSkip) {
                         EtchedGlassChip(
                             label = "Skip",
@@ -323,7 +322,10 @@ fun OnboardingFlow(
                             contentAlignment = Alignment.Center,
                         ) {
                             when (shown) {
-                                OnboardingStep.WELCOME -> OnboardingWelcomeDemo(brandLogo = brandLogo)
+                                OnboardingStep.WELCOME -> OnboardingWelcomeDemo(
+                                    animationsEnabled = animationsEnabled,
+                                    active = isCurrent,
+                                )
                                 OnboardingStep.SEARCH -> OnboardingSearchDemo(
                                     engine = chosenEngine,
                                     animationsEnabled = animationsEnabled,
@@ -342,10 +344,6 @@ fun OnboardingFlow(
                                 OnboardingStep.DEFAULT_BROWSER -> OnboardingDefaultBrowserDemo(
                                     active = isCurrent,
                                     animationsEnabled = animationsEnabled,
-                                )
-                                OnboardingStep.START -> OnboardingStartDemo(
-                                    behavior = choices.newTabBehavior,
-                                    brandLogo = brandLogo,
                                 )
                                 OnboardingStep.MORE -> OnboardingPanelsDemo(
                                     brandLogo = brandLogo,
@@ -450,31 +448,6 @@ fun OnboardingFlow(
                                 }
                                 OnboardingStep.DEFAULT_BROWSER -> {
                                     StepHeader("Make Etched default", "Open web links directly in Etched.")
-                                }
-                                OnboardingStep.START -> {
-                                    StepHeader("New tab start", "Choose what opens on a new tab.")
-                                    Spacer(Modifier.height(12.dp))
-                                    EtchedSection(glassEnabled = glassEnabled) {
-                                        NewTabBehavior.entries.forEach { behavior ->
-                                            val selected = choices.newTabBehavior == behavior
-                                            EtchedRow(
-                                                icon = if (behavior == NewTabBehavior.START_PAGE) SolarIcons.TABS else SolarIcons.ADD,
-                                                title = if (behavior == NewTabBehavior.START_PAGE) "Start page" else "Blank tab",
-                                                showChevron = false,
-                                                trailing = if (selected) {
-                                                    {
-                                                        SolarIcon(
-                                                            SolarIcons.CHECK,
-                                                            contentDescription = "Selected",
-                                                            tint = scheme.primary,
-                                                            modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
-                                                        )
-                                                    }
-                                                } else null,
-                                                onClick = { choices = choices.copy(newTabBehavior = behavior) },
-                                            )
-                                        }
-                                    }
                                 }
                                 OnboardingStep.MORE -> {
                                     StepHeader("Swipe for panels", "Swipe left on home for bookmarks, spaces, and history.")

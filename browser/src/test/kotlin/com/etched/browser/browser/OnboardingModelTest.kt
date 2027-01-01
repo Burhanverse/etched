@@ -23,7 +23,6 @@ class OnboardingModelTest {
                 OnboardingStep.PRIVACY,
                 OnboardingStep.SYNC_RESTORE,
                 OnboardingStep.DEFAULT_BROWSER,
-                OnboardingStep.START,
                 OnboardingStep.MORE,
             ),
             full,
@@ -38,7 +37,7 @@ class OnboardingModelTest {
         val path = onboardingPath(offersDefaultBrowser = true)
         assertEquals(OnboardingStep.SYNC_RESTORE, OnboardingStep.SEARCH.skipTarget(path))
         assertEquals(OnboardingStep.SYNC_RESTORE, OnboardingStep.PRIVACY.skipTarget(path))
-        assertEquals(OnboardingStep.MORE, OnboardingStep.START.skipTarget(path))
+        assertEquals(OnboardingStep.MORE, OnboardingStep.DEFAULT_BROWSER.skipTarget(path))
     }
 
     @Test

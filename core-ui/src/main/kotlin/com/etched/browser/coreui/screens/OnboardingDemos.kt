@@ -15,7 +15,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -44,9 +47,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,7 +71,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.etched.browser.browser.NewTabBehavior
 import com.etched.browser.coreui.components.SearchEngineLogo
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
@@ -69,9 +81,11 @@ import com.etched.browser.coreui.theme.etchedSoftShadow
 import com.etched.browser.engineapi.CookieBannerMode
 import com.etched.browser.engineapi.SearchEngine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 
 internal const val MOCK_W = 400f
 internal const val MOCK_H = 620f
@@ -350,13 +364,177 @@ private fun DemoEtchedBottomPill(
     }
 }
 
-/** 1. Welcome: real homepage and floating bottom bar. */
+// Exact Etched mark contour from app/src/main/res/drawable/ic_splash_dark.xml (256x256 space).
+private const val ETCHED_MARK_PATH =
+    "M68.2469 91.6758C70.5339 87.6273 73.5344 83.8388 76.6857 80.4435C93.167 62.6805 115.566 54.7587 139.558 58.0108C152.197 59.7252 166.721 65.4087 170.889 78.6376C174.417 89.8292 167.953 104.879 160.209 112.878C157 116.194 152.207 120.792 147.145 120.371C142.357 119.975 141.591 114.761 141.462 110.92C141.208 103.206 142.996 87.9532 131.59 87.5461C124.58 87.294 116.813 93.5993 112.646 98.7185C104.691 108.482 99.5662 120.937 99.5852 133.67C99.5938 139.221 100.484 145.556 103.945 150.114C109.65 157.619 119.422 157.144 127.502 154.403C134.339 152.085 140.63 148.483 146.93 145.006C157.02 139.438 166.738 133.519 176 126.644C179.186 124.279 182.279 121.806 185.512 119.492C187.675 117.943 190.321 116.133 193.066 115.999C196.888 115.813 198.514 119.513 199.075 122.737C200.289 129.69 199.046 137.314 197.431 144.116C196.044 149.984 194.035 155.703 191.104 160.982C172.492 194.486 130.469 207.895 96.2852 190.498C88.1285 186.35 80.6542 180.154 74.7134 173.245C68.7362 166.29 64.296 157.971 61.4035 149.298C58.608 140.915 57.4807 131.64 58.1549 122.816C59.0143 111.605 62.7525 101.398 68.2469 91.6758Z"
+
+/**
+ * 1. Welcome: large Etched animated logo adapted from the splash screen AVD
+ * (outline draw → tip glow → fill emerge → gentle settle & breathing halo).
+ * Tap to replay.
+ */
 @Composable
 internal fun OnboardingWelcomeDemo(
-    brandLogo: @Composable (Modifier) -> Unit,
+    animationsEnabled: Boolean = true,
+    active: Boolean = true,
 ) {
-    OnboardingDemoFrame {
-        DemoEtchedHomepage(brandLogo = brandLogo, blankMode = false)
+    val scheme = MaterialTheme.colorScheme
+    val isDark = EtchedThemeTokens.colors.isDark
+    val trimEnd = remember { Animatable(if (!animationsEnabled) 1f else 0f) }
+    val strokeAlpha = remember { Animatable(if (!animationsEnabled) 0f else 1f) }
+    val fillAlpha = remember { Animatable(if (!animationsEnabled) 1f else 0f) }
+    val settleScale = remember { Animatable(if (!animationsEnabled) 1f else 0.97f) }
+    val haloPhase = remember { Animatable(0f) }
+    var replayTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(active, animationsEnabled, replayTick) {
+        if (!active) return@LaunchedEffect
+        if (!animationsEnabled) {
+            trimEnd.snapTo(1f)
+            strokeAlpha.snapTo(0f)
+            fillAlpha.snapTo(1f)
+            settleScale.snapTo(1f)
+            haloPhase.snapTo(0.5f)
+            return@LaunchedEffect
+        }
+        trimEnd.snapTo(0f)
+        strokeAlpha.snapTo(1f)
+        fillAlpha.snapTo(0f)
+        settleScale.snapTo(0.97f)
+        haloPhase.snapTo(0f)
+
+        // Matches splash_outline_draw.xml (0..715ms)
+        trimEnd.animateTo(1f, tween(durationMillis = 715, easing = EaseInOut))
+        // Matches splash_outline_draw strokeAlpha fade (715..965ms) + splash_fill_emerge (715..1170ms) + settle (715..1300ms)
+        launch { strokeAlpha.animateTo(0f, tween(durationMillis = 250, easing = EaseOut)) }
+        launch { fillAlpha.animateTo(1f, tween(durationMillis = 455, easing = EaseOut)) }
+        settleScale.animateTo(1.018f, tween(durationMillis = 455, easing = EaseOut))
+        settleScale.animateTo(1f, tween(durationMillis = 130, easing = EaseOut))
+
+        // Gentle breathing halo mirroring splash_halo_alpha / splash_halo_scale
+        while (true) {
+            haloPhase.animateTo(1f, tween(durationMillis = 1100, easing = EaseInOut))
+            haloPhase.animateTo(0f, tween(durationMillis = 1100, easing = EaseInOut))
+        }
+    }
+
+    val fullPath = remember {
+        PathParser().parsePathString(ETCHED_MARK_PATH).toPath()
+    }
+    val pathMeasure = remember(fullPath) {
+        PathMeasure().apply { setPath(fullPath, false) }
+    }
+    val segmentPath = remember { Path() }
+    val fillGradient = remember(scheme.primary, scheme.tertiary, isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                scheme.primary.copy(alpha = if (isDark) 0.96f else 1f),
+                scheme.primary.copy(alpha = if (isDark) 0.72f else 0.78f),
+            ),
+            start = Offset(216.64f, 133.911f),
+            end = Offset(70.6594f, 87.8495f),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearAndSetSemantics { }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                if (animationsEnabled) replayTick++
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(288.dp)
+                .graphicsLayer {
+                    scaleX = settleScale.value
+                    scaleY = settleScale.value
+                },
+        ) {
+            val scaleFactor = min(size.width, size.height) / 220f
+            val tx = (size.width - 256f * scaleFactor) / 2f
+            val ty = (size.height - 256f * scaleFactor) / 2f
+            val haloStrength = (0.28f + 0.36f * haloPhase.value) * fillAlpha.value
+            val haloScale = 0.94f + 0.08f * haloPhase.value
+
+            translate(left = tx, top = ty) {
+                scale(scaleFactor, scaleFactor, pivot = Offset.Zero) {
+                    // Breathing multi-lobe halo adapted from ic_splash_dark.xml
+                    if (haloStrength > 0.01f) {
+                        scale(haloScale, haloScale, pivot = Offset(128f, 128f)) {
+                            listOf(
+                                Triple(134f, 84f, 76f),
+                                Triple(84f, 126f, 76f),
+                                Triple(122f, 166f, 76f),
+                                Triple(166f, 148f, 70f),
+                            ).forEach { (cx, cy, r) ->
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            scheme.primary.copy(alpha = 0.24f * haloStrength),
+                                            scheme.primary.copy(alpha = 0.08f * haloStrength),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(cx, cy),
+                                        radius = r,
+                                    ),
+                                    radius = r,
+                                    center = Offset(cx, cy),
+                                )
+                            }
+                        }
+                    }
+
+                    // Fill emerge
+                    if (fillAlpha.value > 0.01f) {
+                        drawPath(
+                            path = fullPath,
+                            brush = fillGradient,
+                            alpha = fillAlpha.value,
+                        )
+                    }
+
+                    // Trimmed outline stroke draw + glowing tip orb
+                    val endDist = pathMeasure.length * trimEnd.value.coerceIn(0f, 1f)
+                    if (strokeAlpha.value > 0.01f && endDist > 0f) {
+                        segmentPath.reset()
+                        pathMeasure.getSegment(0f, endDist, segmentPath, startWithMoveTo = true)
+                        drawPath(
+                            path = segmentPath,
+                            brush = fillGradient,
+                            alpha = strokeAlpha.value,
+                            style = Stroke(
+                                width = 7f,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                        if (trimEnd.value < 0.999f) {
+                            val tip = pathMeasure.getPosition(endDist)
+                            val tipAlpha = sin(trimEnd.value.coerceIn(0f, 1f) * PI).toFloat().coerceIn(0f, 1f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        scheme.primary.copy(alpha = 0.85f * tipAlpha),
+                                        scheme.primary.copy(alpha = 0.28f * tipAlpha),
+                                        Color.Transparent,
+                                    ),
+                                    center = tip,
+                                    radius = 26f,
+                                ),
+                                radius = 26f,
+                                center = tip,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -991,21 +1169,7 @@ internal fun OnboardingDefaultBrowserDemo(
     }
 }
 
-/** 6. Start: live preview of Start page vs Blank tab. */
-@Composable
-internal fun OnboardingStartDemo(
-    behavior: NewTabBehavior,
-    brandLogo: @Composable (Modifier) -> Unit,
-) {
-    OnboardingDemoFrame {
-        DemoEtchedHomepage(
-            brandLogo = brandLogo,
-            blankMode = behavior == NewTabBehavior.BLANK,
-        )
-    }
-}
-
-/** 7. More: swiping the real homepage left into the 4 panels drawer. */
+/** 6. More: swiping the real homepage left into the 4 panels drawer. */
 @Composable
 internal fun OnboardingPanelsDemo(
     brandLogo: @Composable (Modifier) -> Unit,

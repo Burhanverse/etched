@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import com.etched.browser.coreui.R
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.EtchedThemeTokens
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.SearchEngine
 
@@ -37,8 +40,47 @@ fun searchEngineLogoRes(engineId: String): Int? = when (engineId) {
 }
 
 /**
- * Renders a locally bundled search engine logo with zero network fetches.
- * Empty id represents "Same as normal tabs" (private icon); custom/unknown engines use a letter tile.
+ * Returns a theme-adaptive [ColorMatrix] for built-in brand marks so low-luminance marks
+ * (e.g. Ecosia, Startpage) stay legible on dark/AMOLED glass while bright marks (e.g. Kagi)
+ * hold contrast on light surfaces. Uses [isDark] directly so in-app theme overrides apply live.
+ */
+internal fun adaptiveSearchLogoMatrixValues(engineId: String, isDark: Boolean): FloatArray? = when {
+    isDark && engineId == "ecosia" -> floatArrayOf(
+        1.0f, 0f, 0f, 0f, 44f,
+        0f, 1.35f, 0f, 0f, 48f,
+        0f, 0f, 1.0f, 0f, 54f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    isDark && engineId == "startpage" -> floatArrayOf(
+        1.08f, 0f, 0f, 0f, 34f,
+        0f, 1.08f, 0f, 0f, 34f,
+        0f, 0f, 1.0f, 0f, 16f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    isDark && (engineId == "ddg" || engineId == "brave" || engineId == "google") -> floatArrayOf(
+        1.05f, 0f, 0f, 0f, 14f,
+        0f, 1.05f, 0f, 0f, 14f,
+        0f, 0f, 1.05f, 0f, 14f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    !isDark && engineId == "kagi" -> floatArrayOf(
+        0.82f, 0f, 0f, 0f, 0f,
+        0f, 0.78f, 0f, 0f, 0f,
+        0f, 0f, 0.85f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    !isDark && engineId == "google" -> floatArrayOf(
+        0.96f, 0f, 0f, 0f, 0f,
+        0f, 0.96f, 0f, 0f, 0f,
+        0f, 0f, 0.96f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    else -> null
+}
+
+/**
+ * Renders a locally bundled search engine logo adapted for dark, AMOLED, and light themes
+ * with zero network fetches. Empty id represents "Same as normal tabs"; custom engines use a letter tile.
  */
 @Composable
 fun SearchEngineLogo(
@@ -48,6 +90,7 @@ fun SearchEngineLogo(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = EtchedThemeTokens.colors.isDark
     val resId = searchEngineLogoRes(engineId)
     when {
         engineId.isBlank() -> {
@@ -67,10 +110,13 @@ fun SearchEngineLogo(
             }
         }
         resId != null -> {
+            val matrixValues = adaptiveSearchLogoMatrixValues(engineId, isDark)
+            val colorFilter = matrixValues?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
             Image(
                 painter = painterResource(id = resId),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                colorFilter = colorFilter,
                 modifier = modifier.size(size),
             )
         }

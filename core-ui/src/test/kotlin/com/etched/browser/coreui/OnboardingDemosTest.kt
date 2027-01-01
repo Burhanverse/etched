@@ -3,6 +3,7 @@
 
 package com.etched.browser.coreui
 
+import com.etched.browser.coreui.components.adaptiveSearchLogoMatrixValues
 import com.etched.browser.coreui.components.searchEngineLogoRes
 import com.etched.browser.coreui.screens.MOCK_H
 import com.etched.browser.coreui.screens.MOCK_W
@@ -24,6 +25,10 @@ class OnboardingDemosTest {
         }
         assertNull(searchEngineLogoRes("custom"))
         assertNull(searchEngineLogoRes(""))
+        // Low-luminance Ecosia and Startpage brighten in dark mode; Kagi adjusts in light mode.
+        assertNotNull(adaptiveSearchLogoMatrixValues("ecosia", isDark = true))
+        assertNotNull(adaptiveSearchLogoMatrixValues("startpage", isDark = true))
+        assertNotNull(adaptiveSearchLogoMatrixValues("kagi", isDark = false))
     }
 
     @Test
@@ -47,13 +52,15 @@ class OnboardingDemosTest {
             .joinToString("\n")
         assertFalse(codeOnly.contains("tara", ignoreCase = true))
 
+        assertTrue(demos.contains("ETCHED_MARK_PATH"))
         assertTrue(flow.contains("sharedDemoHeight"))
         assertTrue(flow.contains("OnboardingWelcomeDemo"))
         assertTrue(flow.contains("OnboardingSearchDemo"))
         assertTrue(flow.contains("OnboardingPrivacyDemo"))
         assertTrue(flow.contains("OnboardingSyncDemo"))
         assertTrue(flow.contains("OnboardingDefaultBrowserDemo"))
-        assertTrue(flow.contains("OnboardingStartDemo"))
+        assertFalse(flow.contains("OnboardingStartDemo"))
+        assertFalse(flow.contains("OnboardingStep.START"))
         assertTrue(flow.contains("OnboardingPanelsDemo"))
         assertFalse(flow.contains("Zero Telemetry"))
         assertFalse(flow.contains("EtchedStatusChip"))
