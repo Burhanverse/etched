@@ -338,7 +338,35 @@ enum class CookieBannerMode(val storageValue: String, val label: String) {
     }
 }
 
+enum class ShieldStatus(val label: String) {
+    ON("On"),
+    PARTIAL("Partial"),
+    OFF("Off"),
+}
+
+data class ShieldSavedSnapshot(
+    val easyListEnabled: Boolean = true,
+    val easyPrivacyEnabled: Boolean = true,
+    val cosmeticFiltersEnabled: Boolean = true,
+    val cookieBannerMode: CookieBannerMode = CookieBannerMode.DECLINE,
+    val enabledRemoteListIds: List<String> = emptyList(),
+    val customRulesEnabled: Boolean = true,
+    val linkCleaningEnabled: Boolean = true,
+    val popupBlockingEnabled: Boolean = true,
+) {
+    fun hasAnyEnabled(): Boolean =
+        easyListEnabled ||
+            easyPrivacyEnabled ||
+            cosmeticFiltersEnabled ||
+            cookieBannerMode != CookieBannerMode.OFF ||
+            enabledRemoteListIds.isNotEmpty() ||
+            customRulesEnabled ||
+            linkCleaningEnabled ||
+            popupBlockingEnabled
+}
+
 data class FilterRuleConfig(
+    val masterEnabled: Boolean = true,
     val easyListEnabled: Boolean = true,
     val easyPrivacyEnabled: Boolean = true,
     val autoconsentEnabled: Boolean = true,
@@ -346,11 +374,83 @@ data class FilterRuleConfig(
     val cookieBannerSitesOff: List<String> = emptyList(),
     val cookieBannerSitesOffByProfile: Map<String, List<String>> = emptyMap(),
     val cosmeticFiltersEnabled: Boolean = true,
+    val customRulesEnabled: Boolean = true,
     val customRules: List<String> = emptyList(),
     val allowlistedSites: List<String> = emptyList(),
     val allowlistedSitesByProfile: Map<String, List<String>> = emptyMap(),
     val remoteLists: List<RemoteFilterList> = emptyList(),
+    val savedSnapshot: ShieldSavedSnapshot? = null,
 ) {
+    fun shieldStatus(linkCleaningEnabled: Boolean, popupBlockingEnabled: Boolean): ShieldStatus {
+        val coreFlags = listOf(
+            easyListEnabled,
+            easyPrivacyEnabled,
+            cosmeticFiltersEnabled,
+            cookieBannerMode != CookieBannerMode.OFF && autoconsentEnabled,
+            linkCleaningEnabled,
+            popupBlockingEnabled,
+        )
+        val anyExtra = remoteLists.any { it.enabled } || (customRulesEnabled && customRules.isNotEmpty())
+        if (!masterEnabled || (coreFlags.none { it } && !anyExtra)) return ShieldStatus.OFF
+        return if (coreFlags.all { it }) ShieldStatus.ON else ShieldStatus.PARTIAL
+    }
+
+    /**
+     * Toggles the Shield master switch without touching the separate Website Blocker state.
+     * Turning off snapshots active Shield toggles; turning on restores that snapshot (or defaults
+     * if no snapshot exists or the saved snapshot had every toggle off).
+     */
+    fun toggleMaster(
+        enabled: Boolean,
+        currentLinkCleaning: Boolean,
+        currentPopupBlocking: Boolean,
+    ): Pair<FilterRuleConfig, Pair<Boolean, Boolean>> {
+        if (!enabled) {
+            val snap = ShieldSavedSnapshot(
+                easyListEnabled = easyListEnabled,
+                easyPrivacyEnabled = easyPrivacyEnabled,
+                cosmeticFiltersEnabled = cosmeticFiltersEnabled,
+                cookieBannerMode = if (autoconsentEnabled) cookieBannerMode else CookieBannerMode.OFF,
+                enabledRemoteListIds = remoteLists.filter { it.enabled }.map { it.id },
+                customRulesEnabled = customRulesEnabled,
+                linkCleaningEnabled = currentLinkCleaning,
+                popupBlockingEnabled = currentPopupBlocking,
+            )
+            val nextCfg = copy(
+                masterEnabled = false,
+                easyListEnabled = false,
+                easyPrivacyEnabled = false,
+                cosmeticFiltersEnabled = false,
+                autoconsentEnabled = false,
+                cookieBannerMode = CookieBannerMode.OFF,
+                customRulesEnabled = false,
+                remoteLists = remoteLists.map { it.copy(enabled = false) },
+                savedSnapshot = snap,
+            )
+            return nextCfg to (false to false)
+        }
+        val restore = savedSnapshot?.takeIf { it.hasAnyEnabled() } ?: ShieldSavedSnapshot()
+        val restoreIds = restore.enabledRemoteListIds.toSet()
+        val restoreCookieMode = restore.cookieBannerMode
+        val nextCfg = copy(
+            masterEnabled = true,
+            easyListEnabled = restore.easyListEnabled,
+            easyPrivacyEnabled = restore.easyPrivacyEnabled,
+            cosmeticFiltersEnabled = restore.cosmeticFiltersEnabled,
+            autoconsentEnabled = restoreCookieMode != CookieBannerMode.OFF,
+            cookieBannerMode = restoreCookieMode,
+            customRulesEnabled = restore.customRulesEnabled,
+            remoteLists = if (restoreIds.isEmpty()) remoteLists else remoteLists.map {
+                it.copy(enabled = it.id in restoreIds)
+            },
+            savedSnapshot = null,
+        )
+        return nextCfg to (restore.linkCleaningEnabled to restore.popupBlockingEnabled)
+    }
+
+    /** Wakes the master flag when an individual Shield feature is explicitly enabled while off. */
+    fun withFeatureActive(): FilterRuleConfig =
+        if (masterEnabled) this else copy(masterEnabled = true, savedSnapshot = null)
     /** Returns paused sites for [profileId]; [DEFAULT_PROFILE_ID] maps to legacy [allowlistedSites]. */
     fun allowlistedSitesFor(profileId: String): List<String> {
         val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }

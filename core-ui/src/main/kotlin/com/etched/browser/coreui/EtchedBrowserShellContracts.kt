@@ -277,6 +277,7 @@ data class ShellSecurityCallbacks(
     val onDeleteSiteCookie: (url: String, cookie: com.etched.browser.engineapi.SiteCookie, isPrivate: Boolean, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, cb -> cb(false) },
     val onDeleteAllSiteCookies: (url: String, isPrivate: Boolean, onResult: (Int) -> Unit) -> Unit = { _, _, cb -> cb(0) },
     val onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    val onToggleShieldMaster: (Boolean) -> Unit = {},
     val onTogglePrivateAllowlist: (String) -> Unit = {},
     val onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
     val onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },

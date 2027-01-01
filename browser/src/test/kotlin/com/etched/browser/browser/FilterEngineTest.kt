@@ -81,6 +81,68 @@ class FilterEngineTest {
     }
 
     @Test
+    fun masterOffSkipsAllFilterRulesAndCustomRulesToggleIsolatesCustomRules() {
+        val easyList = listOf("||ads.example^")
+        val easyPrivacy = listOf("||tracker.example^")
+        val remote = listOf("||remote.example^")
+        val custom = listOf("||custom.example^")
+
+        val masterOff = FilterRuleConfig(
+            masterEnabled = false,
+            easyListEnabled = true,
+            easyPrivacyEnabled = true,
+            customRulesEnabled = true,
+            customRules = custom,
+        )
+        val offCompiled = FilterEngine.compile(easyList, easyPrivacy, masterOff, listOf(remote))
+        assertNull(FilterEngine.match("https://ads.example/a.js", "news.com", offCompiled))
+        assertNull(FilterEngine.match("https://tracker.example/t.js", "news.com", offCompiled))
+        assertNull(FilterEngine.match("https://remote.example/r.js", "news.com", offCompiled))
+        assertNull(FilterEngine.match("https://custom.example/c.js", "news.com", offCompiled))
+
+        val customPaused = FilterRuleConfig(
+            masterEnabled = true,
+            easyListEnabled = true,
+            easyPrivacyEnabled = false,
+            customRulesEnabled = false,
+            customRules = custom,
+        )
+        val pausedCompiled = FilterEngine.compile(easyList, easyPrivacy, customPaused, emptyList())
+        assertEquals("||ads.example^", FilterEngine.match("https://ads.example/a.js", "news.com", pausedCompiled))
+        assertNull(FilterEngine.match("https://custom.example/c.js", "news.com", pausedCompiled))
+    }
+
+    @Test
+    fun filterRuleConfigJsonRoundTripsMasterStateAndSnapshotAndLegacyDefaults() {
+        val legacy = FilterRuleStore.decodeConfigJson(
+            """{"easyListEnabled":true,"easyPrivacyEnabled":false,"cookieBannerMode":"accept"}""",
+        )
+        assertEquals(true, legacy.masterEnabled)
+        assertEquals(true, legacy.customRulesEnabled)
+        assertNull(legacy.savedSnapshot)
+        assertEquals(false, legacy.easyPrivacyEnabled)
+
+        val (offCfg, _) = legacy.copy(
+            remoteLists = listOf(
+                com.etched.browser.engineapi.RemoteFilterList(
+                    id = "r1",
+                    name = "R1",
+                    url = "https://example.org/r1.txt",
+                    enabled = true,
+                ),
+            ),
+        ).toggleMaster(enabled = false, currentLinkCleaning = false, currentPopupBlocking = true)
+        val roundTripped = FilterRuleStore.decodeConfigJson(FilterRuleStore.encodeConfigJson(offCfg))
+        assertEquals(false, roundTripped.masterEnabled)
+        assertEquals(false, roundTripped.customRulesEnabled)
+        assertEquals(false, roundTripped.savedSnapshot?.linkCleaningEnabled)
+        assertEquals(true, roundTripped.savedSnapshot?.popupBlockingEnabled)
+        assertEquals(true, roundTripped.savedSnapshot?.easyListEnabled)
+        assertEquals(false, roundTripped.savedSnapshot?.easyPrivacyEnabled)
+        assertEquals(listOf("r1"), roundTripped.savedSnapshot?.enabledRemoteListIds)
+    }
+
+    @Test
     fun allowlistMatchesHostWithPortAndSubdomainsWithPort() {
         val easyList = listOf("||doubleclick.net^")
         val cfg = FilterRuleConfig(

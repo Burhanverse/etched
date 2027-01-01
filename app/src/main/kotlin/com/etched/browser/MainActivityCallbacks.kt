@@ -429,6 +429,22 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     onDeleteSiteCookie = { url, cookie, isPrivate, cb -> engine.siteCookies.deleteCookie(url, cookie, isPrivate, cb) },
     onDeleteAllSiteCookies = { url, isPrivate, cb -> engine.siteCookies.deleteAllForUrl(url, isPrivate, cb) },
     onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
+    onToggleShieldMaster = { enabled ->
+        val curSettings = settingsStore.state.value
+        val (nextCfg, flags) = shieldViewModel.filterConfig.value.toggleMaster(
+            enabled = enabled,
+            currentLinkCleaning = curSettings.linkCleaningEnabled,
+            currentPopupBlocking = curSettings.popupBlockingEnabled,
+        )
+        shieldViewModel.updateFilterConfig { nextCfg }
+        settingsStore.update { s ->
+            s.copy(
+                linkCleaningEnabled = flags.first,
+                popupBlockingEnabled = flags.second,
+            )
+        }
+        applyEngineSettings()
+    },
     onTogglePrivateAllowlist = { site -> shieldViewModel.togglePrivateAllowlist(site) },
     onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },
     onToggleRemoteList = { id, enabled -> shieldViewModel.toggleRemoteList(id, enabled) },

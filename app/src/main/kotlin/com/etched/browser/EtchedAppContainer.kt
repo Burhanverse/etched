@@ -600,6 +600,25 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    internal fun syncShieldForActiveProfile(profileId: String, contextId: String? = null) {
+        val pid = profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+        val ctx = contextId?.trim()?.ifBlank { null }
+            ?: if (pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) {
+                com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            } else {
+                tabManager.profileContextIdResolver(pid)?.ifBlank { pid } ?: pid
+            }
+        engine.settings.setActiveAllowlistContext(ctx)
+        engine.settings.setCosmeticHostResolver { host ->
+            filterRuleStore.cosmeticPayloadForHost(host, pid, isPrivate = false)
+        }
+        val cfg = filterRuleStore.config.value
+        engine.settings.setCookieBannerConfig(
+            cfg.cookieBannerMode,
+            cfg.cookieBannerSitesOffFor(pid).toSet(),
+        )
+    }
+
     internal fun pushCompiledFilters(compiled: com.etched.browser.browser.CompiledFilters) {
         val ctxToProfileId = LinkedHashMap<String, String>()
         runCatching {
@@ -1163,7 +1182,7 @@ class EtchedAppContainer(private val app: Application) {
                             ?: targetActiveProfile
                         tabManager.activeProfileId = targetActiveProfile
                         engine.sitePermissions.setActiveContext(activeCtx)
-                        engine.settings.setActiveAllowlistContext(activeCtx)
+                        syncShieldForActiveProfile(targetActiveProfile, activeCtx)
                         spacesStore.loadForProfile(targetActiveProfile)
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
@@ -1299,7 +1318,7 @@ class EtchedAppContainer(private val app: Application) {
                             ?: targetActiveProfile
                         tabManager.activeProfileId = targetActiveProfile
                         engine.sitePermissions.setActiveContext(activeCtx)
-                        engine.settings.setActiveAllowlistContext(activeCtx)
+                        syncShieldForActiveProfile(targetActiveProfile, activeCtx)
                         spacesStore.loadForProfile(targetActiveProfile)
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)

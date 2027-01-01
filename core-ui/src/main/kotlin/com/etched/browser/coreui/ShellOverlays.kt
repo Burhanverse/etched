@@ -915,6 +915,12 @@ internal fun ShellSettingsOverlay(
         sitePermissions = securityState.sitePermissions,
         filterConfig = securityState.filterConfig,
         totalBlockedCount = securityState.blockedRequests.values.sumOf { it.size },
+        blockedCategoryCounts = remember(securityState.blockedRequests) {
+            securityState.blockedRequests.values.asSequence()
+                .flatten()
+                .groupingBy { it.category }
+                .eachCount()
+        },
         syncingRemoteIds = securityState.syncingRemoteIds,
         permissionRadarLog = securityState.permissionRadarLog,
         archivedCount = tabState.archivedTabs.size,
@@ -935,6 +941,7 @@ internal fun ShellSettingsOverlay(
         onUpdateSettings = navCallbacks.onUpdateSettings,
         onSetAppLockEnabled = securityCallbacks.onSetAppLockEnabled,
         onUpdateFilterConfig = securityCallbacks.onUpdateFilterConfig,
+        onToggleShieldMaster = securityCallbacks.onToggleShieldMaster,
         onAddRemoteList = securityCallbacks.onAddRemoteList,
         onToggleRemoteList = securityCallbacks.onToggleRemoteList,
         onRefreshRemoteList = securityCallbacks.onRefreshRemoteList,
@@ -1045,6 +1052,7 @@ internal fun ShellSitePanelOverlay(
         permissionRadarLog = securityState.permissionRadarLog,
         customRules = securityState.filterConfig.customRules,
         isAllowlisted = isAllowlisted,
+        websiteBlockerEnabled = securityState.websiteBlockerState.config.forProfile(activeProfileId).enabled,
         cookieBannerEnabledForSite = if (
             !currentState.isPrivate &&
             host.isNotEmpty() &&

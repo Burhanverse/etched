@@ -459,7 +459,7 @@ class MainActivity : ComponentActivity() {
         tabManager.activeProfileId = target.id
         spacesStore.loadForProfile(target.id)
         engine.sitePermissions.setActiveContext(target.contextId)
-        engine.settings.setActiveAllowlistContext(target.contextId)
+        appContainer.syncShieldForActiveProfile(target.id, target.contextId)
         profilesViewModel.onActiveProfileChanged(target.id)
         // Clear any visible list, suggestion cache, undo banner, or toast from the previous profile.
         placesViewModel.clearPlaces()
@@ -1597,7 +1597,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val ctx = profilesViewModel.getActiveProfileContextId(profileId)
         engine.sitePermissions.setActiveContext(ctx)
-        engine.settings.setActiveAllowlistContext(ctx)
+        appContainer.syncShieldForActiveProfile(profileId, ctx)
     }
 
     override fun onResume() {

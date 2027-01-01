@@ -219,7 +219,9 @@ class FilterRuleStore(
         profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
         isPrivate: Boolean = false,
     ): com.etched.browser.engineapi.CosmeticHostPayload {
-        if (!_config.value.cosmeticFiltersEnabled) return com.etched.browser.engineapi.CosmeticHostPayload()
+        if (!_config.value.masterEnabled || !_config.value.cosmeticFiltersEnabled) {
+            return com.etched.browser.engineapi.CosmeticHostPayload()
+        }
         val cleanHost = host.trim().lowercase().removePrefix("www.")
         if (cleanHost.isEmpty()) return com.etched.browser.engineapi.CosmeticHostPayload()
         if (FilterEngine.isAllowlistedForProfile(
@@ -273,19 +275,27 @@ class FilterRuleStore(
     }
 
     private fun compileWithCachedRemotes(cfg: FilterRuleConfig): CompiledFilters {
-        val remoteLines = cfg.remoteLists
-            .filter { it.enabled }
-            .mapNotNull { list ->
-                val f = File(remoteDir, "${list.id}.txt")
-                if (!f.isFile) null
-                else runCatching { f.bufferedReader().useLines { it.toList() } }.getOrNull()
-            }
+        val remoteLines = if (!cfg.masterEnabled) {
+            emptyList()
+        } else {
+            cfg.remoteLists
+                .filter { it.enabled }
+                .mapNotNull { list ->
+                    val f = File(remoteDir, "${list.id}.txt")
+                    if (!f.isFile) null
+                    else runCatching { f.bufferedReader().useLines { it.toList() } }.getOrNull()
+                }
+        }
         val compiled = FilterEngine.compile(easyListLines, easyPrivacyLines, cfg, remoteLines)
         compiledFilters = compiled
-        val cosmeticSources = buildList {
-            if (cfg.easyListEnabled && easyListCosmeticLines.isNotEmpty()) add(easyListCosmeticLines)
-            addAll(remoteLines)
-            if (cfg.customRules.isNotEmpty()) add(cfg.customRules)
+        val cosmeticSources = if (!cfg.masterEnabled) {
+            emptyList()
+        } else {
+            buildList {
+                if (cfg.easyListEnabled && easyListCosmeticLines.isNotEmpty()) add(easyListCosmeticLines)
+                addAll(remoteLines)
+                if (cfg.customRulesEnabled && cfg.customRules.isNotEmpty()) add(cfg.customRules)
+            }
         }
         compiledCosmetics = if (cosmeticSources.isEmpty()) {
             CosmeticFilters.EMPTY
@@ -309,84 +319,115 @@ class FilterRuleStore(
 
     private fun readConfig(): FilterRuleConfig {
         if (!file.isFile) return FilterRuleConfig()
-        return runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val customArr = obj.optJSONArray("customRules") ?: JSONArray()
-            val allowArr = obj.optJSONArray("allowlistedSites") ?: JSONArray()
-            val allowByProfileObj = obj.optJSONObject("allowlistedSitesByProfile")
-            val allowByProfile = LinkedHashMap<String, List<String>>()
-            if (allowByProfileObj != null) {
-                val keys = allowByProfileObj.keys()
-                while (keys.hasNext()) {
-                    val pid = keys.next().trim()
-                    if (pid.isEmpty() || pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) continue
-                    val arr = allowByProfileObj.optJSONArray(pid) ?: continue
-                    val list = List(arr.length()) { arr.optString(it) }
-                        .map { it.trim().lowercase().removePrefix("www.") }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                    if (list.isNotEmpty()) allowByProfile[pid] = list
-                }
-            }
-            val remoteArr = obj.optJSONArray("remoteLists") ?: JSONArray()
-            val remotes = buildList {
-                for (i in 0 until remoteArr.length()) {
-                    val item = remoteArr.optJSONObject(i) ?: continue
-                    val id = item.optString("id")
-                    val url = item.optString("url")
-                    if (id.isBlank() || url.isBlank()) continue
-                    add(
-                        RemoteFilterList(
-                            id = id,
-                            name = item.optString("name").ifBlank { RemoteFilterFetcher.inferListName(url) },
-                            url = url,
-                            enabled = item.optBoolean("enabled", true),
-                            ruleCount = item.optInt("ruleCount", 0),
-                            lastUpdatedMs = item.optLong("lastUpdatedMs", 0L),
-                            lastError = item.optString("lastError").takeIf { it.isNotBlank() },
-                        ),
-                    )
-                }
-            }
-            val cbSitesArr = obj.optJSONArray("cookieBannerSitesOff") ?: JSONArray()
-            val cbSitesByProfileObj = obj.optJSONObject("cookieBannerSitesOffByProfile")
-            val cbSitesByProfile = LinkedHashMap<String, List<String>>()
-            if (cbSitesByProfileObj != null) {
-                val keys = cbSitesByProfileObj.keys()
-                while (keys.hasNext()) {
-                    val pid = keys.next()
-                    val arr = cbSitesByProfileObj.optJSONArray(pid) ?: continue
-                    val sites = List(arr.length()) { arr.optString(it) }
-                        .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                    if (sites.isNotEmpty()) cbSitesByProfile[pid] = sites
-                }
-            }
-            val legacyAutoconsent = if (obj.has("autoconsentEnabled")) obj.optBoolean("autoconsentEnabled", true) else null
-            val storedCookieMode = obj.optString("cookieBannerMode", "").takeIf { it.isNotBlank() }
-            val resolvedCookieMode = com.etched.browser.engineapi.CookieBannerMode.fromStorage(storedCookieMode, legacyAutoconsent)
-            FilterRuleConfig(
-                easyListEnabled = obj.optBoolean("easyListEnabled", true),
-                easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
-                autoconsentEnabled = resolvedCookieMode != com.etched.browser.engineapi.CookieBannerMode.OFF,
-                cookieBannerMode = resolvedCookieMode,
-                cookieBannerSitesOff = List(cbSitesArr.length()) { cbSitesArr.optString(it) }
-                    .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
-                    .filter { it.isNotBlank() }
-                    .distinct(),
-                cookieBannerSitesOffByProfile = cbSitesByProfile,
-                cosmeticFiltersEnabled = obj.optBoolean("cosmeticFiltersEnabled", true),
-                customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
-                allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
-                allowlistedSitesByProfile = allowByProfile,
-                remoteLists = remotes,
-            )
-        }.getOrDefault(FilterRuleConfig())
+        return runCatching { decodeConfigJson(file.readText(Charsets.UTF_8)) }.getOrDefault(FilterRuleConfig())
     }
 
     private fun writeConfig(cfg: FilterRuleConfig) {
         runCatching {
+            AtomicFiles.writeUtf8(file, encodeConfigJson(cfg))
+        }
+    }
+
+    companion object {
+        internal fun decodeConfigJson(raw: String): FilterRuleConfig {
+            if (raw.isBlank()) return FilterRuleConfig()
+            return runCatching {
+                val obj = JSONObject(raw)
+                val customArr = obj.optJSONArray("customRules") ?: JSONArray()
+                val allowArr = obj.optJSONArray("allowlistedSites") ?: JSONArray()
+                val allowByProfileObj = obj.optJSONObject("allowlistedSitesByProfile")
+                val allowByProfile = LinkedHashMap<String, List<String>>()
+                if (allowByProfileObj != null) {
+                    val keys = allowByProfileObj.keys()
+                    while (keys.hasNext()) {
+                        val pid = keys.next().trim()
+                        if (pid.isEmpty() || pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) continue
+                        val arr = allowByProfileObj.optJSONArray(pid) ?: continue
+                        val list = List(arr.length()) { arr.optString(it) }
+                            .map { it.trim().lowercase().removePrefix("www.") }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        if (list.isNotEmpty()) allowByProfile[pid] = list
+                    }
+                }
+                val remoteArr = obj.optJSONArray("remoteLists") ?: JSONArray()
+                val remotes = buildList {
+                    for (i in 0 until remoteArr.length()) {
+                        val item = remoteArr.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        val url = item.optString("url")
+                        if (id.isBlank() || url.isBlank()) continue
+                        add(
+                            RemoteFilterList(
+                                id = id,
+                                name = item.optString("name").ifBlank { RemoteFilterFetcher.inferListName(url) },
+                                url = url,
+                                enabled = item.optBoolean("enabled", true),
+                                ruleCount = item.optInt("ruleCount", 0),
+                                lastUpdatedMs = item.optLong("lastUpdatedMs", 0L),
+                                lastError = item.optString("lastError").takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    }
+                }
+                val cbSitesArr = obj.optJSONArray("cookieBannerSitesOff") ?: JSONArray()
+                val cbSitesByProfileObj = obj.optJSONObject("cookieBannerSitesOffByProfile")
+                val cbSitesByProfile = LinkedHashMap<String, List<String>>()
+                if (cbSitesByProfileObj != null) {
+                    val keys = cbSitesByProfileObj.keys()
+                    while (keys.hasNext()) {
+                        val pid = keys.next()
+                        val arr = cbSitesByProfileObj.optJSONArray(pid) ?: continue
+                        val sites = List(arr.length()) { arr.optString(it) }
+                            .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        if (sites.isNotEmpty()) cbSitesByProfile[pid] = sites
+                    }
+                }
+                val legacyAutoconsent = if (obj.has("autoconsentEnabled")) obj.optBoolean("autoconsentEnabled", true) else null
+                val storedCookieMode = obj.optString("cookieBannerMode", "").takeIf { it.isNotBlank() }
+                val resolvedCookieMode = com.etched.browser.engineapi.CookieBannerMode.fromStorage(storedCookieMode, legacyAutoconsent)
+                val savedSnapshot = obj.optJSONObject("savedSnapshot")?.let { snap ->
+                    val idsArr = snap.optJSONArray("enabledRemoteListIds") ?: JSONArray()
+                    val mode = com.etched.browser.engineapi.CookieBannerMode.fromStorage(
+                        snap.optString("cookieBannerMode", "").takeIf { it.isNotBlank() },
+                        legacySwitch = null,
+                    )
+                    com.etched.browser.engineapi.ShieldSavedSnapshot(
+                        easyListEnabled = snap.optBoolean("easyListEnabled", true),
+                        easyPrivacyEnabled = snap.optBoolean("easyPrivacyEnabled", true),
+                        cosmeticFiltersEnabled = snap.optBoolean("cosmeticFiltersEnabled", true),
+                        cookieBannerMode = mode,
+                        enabledRemoteListIds = List(idsArr.length()) { idsArr.optString(it) }.filter { it.isNotBlank() },
+                        customRulesEnabled = snap.optBoolean("customRulesEnabled", true),
+                        linkCleaningEnabled = snap.optBoolean("linkCleaningEnabled", true),
+                        popupBlockingEnabled = snap.optBoolean("popupBlockingEnabled", true),
+                    )
+                }
+                FilterRuleConfig(
+                    masterEnabled = obj.optBoolean("masterEnabled", true),
+                    easyListEnabled = obj.optBoolean("easyListEnabled", true),
+                    easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
+                    autoconsentEnabled = resolvedCookieMode != com.etched.browser.engineapi.CookieBannerMode.OFF,
+                    cookieBannerMode = resolvedCookieMode,
+                    cookieBannerSitesOff = List(cbSitesArr.length()) { cbSitesArr.optString(it) }
+                        .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
+                        .filter { it.isNotBlank() }
+                        .distinct(),
+                    cookieBannerSitesOffByProfile = cbSitesByProfile,
+                    cosmeticFiltersEnabled = obj.optBoolean("cosmeticFiltersEnabled", true),
+                    customRulesEnabled = obj.optBoolean("customRulesEnabled", true),
+                    customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
+                    allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
+                    allowlistedSitesByProfile = allowByProfile,
+                    remoteLists = remotes,
+                    savedSnapshot = savedSnapshot,
+                )
+            }.getOrDefault(FilterRuleConfig())
+        }
+
+        internal fun encodeConfigJson(cfg: FilterRuleConfig): String {
             val remoteArr = JSONArray().apply {
                 cfg.remoteLists.forEach { r ->
                     put(
@@ -403,6 +444,7 @@ class FilterRuleStore(
                 }
             }
             val obj = JSONObject().apply {
+                put("masterEnabled", cfg.masterEnabled)
                 put("easyListEnabled", cfg.easyListEnabled)
                 put("easyPrivacyEnabled", cfg.easyPrivacyEnabled)
                 put("autoconsentEnabled", cfg.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF)
@@ -414,6 +456,7 @@ class FilterRuleStore(
                 }
                 put("cookieBannerSitesOffByProfile", cbByProfileJson)
                 put("cosmeticFiltersEnabled", cfg.cosmeticFiltersEnabled)
+                put("customRulesEnabled", cfg.customRulesEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))
                 val allowByProfileJson = JSONObject()
@@ -425,8 +468,23 @@ class FilterRuleStore(
                 }
                 put("allowlistedSitesByProfile", allowByProfileJson)
                 put("remoteLists", remoteArr)
+                cfg.savedSnapshot?.let { snap ->
+                    put(
+                        "savedSnapshot",
+                        JSONObject().apply {
+                            put("easyListEnabled", snap.easyListEnabled)
+                            put("easyPrivacyEnabled", snap.easyPrivacyEnabled)
+                            put("cosmeticFiltersEnabled", snap.cosmeticFiltersEnabled)
+                            put("cookieBannerMode", snap.cookieBannerMode.storageValue)
+                            put("enabledRemoteListIds", JSONArray(snap.enabledRemoteListIds))
+                            put("customRulesEnabled", snap.customRulesEnabled)
+                            put("linkCleaningEnabled", snap.linkCleaningEnabled)
+                            put("popupBlockingEnabled", snap.popupBlockingEnabled)
+                        },
+                    )
+                }
             }
-            AtomicFiles.writeUtf8(file, obj.toString())
+            return obj.toString()
         }
     }
 }

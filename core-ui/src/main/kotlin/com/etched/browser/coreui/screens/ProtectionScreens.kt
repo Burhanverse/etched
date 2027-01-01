@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
-import com.etched.browser.coreui.components.rememberSyncedTextFieldState
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -42,19 +39,26 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.etched.browser.browser.BrowserSettings
 import com.etched.browser.browser.RemoteFilterFetcher
+import com.etched.browser.browser.blocker.WebsiteBlockerUiState
 import com.etched.browser.coreui.components.EtchedActionPill
 import com.etched.browser.coreui.components.EtchedPage
 import com.etched.browser.coreui.components.EtchedPillStyle
 import com.etched.browser.coreui.components.EtchedRoundButton
 import com.etched.browser.coreui.components.etchedClickable
+import com.etched.browser.coreui.components.rememberSyncedTextFieldState
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.BlockedRequestCategory
 import com.etched.browser.engineapi.BlockedRequestEvent
+import com.etched.browser.engineapi.CookieBannerMode
+import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
 import com.etched.browser.engineapi.FilterRuleConfig
 import com.etched.browser.engineapi.PermissionRadarEvent
+import com.etched.browser.engineapi.ShieldStatus
 
 private enum class ShieldRuleFilter { ALL, BLOCK, ALLOW }
 
@@ -81,7 +85,7 @@ private fun ShieldTonalTextField(
                 icon = leadingIcon,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
             )
             Spacer(Modifier.width(10.dp))
         }
@@ -111,7 +115,7 @@ private fun ShieldTonalTextField(
             Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(EtchedUiTokens.SmallControlHeight)
                     .etchedClickable(CircleShape, onClickLabel = "Clear input") {
                         textState.clearText()
                         onValueChange("")
@@ -132,46 +136,57 @@ private fun ShieldTonalTextField(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EtchedShieldPage(
+    settings: BrowserSettings,
     config: FilterRuleConfig,
     totalBlockedCount: Int,
+    blockedCategoryCounts: Map<BlockedRequestCategory, Int> = emptyMap(),
+    websiteBlockerState: WebsiteBlockerUiState = WebsiteBlockerUiState(),
     glassEnabled: Boolean,
-    activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    activeProfileId: String = DEFAULT_PROFILE_ID,
+    activeProfileName: String = "Default",
     ublockInstalled: Boolean = false,
-    syncingRemoteIds: Set<String> = emptySet(),
-    onTestUrl: (String) -> String? = { null },
+    onToggleMaster: (Boolean) -> Unit,
+    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
-    onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
-    onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
-    onRefreshRemoteList: (id: String) -> Unit = {},
-    onRefreshAllRemoteLists: () -> Unit = {},
-    onRemoveRemoteList: (id: String) -> Unit = {},
+    onOpenLists: () -> Unit,
+    onOpenCustomRules: () -> Unit,
+    onOpenAllowlist: () -> Unit,
+    onOpenWebsiteBlocker: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var ruleInput by remember { mutableStateOf("") }
-    var testQuery by remember { mutableStateOf("") }
-    var ruleFilter by remember { mutableStateOf(ShieldRuleFilter.ALL) }
-    var ruleSearch by remember { mutableStateOf("") }
-    var remoteUrlInput by remember { mutableStateOf("") }
-    var remoteNameInput by remember { mutableStateOf("") }
-    var addingRemote by remember { mutableStateOf(false) }
-    var remoteError by remember { mutableStateOf<String?>(null) }
+    val status = config.shieldStatus(
+        linkCleaningEnabled = settings.linkCleaningEnabled,
+        popupBlockingEnabled = settings.popupBlockingEnabled,
+    )
+    val enabledRemotes = config.remoteLists.count { it.enabled }
+    val profileAllowlist = config.allowlistedSitesFor(activeProfileId)
+    val cookieSitesOff = config.cookieBannerSitesOffFor(activeProfileId)
+    val blockerProfile = websiteBlockerState.config.forProfile(activeProfileId)
 
-    val filteredRules = remember(config.customRules, ruleFilter, ruleSearch) {
-        val q = ruleSearch.trim().lowercase()
-        config.customRules.filter { rule ->
-            val matchesType = when (ruleFilter) {
-                ShieldRuleFilter.ALL -> true
-                ShieldRuleFilter.ALLOW -> rule.startsWith("@@")
-                ShieldRuleFilter.BLOCK -> !rule.startsWith("@@")
-            }
-            val matchesQuery = q.isEmpty() || rule.lowercase().contains(q)
-            matchesType && matchesQuery
-        }
+    val statusContainer = when (status) {
+        ShieldStatus.ON -> scheme.primaryContainer
+        ShieldStatus.PARTIAL -> scheme.secondaryContainer
+        ShieldStatus.OFF -> scheme.surfaceContainerHighest
+    }
+    val statusContent = when (status) {
+        ShieldStatus.ON -> scheme.onPrimaryContainer
+        ShieldStatus.PARTIAL -> scheme.onSecondaryContainer
+        ShieldStatus.OFF -> scheme.onSurfaceVariant
+    }
+    val statusTitle = when (status) {
+        ShieldStatus.ON -> "Shield is on"
+        ShieldStatus.PARTIAL -> "Partial protection"
+        ShieldStatus.OFF -> "Shield is off"
+    }
+    val statusSubtitle = when {
+        totalBlockedCount > 0 -> "$totalBlockedCount blocked this session"
+        status == ShieldStatus.OFF -> "Turn back on to restore your previous choices"
+        else -> "No requests blocked yet this session"
     }
 
     EtchedPage(title = "Etched Shield", glassEnabled = glassEnabled, onBack = onBack) {
-        SettingsGlassCard(glassEnabled = glassEnabled) {
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -180,97 +195,145 @@ fun EtchedShieldPage(
                     modifier = Modifier
                         .size(EtchedUiTokens.AppIconTileSize)
                         .clip(CircleShape)
-                        .background(scheme.primaryContainer),
+                        .background(statusContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     SolarIcon(
-                        icon = SolarIcons.SHIELD,
+                        icon = if (status == ShieldStatus.OFF) SolarIcons.BROKEN_SHIELD else SolarIcons.SHIELD,
                         contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                        tint = statusContent,
+                        modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "$totalBlockedCount requests blocked",
+                        text = statusTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "Native GeckoView ETP + local EasyList & EasyPrivacy",
+                        text = statusSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = status != ShieldStatus.OFF,
+                    onCheckedChange = onToggleMaster,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = scheme.onPrimary,
+                        checkedTrackColor = scheme.primary,
+                        uncheckedThumbColor = scheme.outline,
+                        uncheckedTrackColor = scheme.surfaceContainerHighest,
+                    ),
+                )
+            }
+            val realCats = BlockedRequestCategory.entries.mapNotNull { cat ->
+                val count = blockedCategoryCounts[cat] ?: 0
+                if (count > 0) cat to count else null
+            }
+            if (realCats.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val enabledRemotes = config.remoteLists.count { it.enabled }
-                    Text(
-                        text = if (enabledRemotes > 0) "$enabledRemotes remote · ${config.customRules.size} custom"
-                        else "${config.customRules.size} custom",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface,
-                    )
+                    realCats.forEach { (cat, count) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = "${cat.label}: $count",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Master switch and per-site pause never disable Website blocker.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Bundled Filter Lists")
-            Spacer(Modifier.height(6.dp))
-            SettingsSwitchRow(
+        SettingsCategoryLabel("Ads & trackers")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "EasyList Core (Ads)",
-                summary = "Blocks ad networks, banners, and pop-up scripts",
+                summary = if (config.easyListEnabled) "Active · Ad networks & banners" else "Off",
                 checked = config.easyListEnabled,
-                onCheckedChange = { en -> onUpdateConfig { it.copy(easyListEnabled = en) } },
+                onCheckedChange = { en ->
+                    onUpdateConfig {
+                        val base = if (en) it.withFeatureActive() else it
+                        base.copy(easyListEnabled = en)
+                    }
+                },
             )
-            SettingsSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.LOCK,
                 title = "EasyPrivacy Core (Trackers)",
-                summary = "Blocks analytics beacons, pixels, and session recorders",
+                summary = if (config.easyPrivacyEnabled) "Active · Analytics & pixels" else "Off",
                 checked = config.easyPrivacyEnabled,
-                onCheckedChange = { en -> onUpdateConfig { it.copy(easyPrivacyEnabled = en) } },
-            )
-            SettingsExpandingPill(
-                title = "Cookie banners",
-                options = listOf(
-                    com.etched.browser.engineapi.CookieBannerMode.DECLINE to "Reject all",
-                    com.etched.browser.engineapi.CookieBannerMode.ACCEPT to "Accept all",
-                    com.etched.browser.engineapi.CookieBannerMode.OFF to "Off",
-                ),
-                selected = config.cookieBannerMode,
-                helperText = when (config.cookieBannerMode) {
-                    com.etched.browser.engineapi.CookieBannerMode.DECLINE -> "Automatically rejects optional cookies on supported banners."
-                    com.etched.browser.engineapi.CookieBannerMode.ACCEPT -> "Automatically accepts cookie banners to dismiss them."
-                    com.etched.browser.engineapi.CookieBannerMode.OFF -> "Leaves cookie banners for you to answer."
+                onCheckedChange = { en ->
+                    onUpdateConfig {
+                        val base = if (en) it.withFeatureActive() else it
+                        base.copy(easyPrivacyEnabled = en)
+                    }
                 },
-                onSelect = { mode -> onUpdateConfig { it.withCookieBannerMode(mode) } },
             )
-            val cookieSitesOff = config.cookieBannerSitesOffFor(activeProfileId)
-            if (cookieSitesOff.isNotEmpty() && config.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "Cookie banners left alone on: ${cookieSitesOff.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-            SettingsSwitchRow(
+            SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "Cosmetic ad hiding",
-                summary = "Hide ad placeholders and empty banners on pages",
+                summary = if (config.cosmeticFiltersEnabled) "Active · Hides empty ad slots" else "Off",
                 checked = config.cosmeticFiltersEnabled,
-                onCheckedChange = { en -> onUpdateConfig { it.copy(cosmeticFiltersEnabled = en) } },
+                onCheckedChange = { en ->
+                    onUpdateConfig {
+                        val base = if (en) it.withFeatureActive() else it
+                        base.copy(cosmeticFiltersEnabled = en)
+                    }
+                },
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.GLOBE,
+                title = "Filter lists",
+                summary = when {
+                    config.remoteLists.isEmpty() -> "No remote lists added"
+                    enabledRemotes == 0 -> "${config.remoteLists.size} added · all off"
+                    else -> "$enabledRemotes of ${config.remoteLists.size} active"
+                },
+                showChevron = true,
+                onClick = onOpenLists,
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.TUNING,
+                title = "Custom rules & tester",
+                summary = when {
+                    config.customRules.isEmpty() -> "No custom rules"
+                    !config.customRulesEnabled -> "${config.customRules.size} rules · paused"
+                    else -> "${config.customRules.size} rules active"
+                },
+                showChevron = true,
+                onClick = onOpenCustomRules,
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.BROKEN_SHIELD,
+                title = "Paused sites",
+                summary = if (profileAllowlist.isEmpty()) {
+                    "None for $activeProfileName"
+                } else {
+                    "${profileAllowlist.size} paused for $activeProfileName"
+                },
+                showChevron = true,
+                onClick = onOpenAllowlist,
             )
             if (ublockInstalled && (config.autoconsentEnabled || config.cosmeticFiltersEnabled)) {
                 Text(
@@ -282,37 +345,116 @@ fun EtchedShieldPage(
             }
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    SettingsSectionHeader("Remote Hosts & Filter Lists")
-                }
-                if (config.remoteLists.isNotEmpty()) {
-                    val busy = syncingRemoteIds.isNotEmpty()
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(scheme.surfaceContainerHighest.copy(alpha = if (busy) 0.4f else 0.75f))
-                            .etchedClickable(
-                                shape = CircleShape,
-                                enabled = !busy,
-                                onClickLabel = "Refresh all remote lists",
-                                onClick = onRefreshAllRemoteLists,
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (busy) "Syncing…" else "Refresh All",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onSurface,
-                        )
+        SettingsCategoryLabel("Annoyances")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsExpandingPill(
+                title = "Cookie banners",
+                options = listOf(
+                    CookieBannerMode.DECLINE to "Reject all",
+                    CookieBannerMode.ACCEPT to "Accept all",
+                    CookieBannerMode.OFF to "Off",
+                ),
+                selected = config.cookieBannerMode,
+                helperText = when (config.cookieBannerMode) {
+                    CookieBannerMode.DECLINE -> "Automatically rejects optional cookies on supported banners."
+                    CookieBannerMode.ACCEPT -> "Automatically accepts cookie banners to dismiss them."
+                    CookieBannerMode.OFF -> "Leaves cookie banners for you to answer."
+                },
+                onSelect = { mode ->
+                    onUpdateConfig {
+                        val base = if (mode != CookieBannerMode.OFF) it.withFeatureActive() else it
+                        base.withCookieBannerMode(mode)
                     }
-                }
+                },
+            )
+            if (cookieSitesOff.isNotEmpty() && config.cookieBannerMode != CookieBannerMode.OFF) {
+                Text(
+                    text = "Left alone on: ${cookieSitesOff.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
             }
-            Spacer(Modifier.height(6.dp))
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Block popups & redirects",
+                summary = if (settings.popupBlockingEnabled) {
+                    "Active · Stops unsolicited popups & redirects"
+                } else {
+                    "Off"
+                },
+                checked = settings.popupBlockingEnabled,
+                onCheckedChange = { en ->
+                    if (en && !config.masterEnabled) {
+                        onUpdateConfig { it.withFeatureActive() }
+                    }
+                    onUpdateSettings { s -> s.copy(popupBlockingEnabled = en) }
+                },
+            )
+        }
+
+        SettingsCategoryLabel("Links")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.GLOBE,
+                title = "Clean tracking links",
+                summary = if (settings.linkCleaningEnabled) {
+                    "Active · Strips tracking parameters & unwraps redirects"
+                } else {
+                    "Off"
+                },
+                checked = settings.linkCleaningEnabled,
+                onCheckedChange = { en ->
+                    if (en && !config.masterEnabled) {
+                        onUpdateConfig { it.withFeatureActive() }
+                    }
+                    onUpdateSettings { s -> s.copy(linkCleaningEnabled = en) }
+                },
+            )
+        }
+
+        SettingsCategoryLabel("Website blocker")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            val blockerSummary = if (!blockerProfile.enabled) {
+                "Off for $activeProfileName · Managed separately"
+            } else {
+                val catCount = blockerProfile.enabledCategories.size
+                val customCount = blockerProfile.customBlockedSites.size
+                "On · $catCount categories · $customCount custom ($activeProfileName)"
+            }
+            SettingsGroupRow(
+                icon = SolarIcons.LOCK,
+                title = "Website blocker",
+                summary = blockerSummary,
+                showChevron = true,
+                onClick = onOpenWebsiteBlocker,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ShieldRemoteListsPage(
+    config: FilterRuleConfig,
+    glassEnabled: Boolean,
+    syncingRemoteIds: Set<String> = emptySet(),
+    onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
+    onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onRefreshRemoteList: (id: String) -> Unit = {},
+    onRefreshAllRemoteLists: () -> Unit = {},
+    onRemoveRemoteList: (id: String) -> Unit = {},
+    onBack: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var remoteUrlInput by remember { mutableStateOf("") }
+    var remoteNameInput by remember { mutableStateOf("") }
+    var addingRemote by remember { mutableStateOf(false) }
+    var remoteError by remember { mutableStateOf<String?>(null) }
+
+    EtchedPage(title = "Filter lists", glassEnabled = glassEnabled, onBack = onBack) {
+        SettingsCategoryLabel("Add remote list")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
             Text(
                 text = "Add GitHub hosts files, domain lists, or EasyList URLs (HTTPS).",
                 style = MaterialTheme.typography.bodySmall,
@@ -335,7 +477,12 @@ fun EtchedShieldPage(
                 placeholder = "List name (optional)",
             )
             Spacer(Modifier.height(8.dp))
-            Button(
+            EtchedActionPill(
+                label = if (addingRemote) "Downloading…" else "Add & download",
+                tier = ControlTier.SMALL,
+                style = EtchedPillStyle.PRIMARY,
+                enabled = remoteUrlInput.trim().isNotEmpty() && !addingRemote,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val url = remoteUrlInput.trim()
                     if (url.isNotEmpty() && !addingRemote) {
@@ -352,17 +499,13 @@ fun EtchedShieldPage(
                         }
                     }
                 },
-                enabled = remoteUrlInput.trim().isNotEmpty() && !addingRemote,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (addingRemote) "Downloading…" else "Add & Download")
-            }
+            )
             if (remoteError != null) {
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                         .background(scheme.errorContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
@@ -375,7 +518,7 @@ fun EtchedShieldPage(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Popular Presets",
+                text = "Popular presets",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onSurfaceVariant,
             )
@@ -415,15 +558,28 @@ fun EtchedShieldPage(
                     }
                 }
             }
-            if (config.remoteLists.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+        }
+
+        if (config.remoteLists.isNotEmpty()) {
+            SettingsCategoryLabel("Installed lists")
+            SettingsGroupedCard(glassEnabled = glassEnabled) {
+                val busy = syncingRemoteIds.isNotEmpty()
+                EtchedActionPill(
+                    label = if (busy) "Syncing…" else "Refresh all lists",
+                    tier = ControlTier.SMALL,
+                    style = EtchedPillStyle.SECONDARY,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRefreshAllRemoteLists,
+                )
+                Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     config.remoteLists.forEach { list ->
                         val isSyncing = list.id in syncingRemoteIds
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                                 .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f))
                                 .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -468,7 +624,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.RELOAD,
                                 contentDescription = "Refresh ${list.name}",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                tier = ControlTier.SMALL,
                                 enabled = !isSyncing,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = { onRefreshRemoteList(list.id) },
@@ -476,7 +632,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.TRASH,
                                 contentDescription = "Remove ${list.name}",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                tier = ControlTier.SMALL,
                                 enabled = !isSyncing,
                                 contentColor = scheme.error,
                                 onClick = { onRemoveRemoteList(list.id) },
@@ -486,10 +642,59 @@ fun EtchedShieldPage(
                 }
             }
         }
+    }
+}
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Test a URL or Domain")
-            Spacer(Modifier.height(8.dp))
+@Composable
+fun ShieldCustomRulesPage(
+    config: FilterRuleConfig,
+    glassEnabled: Boolean,
+    onTestUrl: (String) -> String? = { null },
+    onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var ruleInput by remember { mutableStateOf("") }
+    var testQuery by remember { mutableStateOf("") }
+    var ruleFilter by remember { mutableStateOf(ShieldRuleFilter.ALL) }
+    var ruleSearch by remember { mutableStateOf("") }
+
+    val filteredRules = remember(config.customRules, ruleFilter, ruleSearch) {
+        val q = ruleSearch.trim().lowercase()
+        config.customRules.filter { rule ->
+            val matchesType = when (ruleFilter) {
+                ShieldRuleFilter.ALL -> true
+                ShieldRuleFilter.ALLOW -> rule.startsWith("@@")
+                ShieldRuleFilter.BLOCK -> !rule.startsWith("@@")
+            }
+            val matchesQuery = q.isEmpty() || rule.lowercase().contains(q)
+            matchesType && matchesQuery
+        }
+    }
+
+    EtchedPage(title = "Custom rules", glassEnabled = glassEnabled, onBack = onBack) {
+        SettingsCategoryLabel("Rule engine")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.TUNING,
+                title = "Apply custom rules",
+                summary = if (config.customRulesEnabled) {
+                    "${config.customRules.size} rules active"
+                } else {
+                    "Paused · ${config.customRules.size} rules saved"
+                },
+                checked = config.customRulesEnabled,
+                onCheckedChange = { en ->
+                    onUpdateConfig {
+                        val base = if (en) it.withFeatureActive() else it
+                        base.copy(customRulesEnabled = en)
+                    }
+                },
+            )
+        }
+
+        SettingsCategoryLabel("Test a URL or domain")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
             ShieldTonalTextField(
                 value = testQuery,
                 onValueChange = { testQuery = it },
@@ -517,9 +722,8 @@ fun EtchedShieldPage(
             }
         }
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            SettingsSectionHeader("Custom Filter Rules")
-            Spacer(Modifier.height(6.dp))
+        SettingsCategoryLabel("Custom rules")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
             Text(
                 text = "||domain.com^ to block, @@||domain.com^ to allow, or /path",
                 style = MaterialTheme.typography.bodySmall,
@@ -532,7 +736,12 @@ fun EtchedShieldPage(
                 placeholder = "||tracker.example.com^",
             )
             Spacer(Modifier.height(8.dp))
-            Button(
+            EtchedActionPill(
+                label = "Add rule",
+                tier = ControlTier.SMALL,
+                style = EtchedPillStyle.PRIMARY,
+                enabled = ruleInput.trim().isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val trimmed = ruleInput.trim()
                     if (trimmed.isNotEmpty() && trimmed !in config.customRules) {
@@ -540,11 +749,7 @@ fun EtchedShieldPage(
                         ruleInput = ""
                     }
                 },
-                enabled = ruleInput.trim().isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Add Rule")
-            }
+            )
             if (config.customRules.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 SettingsSegmentedChips(
@@ -572,7 +777,7 @@ fun EtchedShieldPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                                 .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f))
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -601,7 +806,7 @@ fun EtchedShieldPage(
                             EtchedRoundButton(
                                 icon = SolarIcons.TRASH,
                                 contentDescription = "Remove rule",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                tier = ControlTier.SMALL,
                                 contentColor = scheme.error,
                                 onClick = { onUpdateConfig { it.copy(customRules = it.customRules - rule) } },
                             )
@@ -610,14 +815,28 @@ fun EtchedShieldPage(
                 }
             }
         }
+    }
+}
 
-        SettingsGlassCard(glassEnabled = glassEnabled) {
-            val profileAllowlist = config.allowlistedSitesFor(activeProfileId)
-            SettingsSectionHeader("Allowlisted Sites (${profileAllowlist.size})")
-            Spacer(Modifier.height(6.dp))
+@Composable
+fun ShieldAllowlistPage(
+    config: FilterRuleConfig,
+    activeProfileId: String = DEFAULT_PROFILE_ID,
+    activeProfileName: String = "Default",
+    glassEnabled: Boolean,
+    onUpdateConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val profileAllowlist = config.allowlistedSitesFor(activeProfileId)
+    val cookieSitesOff = config.cookieBannerSitesOffFor(activeProfileId)
+
+    EtchedPage(title = "Paused sites", glassEnabled = glassEnabled, onBack = onBack) {
+        SettingsCategoryLabel("Shield paused ($activeProfileName)")
+        SettingsGroupedCard(glassEnabled = glassEnabled) {
             if (profileAllowlist.isEmpty()) {
                 Text(
-                    text = "No allowlisted sites. Pause Etched Shield on any site to exempt it.",
+                    text = "No paused sites for $activeProfileName. Pause Etched Shield on any site to exempt it without disabling Website blocker.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -627,7 +846,7 @@ fun EtchedShieldPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                                 .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f))
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -642,10 +861,44 @@ fun EtchedShieldPage(
                             )
                             EtchedRoundButton(
                                 icon = SolarIcons.OUTLINE_CLOSE,
-                                contentDescription = "Remove allowlist",
-                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                contentDescription = "Remove $site from paused sites",
+                                tier = ControlTier.SMALL,
                                 contentColor = scheme.onSurfaceVariant,
                                 onClick = { onUpdateConfig { it.removeAllowlistedSite(activeProfileId, site) } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (cookieSitesOff.isNotEmpty()) {
+            SettingsCategoryLabel("Cookie banners left alone ($activeProfileName)")
+            SettingsGroupedCard(glassEnabled = glassEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cookieSitesOff.forEach { site ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = site,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            EtchedRoundButton(
+                                icon = SolarIcons.OUTLINE_CLOSE,
+                                contentDescription = "Re-enable cookie banner handling for $site",
+                                tier = ControlTier.SMALL,
+                                contentColor = scheme.onSurfaceVariant,
+                                onClick = { onUpdateConfig { it.toggleCookieBannerSiteOff(activeProfileId, site) } },
                             )
                         }
                     }
@@ -664,6 +917,7 @@ fun EtchedShieldCard(
     events: List<BlockedRequestEvent>,
     customRules: List<String> = emptyList(),
     isAllowlisted: Boolean,
+    websiteBlockerEnabled: Boolean = false,
     glassEnabled: Boolean,
     cookieBannerEnabledForSite: Boolean? = null,
     onToggleCookieBannersForSite: (() -> Unit)? = null,
@@ -699,7 +953,7 @@ fun EtchedShieldCard(
                     icon = if (isAllowlisted) SolarIcons.BROKEN_SHIELD else SolarIcons.SHIELD,
                     contentDescription = null,
                     tint = if (isAllowlisted) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
-                    modifier = Modifier.size(EtchedUiTokens.ControlIconSize),
+                    modifier = Modifier.size(EtchedUiTokens.MediumControlIconSize),
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -707,8 +961,12 @@ fun EtchedShieldCard(
                 SettingsSectionHeader("Etched Shield")
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (isAllowlisted) "Paused on $host"
-                    else "${events.size} blocked on $host",
+                    text = if (isAllowlisted) {
+                        if (websiteBlockerEnabled) "Paused on $host · Blocker still on"
+                        else "Paused on $host"
+                    } else {
+                        "${events.size} blocked on $host"
+                    },
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -729,7 +987,7 @@ fun EtchedShieldCard(
             Spacer(Modifier.width(8.dp))
             EtchedActionPill(
                 label = if (isAllowlisted) "Resume" else "Pause",
-                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                tier = ControlTier.SMALL,
                 style = EtchedPillStyle.TONAL,
                 onClick = onToggleAllowlist,
             )
@@ -794,7 +1052,7 @@ fun EtchedShieldCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                             .background(scheme.surfaceContainerHighest.copy(alpha = 0.50f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -879,7 +1137,7 @@ fun EtchedShieldCard(
         SettingsNavRow(
             icon = SolarIcons.SHIELD,
             title = "Manage Etched Shield",
-            summary = "Filter lists, custom rules & allowlist",
+            summary = "Ads, annoyances, links & website blocker",
             onClick = onOpenEtchedShield,
         )
     }
@@ -906,7 +1164,7 @@ fun PermissionRadarCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(EtchedUiTokens.CardRowCornerRadius))
                             .background(scheme.surfaceContainerHighest.copy(alpha = 0.50f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,

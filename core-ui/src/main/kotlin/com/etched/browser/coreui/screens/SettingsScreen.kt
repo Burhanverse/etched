@@ -111,6 +111,9 @@ enum class SettingsDestination {
     SITE_SETTINGS,
     DATA_STORAGE,
     ETCHED_SHIELD,
+    SHIELD_LISTS,
+    SHIELD_RULES,
+    SHIELD_ALLOWLIST,
     WEBSITE_BLOCKER,
     ADVANCED,
     ABOUT,
@@ -127,6 +130,7 @@ fun SettingsScreen(
     sitePermissions: List<SitePermissionRecord> = emptyList(),
     filterConfig: FilterRuleConfig = FilterRuleConfig(),
     totalBlockedCount: Int = 0,
+    blockedCategoryCounts: Map<com.etched.browser.engineapi.BlockedRequestCategory, Int> = emptyMap(),
     syncingRemoteIds: Set<String> = emptySet(),
     permissionRadarLog: List<PermissionRadarEvent> = emptyList(),
     archivedCount: Int = 0,
@@ -135,6 +139,7 @@ fun SettingsScreen(
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onSetAppLockEnabled: (Boolean) -> Unit = { en -> onUpdateSettings { it.copy(appLockEnabled = en) } },
     onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
+    onToggleShieldMaster: (Boolean) -> Unit = {},
     onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
     onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
     onRefreshRemoteList: (id: String) -> Unit = {},
@@ -262,7 +267,6 @@ fun SettingsScreen(
             onUpdateSettings = onUpdateSettings,
             onSetAppLockEnabled = onSetAppLockEnabled,
             onOpenEtchedShield = { navigateTo(SettingsDestination.ETCHED_SHIELD) },
-            onOpenWebsiteBlocker = { navigateTo(SettingsDestination.WEBSITE_BLOCKER) },
             websiteBlockerState = websiteBlockerState,
             activeProfileName = profilesState.activeProfile.name,
             activeProfileId = profilesState.activeProfileId,
@@ -395,21 +399,50 @@ fun SettingsScreen(
             onBack = navigateBack,
         )
         SettingsDestination.ETCHED_SHIELD -> EtchedShieldPage(
+            settings = settings,
             config = filterConfig,
             totalBlockedCount = totalBlockedCount,
+            blockedCategoryCounts = blockedCategoryCounts,
+            websiteBlockerState = websiteBlockerState,
             glassEnabled = settings.glassEnabled,
             activeProfileId = profilesState.activeProfileId,
+            activeProfileName = profilesState.activeProfile.name,
             ublockInstalled = com.etched.browser.engineapi.BuiltInExtensions
                 .filterUserExtensions(extensions)
                 .any { it.id.contains("ublock", ignoreCase = true) && it.enabled },
-            syncingRemoteIds = syncingRemoteIds,
-            onTestUrl = onTestShieldUrl,
+            onToggleMaster = onToggleShieldMaster,
+            onUpdateSettings = onUpdateSettings,
             onUpdateConfig = onUpdateFilterConfig,
+            onOpenLists = { navigateTo(SettingsDestination.SHIELD_LISTS) },
+            onOpenCustomRules = { navigateTo(SettingsDestination.SHIELD_RULES) },
+            onOpenAllowlist = { navigateTo(SettingsDestination.SHIELD_ALLOWLIST) },
+            onOpenWebsiteBlocker = { navigateTo(SettingsDestination.WEBSITE_BLOCKER) },
+            onBack = navigateBack,
+        )
+        SettingsDestination.SHIELD_LISTS -> ShieldRemoteListsPage(
+            config = filterConfig,
+            glassEnabled = settings.glassEnabled,
+            syncingRemoteIds = syncingRemoteIds,
             onAddRemoteList = onAddRemoteList,
             onToggleRemoteList = onToggleRemoteList,
             onRefreshRemoteList = onRefreshRemoteList,
             onRefreshAllRemoteLists = onRefreshAllRemoteLists,
             onRemoveRemoteList = onRemoveRemoteList,
+            onBack = navigateBack,
+        )
+        SettingsDestination.SHIELD_RULES -> ShieldCustomRulesPage(
+            config = filterConfig,
+            glassEnabled = settings.glassEnabled,
+            onTestUrl = onTestShieldUrl,
+            onUpdateConfig = onUpdateFilterConfig,
+            onBack = navigateBack,
+        )
+        SettingsDestination.SHIELD_ALLOWLIST -> ShieldAllowlistPage(
+            config = filterConfig,
+            activeProfileId = profilesState.activeProfileId,
+            activeProfileName = profilesState.activeProfile.name,
+            glassEnabled = settings.glassEnabled,
+            onUpdateConfig = onUpdateFilterConfig,
             onBack = navigateBack,
         )
         SettingsDestination.WEBSITE_BLOCKER -> WebsiteBlockerPage(
@@ -985,7 +1018,6 @@ private fun PrivacyPage(
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onSetAppLockEnabled: (Boolean) -> Unit = { en -> onUpdateSettings { it.copy(appLockEnabled = en) } },
     onOpenEtchedShield: () -> Unit,
-    onOpenWebsiteBlocker: () -> Unit = {},
     websiteBlockerState: com.etched.browser.browser.blocker.WebsiteBlockerUiState =
         com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
     activeProfileName: String = "Default",
@@ -1001,15 +1033,20 @@ private fun PrivacyPage(
     var showAppLockTimeoutPicker by remember { mutableStateOf(false) }
     var showClipboardTimeoutPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
-    val shieldSummary = remember(filterConfig) {
-        val enabledRemotes = filterConfig.remoteLists.count { it.enabled }
+    val shieldSummary = remember(filterConfig, settings.linkCleaningEnabled, settings.popupBlockingEnabled, websiteBlockerState, activeProfileId) {
+        val status = filterConfig.shieldStatus(
+            linkCleaningEnabled = settings.linkCleaningEnabled,
+            popupBlockingEnabled = settings.popupBlockingEnabled,
+        )
+        val blockerOn = websiteBlockerState.config.forProfile(activeProfileId).enabled
         val parts = buildList {
-            if (filterConfig.easyListEnabled) add("EasyList")
-            if (filterConfig.easyPrivacyEnabled) add("EasyPrivacy")
-            if (enabledRemotes > 0) add("$enabledRemotes remote")
-            if (filterConfig.customRules.isNotEmpty()) add("${filterConfig.customRules.size} custom")
+            if (filterConfig.easyListEnabled || filterConfig.easyPrivacyEnabled) add("Ads & trackers")
+            if (filterConfig.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF) add("Cookies")
+            if (settings.popupBlockingEnabled) add("Popups")
+            if (settings.linkCleaningEnabled) add("Links")
+            if (blockerOn) add("Blocker on")
         }
-        if (parts.isEmpty()) "Off" else parts.joinToString(" · ")
+        if (parts.isEmpty()) status.label else "${status.label} · ${parts.joinToString(" · ")}"
     }
     val etpHelper = when (settings.trackingProtection) {
         TrackingProtectionLevel.OFF -> "No tracker blocking applied."
@@ -1053,21 +1090,6 @@ private fun PrivacyPage(
                 showChevron = true,
                 onClick = onOpenEtchedShield,
             )
-            val blockerProfile = websiteBlockerState.config.forProfile(activeProfileId)
-            val blockerSummary = if (!blockerProfile.enabled) {
-                "Off for $activeProfileName"
-            } else {
-                val catCount = blockerProfile.enabledCategories.size
-                val customCount = blockerProfile.customBlockedSites.size
-                "$catCount categories · $customCount custom ($activeProfileName)"
-            }
-            SettingsGroupRow(
-                icon = SolarIcons.LOCK,
-                title = "Website blocker",
-                summary = blockerSummary,
-                showChevron = true,
-                onClick = onOpenWebsiteBlocker,
-            )
             SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "Global Privacy Control",
@@ -1095,20 +1117,6 @@ private fun PrivacyPage(
                 summary = "Isolate sites in separate processes · Restart to apply",
                 checked = settings.fissionEnabled,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(fissionEnabled = it) } },
-            )
-            SettingsGroupSwitchRow(
-                icon = SolarIcons.SHIELD,
-                title = "Clean tracking links",
-                summary = "Strip tracking parameters and unwrap redirects",
-                checked = settings.linkCleaningEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(linkCleaningEnabled = it) } },
-            )
-            SettingsGroupSwitchRow(
-                icon = SolarIcons.SHIELD,
-                title = "Block popups & redirects",
-                summary = "Stop unsolicited popups and cross-site redirects",
-                checked = settings.popupBlockingEnabled,
-                onCheckedChange = { onUpdateSettings { s -> s.copy(popupBlockingEnabled = it) } },
             )
         }
 

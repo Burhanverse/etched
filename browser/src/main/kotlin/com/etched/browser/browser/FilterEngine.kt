@@ -141,17 +141,19 @@ object FilterEngine {
         val patterns = ArrayList<String>()
         val allowlist = LinkedHashSet<String>()
 
-        if (config.easyListEnabled) {
-            parseRules(easyListLines.asSequence(), domains, patterns, allowlist)
-        }
-        if (config.easyPrivacyEnabled) {
-            parseRules(easyPrivacyLines.asSequence(), domains, patterns, allowlist)
-        }
-        for (remote in remoteListLines) {
-            parseRules(remote.asSequence(), domains, patterns, allowlist)
-        }
-        if (config.customRules.isNotEmpty()) {
-            parseRules(config.customRules.asSequence(), domains, patterns, allowlist)
+        if (config.masterEnabled) {
+            if (config.easyListEnabled) {
+                parseRules(easyListLines.asSequence(), domains, patterns, allowlist)
+            }
+            if (config.easyPrivacyEnabled) {
+                parseRules(easyPrivacyLines.asSequence(), domains, patterns, allowlist)
+            }
+            for (remote in remoteListLines) {
+                parseRules(remote.asSequence(), domains, patterns, allowlist)
+            }
+            if (config.customRulesEnabled && config.customRules.isNotEmpty()) {
+                parseRules(config.customRules.asSequence(), domains, patterns, allowlist)
+            }
         }
         val globalAllowlist = LinkedHashSet<String>(allowlist)
         val profileAllowlists = config.allAllowlistedSitesByProfile()
