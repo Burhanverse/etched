@@ -933,6 +933,7 @@ internal fun ShellSettingsOverlay(
         onMoveSearchEssential = navCallbacks.onMoveEssential,
         onRemoveSearchEssential = navCallbacks.onRemoveEssential,
         onUpdateSettings = navCallbacks.onUpdateSettings,
+        onSetAppLockEnabled = securityCallbacks.onSetAppLockEnabled,
         onUpdateFilterConfig = securityCallbacks.onUpdateFilterConfig,
         onAddRemoteList = securityCallbacks.onAddRemoteList,
         onToggleRemoteList = securityCallbacks.onToggleRemoteList,

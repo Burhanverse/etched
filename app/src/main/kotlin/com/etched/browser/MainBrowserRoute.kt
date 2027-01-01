@@ -250,7 +250,7 @@ internal fun MainActivity.MainBrowserRoute() {
             securityPromptActive = isPromptActiveNow
         }
         val activeTabIsPrivate = !isActiveProfileLocked && tabs.firstOrNull { it.id == selectedId }?.isPrivate == true
-        LaunchedEffect(activeTabIsPrivate, isActiveProfileLocked) {
+        LaunchedEffect(activeTabIsPrivate, isActiveProfileLocked, settings.screenshotBlockingEnabled) {
             applyWindowPrivacyFlags(activeTabIsPrivate || isActiveProfileLocked)
         }
         val thumbnailsMap by thumbnailStore.bitmaps.collectAsStateWithLifecycle()

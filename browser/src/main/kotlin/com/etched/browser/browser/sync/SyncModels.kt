@@ -346,6 +346,16 @@ object SyncSettingsPolicy {
         "webrtcProtectionEnabled",
         "fissionEnabled",
         "strictCertificatesEnabled",
+        "appLockEnabled",
+        "appLockTimeoutSeconds",
+        "screenshotBlockingEnabled",
+        "incognitoKeyboardEnabled",
+        "clipboardAutoClearSeconds",
+        "clearOnExitEnabled",
+        "clearOnExitHistory",
+        "clearOnExitCookies",
+        "clearOnExitCache",
+        "clearOnExitTabs",
         "linkCleaningEnabled",
         "popupBlockingEnabled",
         "homepageShortcutsEnabled",
@@ -409,6 +419,8 @@ object SyncSettingsPolicy {
             "translationDefaultProvider" -> value == "on_device" || value == "yandex"
             "translationTargetLanguage" -> value.length <= 16 && value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
             "commandSheetLayoutJson" -> value.length <= 4096
+            "appLockTimeoutSeconds" -> value.toIntOrNull()?.let { it in com.etched.browser.browser.DevicePrivacyPolicy.APP_LOCK_TIMEOUT_OPTIONS } == true
+            "clipboardAutoClearSeconds" -> value.toIntOrNull()?.let { it in com.etched.browser.browser.DevicePrivacyPolicy.CLIPBOARD_CLEAR_OPTIONS } == true
             "panelsDrawerOrder" -> com.etched.browser.browser.PanelsDrawerConfig.isValidOrderValue(value)
             "panelsDrawerHidden" -> com.etched.browser.browser.PanelsDrawerConfig.isValidHiddenValue(value)
             else -> value == "true" || value == "false"
@@ -445,6 +457,16 @@ object SyncSettingsPolicy {
         "webrtcProtectionEnabled" -> settings.webrtcProtectionEnabled.toString()
         "fissionEnabled" -> settings.fissionEnabled.toString()
         "strictCertificatesEnabled" -> settings.strictCertificatesEnabled.toString()
+        "appLockEnabled" -> settings.appLockEnabled.toString()
+        "appLockTimeoutSeconds" -> settings.appLockTimeoutSeconds.toString()
+        "screenshotBlockingEnabled" -> settings.screenshotBlockingEnabled.toString()
+        "incognitoKeyboardEnabled" -> settings.incognitoKeyboardEnabled.toString()
+        "clipboardAutoClearSeconds" -> settings.clipboardAutoClearSeconds.toString()
+        "clearOnExitEnabled" -> settings.clearOnExitEnabled.toString()
+        "clearOnExitHistory" -> settings.clearOnExitHistory.toString()
+        "clearOnExitCookies" -> settings.clearOnExitCookies.toString()
+        "clearOnExitCache" -> settings.clearOnExitCache.toString()
+        "clearOnExitTabs" -> settings.clearOnExitTabs.toString()
         "linkCleaningEnabled" -> settings.linkCleaningEnabled.toString()
         "popupBlockingEnabled" -> settings.popupBlockingEnabled.toString()
         "homepageShortcutsEnabled" -> settings.homepageShortcutsEnabled.toString()
@@ -549,6 +571,16 @@ object SyncSettingsPolicy {
         "webrtcProtectionEnabled" -> s.copy(webrtcProtectionEnabled = v.toBoolean())
         "fissionEnabled" -> s.copy(fissionEnabled = v.toBoolean())
         "strictCertificatesEnabled" -> s.copy(strictCertificatesEnabled = v.toBoolean())
+        "appLockEnabled" -> s.copy(appLockEnabled = v.toBoolean())
+        "appLockTimeoutSeconds" -> s.copy(appLockTimeoutSeconds = v.toInt())
+        "screenshotBlockingEnabled" -> s.copy(screenshotBlockingEnabled = v.toBoolean())
+        "incognitoKeyboardEnabled" -> s.copy(incognitoKeyboardEnabled = v.toBoolean())
+        "clipboardAutoClearSeconds" -> s.copy(clipboardAutoClearSeconds = v.toInt())
+        "clearOnExitEnabled" -> s.copy(clearOnExitEnabled = v.toBoolean())
+        "clearOnExitHistory" -> s.copy(clearOnExitHistory = v.toBoolean())
+        "clearOnExitCookies" -> s.copy(clearOnExitCookies = v.toBoolean())
+        "clearOnExitCache" -> s.copy(clearOnExitCache = v.toBoolean())
+        "clearOnExitTabs" -> s.copy(clearOnExitTabs = v.toBoolean())
         "linkCleaningEnabled" -> s.copy(linkCleaningEnabled = v.toBoolean())
         "popupBlockingEnabled" -> s.copy(popupBlockingEnabled = v.toBoolean())
         "homepageShortcutsEnabled" -> s.copy(homepageShortcutsEnabled = v.toBoolean())

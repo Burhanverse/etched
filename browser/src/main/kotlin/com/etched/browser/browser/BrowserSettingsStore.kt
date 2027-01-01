@@ -78,6 +78,17 @@ data class BrowserSettings(
     val webrtcProtectionEnabled: Boolean = false,
     val fissionEnabled: Boolean = false,
     val strictCertificatesEnabled: Boolean = false,
+    /** Device privacy guard settings (opt-in defaults matching stock Firefox). */
+    val appLockEnabled: Boolean = false,
+    val appLockTimeoutSeconds: Int = 60,
+    val screenshotBlockingEnabled: Boolean = false,
+    val incognitoKeyboardEnabled: Boolean = false,
+    val clipboardAutoClearSeconds: Int = 0,
+    val clearOnExitEnabled: Boolean = false,
+    val clearOnExitHistory: Boolean = true,
+    val clearOnExitCookies: Boolean = true,
+    val clearOnExitCache: Boolean = true,
+    val clearOnExitTabs: Boolean = false,
     val linkCleaningEnabled: Boolean = true,
     val popupBlockingEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
@@ -396,6 +407,18 @@ class BrowserSettingsStore internal constructor(
         webrtcProtectionEnabled = prefs.getBoolean("webrtc_protection_enabled", false),
         fissionEnabled = prefs.getBoolean("fission_enabled", false),
         strictCertificatesEnabled = prefs.getBoolean("strict_certificates_enabled", false),
+        appLockEnabled = prefs.getBoolean("app_lock_enabled", false),
+        appLockTimeoutSeconds = prefs.getInt("app_lock_timeout_seconds", 60)
+            .takeIf { it in DevicePrivacyPolicy.APP_LOCK_TIMEOUT_OPTIONS } ?: 60,
+        screenshotBlockingEnabled = prefs.getBoolean("screenshot_blocking_enabled", false),
+        incognitoKeyboardEnabled = prefs.getBoolean("incognito_keyboard_enabled", false),
+        clipboardAutoClearSeconds = prefs.getInt("clipboard_auto_clear_seconds", 0)
+            .takeIf { it in DevicePrivacyPolicy.CLIPBOARD_CLEAR_OPTIONS } ?: 0,
+        clearOnExitEnabled = prefs.getBoolean("clear_on_exit_enabled", false),
+        clearOnExitHistory = prefs.getBoolean("clear_on_exit_history", true),
+        clearOnExitCookies = prefs.getBoolean("clear_on_exit_cookies", true),
+        clearOnExitCache = prefs.getBoolean("clear_on_exit_cache", true),
+        clearOnExitTabs = prefs.getBoolean("clear_on_exit_tabs", false),
         linkCleaningEnabled = prefs.getBoolean("link_cleaning_enabled", true),
         popupBlockingEnabled = prefs.getBoolean("popup_blocking_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
@@ -563,6 +586,16 @@ class BrowserSettingsStore internal constructor(
         out["webrtcProtectionEnabled"] = s.webrtcProtectionEnabled.toString()
         out["fissionEnabled"] = s.fissionEnabled.toString()
         out["strictCertificatesEnabled"] = s.strictCertificatesEnabled.toString()
+        out["appLockEnabled"] = s.appLockEnabled.toString()
+        out["appLockTimeoutSeconds"] = s.appLockTimeoutSeconds.toString()
+        out["screenshotBlockingEnabled"] = s.screenshotBlockingEnabled.toString()
+        out["incognitoKeyboardEnabled"] = s.incognitoKeyboardEnabled.toString()
+        out["clipboardAutoClearSeconds"] = s.clipboardAutoClearSeconds.toString()
+        out["clearOnExitEnabled"] = s.clearOnExitEnabled.toString()
+        out["clearOnExitHistory"] = s.clearOnExitHistory.toString()
+        out["clearOnExitCookies"] = s.clearOnExitCookies.toString()
+        out["clearOnExitCache"] = s.clearOnExitCache.toString()
+        out["clearOnExitTabs"] = s.clearOnExitTabs.toString()
         out["linkCleaningEnabled"] = s.linkCleaningEnabled.toString()
         out["popupBlockingEnabled"] = s.popupBlockingEnabled.toString()
         out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
@@ -693,6 +726,20 @@ class BrowserSettingsStore internal constructor(
         boolVal("webrtcProtectionEnabled")?.let { s = s.copy(webrtcProtectionEnabled = it); applied++ }
         boolVal("fissionEnabled")?.let { s = s.copy(fissionEnabled = it); applied++ }
         boolVal("strictCertificatesEnabled")?.let { s = s.copy(strictCertificatesEnabled = it); applied++ }
+        boolVal("appLockEnabled")?.let { s = s.copy(appLockEnabled = it); applied++ }
+        values["appLockTimeoutSeconds"]?.toIntOrNull()?.takeIf { it in DevicePrivacyPolicy.APP_LOCK_TIMEOUT_OPTIONS }?.let {
+            s = s.copy(appLockTimeoutSeconds = it); applied++
+        }
+        boolVal("screenshotBlockingEnabled")?.let { s = s.copy(screenshotBlockingEnabled = it); applied++ }
+        boolVal("incognitoKeyboardEnabled")?.let { s = s.copy(incognitoKeyboardEnabled = it); applied++ }
+        values["clipboardAutoClearSeconds"]?.toIntOrNull()?.takeIf { it in DevicePrivacyPolicy.CLIPBOARD_CLEAR_OPTIONS }?.let {
+            s = s.copy(clipboardAutoClearSeconds = it); applied++
+        }
+        boolVal("clearOnExitEnabled")?.let { s = s.copy(clearOnExitEnabled = it); applied++ }
+        boolVal("clearOnExitHistory")?.let { s = s.copy(clearOnExitHistory = it); applied++ }
+        boolVal("clearOnExitCookies")?.let { s = s.copy(clearOnExitCookies = it); applied++ }
+        boolVal("clearOnExitCache")?.let { s = s.copy(clearOnExitCache = it); applied++ }
+        boolVal("clearOnExitTabs")?.let { s = s.copy(clearOnExitTabs = it); applied++ }
         boolVal("linkCleaningEnabled")?.let { s = s.copy(linkCleaningEnabled = it); applied++ }
         boolVal("popupBlockingEnabled")?.let { s = s.copy(popupBlockingEnabled = it); applied++ }
         boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
@@ -816,6 +863,13 @@ class BrowserSettingsStore internal constructor(
         }
     }
 
+    fun isExitClearPending(): Boolean = prefs.getBoolean("exit_clear_pending", false)
+
+    fun setExitClearPending(pending: Boolean, commit: Boolean = false) {
+        val editor = prefs.edit().putBoolean("exit_clear_pending", pending)
+        if (commit) editor.commit() else editor.apply()
+    }
+
     private fun persistSettings(next: BrowserSettings) {
         _state.value = next
         prefs.edit()
@@ -839,6 +893,16 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("webrtc_protection_enabled", next.webrtcProtectionEnabled)
             .putBoolean("fission_enabled", next.fissionEnabled)
             .putBoolean("strict_certificates_enabled", next.strictCertificatesEnabled)
+            .putBoolean("app_lock_enabled", next.appLockEnabled)
+            .putInt("app_lock_timeout_seconds", next.appLockTimeoutSeconds)
+            .putBoolean("screenshot_blocking_enabled", next.screenshotBlockingEnabled)
+            .putBoolean("incognito_keyboard_enabled", next.incognitoKeyboardEnabled)
+            .putInt("clipboard_auto_clear_seconds", next.clipboardAutoClearSeconds)
+            .putBoolean("clear_on_exit_enabled", next.clearOnExitEnabled)
+            .putBoolean("clear_on_exit_history", next.clearOnExitHistory)
+            .putBoolean("clear_on_exit_cookies", next.clearOnExitCookies)
+            .putBoolean("clear_on_exit_cache", next.clearOnExitCache)
+            .putBoolean("clear_on_exit_tabs", next.clearOnExitTabs)
             .putBoolean("link_cleaning_enabled", next.linkCleaningEnabled)
             .putBoolean("popup_blocking_enabled", next.popupBlockingEnabled)
             .putString("download_location", next.downloadLocation)

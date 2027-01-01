@@ -918,6 +918,7 @@ class MainActivity : ComponentActivity() {
                 android.util.Log.d("etched.startup", "engine.started dt=${startedDt}ms")
             }
             applyEngineSettings()
+            appContainer.devicePrivacyGuard.onRuntimeReady()
             attachActiveTabsIfReady()
             maybeReleaseSplash("engine_started")
             translationViewModel.onRefreshRuntimeSupport()
@@ -980,6 +981,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         window.decorView.filterTouchesWhenObscured = true
+        appContainer.devicePrivacyGuard.install(application)
+        appContainer.devicePrivacyGuard.consumeColdStartExitClearIfNeeded()
         applyWindowPrivacyFlags(
             profileLockController.state.value.isLocked(settingsStore.state.value.activeProfileId),
         )
@@ -1691,14 +1694,7 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun applyWindowPrivacyFlags(isSecureWindow: Boolean) {
-        if (isSecureWindow) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            setRecentsScreenshotEnabled(!isSecureWindow)
-        }
+        appContainer.devicePrivacyGuard.setScreenGuardOverride(this, isSecureWindow)
     }
 
     internal fun isTabProfileLocked(tabId: String?): Boolean {
@@ -1733,6 +1729,50 @@ class MainActivity : ComponentActivity() {
                 if (deferred != null) {
                     handleViewIntent(deferred)
                 }
+            }
+        }
+    }
+
+    internal fun requestSetAppLockEnabled(targetEnabled: Boolean) {
+        if (!profileBiometricBridge.isAvailable(this)) {
+            if (!targetEnabled) {
+                profileLockController.reportDeviceLockUnavailable()
+                toastController.show(
+                    message = com.etched.browser.browser.ProfileLockController.NO_DEVICE_LOCK_MESSAGE,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            } else {
+                toastController.show(
+                    message = "Set up a screen lock in device settings first",
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
+            }
+            return
+        }
+        val gen = profileLockController.beginAuth() ?: return
+        val title = if (targetEnabled) "Enable app lock" else "Disable app lock"
+        profileBiometricBridge.authenticate(
+            activity = this,
+            title = title,
+            isPagePrompt = false,
+        ) { ok, errorMessage ->
+            if (profileLockController.finishAuthAction(gen, ok)) {
+                settingsStore.update { it.copy(appLockEnabled = targetEnabled) }
+                if (!targetEnabled) {
+                    profileLockController.setAppLockDisabled()
+                }
+                applyWindowPrivacyFlags(
+                    tabManager.currentState()?.isPrivate == true ||
+                        profileLockController.state.value.isLocked(activeProfileIdNow()),
+                )
+            } else if (!ok && errorMessage != null) {
+                toastController.show(
+                    message = errorMessage,
+                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                    isError = true,
+                )
             }
         }
     }

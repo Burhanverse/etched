@@ -63,6 +63,7 @@ fun ProfileLockCover(
     otherProfiles: List<ProfileInfo> = emptyList(),
     lockedProfileIds: Set<String> = emptySet(),
     secondaryLabel: String? = null,
+    isAppLock: Boolean = false,
     onUnlock: () -> Unit,
     onSwitchProfile: (String) -> Unit = {},
     onSecondary: (() -> Unit)? = null,
@@ -115,7 +116,7 @@ fun ProfileLockCover(
                     )
                 }
                 Text(
-                    text = "$profileName is locked",
+                    text = if (isAppLock) "Etched is locked" else "$profileName is locked",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface,
                     textAlign = TextAlign.Center,
@@ -123,7 +124,11 @@ fun ProfileLockCover(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = unavailableMessage ?: "Unlock to view this profile's tabs and data.",
+                    text = unavailableMessage ?: if (isAppLock) {
+                        "Unlock to continue browsing."
+                    } else {
+                        "Unlock to view this profile's tabs and data."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (unavailableMessage != null) scheme.error else scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -193,7 +198,7 @@ fun ProfileLockCover(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onUnlock,
                     )
-                    if (otherProfiles.isNotEmpty()) {
+                    if (!isAppLock && otherProfiles.isNotEmpty()) {
                         EtchedActionPill(
                             label = "Switch profile",
                             tier = ControlTier.LARGE,

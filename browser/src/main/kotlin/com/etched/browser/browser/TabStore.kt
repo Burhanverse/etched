@@ -83,6 +83,17 @@ class TabStore(private val filesDir: File) {
         File(statesDir, "$tabId.state").delete()
     }
 
+    fun clearAllTabs() {
+        tabsFile.delete()
+        File(filesDir, "${tabsFile.name}.bak").delete()
+        statesDir.listFiles()?.forEach { runCatching { it.delete() } }
+    }
+
+    fun clearClosed() {
+        closedFile.delete()
+        File(filesDir, "${closedFile.name}.bak").delete()
+    }
+
     fun writeClosed(closed: List<ClosedTabRecord>) {
         val capped = closed.takeLast(MAX_CLOSED)
         val arr = JSONArray()

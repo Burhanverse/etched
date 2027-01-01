@@ -285,6 +285,29 @@ class EtchedAppContainer(private val app: Application) {
         }
     }
 
+    val devicePrivacyGuard: com.etched.browser.browser.DevicePrivacyGuard by lazy {
+        com.etched.browser.browser.DevicePrivacyGuard(
+            settingsStore = settingsStore,
+            profileLockController = profileLockController,
+            isRuntimeReady = { engine.isStarted },
+            clearEngineData = { opts, onComplete -> engine.storage.clear(opts, onComplete) },
+            clearHistoryAndClosedAllProfiles = {
+                placesDb.listProfiles().forEach { profile ->
+                    placesDb.clearHistory(profile.id)
+                    placesDb.clearSearchHistory(profile.id)
+                }
+                tabStore.clearClosed()
+            },
+            clearPersistedTabsOnColdStart = {
+                tabStore.clearAllTabs()
+            },
+            clearCachesAfterExit = {
+                runCatching { faviconStore.clearAll() }
+                runCatching { themeColorResolver.clearPersistedHostCache() }
+            },
+        )
+    }
+
     val splitViewController: com.etched.browser.browser.SplitViewController by lazy {
         com.etched.browser.browser.SplitViewController()
     }

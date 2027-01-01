@@ -108,6 +108,7 @@ class WebAppActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.decorView.filterTouchesWhenObscured = true
+        appContainer.devicePrivacyGuard.install(application)
         // Start secured until we verify the owning profile is unlocked (zero Recents/preview flash).
         applyWindowSecure(true)
 
@@ -208,14 +209,7 @@ class WebAppActivity : ComponentActivity() {
     }
 
     private fun applyWindowSecure(secure: Boolean) {
-        if (secure) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            setRecentsScreenshotEnabled(!secure)
-        }
+        appContainer.devicePrivacyGuard.setScreenGuardOverride(this, secure)
     }
 
     private fun startWebAppSessionIfNeeded(record: WebAppRecord) {

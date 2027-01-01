@@ -452,6 +452,7 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     onRestartExtensionProcess = { extensionsViewModel.restartExtensionProcess() },
     onUnlockProfile = { profileId -> unlockProfile(profileId) },
     onSetProfileLocked = { profileId, locked -> requestSetProfileLocked(profileId, locked) },
+    onSetAppLockEnabled = { enabled -> requestSetAppLockEnabled(enabled) },
     onDismissLegacyLockNotice = {
         settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
     },

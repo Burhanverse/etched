@@ -132,6 +132,7 @@ fun SettingsScreen(
     aboutInfo: EtchedAboutInfo = EtchedAboutInfo(),
     initialPage: SettingsDestination = SettingsDestination.MAIN,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit = { en -> onUpdateSettings { it.copy(appLockEnabled = en) } },
     onUpdateFilterConfig: ((FilterRuleConfig) -> FilterRuleConfig) -> Unit = {},
     onAddRemoteList: (url: String, name: String, onError: (String?) -> Unit) -> Unit = { _, _, _ -> },
     onToggleRemoteList: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
@@ -251,6 +252,7 @@ fun SettingsScreen(
             filterConfig = filterConfig,
             highlightedItemId = null,
             onUpdateSettings = onUpdateSettings,
+            onSetAppLockEnabled = onSetAppLockEnabled,
             onOpenEtchedShield = { navigateTo(SettingsDestination.ETCHED_SHIELD) },
             onOpenDataStorage = { navigateTo(SettingsDestination.DATA_STORAGE) },
             onOpenSiteSettings = { navigateTo(SettingsDestination.SITE_SETTINGS) },
@@ -957,6 +959,7 @@ private fun PrivacyPage(
     filterConfig: FilterRuleConfig,
     @Suppress("UNUSED_PARAMETER") highlightedItemId: String?,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit = { en -> onUpdateSettings { it.copy(appLockEnabled = en) } },
     onOpenEtchedShield: () -> Unit,
     onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
@@ -966,6 +969,8 @@ private fun PrivacyPage(
     var showCookiePicker by remember { mutableStateOf(false) }
     var pendingBlockAllCookiesConfirm by remember { mutableStateOf(false) }
     var showDohProviderPicker by remember { mutableStateOf(false) }
+    var showAppLockTimeoutPicker by remember { mutableStateOf(false) }
+    var showClipboardTimeoutPicker by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.dohCustomUrl) { mutableStateOf(settings.dohCustomUrl) }
     val shieldSummary = remember(filterConfig) {
         val enabledRemotes = filterConfig.remoteLists.count { it.enabled }
@@ -1132,6 +1137,84 @@ private fun PrivacyPage(
             )
         }
 
+        SettingsCategoryLabel("Device privacy")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LOCK,
+                title = "App lock",
+                summary = "Require biometrics or screen lock to open Etched",
+                checked = settings.appLockEnabled,
+                onCheckedChange = onSetAppLockEnabled,
+            )
+            if (settings.appLockEnabled) {
+                SettingsGroupRow(
+                    icon = SolarIcons.HISTORY,
+                    title = "Lock timeout",
+                    summary = com.etched.browser.browser.DevicePrivacyPolicy.formatDurationLabel(settings.appLockTimeoutSeconds),
+                    showChevron = true,
+                    onClick = { showAppLockTimeoutPicker = true },
+                )
+            }
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Block screenshots",
+                summary = "Hide app content from screenshots and Recents",
+                checked = settings.screenshotBlockingEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(screenshotBlockingEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LOCK,
+                title = "Incognito keyboard",
+                summary = "Ask keyboards not to learn typed text",
+                checked = settings.incognitoKeyboardEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(incognitoKeyboardEnabled = it) } },
+            )
+            SettingsGroupRow(
+                icon = SolarIcons.HISTORY,
+                title = "Clipboard auto-clear",
+                summary = com.etched.browser.browser.DevicePrivacyPolicy.formatClipboardLabel(settings.clipboardAutoClearSeconds),
+                showChevron = true,
+                onClick = { showClipboardTimeoutPicker = true },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.TRASH,
+                title = "Clear data on exit",
+                summary = "Wipe selected data when closing or leaving Etched",
+                checked = settings.clearOnExitEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(clearOnExitEnabled = it) } },
+            )
+            if (settings.clearOnExitEnabled) {
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.HISTORY,
+                    title = "Exit: history & closed tabs",
+                    summary = "Clear browsing history across profiles",
+                    checked = settings.clearOnExitHistory,
+                    onCheckedChange = { onUpdateSettings { s -> s.copy(clearOnExitHistory = it) } },
+                )
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.SHIELD,
+                    title = "Exit: cookies & site data",
+                    summary = "Sign out and clear stored site data",
+                    checked = settings.clearOnExitCookies,
+                    onCheckedChange = { onUpdateSettings { s -> s.copy(clearOnExitCookies = it) } },
+                )
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.TRASH,
+                    title = "Exit: cache",
+                    summary = "Remove cached pages and images",
+                    checked = settings.clearOnExitCache,
+                    onCheckedChange = { onUpdateSettings { s -> s.copy(clearOnExitCache = it) } },
+                )
+                SettingsGroupSwitchRow(
+                    icon = SolarIcons.TRASH,
+                    title = "Exit: open tabs",
+                    summary = "Discard saved tabs on next launch",
+                    checked = settings.clearOnExitTabs,
+                    onCheckedChange = { onUpdateSettings { s -> s.copy(clearOnExitTabs = it) } },
+                )
+            }
+        }
+
         SettingsCategoryLabel("Data & permissions")
         SettingsGroupedCard(glassEnabled = glass) {
             SettingsGroupRow(
@@ -1191,6 +1274,32 @@ private fun PrivacyPage(
             glassEnabled = glass,
             onSelect = { provider -> onUpdateSettings { it.copy(dohProvider = provider) } },
             onDismiss = { showDohProviderPicker = false },
+        )
+    }
+
+    if (showAppLockTimeoutPicker) {
+        EtchedPickerSheet(
+            title = "App lock timeout",
+            options = com.etched.browser.browser.DevicePrivacyPolicy.APP_LOCK_TIMEOUT_OPTIONS.map {
+                it to com.etched.browser.browser.DevicePrivacyPolicy.formatDurationLabel(it)
+            },
+            selected = settings.appLockTimeoutSeconds,
+            glassEnabled = glass,
+            onSelect = { sec -> onUpdateSettings { it.copy(appLockTimeoutSeconds = sec) } },
+            onDismiss = { showAppLockTimeoutPicker = false },
+        )
+    }
+
+    if (showClipboardTimeoutPicker) {
+        EtchedPickerSheet(
+            title = "Clipboard auto-clear",
+            options = com.etched.browser.browser.DevicePrivacyPolicy.CLIPBOARD_CLEAR_OPTIONS.map {
+                it to com.etched.browser.browser.DevicePrivacyPolicy.formatClipboardLabel(it)
+            },
+            selected = settings.clipboardAutoClearSeconds,
+            glassEnabled = glass,
+            onSelect = { sec -> onUpdateSettings { it.copy(clipboardAutoClearSeconds = sec) } },
+            onDismiss = { showClipboardTimeoutPicker = false },
         )
     }
 }

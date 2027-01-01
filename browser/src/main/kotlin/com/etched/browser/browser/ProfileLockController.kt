@@ -11,13 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 data class ProfileLockState(
     val lockedProfileIds: Set<String> = emptySet(),
     val unlockedProfileIds: Set<String> = emptySet(),
+    val appLocked: Boolean = false,
     val lockGeneration: Int = 0,
     val authenticating: Boolean = false,
     val inFront: Boolean = true,
     val authUnavailableMessage: String? = null,
 ) {
     fun isLocked(profileId: String?): Boolean =
-        profileId != null && profileId in lockedProfileIds && profileId !in unlockedProfileIds
+        appLocked || (profileId != null && profileId in lockedProfileIds && profileId !in unlockedProfileIds)
 }
 
 /**
@@ -94,6 +95,30 @@ class ProfileLockController {
         return current.lockGeneration
     }
 
+    fun lockApp() {
+        val current = _state.value
+        if (current.appLocked && current.unlockedProfileIds.isEmpty()) return
+        onCancelUnlockPrompt?.invoke()
+        _state.value = current.copy(
+            appLocked = true,
+            unlockedProfileIds = emptySet(),
+            authenticating = false,
+            lockGeneration = current.lockGeneration + 1,
+        )
+        onLock?.invoke()
+    }
+
+    fun setAppLockDisabled() {
+        val current = _state.value
+        if (!current.appLocked) return
+        _state.value = current.copy(
+            appLocked = false,
+            authenticating = false,
+            authUnavailableMessage = null,
+            lockGeneration = current.lockGeneration + 1,
+        )
+    }
+
     fun finishUnlock(
         profileId: String,
         generation: Int,
@@ -110,6 +135,7 @@ class ProfileLockController {
             return false
         }
         _state.value = current.copy(
+            appLocked = false,
             authenticating = false,
             unlockedProfileIds = setOf(profileId),
             authUnavailableMessage = null,

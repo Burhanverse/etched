@@ -293,6 +293,7 @@ data class ShellSecurityCallbacks(
     val onRestartExtensionProcess: () -> Unit = {},
     val onUnlockProfile: (String) -> Unit = {},
     val onSetProfileLocked: (profileId: String, locked: Boolean) -> Unit = { _, _ -> },
+    val onSetAppLockEnabled: (Boolean) -> Unit = {},
     val onDismissLegacyLockNotice: () -> Unit = {},
 )
 

@@ -57,6 +57,8 @@ class ShareActivity : ComponentActivity() {
         }
 
         val appContainer = (application as EtchedApp).container
+        appContainer.devicePrivacyGuard.install(application)
+        appContainer.devicePrivacyGuard.refreshScreenGuard(this)
         val settings = appContainer.settingsStore.state.value
         val resolveTargetUrl: (Boolean) -> String = { isPrivate ->
             when (parsed) {

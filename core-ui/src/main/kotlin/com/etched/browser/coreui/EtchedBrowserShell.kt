@@ -517,6 +517,9 @@ fun EtchedBrowserShell(
         statusBarUseDarkIcons = statusBarDarkIcons,
     ) {
         CompositionLocalProvider(LocalBackStack provides ui.backStack) {
+            com.etched.browser.coreui.components.IncognitoKeyboardScope(
+                enabled = settings.incognitoKeyboardEnabled,
+            ) {
             ShellBackDispatchEffect(
                 tabState = tabState,
                 securityState = securityState,
@@ -861,6 +864,7 @@ fun EtchedBrowserShell(
                                         unavailableMessage = securityState.profileLockState.authUnavailableMessage,
                                         otherProfiles = others,
                                         lockedProfileIds = securityState.profileLockState.lockedProfileIds,
+                                        isAppLock = securityState.profileLockState.appLocked,
                                         onUnlock = { securityCallbacks.onUnlockProfile(activeProf.id) },
                                         onSwitchProfile = { targetId -> profilesCallbacks.onSwitchProfile(targetId) },
                                         modifier = Modifier.zIndex(10f),
@@ -964,6 +968,7 @@ fun EtchedBrowserShell(
                     }
                 },
             )
+        }
         }
     }
 }
