@@ -63,6 +63,7 @@ object ErrorPageHtml {
         errorCode: Int,
         kind: LoadErrorKind,
         reason: LoadErrorReason,
+        strictCertificates: Boolean = false,
     ): String {
         val safeTarget = targetLabel.ifBlank { "this page" }
         return when (reason) {
@@ -81,7 +82,11 @@ object ErrorPageHtml {
             LoadErrorReason.HTTPS_ONLY ->
                 "HTTPS-Only mode blocked an insecure connection to $safeTarget."
             LoadErrorReason.BAD_CERT ->
-                "Your connection to $safeTarget is not private (TLS/certificate error $errorCode)."
+                if (strictCertificates) {
+                    "Strict certificate checking blocked $safeTarget because its certificate could not be verified (code $errorCode). Bypassing is disabled."
+                } else {
+                    "Your connection to $safeTarget is not private (TLS/certificate error $errorCode)."
+                }
             LoadErrorReason.SAFE_BROWSING ->
                 "$safeTarget was blocked because it may be unsafe (code $errorCode)."
             LoadErrorReason.MALFORMED_URI ->
@@ -150,10 +155,15 @@ object ErrorPageHtml {
         errorCode: Int,
         kind: LoadErrorKind,
         reason: LoadErrorReason,
+        strictCertificates: Boolean = false,
     ): String {
         val safeTitle = escapeHtml(titleFor(kind, reason))
-        val msg = escapeHtml(buildMessage(targetLabel, errorCode, kind, reason))
-        val actionButton = if (kind == LoadErrorKind.GENERAL && reason != LoadErrorReason.MALFORMED_URI && reason != LoadErrorReason.UNKNOWN_PROTOCOL && reason != LoadErrorReason.PORT_BLOCKED) {
+        val msg = escapeHtml(buildMessage(targetLabel, errorCode, kind, reason, strictCertificates))
+        val allowRetry = kind == LoadErrorKind.GENERAL &&
+            reason != LoadErrorReason.MALFORMED_URI &&
+            reason != LoadErrorReason.UNKNOWN_PROTOCOL &&
+            reason != LoadErrorReason.PORT_BLOCKED
+        val actionButton = if (allowRetry) {
             """<button type="button" onclick="location.reload()">Try again</button>"""
         } else {
             """<button type="button" onclick="if(history.length>1)history.back()">Go back</button>"""

@@ -74,6 +74,10 @@ data class BrowserSettings(
     val dohCustomUrl: String = "",
     val httpsOnly: Boolean = false,
     val gpcEnabled: Boolean = false,
+    val fingerprintingProtectionEnabled: Boolean = false,
+    val webrtcProtectionEnabled: Boolean = false,
+    val fissionEnabled: Boolean = false,
+    val strictCertificatesEnabled: Boolean = false,
     val linkCleaningEnabled: Boolean = true,
     val popupBlockingEnabled: Boolean = true,
     val downloadLocation: String = "Downloads",
@@ -388,6 +392,10 @@ class BrowserSettingsStore internal constructor(
         dohCustomUrl = prefs.getString("doh_custom_url", "") ?: "",
         httpsOnly = prefs.getBoolean("https_only", false),
         gpcEnabled = prefs.getBoolean("gpc_enabled", false),
+        fingerprintingProtectionEnabled = prefs.getBoolean("fingerprinting_protection_enabled", false),
+        webrtcProtectionEnabled = prefs.getBoolean("webrtc_protection_enabled", false),
+        fissionEnabled = prefs.getBoolean("fission_enabled", false),
+        strictCertificatesEnabled = prefs.getBoolean("strict_certificates_enabled", false),
         linkCleaningEnabled = prefs.getBoolean("link_cleaning_enabled", true),
         popupBlockingEnabled = prefs.getBoolean("popup_blocking_enabled", true),
         downloadLocation = prefs.getString("download_location", "Downloads") ?: "Downloads",
@@ -551,6 +559,10 @@ class BrowserSettingsStore internal constructor(
         out["dohCustomUrl"] = s.dohCustomUrl
         out["httpsOnly"] = s.httpsOnly.toString()
         out["gpcEnabled"] = s.gpcEnabled.toString()
+        out["fingerprintingProtectionEnabled"] = s.fingerprintingProtectionEnabled.toString()
+        out["webrtcProtectionEnabled"] = s.webrtcProtectionEnabled.toString()
+        out["fissionEnabled"] = s.fissionEnabled.toString()
+        out["strictCertificatesEnabled"] = s.strictCertificatesEnabled.toString()
         out["linkCleaningEnabled"] = s.linkCleaningEnabled.toString()
         out["popupBlockingEnabled"] = s.popupBlockingEnabled.toString()
         out["downloadAskEachTime"] = s.downloadAskEachTime.toString()
@@ -677,6 +689,10 @@ class BrowserSettingsStore internal constructor(
         }?.let { s = s.copy(dohCustomUrl = it); applied++ }
         boolVal("httpsOnly")?.let { s = s.copy(httpsOnly = it); applied++ }
         boolVal("gpcEnabled")?.let { s = s.copy(gpcEnabled = it); applied++ }
+        boolVal("fingerprintingProtectionEnabled")?.let { s = s.copy(fingerprintingProtectionEnabled = it); applied++ }
+        boolVal("webrtcProtectionEnabled")?.let { s = s.copy(webrtcProtectionEnabled = it); applied++ }
+        boolVal("fissionEnabled")?.let { s = s.copy(fissionEnabled = it); applied++ }
+        boolVal("strictCertificatesEnabled")?.let { s = s.copy(strictCertificatesEnabled = it); applied++ }
         boolVal("linkCleaningEnabled")?.let { s = s.copy(linkCleaningEnabled = it); applied++ }
         boolVal("popupBlockingEnabled")?.let { s = s.copy(popupBlockingEnabled = it); applied++ }
         boolVal("downloadAskEachTime")?.let { s = s.copy(downloadAskEachTime = it); applied++ }
@@ -819,6 +835,10 @@ class BrowserSettingsStore internal constructor(
             .putString("doh_custom_url", next.dohCustomUrl)
             .putBoolean("https_only", next.httpsOnly)
             .putBoolean("gpc_enabled", next.gpcEnabled)
+            .putBoolean("fingerprinting_protection_enabled", next.fingerprintingProtectionEnabled)
+            .putBoolean("webrtc_protection_enabled", next.webrtcProtectionEnabled)
+            .putBoolean("fission_enabled", next.fissionEnabled)
+            .putBoolean("strict_certificates_enabled", next.strictCertificatesEnabled)
             .putBoolean("link_cleaning_enabled", next.linkCleaningEnabled)
             .putBoolean("popup_blocking_enabled", next.popupBlockingEnabled)
             .putString("download_location", next.downloadLocation)

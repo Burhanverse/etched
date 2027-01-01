@@ -1028,6 +1028,27 @@ private fun PrivacyPage(
             )
             SettingsGroupSwitchRow(
                 icon = SolarIcons.SHIELD,
+                title = "Fingerprinting protection",
+                summary = "Limit browser fingerprinting signals",
+                checked = settings.fingerprintingProtectionEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(fingerprintingProtectionEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LOCK,
+                title = "WebRTC leak protection",
+                summary = "Restrict local IP discovery in calls and streams",
+                checked = settings.webrtcProtectionEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(webrtcProtectionEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Site isolation (Fission)",
+                summary = "Isolate sites in separate processes · Restart to apply",
+                checked = settings.fissionEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(fissionEnabled = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SHIELD,
                 title = "Clean tracking links",
                 summary = "Strip tracking parameters and unwrap redirects",
                 checked = settings.linkCleaningEnabled,
@@ -1101,6 +1122,13 @@ private fun PrivacyPage(
                 summary = if (settings.httpsOnly) "Upgrading connections to HTTPS" else "Warn before insecure sites",
                 checked = settings.httpsOnly,
                 onCheckedChange = { onUpdateSettings { s -> s.copy(httpsOnly = it) } },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.LOCK,
+                title = "Strict certificates",
+                summary = "Disallow bypassing TLS certificate errors",
+                checked = settings.strictCertificatesEnabled,
+                onCheckedChange = { onUpdateSettings { s -> s.copy(strictCertificatesEnabled = it) } },
             )
         }
 

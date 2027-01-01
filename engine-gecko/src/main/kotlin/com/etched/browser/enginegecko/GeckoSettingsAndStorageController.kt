@@ -1,5 +1,6 @@
 // Copyright 2026 Etched Browser
 // SPDX-License-Identifier: GPL-3.0-only
+// Privacy pref/ETP/DoH mappings adapted from ClintGecko (https://github.com/jhaiian/ClintGecko, fb31510), GPL-3.0
 
 package com.etched.browser.enginegecko
 
@@ -58,9 +59,94 @@ internal class GeckoStorageClearController(
     }
 }
 
+internal data class GeckoEtpSpec(
+    val etpLevel: Int,
+    val etpCategory: Int,
+    val antiTrackingCategories: Int,
+    val strictSocialTracking: Boolean,
+    val emailTrackerPrivateBrowsing: Boolean,
+    val queryParameterStripping: Boolean,
+)
+
+internal object GeckoPrivacyMapping {
+    fun etpSpec(
+        level: TrackingProtectionLevel,
+        fingerprintingProtectionEnabled: Boolean,
+    ): GeckoEtpSpec {
+        val baseCategories = when (level) {
+            TrackingProtectionLevel.STRICT -> ContentBlocking.AntiTracking.STRICT
+            TrackingProtectionLevel.STANDARD ->
+                ContentBlocking.AntiTracking.DEFAULT or ContentBlocking.AntiTracking.CRYPTOMINING
+            TrackingProtectionLevel.OFF -> ContentBlocking.AntiTracking.NONE
+        }
+        val antiTracking = if (fingerprintingProtectionEnabled) {
+            baseCategories or ContentBlocking.AntiTracking.FINGERPRINTING
+        } else {
+            baseCategories and ContentBlocking.AntiTracking.FINGERPRINTING.inv()
+        }
+        val etpLevel = when (level) {
+            TrackingProtectionLevel.STRICT -> ContentBlocking.EtpLevel.STRICT
+            TrackingProtectionLevel.STANDARD -> ContentBlocking.EtpLevel.DEFAULT
+            TrackingProtectionLevel.OFF -> ContentBlocking.EtpLevel.NONE
+        }
+        val etpCategory = when (level) {
+            TrackingProtectionLevel.STRICT -> ContentBlocking.EtpCategory.STRICT
+            TrackingProtectionLevel.STANDARD -> ContentBlocking.EtpCategory.STANDARD
+            TrackingProtectionLevel.OFF -> ContentBlocking.EtpCategory.CUSTOM
+        }
+        return GeckoEtpSpec(
+            etpLevel = etpLevel,
+            etpCategory = etpCategory,
+            antiTrackingCategories = antiTracking,
+            strictSocialTracking = level == TrackingProtectionLevel.STRICT,
+            emailTrackerPrivateBrowsing = level != TrackingProtectionLevel.OFF,
+            queryParameterStripping = level == TrackingProtectionLevel.STRICT,
+        )
+    }
+
+    fun cookieBehaviors(policy: CookieBlockingPolicy): Pair<Int, Int> {
+        val normal = when (policy) {
+            CookieBlockingPolicy.ALLOW_ALL -> ContentBlocking.CookieBehavior.ACCEPT_ALL
+            CookieBlockingPolicy.BLOCK_THIRD_PARTY_TRACKERS -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
+            CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
+            CookieBlockingPolicy.ISOLATE_CROSS_SITE -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+            CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
+        }
+        // Keep private tabs at least isolated (Total Cookie Protection) when normal browsing relaxes cookies.
+        val privateBehavior = when (policy) {
+            CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
+            CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
+            else -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+        }
+        return normal to privateBehavior
+    }
+
+    fun trrMode(mode: DohMode): Int = when (mode) {
+        DohMode.OFF -> GeckoRuntimeSettings.TRR_MODE_DISABLED
+        DohMode.AUTOMATIC -> GeckoRuntimeSettings.TRR_MODE_FIRST
+        DohMode.STRICT -> GeckoRuntimeSettings.TRR_MODE_ONLY
+    }
+
+    fun validDohUriOrNull(resolverUri: String): String? {
+        val trimmed = resolverUri.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.any { it.isWhitespace() }) {
+            return null
+        }
+        return runCatching {
+            val uri = java.net.URI(trimmed)
+            if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) trimmed else null
+        }.getOrNull()
+    }
+}
+
 internal class GeckoEngineSettingsController(
     private val runtimeProvider: () -> GeckoRuntime?,
+    private val getTrackingProtectionLevelState: () -> TrackingProtectionLevel = { TrackingProtectionLevel.STANDARD },
     private val setTrackingProtectionLevelState: (TrackingProtectionLevel) -> Unit,
+    private val getFingerprintingProtectionState: () -> Boolean = { false },
+    private val setFingerprintingProtectionState: (Boolean) -> Unit = {},
+    private val setWebRtcProtectionState: (Boolean) -> Unit = {},
+    private val setStrictCertificatesState: (Boolean) -> Unit = {},
     private val reconcileSessionTrackingProtection: () -> Unit,
     private val setLinkCleaningState: (Boolean) -> Unit,
     private val setPopupBlockingState: (Boolean) -> Unit,
@@ -97,15 +183,14 @@ internal class GeckoEngineSettingsController(
     override fun setTrackingProtection(level: TrackingProtectionLevel) {
         setTrackingProtectionLevelState(level)
         val rt = runtimeProvider() ?: return
-        val etp = when (level) {
-            TrackingProtectionLevel.OFF -> ContentBlocking.EtpLevel.NONE
-            TrackingProtectionLevel.STANDARD -> ContentBlocking.EtpLevel.DEFAULT
-            TrackingProtectionLevel.STRICT -> ContentBlocking.EtpLevel.STRICT
-        }
-        rt.settings.contentBlocking.setEnhancedTrackingProtectionLevel(etp)
-        rt.settings.contentBlocking.setQueryParameterStrippingEnabled(
-            level == TrackingProtectionLevel.STRICT,
-        )
+        val spec = GeckoPrivacyMapping.etpSpec(level, getFingerprintingProtectionState())
+        rt.settings.contentBlocking
+            .setEnhancedTrackingProtectionLevel(spec.etpLevel)
+            .setEnhancedTrackingProtectionCategory(spec.etpCategory)
+            .setAntiTracking(spec.antiTrackingCategories)
+            .setStrictSocialTrackingProtection(spec.strictSocialTracking)
+            .setEmailTrackerBlockingPrivateBrowsing(spec.emailTrackerPrivateBrowsing)
+            .setQueryParameterStrippingEnabled(spec.queryParameterStripping)
         reconcileSessionTrackingProtection()
     }
 
@@ -118,6 +203,61 @@ internal class GeckoEngineSettingsController(
     override fun setGlobalPrivacyControl(enabled: Boolean) {
         val rt = runtimeProvider() ?: return
         rt.settings.setGlobalPrivacyControl(enabled)
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "privacy.globalprivacycontrol.enabled",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+            GeckoPreferenceController.setGeckoPref(
+                "privacy.globalprivacycontrol.functionality.enabled",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+    }
+
+    override fun setFingerprintingProtectionEnabled(enabled: Boolean) {
+        setFingerprintingProtectionState(enabled)
+        val rt = runtimeProvider() ?: return
+        runCatching {
+            rt.settings.setFingerprintingProtection(enabled)
+            rt.settings.setFingerprintingProtectionPrivateBrowsing(enabled)
+        }
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "privacy.fingerprintingProtection",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+            GeckoPreferenceController.setGeckoPref(
+                "privacy.trackingprotection.fingerprinting.enabled",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+        setTrackingProtection(getTrackingProtectionLevelState())
+    }
+
+    override fun setWebRtcProtectionEnabled(enabled: Boolean) {
+        setWebRtcProtectionState(enabled)
+        runtimeProvider() ?: return
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "media.peerconnection.ice.default_address_only",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+            GeckoPreferenceController.setGeckoPref(
+                "media.peerconnection.ice.no_host",
+                enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+    }
+
+    override fun setStrictCertificatesEnabled(enabled: Boolean) {
+        setStrictCertificatesState(enabled)
     }
 
     override fun setLinkCleaningEnabled(enabled: Boolean) {
@@ -149,15 +289,10 @@ internal class GeckoEngineSettingsController(
 
     override fun setCookieBlockingPolicy(policy: CookieBlockingPolicy) {
         val rt = runtimeProvider() ?: return
-        val behavior = when (policy) {
-            CookieBlockingPolicy.ALLOW_ALL -> ContentBlocking.CookieBehavior.ACCEPT_ALL
-            CookieBlockingPolicy.BLOCK_THIRD_PARTY_TRACKERS -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
-            CookieBlockingPolicy.BLOCK_ALL_THIRD_PARTY -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY
-            CookieBlockingPolicy.ISOLATE_CROSS_SITE -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
-            CookieBlockingPolicy.BLOCK_ALL -> ContentBlocking.CookieBehavior.ACCEPT_NONE
-        }
-        rt.settings.contentBlocking.setCookieBehavior(behavior)
-        rt.settings.contentBlocking.setCookieBehaviorPrivateMode(behavior)
+        val (normal, privateBehavior) = GeckoPrivacyMapping.cookieBehaviors(policy)
+        rt.settings.contentBlocking
+            .setCookieBehavior(normal)
+            .setCookieBehaviorPrivateMode(privateBehavior)
     }
 
     override fun updateFilterRules(
@@ -268,14 +403,12 @@ internal class GeckoEngineSettingsController(
 
     override fun setDnsOverHttps(mode: DohMode, resolverUri: String) {
         val rt = runtimeProvider() ?: return
-        val trrMode = when (mode) {
-            DohMode.OFF -> GeckoRuntimeSettings.TRR_MODE_OFF
-            DohMode.AUTOMATIC -> GeckoRuntimeSettings.TRR_MODE_FIRST
-            DohMode.STRICT -> GeckoRuntimeSettings.TRR_MODE_ONLY
-        }
-        if (mode != DohMode.OFF && resolverUri.isNotBlank()) {
-            rt.settings.setTrustedRecursiveResolverUri(resolverUri)
-            rt.settings.setDefaultRecursiveResolverUri(resolverUri)
+        val trrMode = GeckoPrivacyMapping.trrMode(mode)
+        if (mode != DohMode.OFF) {
+            GeckoPrivacyMapping.validDohUriOrNull(resolverUri)?.let { validUri ->
+                rt.settings.setTrustedRecursiveResolverUri(validUri)
+                rt.settings.setDefaultRecursiveResolverUri(validUri)
+            }
         }
         rt.settings.setTrustedRecursiveResolverMode(trrMode)
     }
@@ -296,10 +429,14 @@ internal object GeckoRuntimePrefsHelper {
      * Stock Firefox identity & network hygiene prefs (javap-verified against GV 162):
      * keeps resistFingerprinting OFF by default and disables speculative link prefetch storms.
      */
-    fun applyIdentityPrefs(rt: GeckoRuntime, localeTags: Array<String>) {
+    fun applyIdentityPrefs(
+        rt: GeckoRuntime,
+        localeTags: Array<String>,
+        fingerprintingProtectionEnabled: Boolean = false,
+    ) {
         runCatching {
-            rt.settings.setFingerprintingProtection(false)
-            rt.settings.setFingerprintingProtectionPrivateBrowsing(false)
+            rt.settings.setFingerprintingProtection(fingerprintingProtectionEnabled)
+            rt.settings.setFingerprintingProtectionPrivateBrowsing(fingerprintingProtectionEnabled)
             rt.settings.locales = localeTags
         }
         EngineIdentityRules.STOCK_IDENTITY_BOOL_PREFS.forEach { (pref, value) ->

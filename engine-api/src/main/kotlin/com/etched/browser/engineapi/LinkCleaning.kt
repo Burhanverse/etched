@@ -1,6 +1,7 @@
 // Copyright 2026 Etched Browser
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from Tara Browser (https://github.com/Kjell6/Tara-Browser), GPL-3.0
+// Tracking parameter list extended from ClintGecko (https://github.com/jhaiian/ClintGecko, fb31510), GPL-3.0
 
 package com.etched.browser.engineapi
 
@@ -17,8 +18,10 @@ object LinkCleaning {
     /** Parameters that only say where a click came from. Names compare in lower case. */
     private val trackingParameters = setOf(
         "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "ttclid",
-        "yclid", "ysclid", "li_fat_id", "igshid", "mc_eid", "mc_cid", "_hsenc", "_hsmi", "mkt_tok",
-        "vero_id", "vero_conv", "oly_enc_id", "oly_anon_id", "_openstat", "wickedid",
+        "yclid", "ysclid", "li_fat_id", "igshid", "mc_eid", "mc_cid", "_ga", "_gl", "_hsenc",
+        "_hsmi", "hsctatracking", "mkt_tok", "vero_id", "vero_conv", "oly_enc_id", "oly_anon_id",
+        "_openstat", "wickedid", "srsltid", "ref_src", "ref_url", "rb_clickid", "s_cid",
+        "pk_campaign", "pk_kwd", "pk_source", "pk_medium",
     )
     private const val TRACKING_PREFIX = "utm_"
 

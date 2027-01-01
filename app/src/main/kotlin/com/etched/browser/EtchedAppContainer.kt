@@ -183,7 +183,13 @@ class EtchedAppContainer(private val app: Application) {
         StartupSplashTimingStore(appContext)
     }
     val engine: GeckoEngine by lazy {
-        GeckoEngine(appContext, BuildConfig.DEBUG).also { eng ->
+        val initialSettings = settingsStore.state.value
+        GeckoEngine(
+            appContext = appContext,
+            isDebug = BuildConfig.DEBUG,
+            initialFissionEnabled = initialSettings.fissionEnabled,
+            initialFingerprintingProtection = initialSettings.fingerprintingProtectionEnabled,
+        ).also { eng ->
             eng.onOpenExtensionOptionsPage = { extId, url ->
                 runOnMain { uiBridge?.onOpenExtensionOptions(extId, url) }
             }

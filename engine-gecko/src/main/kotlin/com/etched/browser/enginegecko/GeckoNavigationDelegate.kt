@@ -406,7 +406,8 @@ internal fun buildGeckoNavigationDelegate(
                 LoadErrorKind.GENERAL -> LoadErrorReason.GENERAL
             }
         }
-        val msg = ErrorPageHtml.buildMessage(targetLabel, error.code, kind, reason)
+        val strictCerts = host.isStrictCertificatesEnabled()
+        val msg = ErrorPageHtml.buildMessage(targetLabel, error.code, kind, reason, strictCerts)
         host.listener.onPageLoadEvent(
             host.tabId,
             PageLoadEvent(
@@ -416,7 +417,7 @@ internal fun buildGeckoNavigationDelegate(
             ),
         )
         host.listener.onStateChanged(host.tabId) { it.copy(errorMessage = msg, isSecure = false) }
-        val html = ErrorPageHtml.render(targetLabel, error.code, kind, reason)
+        val html = ErrorPageHtml.render(targetLabel, error.code, kind, reason, strictCerts)
         val dataUri = "data:text/html;base64," +
             Base64.encodeToString(html.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         return GeckoResult.fromValue(dataUri)

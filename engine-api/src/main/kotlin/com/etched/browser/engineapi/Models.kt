@@ -455,6 +455,7 @@ enum class DohMode(val label: String) {
 
 enum class DohProvider(val label: String, val url: String) {
     CLOUDFLARE("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"),
+    GOOGLE("Google", "https://dns.google/dns-query"),
     QUAD9("Quad9", "https://dns.quad9.net/dns-query"),
     NEXTDNS("NextDNS", "https://dns.nextdns.io/dns-query"),
     MULLVAD("Mullvad", "https://dns.mullvad.net/dns-query"),

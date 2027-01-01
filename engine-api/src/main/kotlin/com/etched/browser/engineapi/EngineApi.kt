@@ -215,6 +215,12 @@ interface EngineSettingsController {
 
     fun setGlobalPrivacyControl(enabled: Boolean)
 
+    fun setFingerprintingProtectionEnabled(enabled: Boolean) {}
+
+    fun setWebRtcProtectionEnabled(enabled: Boolean) {}
+
+    fun setStrictCertificatesEnabled(enabled: Boolean) {}
+
     fun setDarkThemePreference(dark: Boolean?)
 
     fun setTextZoomPercent(percent: Int)

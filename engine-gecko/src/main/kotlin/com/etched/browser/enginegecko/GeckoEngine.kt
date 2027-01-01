@@ -96,6 +96,8 @@ import java.util.concurrent.Executors
 class GeckoEngine(
     private val appContext: Context,
     private val isDebug: Boolean,
+    private val initialFissionEnabled: Boolean = false,
+    private val initialFingerprintingProtection: Boolean = false,
 ) : BrowserEngine {
 
     private var runtime: GeckoRuntime? = null
@@ -364,7 +366,7 @@ class GeckoEngine(
     }
 
     private fun applyIdentityPrefs(rt: GeckoRuntime) {
-        GeckoRuntimePrefsHelper.applyIdentityPrefs(rt, systemLocaleTags())
+        GeckoRuntimePrefsHelper.applyIdentityPrefs(rt, systemLocaleTags(), fingerprintingProtectionEnabled)
     }
 
     override fun currentUserAgent(desktopMode: Boolean): String? =
@@ -509,6 +511,15 @@ class GeckoEngine(
     private var popupBlockingEnabled: Boolean = true
 
     @Volatile
+    private var fingerprintingProtectionEnabled: Boolean = initialFingerprintingProtection
+
+    @Volatile
+    private var webrtcProtectionEnabled: Boolean = false
+
+    @Volatile
+    private var strictCertificatesEnabled: Boolean = false
+
+    @Volatile
     private var lastScreenTouchAtMs: Long = 0L
 
     override val sitePermissions: SitePermissionsController
@@ -528,7 +539,12 @@ class GeckoEngine(
     override val settings: EngineSettingsController by lazy {
         GeckoEngineSettingsController(
             runtimeProvider = { runtime },
+            getTrackingProtectionLevelState = { builtInExtensionBridge.currentTrackingProtectionLevel },
             setTrackingProtectionLevelState = { builtInExtensionBridge.currentTrackingProtectionLevel = it },
+            getFingerprintingProtectionState = { fingerprintingProtectionEnabled },
+            setFingerprintingProtectionState = { fingerprintingProtectionEnabled = it },
+            setWebRtcProtectionState = { webrtcProtectionEnabled = it },
+            setStrictCertificatesState = { strictCertificatesEnabled = it },
             reconcileSessionTrackingProtection = { builtInExtensionBridge.reconcileSessionTrackingProtection() },
             setLinkCleaningState = { linkCleaningEnabled = it },
             setPopupBlockingState = { popupBlockingEnabled = it },
@@ -1650,6 +1666,7 @@ class GeckoEngine(
                 .consoleOutput(isDebug)
                 .remoteDebuggingEnabled(isDebug)
                 .aboutConfigEnabled(false)
+                .fissionEnabled(initialFissionEnabled)
                 .globalPrivacyControlEnabled(false)
                 .locales(systemLocaleTags())
                 .lowMemoryDetection(true)
@@ -1837,6 +1854,7 @@ class GeckoEngine(
             isPopupBlockingAllowed = { host ->
                 popupBlockingEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
+            isStrictCertificatesEnabled = { strictCertificatesEnabled },
             shouldAutoConfirmCookieBanner = { url ->
                 builtInExtensionBridge.cookieBannerClicks.answersConfirm(
                     builtInExtensionBridge.cookieBannerMode,

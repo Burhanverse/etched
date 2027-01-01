@@ -49,4 +49,19 @@ class ErrorPageHtmlTest {
         assertTrue(httpsOnly.contains("Secure connection unavailable"))
         assertFalse(httpsOnly.contains("location.reload()"))
     }
+
+    @Test
+    fun `strict certificates explains no-bypass policy and omits reload`() {
+        val html = ErrorPageHtml.render(
+            "self-signed.badssl.com",
+            -12288,
+            LoadErrorKind.SECURITY,
+            LoadErrorReason.BAD_CERT,
+            strictCertificates = true,
+        )
+        assertTrue(html.contains("Strict certificate checking blocked"))
+        assertTrue(html.contains("Bypassing is disabled"))
+        assertFalse(html.contains("location.reload()"))
+        assertTrue(html.contains("history.back()"))
+    }
 }

@@ -31,6 +31,12 @@ object EngineIdentityRules {
         "media.geckoview.suspend_when_inactive",
         "browser.translations.enable",
         "browser.translations.automaticallyPopup",
+        "privacy.fingerprintingProtection",
+        "privacy.trackingprotection.fingerprinting.enabled",
+        "media.peerconnection.ice.default_address_only",
+        "media.peerconnection.ice.no_host",
+        "privacy.globalprivacycontrol.enabled",
+        "privacy.globalprivacycontrol.functionality.enabled",
     )
 
     const val DUPLICATE_LOAD_WINDOW_MS = 350L

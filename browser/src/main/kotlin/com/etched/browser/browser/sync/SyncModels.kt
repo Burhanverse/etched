@@ -342,6 +342,10 @@ object SyncSettingsPolicy {
         "cookieBlockingPolicy",
         "httpsOnly",
         "gpcEnabled",
+        "fingerprintingProtectionEnabled",
+        "webrtcProtectionEnabled",
+        "fissionEnabled",
+        "strictCertificatesEnabled",
         "linkCleaningEnabled",
         "popupBlockingEnabled",
         "homepageShortcutsEnabled",
@@ -437,6 +441,10 @@ object SyncSettingsPolicy {
         "dohCustomUrl" -> settings.dohCustomUrl
         "httpsOnly" -> settings.httpsOnly.toString()
         "gpcEnabled" -> settings.gpcEnabled.toString()
+        "fingerprintingProtectionEnabled" -> settings.fingerprintingProtectionEnabled.toString()
+        "webrtcProtectionEnabled" -> settings.webrtcProtectionEnabled.toString()
+        "fissionEnabled" -> settings.fissionEnabled.toString()
+        "strictCertificatesEnabled" -> settings.strictCertificatesEnabled.toString()
         "linkCleaningEnabled" -> settings.linkCleaningEnabled.toString()
         "popupBlockingEnabled" -> settings.popupBlockingEnabled.toString()
         "homepageShortcutsEnabled" -> settings.homepageShortcutsEnabled.toString()
@@ -537,6 +545,10 @@ object SyncSettingsPolicy {
         "dohCustomUrl" -> s.copy(dohCustomUrl = v)
         "httpsOnly" -> s.copy(httpsOnly = v.toBoolean())
         "gpcEnabled" -> s.copy(gpcEnabled = v.toBoolean())
+        "fingerprintingProtectionEnabled" -> s.copy(fingerprintingProtectionEnabled = v.toBoolean())
+        "webrtcProtectionEnabled" -> s.copy(webrtcProtectionEnabled = v.toBoolean())
+        "fissionEnabled" -> s.copy(fissionEnabled = v.toBoolean())
+        "strictCertificatesEnabled" -> s.copy(strictCertificatesEnabled = v.toBoolean())
         "linkCleaningEnabled" -> s.copy(linkCleaningEnabled = v.toBoolean())
         "popupBlockingEnabled" -> s.copy(popupBlockingEnabled = v.toBoolean())
         "homepageShortcutsEnabled" -> s.copy(homepageShortcutsEnabled = v.toBoolean())

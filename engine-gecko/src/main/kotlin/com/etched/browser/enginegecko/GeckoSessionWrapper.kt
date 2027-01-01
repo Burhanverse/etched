@@ -127,6 +127,7 @@ internal class GeckoSessionWrapper(
     private val onInlineDrainFinished: (String) -> Unit = {},
     internal val isLinkCleaningAllowed: (String?) -> Boolean = { true },
     internal val isPopupBlockingAllowed: (String?) -> Boolean = { true },
+    internal val isStrictCertificatesEnabled: () -> Boolean = { false },
     internal val shouldAutoConfirmCookieBanner: (String?) -> Boolean = { false },
     internal val lastTouchAtProvider: () -> Long = { 0L },
     private val isForegroundSession: () -> Boolean = { true },
