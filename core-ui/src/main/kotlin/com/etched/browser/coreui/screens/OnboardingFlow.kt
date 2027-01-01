@@ -4,13 +4,6 @@
 
 package com.etched.browser.coreui.screens
 
-import android.app.role.RoleManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -44,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -115,7 +106,6 @@ fun OnboardingFlow(
     settings: BrowserSettings,
     initialChoices: OnboardingChoices,
     glassEnabled: Boolean,
-    defaultBrowserHeld: Boolean = false,
     extensions: List<ExtensionInfo> = emptyList(),
     syncState: SyncUiState = SyncUiState(),
     syncCallbacks: ShellSyncCallbacks = ShellSyncCallbacks(),
@@ -132,7 +122,6 @@ fun OnboardingFlow(
     },
     onFinish: (OnboardingChoices) -> Unit,
 ) {
-    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val hazeState = rememberHazeState()
@@ -148,42 +137,7 @@ fun OnboardingFlow(
         com.etched.browser.engineapi.BuiltInExtensions.filterUserExtensions(extensions)
     }
 
-    val roleLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        val held = runCatching {
-            val rm = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
-            rm?.isRoleHeld(RoleManager.ROLE_BROWSER) == true
-        }.getOrDefault(false)
-        if (held) {
-            val offersDefault = !held
-            val p = onboardingPath(offersDefaultBrowser = offersDefault)
-            val curIdx = p.indexOf(step).coerceAtLeast(0)
-            stepName = p.getOrElse(curIdx + 1) { OnboardingStep.MORE }.name
-        }
-    }
-
-    val openDefaultBrowserPrompt = {
-        val rm = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
-        val intent = if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
-            rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER)
-        } else {
-            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        runCatching { roleLauncher.launch(intent) }.onFailure {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        }
-    }
-
-    val offersDefaultBrowser = !defaultBrowserHeld || step == OnboardingStep.DEFAULT_BROWSER
-    val path = onboardingPath(offersDefaultBrowser = offersDefaultBrowser)
+    val path = onboardingPath()
     val index = path.indexOf(step).coerceAtLeast(0)
 
     fun go(target: OnboardingStep) {
@@ -198,10 +152,6 @@ fun OnboardingFlow(
 
     fun back() {
         if (index > 0) go(path[index - 1])
-    }
-
-    LaunchedEffect(defaultBrowserHeld, step) {
-        if (defaultBrowserHeld && step == OnboardingStep.DEFAULT_BROWSER) next()
     }
 
     RegisterBackHandler(BackPriority.PAGE, enabled = index > 0) { back() }
@@ -294,8 +244,7 @@ fun OnboardingFlow(
                     }
 
                     val canSkip = step == OnboardingStep.SEARCH ||
-                        step == OnboardingStep.PRIVACY ||
-                        step == OnboardingStep.DEFAULT_BROWSER
+                        step == OnboardingStep.PRIVACY
                     if (canSkip) {
                         EtchedGlassChip(
                             label = "Skip",
@@ -350,10 +299,6 @@ fun OnboardingFlow(
                                 "Sync & backups",
                                 "Opt-in unofficial Mozilla sync or AES-256-GCM encrypted backups.",
                             )
-                            OnboardingStep.DEFAULT_BROWSER -> StepHeader(
-                                "Make Etched default",
-                                "Open web links directly in Etched and confirm App Links before leaving.",
-                            )
                             OnboardingStep.MORE -> StepHeader(
                                 "Swipe for panels & add-ons",
                                 "Swipe left on home for bookmarks, Spaces, history, and downloads. Install recommended add-ons anytime.",
@@ -391,10 +336,6 @@ fun OnboardingFlow(
                                         animationsEnabled = animationsEnabled,
                                     )
                                     OnboardingStep.SYNC_RESTORE -> OnboardingSyncDemo(
-                                        active = isCurrent,
-                                        animationsEnabled = animationsEnabled,
-                                    )
-                                    OnboardingStep.DEFAULT_BROWSER -> OnboardingDefaultBrowserDemo(
                                         active = isCurrent,
                                         animationsEnabled = animationsEnabled,
                                     )
@@ -541,7 +482,6 @@ fun OnboardingFlow(
                 // Single primary CTA per page
                 val primaryLabel = when (step) {
                     OnboardingStep.WELCOME -> "Get started"
-                    OnboardingStep.DEFAULT_BROWSER -> "Set as default"
                     OnboardingStep.MORE -> "Start browsing"
                     else -> "Continue"
                 }
@@ -553,12 +493,7 @@ fun OnboardingFlow(
                     EtchedActionPill(
                         label = primaryLabel,
                         style = EtchedPillStyle.PRIMARY,
-                        onClick = {
-                            when (step) {
-                                OnboardingStep.DEFAULT_BROWSER -> openDefaultBrowserPrompt()
-                                else -> next()
-                            }
-                        },
+                        onClick = ::next,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

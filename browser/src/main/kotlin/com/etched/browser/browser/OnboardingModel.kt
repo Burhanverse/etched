@@ -13,7 +13,6 @@ enum class OnboardingStep {
     SEARCH,
     PRIVACY,
     SYNC_RESTORE,
-    DEFAULT_BROWSER,
     MORE,
     ;
 
@@ -27,17 +26,15 @@ enum class OnboardingStep {
 }
 
 /**
- * Steps shown in order. Default browser sits late so its system prompt never
- * interrupts earlier choices; it is omitted when Etched is already the default.
+ * Steps shown in order. Default browser stays in Settings rather than onboarding.
  */
-fun onboardingPath(offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
-    add(OnboardingStep.WELCOME)
-    add(OnboardingStep.SEARCH)
-    add(OnboardingStep.PRIVACY)
-    add(OnboardingStep.SYNC_RESTORE)
-    if (offersDefaultBrowser) add(OnboardingStep.DEFAULT_BROWSER)
-    add(OnboardingStep.MORE)
-}
+fun onboardingPath(): List<OnboardingStep> = listOf(
+    OnboardingStep.WELCOME,
+    OnboardingStep.SEARCH,
+    OnboardingStep.PRIVACY,
+    OnboardingStep.SYNC_RESTORE,
+    OnboardingStep.MORE,
+)
 
 /**
  * Choices editable during onboarding. Starts from saved values so replays and

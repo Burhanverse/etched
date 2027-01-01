@@ -14,30 +14,26 @@ import org.junit.Test
 class OnboardingModelTest {
 
     @Test
-    fun pathIncludesAllSupportedStepsAndSkipsDefaultBrowserWhenAlreadySet() {
-        val full = onboardingPath(offersDefaultBrowser = true)
+    fun pathIncludesAllSupportedStepsWithoutDefaultBrowser() {
+        val full = onboardingPath()
         assertEquals(
             listOf(
                 OnboardingStep.WELCOME,
                 OnboardingStep.SEARCH,
                 OnboardingStep.PRIVACY,
                 OnboardingStep.SYNC_RESTORE,
-                OnboardingStep.DEFAULT_BROWSER,
                 OnboardingStep.MORE,
             ),
             full,
         )
-        val withoutDefault = onboardingPath(offersDefaultBrowser = false)
-        assertFalse(OnboardingStep.DEFAULT_BROWSER in withoutDefault)
-        assertEquals(full - OnboardingStep.DEFAULT_BROWSER, withoutDefault)
     }
 
     @Test
     fun skipTargetsJumpToSyncOrMore() {
-        val path = onboardingPath(offersDefaultBrowser = true)
+        val path = onboardingPath()
         assertEquals(OnboardingStep.SYNC_RESTORE, OnboardingStep.SEARCH.skipTarget(path))
         assertEquals(OnboardingStep.SYNC_RESTORE, OnboardingStep.PRIVACY.skipTarget(path))
-        assertEquals(OnboardingStep.MORE, OnboardingStep.DEFAULT_BROWSER.skipTarget(path))
+        assertEquals(OnboardingStep.MORE, OnboardingStep.SYNC_RESTORE.skipTarget(path))
     }
 
     @Test
