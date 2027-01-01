@@ -7,6 +7,9 @@ let allowlistedHosts = new Set();
 let profileAllowlistedHosts = new Set();
 let privateAllowlistedHosts = new Set();
 let autoconsentEnabled = true;
+let cookieBannerMode = "decline";
+let cookieBannerSitesOff = new Set();
+let privateCookieBannerSitesOff = new Set();
 let cosmeticEnabled = true;
 let nativePort = null;
 let cosmeticReqSeq = 1;
@@ -15,21 +18,36 @@ const autoconsentInjectedUrls = new Map();
 const autoconsentInjectedFrames = new Map();
 const CMP_FRAME_PROBE_CODE = `(function(){if(window.top===window||window.__etchedCmpProbed)return;window.__etchedCmpProbed=1;var h=(location.hostname||"").toLowerCase();var rx=/(^|[.-])(cmp\\d*|cmp-cdn|cp|consent|sp|sourcepoint|privacy|cookies?|gdpr|onetrust|cookiebot|didomi|quantcast|trustarc|usercentrics|klaro|axeptio|tcf|iubenda|termly|civic)[.-]/i;var hit=rx.test(h);if(!hit&&document.body){hit=!!document.querySelector('[id*="sp_message"],[id*="consent"],[class*="consent"],[id*="cookie"],[class*="cookie"],[id*="onetrust"],[id*="CybotCookiebot"]');}if(hit){try{browser.runtime.sendMessage({type:"autoconsent_cmp_frame",url:location.href}).catch(function(){});}catch(_){}}})();`;
 
+function isCookieBannerOffUrl(url, incognito) {
+  const scoped = incognito ? privateCookieBannerSitesOff : cookieBannerSitesOff;
+  const h = hostOf(url);
+  return !!(h && domainMatches(h, scoped));
+}
+
+function cookieModePrelude(mode) {
+  const safeMode = mode === "accept" ? "accept" : "decline";
+  return `(function(){try{window.etchedCookieMode="${safeMode}";if(!window.__etchedBannerClickWired){window.__etchedBannerClickWired=true;var reported=false;["pointerdown","touchstart","mousedown","keydown"].forEach(function(t){window.addEventListener(t,function(ev){if(!ev.isTrusted||!reported)return;reported=false;try{browser.runtime.sendMessage({type:"cookie_banner_click",event:"input",url:location.href}).catch(function(){});}catch(_){}},true);});var nativeClick=HTMLElement.prototype.click;HTMLElement.prototype.click=function(){if(arguments[0]===window.__etchedClickSentinel){reported=true;try{browser.runtime.sendMessage({type:"cookie_banner_click",event:"click",url:location.href}).catch(function(){});}catch(_){}}return nativeClick.apply(this,arguments);};}}catch(_){}})();var etchedCookieMode="${safeMode}";`;
+}
+
 function maybeInjectAutoconsent(tabId, tab) {
-  if (!autoconsentEnabled || !tab || tab.status !== "complete") return;
+  if (!autoconsentEnabled || cookieBannerMode === "off" || !tab || tab.status !== "complete") return;
   if (!tab.active) return;
   const url = typeof tab.url === "string" ? tab.url : "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) return;
-  if (isAllowlistedUrl(url, !!tab.incognito)) return;
+  if (isAllowlistedUrl(url, !!tab.incognito) || isCookieBannerOffUrl(url, !!tab.incognito)) return;
   if (autoconsentInjectedUrls.get(tabId) === url) return;
   autoconsentInjectedUrls.set(tabId, url);
   autoconsentInjectedFrames.set(tabId, new Set([0]));
 
   browser.tabs.executeScript(tabId, {
+    code: cookieModePrelude(cookieBannerMode),
+    allFrames: false,
+    runAt: "document_idle",
+  }).then(() => browser.tabs.executeScript(tabId, {
     file: "autoconsent.js",
     allFrames: false,
     runAt: "document_idle",
-  }).catch(() => {});
+  })).catch(() => {});
   browser.tabs.executeScript(tabId, {
     code: CMP_FRAME_PROBE_CODE,
     allFrames: true,
@@ -118,7 +136,19 @@ function connectNative() {
       }
       if (!msg) return;
       if (msg.type === "autoconsent_config") {
-        autoconsentEnabled = msg.enabled !== false;
+        if (typeof msg.mode === "string") {
+          cookieBannerMode = (msg.mode === "accept" || msg.mode === "off") ? msg.mode : "decline";
+          autoconsentEnabled = cookieBannerMode !== "off";
+        } else {
+          autoconsentEnabled = msg.enabled !== false;
+          cookieBannerMode = autoconsentEnabled ? "decline" : "off";
+        }
+        if (Array.isArray(msg.sitesOff)) {
+          cookieBannerSitesOff = new Set(msg.sitesOff);
+        }
+        if (Array.isArray(msg.privateSitesOff)) {
+          privateCookieBannerSitesOff = new Set(msg.privateSitesOff);
+        }
         return;
       }
       if (msg.type === "cosmetic_config") {
@@ -226,10 +256,10 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "autoconsent_cmp_frame") {
     const tab = sender && sender.tab ? sender.tab : null;
     const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
-    if (!autoconsentEnabled || !tab || frameId <= 0) return false;
+    if (!autoconsentEnabled || cookieBannerMode === "off" || !tab || frameId <= 0) return false;
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
     if (!tabUrl.startsWith("http://") && !tabUrl.startsWith("https://")) return false;
-    if (isAllowlistedUrl(tabUrl, !!tab.incognito)) return false;
+    if (isAllowlistedUrl(tabUrl, !!tab.incognito) || isCookieBannerOffUrl(tabUrl, !!tab.incognito)) return false;
     let frameSet = autoconsentInjectedFrames.get(tab.id);
     if (!frameSet) {
       frameSet = new Set();
@@ -238,10 +268,26 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (frameSet.has(frameId)) return false;
     frameSet.add(frameId);
     browser.tabs.executeScript(tab.id, {
+      code: cookieModePrelude(cookieBannerMode),
+      frameId: frameId,
+      runAt: "document_idle",
+    }).then(() => browser.tabs.executeScript(tab.id, {
       file: "autoconsent.js",
       frameId: frameId,
       runAt: "document_idle",
-    }).catch(() => {});
+    })).catch(() => {});
+    return false;
+  }
+  if (msg.type === "cookie_banner_click") {
+    if (nativePort) {
+      try {
+        nativePort.postMessage({
+          type: "cookie_banner_click",
+          event: msg.event === "click" ? "click" : "input",
+          url: (sender && typeof sender.url === "string" && sender.url) || (typeof msg.url === "string" ? msg.url : ""),
+        });
+      } catch (_) {}
+    }
     return false;
   }
   if (msg.type === "autoconsent_acted") {

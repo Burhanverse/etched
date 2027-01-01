@@ -234,6 +234,10 @@ interface EngineSettingsController {
     fun setActiveAllowlistContext(contextId: String) {}
 
     fun setAutoconsentEnabled(enabled: Boolean) {}
+    fun setCookieBannerConfig(mode: CookieBannerMode, sitesOff: Set<String>) {
+        setAutoconsentEnabled(mode != CookieBannerMode.OFF)
+    }
+    fun setPrivateCookieBannerSitesOff(sitesOff: Set<String>) {}
 
     fun setCosmeticFiltersEnabled(enabled: Boolean) {}
 

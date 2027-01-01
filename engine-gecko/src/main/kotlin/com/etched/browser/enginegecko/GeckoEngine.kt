@@ -553,6 +553,14 @@ class GeckoEngine(
             postProfileAllowlistToShield = { builtInExtensionBridge.postProfileAllowlistToShield() },
             postPrivateAllowlistToShield = { builtInExtensionBridge.postPrivateAllowlistToShield() },
             setAutoconsentState = { builtInExtensionBridge.autoconsentEnabled = it },
+            setCookieBannerState = { mode, sitesOff ->
+                builtInExtensionBridge.cookieBannerMode = mode
+                builtInExtensionBridge.cookieBannerSitesOff = sitesOff
+            },
+            setPrivateCookieBannerSitesOffState = { sitesOff ->
+                builtInExtensionBridge.privateCookieBannerSitesOff = sitesOff
+            },
+            postCookieBannerConfigToShield = { builtInExtensionBridge.postCookieBannerConfigToShield() },
             setCosmeticFiltersState = { builtInExtensionBridge.cosmeticFiltersEnabled = it },
             setCosmeticHostResolverState = { builtInExtensionBridge.cosmeticHostResolver = it },
             setScopedCosmeticHostResolverState = { builtInExtensionBridge.scopedCosmeticHostResolver = it },
@@ -1828,6 +1836,12 @@ class GeckoEngine(
             },
             isPopupBlockingAllowed = { host ->
                 popupBlockingEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
+            },
+            shouldAutoConfirmCookieBanner = { url ->
+                builtInExtensionBridge.cookieBannerClicks.answersConfirm(
+                    builtInExtensionBridge.cookieBannerMode,
+                    url,
+                )
             },
             lastTouchAtProvider = { lastScreenTouchAtMs },
             isForegroundSession = {

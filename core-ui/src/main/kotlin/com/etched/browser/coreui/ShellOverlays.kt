@@ -1022,6 +1022,24 @@ internal fun ShellSitePanelOverlay(
         permissionRadarLog = securityState.permissionRadarLog,
         customRules = securityState.filterConfig.customRules,
         isAllowlisted = isAllowlisted,
+        cookieBannerEnabledForSite = if (
+            !currentState.isPrivate &&
+            host.isNotEmpty() &&
+            securityState.filterConfig.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF
+        ) {
+            securityState.filterConfig.isCookieBannerEnabledFor(activeProfileId, host)
+        } else {
+            null
+        },
+        onToggleCookieBannersForSite = if (!currentState.isPrivate && host.isNotEmpty()) {
+            {
+                securityCallbacks.onUpdateFilterConfig { cfg ->
+                    cfg.toggleCookieBannerSiteOff(activeProfileId, host)
+                }
+            }
+        } else {
+            null
+        },
         glassEnabled = settings.glassEnabled,
         onSetPermission = securityCallbacks.onSetSitePermission,
         onToggleAllowlist = { siteHost ->

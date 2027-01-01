@@ -83,6 +83,11 @@ internal class GeckoEngineSettingsController(
     private val postProfileAllowlistToShield: () -> Unit,
     private val postPrivateAllowlistToShield: () -> Unit,
     private val setAutoconsentState: (Boolean) -> Unit,
+    private val setCookieBannerState: (com.etched.browser.engineapi.CookieBannerMode, Set<String>) -> Unit = { mode, _ ->
+        setAutoconsentState(mode != com.etched.browser.engineapi.CookieBannerMode.OFF)
+    },
+    private val setPrivateCookieBannerSitesOffState: (Set<String>) -> Unit = {},
+    private val postCookieBannerConfigToShield: () -> Unit = {},
     private val setCosmeticFiltersState: (Boolean) -> Unit,
     private val setCosmeticHostResolverState: ((host: String) -> CosmeticHostPayload) -> Unit,
     private val setScopedCosmeticHostResolverState: ((host: String, contextId: String, isPrivate: Boolean) -> CosmeticHostPayload) -> Unit,
@@ -197,16 +202,40 @@ internal class GeckoEngineSettingsController(
     }
 
     override fun setAutoconsentEnabled(enabled: Boolean) {
+        val mode = if (enabled) {
+            com.etched.browser.engineapi.CookieBannerMode.DECLINE
+        } else {
+            com.etched.browser.engineapi.CookieBannerMode.OFF
+        }
+        setCookieBannerState(mode, emptySet())
         setAutoconsentState(enabled)
+        postCookieBannerConfigToShield()
         val port = shieldPortProvider() ?: return
         runCatching {
             port.postMessage(
                 JSONObject().apply {
                     put("type", "autoconsent_config")
                     put("enabled", enabled)
+                    put("mode", mode.storageValue)
                 },
             )
         }
+    }
+
+    override fun setCookieBannerConfig(
+        mode: com.etched.browser.engineapi.CookieBannerMode,
+        sitesOff: Set<String>,
+    ) {
+        val normalized = sitesOff.map { com.etched.browser.engineapi.cookieBannerSiteKey(it) }.filter { it.isNotEmpty() }.toSet()
+        setCookieBannerState(mode, normalized)
+        setAutoconsentState(mode != com.etched.browser.engineapi.CookieBannerMode.OFF)
+        postCookieBannerConfigToShield()
+    }
+
+    override fun setPrivateCookieBannerSitesOff(sitesOff: Set<String>) {
+        val normalized = sitesOff.map { com.etched.browser.engineapi.cookieBannerSiteKey(it) }.filter { it.isNotEmpty() }.toSet()
+        setPrivateCookieBannerSitesOffState(normalized)
+        postCookieBannerConfigToShield()
     }
 
     override fun setCosmeticFiltersEnabled(enabled: Boolean) {

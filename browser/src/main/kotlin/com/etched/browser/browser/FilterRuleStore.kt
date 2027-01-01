@@ -348,10 +348,34 @@ class FilterRuleStore(
                     )
                 }
             }
+            val cbSitesArr = obj.optJSONArray("cookieBannerSitesOff") ?: JSONArray()
+            val cbSitesByProfileObj = obj.optJSONObject("cookieBannerSitesOffByProfile")
+            val cbSitesByProfile = LinkedHashMap<String, List<String>>()
+            if (cbSitesByProfileObj != null) {
+                val keys = cbSitesByProfileObj.keys()
+                while (keys.hasNext()) {
+                    val pid = keys.next()
+                    val arr = cbSitesByProfileObj.optJSONArray(pid) ?: continue
+                    val sites = List(arr.length()) { arr.optString(it) }
+                        .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (sites.isNotEmpty()) cbSitesByProfile[pid] = sites
+                }
+            }
+            val legacyAutoconsent = if (obj.has("autoconsentEnabled")) obj.optBoolean("autoconsentEnabled", true) else null
+            val storedCookieMode = obj.optString("cookieBannerMode", "").takeIf { it.isNotBlank() }
+            val resolvedCookieMode = com.etched.browser.engineapi.CookieBannerMode.fromStorage(storedCookieMode, legacyAutoconsent)
             FilterRuleConfig(
                 easyListEnabled = obj.optBoolean("easyListEnabled", true),
                 easyPrivacyEnabled = obj.optBoolean("easyPrivacyEnabled", true),
-                autoconsentEnabled = obj.optBoolean("autoconsentEnabled", true),
+                autoconsentEnabled = resolvedCookieMode != com.etched.browser.engineapi.CookieBannerMode.OFF,
+                cookieBannerMode = resolvedCookieMode,
+                cookieBannerSitesOff = List(cbSitesArr.length()) { cbSitesArr.optString(it) }
+                    .map { it.trim().lowercase().trimEnd('.').removePrefix("www.") }
+                    .filter { it.isNotBlank() }
+                    .distinct(),
+                cookieBannerSitesOffByProfile = cbSitesByProfile,
                 cosmeticFiltersEnabled = obj.optBoolean("cosmeticFiltersEnabled", true),
                 customRules = List(customArr.length()) { customArr.optString(it) }.filter { it.isNotBlank() },
                 allowlistedSites = List(allowArr.length()) { allowArr.optString(it) }.filter { it.isNotBlank() },
@@ -381,7 +405,14 @@ class FilterRuleStore(
             val obj = JSONObject().apply {
                 put("easyListEnabled", cfg.easyListEnabled)
                 put("easyPrivacyEnabled", cfg.easyPrivacyEnabled)
-                put("autoconsentEnabled", cfg.autoconsentEnabled)
+                put("autoconsentEnabled", cfg.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF)
+                put("cookieBannerMode", cfg.cookieBannerMode.storageValue)
+                put("cookieBannerSitesOff", JSONArray(cfg.cookieBannerSitesOff))
+                val cbByProfileJson = JSONObject()
+                cfg.cookieBannerSitesOffByProfile.forEach { (pid, sites) ->
+                    cbByProfileJson.put(pid, JSONArray(sites))
+                }
+                put("cookieBannerSitesOffByProfile", cbByProfileJson)
                 put("cosmeticFiltersEnabled", cfg.cosmeticFiltersEnabled)
                 put("customRules", JSONArray(cfg.customRules))
                 put("allowlistedSites", JSONArray(cfg.allowlistedSites))

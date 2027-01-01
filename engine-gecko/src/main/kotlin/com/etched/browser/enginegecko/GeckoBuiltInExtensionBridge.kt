@@ -104,6 +104,33 @@ internal class GeckoBuiltInExtensionBridge(
     var autoconsentEnabled: Boolean = true
 
     @Volatile
+    var cookieBannerMode: com.etched.browser.engineapi.CookieBannerMode =
+        com.etched.browser.engineapi.CookieBannerMode.DECLINE
+
+    @Volatile
+    var cookieBannerSitesOff: Set<String> = emptySet()
+
+    @Volatile
+    var privateCookieBannerSitesOff: Set<String> = emptySet()
+
+    val cookieBannerClicks = com.etched.browser.engineapi.CookieBannerClicks { System.currentTimeMillis() }
+
+    fun postCookieBannerConfigToShield() {
+        val port = shieldPort ?: return
+        runCatching {
+            port.postMessage(
+                JSONObject().apply {
+                    put("type", "autoconsent_config")
+                    put("enabled", cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF)
+                    put("mode", cookieBannerMode.storageValue)
+                    put("sitesOff", JSONArray(cookieBannerSitesOff.toList()))
+                    put("privateSitesOff", JSONArray(privateCookieBannerSitesOff.toList()))
+                },
+            )
+        }
+    }
+
+    @Volatile
     var cosmeticFiltersEnabled: Boolean = true
 
     @Volatile
@@ -606,6 +633,13 @@ internal class GeckoBuiltInExtensionBridge(
                                 }
                                 return
                             }
+                            if (msgType == "cookie_banner_click") {
+                                cookieBannerClicks.reported(
+                                    message = obj.optString("event"),
+                                    sourceOrigin = obj.optString("url"),
+                                )
+                                return
+                            }
                             if (msgType == "blocked") {
                                 val url = obj.optString("url")
                                 val host = obj.optString("host").ifBlank { UrlParser.displayHost(url) }
@@ -650,7 +684,10 @@ internal class GeckoBuiltInExtensionBridge(
                         port.postMessage(
                             JSONObject().apply {
                                 put("type", "autoconsent_config")
-                                put("enabled", autoconsentEnabled)
+                                put("enabled", cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF)
+                                put("mode", cookieBannerMode.storageValue)
+                                put("sitesOff", JSONArray(cookieBannerSitesOff.toList()))
+                                put("privateSitesOff", JSONArray(privateCookieBannerSitesOff.toList()))
                             },
                         )
                     }

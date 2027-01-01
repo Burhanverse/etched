@@ -291,10 +291,31 @@ data class RemoteFilterList(
     val lastError: String? = null,
 )
 
+enum class CookieBannerMode(val storageValue: String, val label: String) {
+    /** Answer "Reject all" (default). */
+    DECLINE("decline", "Reject all"),
+
+    /** Answer "Accept all". */
+    ACCEPT("accept", "Accept all"),
+
+    /** Leave cookie banners untouched. */
+    OFF("off", "Off"),
+    ;
+
+    companion object {
+        fun fromStorage(stored: String?, legacySwitch: Boolean?): CookieBannerMode =
+            entries.firstOrNull { it.storageValue == stored }
+                ?: if (legacySwitch == false) OFF else DECLINE
+    }
+}
+
 data class FilterRuleConfig(
     val easyListEnabled: Boolean = true,
     val easyPrivacyEnabled: Boolean = true,
     val autoconsentEnabled: Boolean = true,
+    val cookieBannerMode: CookieBannerMode = if (autoconsentEnabled) CookieBannerMode.DECLINE else CookieBannerMode.OFF,
+    val cookieBannerSitesOff: List<String> = emptyList(),
+    val cookieBannerSitesOffByProfile: Map<String, List<String>> = emptyMap(),
     val cosmeticFiltersEnabled: Boolean = true,
     val customRules: List<String> = emptyList(),
     val allowlistedSites: List<String> = emptyList(),
@@ -322,6 +343,34 @@ data class FilterRuleConfig(
         val current = allowlistedSitesFor(pid)
         return withAllowlistedSites(pid, current.filterNot { it.equals(clean, ignoreCase = true) })
     }
+
+    fun cookieBannerSitesOffFor(profileId: String): List<String> {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        return if (pid == DEFAULT_PROFILE_ID) cookieBannerSitesOff else cookieBannerSitesOffByProfile[pid].orEmpty()
+    }
+
+    fun isCookieBannerEnabledFor(profileId: String, host: String?): Boolean {
+        if (cookieBannerMode == CookieBannerMode.OFF || !autoconsentEnabled) return false
+        if (host.isNullOrBlank()) return true
+        val key = host.trim().lowercase().trimEnd('.').removePrefix("www.")
+        return key !in cookieBannerSitesOffFor(profileId)
+    }
+
+    fun toggleCookieBannerSiteOff(profileId: String, host: String): FilterRuleConfig {
+        val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }
+        val key = host.trim().lowercase().trimEnd('.').removePrefix("www.")
+        if (key.isEmpty()) return this
+        val current = cookieBannerSitesOffFor(pid)
+        val next = if (key in current) current - key else (current + key).distinct().sorted()
+        return if (pid == DEFAULT_PROFILE_ID) {
+            copy(cookieBannerSitesOff = next)
+        } else {
+            copy(cookieBannerSitesOffByProfile = cookieBannerSitesOffByProfile + (pid to next))
+        }
+    }
+
+    fun withCookieBannerMode(mode: CookieBannerMode): FilterRuleConfig =
+        copy(cookieBannerMode = mode, autoconsentEnabled = mode != CookieBannerMode.OFF)
 
     fun withAllowlistedSites(profileId: String, sites: List<String>): FilterRuleConfig {
         val pid = profileId.trim().ifBlank { DEFAULT_PROFILE_ID }

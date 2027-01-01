@@ -127,6 +127,7 @@ internal class GeckoSessionWrapper(
     private val onInlineDrainFinished: (String) -> Unit = {},
     internal val isLinkCleaningAllowed: (String?) -> Boolean = { true },
     internal val isPopupBlockingAllowed: (String?) -> Boolean = { true },
+    internal val shouldAutoConfirmCookieBanner: (String?) -> Boolean = { false },
     internal val lastTouchAtProvider: () -> Long = { 0L },
     private val isForegroundSession: () -> Boolean = { true },
     internal val onCancelTabPermissions: (String) -> Unit = {},
@@ -510,6 +511,7 @@ internal class GeckoSessionWrapper(
             listener = listener,
             effectivePageUrl = { effectivePageUrl() },
             isPopupBlockingAllowed = isPopupBlockingAllowed,
+            shouldAutoConfirmCookieBanner = shouldAutoConfirmCookieBanner,
             abuserDetector = promptAbuserDetector,
         )
 

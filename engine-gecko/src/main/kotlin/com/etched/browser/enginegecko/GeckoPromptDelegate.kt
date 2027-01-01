@@ -30,6 +30,7 @@ internal fun buildGeckoPromptDelegate(
     listener: EngineSessionListener,
     effectivePageUrl: () -> String?,
     isPopupBlockingAllowed: (host: String?) -> Boolean,
+    shouldAutoConfirmCookieBanner: (url: String?) -> Boolean = { false },
     abuserDetector: PromptAbuserDetector = PromptAbuserDetector(),
 ): GeckoSession.PromptDelegate = object : GeckoSession.PromptDelegate {
     private fun enqueuePrompt(
@@ -110,7 +111,11 @@ internal fun buildGeckoPromptDelegate(
         session: GeckoSession,
         prompt: GeckoSession.PromptDelegate.ButtonPrompt,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> =
-        if (abuserDetector.shouldSuppressNext()) {
+        if (shouldAutoConfirmCookieBanner(effectivePageUrl())) {
+            GeckoResult.fromValue(
+                prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE),
+            )
+        } else if (abuserDetector.shouldSuppressNext()) {
             safeDefaultDismiss("onButtonPrompt(flood)", prompt)
         } else {
             enqueuePrompt(prompt, WebPromptKind.Confirm(prompt.message.orEmpty())) { outcome ->

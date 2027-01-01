@@ -584,7 +584,11 @@ class EtchedAppContainer(private val app: Application) {
             compiled.blockedPatterns,
             compiled.globalAllowlistedHosts,
         )
-        engine.settings.setAutoconsentEnabled(filterRuleStore.config.value.autoconsentEnabled)
+        val cfg = filterRuleStore.config.value
+        engine.settings.setCookieBannerConfig(
+            cfg.cookieBannerMode,
+            cfg.cookieBannerSitesOffFor(activeProfileIdNow()).toSet(),
+        )
         engine.settings.setCosmeticFiltersEnabled(filterRuleStore.config.value.cosmeticFiltersEnabled)
     }
 

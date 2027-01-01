@@ -237,13 +237,34 @@ fun EtchedShieldPage(
                 checked = config.easyPrivacyEnabled,
                 onCheckedChange = { en -> onUpdateConfig { it.copy(easyPrivacyEnabled = en) } },
             )
-            SettingsSwitchRow(
-                icon = SolarIcons.SHIELD,
-                title = "Auto-dismiss cookie banners",
-                summary = "Automatically reject cookie prompts on supported sites",
-                checked = config.autoconsentEnabled,
-                onCheckedChange = { en -> onUpdateConfig { it.copy(autoconsentEnabled = en) } },
+            SettingsExpandingPill(
+                title = "Cookie banners",
+                options = listOf(
+                    com.etched.browser.engineapi.CookieBannerMode.DECLINE to "Reject all",
+                    com.etched.browser.engineapi.CookieBannerMode.ACCEPT to "Accept all",
+                    com.etched.browser.engineapi.CookieBannerMode.OFF to "Off",
+                ),
+                selected = config.cookieBannerMode,
+                helperText = when (config.cookieBannerMode) {
+                    com.etched.browser.engineapi.CookieBannerMode.DECLINE -> "Automatically rejects optional cookies on supported banners."
+                    com.etched.browser.engineapi.CookieBannerMode.ACCEPT -> "Automatically accepts cookie banners to dismiss them."
+                    com.etched.browser.engineapi.CookieBannerMode.OFF -> "Leaves cookie banners for you to answer."
+                },
+                onSelect = { mode -> onUpdateConfig { it.withCookieBannerMode(mode) } },
             )
+            val cookieSitesOff = config.cookieBannerSitesOffFor(activeProfileId)
+            if (cookieSitesOff.isNotEmpty() && config.cookieBannerMode != com.etched.browser.engineapi.CookieBannerMode.OFF) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Cookie banners left alone on: ${cookieSitesOff.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
             SettingsSwitchRow(
                 icon = SolarIcons.SHIELD,
                 title = "Cosmetic ad hiding",
@@ -644,6 +665,8 @@ fun EtchedShieldCard(
     customRules: List<String> = emptyList(),
     isAllowlisted: Boolean,
     glassEnabled: Boolean,
+    cookieBannerEnabledForSite: Boolean? = null,
+    onToggleCookieBannersForSite: (() -> Unit)? = null,
     onToggleAllowlist: () -> Unit,
     onBlockHostRule: (String) -> Unit,
     onAllowHostRule: (String) -> Unit = {},
@@ -839,6 +862,16 @@ fun EtchedShieldCard(
                 text = "No trackers or ads intercepted on this tab yet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
+            )
+        }
+        if (!isAllowlisted && cookieBannerEnabledForSite != null && onToggleCookieBannersForSite != null) {
+            Spacer(Modifier.height(8.dp))
+            SettingsSwitchRow(
+                icon = SolarIcons.SHIELD,
+                title = "Cookie banners on this site",
+                summary = if (cookieBannerEnabledForSite) "Active on $host" else "Paused on $host",
+                checked = cookieBannerEnabledForSite,
+                onCheckedChange = { onToggleCookieBannersForSite() },
             )
         }
 
