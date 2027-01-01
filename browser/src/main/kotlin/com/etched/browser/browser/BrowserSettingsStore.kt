@@ -131,21 +131,6 @@ data class BrowserSettings(
     val homepageFillMostVisited: Boolean = false,
     val homepageShortcutsFirst: Boolean = true,
     val homepageRecentClosedCount: Int = 3,
-    /** Homepage weather pill (top-left, strictly off by default; zero requests when off or private). */
-    val homepageWeatherEnabled: Boolean = false,
-    val homepageWeatherUseLocation: Boolean = false,
-    val homepageWeatherCity: String = "",
-    val homepageWeatherLat: Double? = null,
-    val homepageWeatherLon: Double? = null,
-    val homepageWeatherUnits: com.etched.browser.browser.weather.WeatherUnits =
-        com.etched.browser.browser.weather.WeatherUnits.CELSIUS,
-    val homepageWeatherStyle: com.etched.browser.browser.weather.WeatherWidgetStyle =
-        com.etched.browser.browser.weather.WeatherWidgetStyle.COMPACT,
-    val homepageWeatherShowCondition: Boolean = true,
-    val homepageWeatherShowTemp: Boolean = true,
-    val homepageWeatherShowHighLow: Boolean = false,
-    val homepageWeatherShowFeelsLike: Boolean = false,
-    val homepageWeatherShowRain: Boolean = false,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM,
     /** Safe-area mode (default): web content starts below the status bar/cutout. */
     val edgeToEdgeWebsites: Boolean = false,
@@ -466,28 +451,6 @@ class BrowserSettingsStore internal constructor(
         homepageFillMostVisited = prefs.getBoolean("homepage_fill_visited", false),
         homepageShortcutsFirst = prefs.getBoolean("homepage_shortcuts_first", true),
         homepageRecentClosedCount = prefs.getInt("homepage_recent_count", 3).coerceIn(1, 8),
-        homepageWeatherEnabled = prefs.getBoolean("homepage_weather_enabled", false),
-        homepageWeatherUseLocation = prefs.getBoolean("homepage_weather_use_location", false),
-        homepageWeatherCity = prefs.getString("homepage_weather_city", "") ?: "",
-        homepageWeatherLat = prefs.getString("homepage_weather_lat", null)?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 },
-        homepageWeatherLon = prefs.getString("homepage_weather_lon", null)?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 },
-        homepageWeatherUnits = runCatching {
-            com.etched.browser.browser.weather.WeatherUnits.valueOf(
-                prefs.getString("homepage_weather_units", com.etched.browser.browser.weather.WeatherUnits.CELSIUS.name)
-                    ?: com.etched.browser.browser.weather.WeatherUnits.CELSIUS.name,
-            )
-        }.getOrDefault(com.etched.browser.browser.weather.WeatherUnits.CELSIUS),
-        homepageWeatherStyle = runCatching {
-            com.etched.browser.browser.weather.WeatherWidgetStyle.valueOf(
-                prefs.getString("homepage_weather_style", com.etched.browser.browser.weather.WeatherWidgetStyle.COMPACT.name)
-                    ?: com.etched.browser.browser.weather.WeatherWidgetStyle.COMPACT.name,
-            )
-        }.getOrDefault(com.etched.browser.browser.weather.WeatherWidgetStyle.COMPACT),
-        homepageWeatherShowCondition = prefs.getBoolean("homepage_weather_show_condition", true),
-        homepageWeatherShowTemp = prefs.getBoolean("homepage_weather_show_temp", true),
-        homepageWeatherShowHighLow = prefs.getBoolean("homepage_weather_show_high_low", false),
-        homepageWeatherShowFeelsLike = prefs.getBoolean("homepage_weather_show_feels_like", false),
-        homepageWeatherShowRain = prefs.getBoolean("homepage_weather_show_rain", false),
         toolbarPosition = runCatching {
             ToolbarPosition.valueOf(prefs.getString("toolbar_pos", ToolbarPosition.BOTTOM.name) ?: ToolbarPosition.BOTTOM.name)
         }.getOrDefault(ToolbarPosition.BOTTOM),
@@ -665,18 +628,6 @@ class BrowserSettingsStore internal constructor(
         out["homepageFillMostVisited"] = s.homepageFillMostVisited.toString()
         out["homepageShortcutsFirst"] = s.homepageShortcutsFirst.toString()
         out["homepageRecentClosedCount"] = s.homepageRecentClosedCount.toString()
-        out["homepageWeatherEnabled"] = s.homepageWeatherEnabled.toString()
-        out["homepageWeatherUseLocation"] = s.homepageWeatherUseLocation.toString()
-        out["homepageWeatherCity"] = s.homepageWeatherCity
-        out["homepageWeatherLat"] = s.homepageWeatherLat?.toString().orEmpty()
-        out["homepageWeatherLon"] = s.homepageWeatherLon?.toString().orEmpty()
-        out["homepageWeatherUnits"] = s.homepageWeatherUnits.name
-        out["homepageWeatherStyle"] = s.homepageWeatherStyle.name
-        out["homepageWeatherShowCondition"] = s.homepageWeatherShowCondition.toString()
-        out["homepageWeatherShowTemp"] = s.homepageWeatherShowTemp.toString()
-        out["homepageWeatherShowHighLow"] = s.homepageWeatherShowHighLow.toString()
-        out["homepageWeatherShowFeelsLike"] = s.homepageWeatherShowFeelsLike.toString()
-        out["homepageWeatherShowRain"] = s.homepageWeatherShowRain.toString()
         out["hiddenShortcutHosts"] = s.hiddenShortcutHosts.sorted().joinToString("\n")
         out["toolbarPosition"] = s.toolbarPosition.name
         out["edgeToEdgeWebsites"] = s.edgeToEdgeWebsites.toString()
@@ -836,34 +787,6 @@ class BrowserSettingsStore internal constructor(
         boolVal("homepageFillMostVisited")?.let { s = s.copy(homepageFillMostVisited = it); applied++ }
         boolVal("homepageShortcutsFirst")?.let { s = s.copy(homepageShortcutsFirst = it); applied++ }
         intVal("homepageRecentClosedCount", 1..8)?.let { s = s.copy(homepageRecentClosedCount = it); applied++ }
-        boolVal("homepageWeatherEnabled")?.let { s = s.copy(homepageWeatherEnabled = it); applied++ }
-        boolVal("homepageWeatherUseLocation")?.let { s = s.copy(homepageWeatherUseLocation = it); applied++ }
-        values["homepageWeatherCity"]?.takeIf { it.length <= 120 }?.let { s = s.copy(homepageWeatherCity = it); applied++ }
-        values["homepageWeatherLat"]?.let { raw ->
-            val v = if (raw.isEmpty()) null else raw.toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
-            if (raw.isEmpty() || v != null) {
-                s = s.copy(homepageWeatherLat = v?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it) })
-                applied++
-            }
-        }
-        values["homepageWeatherLon"]?.let { raw ->
-            val v = if (raw.isEmpty()) null else raw.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
-            if (raw.isEmpty() || v != null) {
-                s = s.copy(homepageWeatherLon = v?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it) })
-                applied++
-            }
-        }
-        values["homepageWeatherUnits"]?.let { v ->
-            com.etched.browser.browser.weather.WeatherUnits.entries.firstOrNull { it.name == v }
-        }?.let { s = s.copy(homepageWeatherUnits = it); applied++ }
-        values["homepageWeatherStyle"]?.let { v ->
-            com.etched.browser.browser.weather.WeatherWidgetStyle.entries.firstOrNull { it.name == v }
-        }?.let { s = s.copy(homepageWeatherStyle = it); applied++ }
-        boolVal("homepageWeatherShowCondition")?.let { s = s.copy(homepageWeatherShowCondition = it); applied++ }
-        boolVal("homepageWeatherShowTemp")?.let { s = s.copy(homepageWeatherShowTemp = it); applied++ }
-        boolVal("homepageWeatherShowHighLow")?.let { s = s.copy(homepageWeatherShowHighLow = it); applied++ }
-        boolVal("homepageWeatherShowFeelsLike")?.let { s = s.copy(homepageWeatherShowFeelsLike = it); applied++ }
-        boolVal("homepageWeatherShowRain")?.let { s = s.copy(homepageWeatherShowRain = it); applied++ }
         values["hiddenShortcutHosts"]?.let { raw ->
             val set = raw.lineSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.take(200).toSet()
             s = s.copy(hiddenShortcutHosts = set); applied++
@@ -1017,26 +940,6 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("homepage_fill_visited", next.homepageFillMostVisited)
             .putBoolean("homepage_shortcuts_first", next.homepageShortcutsFirst)
             .putInt("homepage_recent_count", next.homepageRecentClosedCount.coerceIn(1, 8))
-            .putBoolean("homepage_weather_enabled", next.homepageWeatherEnabled)
-            .putBoolean("homepage_weather_use_location", next.homepageWeatherUseLocation)
-            .putString("homepage_weather_city", next.homepageWeatherCity.take(120))
-            .putString(
-                "homepage_weather_lat",
-                next.homepageWeatherLat?.takeIf { it in -90.0..90.0 }
-                    ?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it).toString() },
-            )
-            .putString(
-                "homepage_weather_lon",
-                next.homepageWeatherLon?.takeIf { it in -180.0..180.0 }
-                    ?.let { com.etched.browser.browser.weather.HomepageWeatherProtocol.roundApprox(it).toString() },
-            )
-            .putString("homepage_weather_units", next.homepageWeatherUnits.name)
-            .putString("homepage_weather_style", next.homepageWeatherStyle.name)
-            .putBoolean("homepage_weather_show_condition", next.homepageWeatherShowCondition)
-            .putBoolean("homepage_weather_show_temp", next.homepageWeatherShowTemp)
-            .putBoolean("homepage_weather_show_high_low", next.homepageWeatherShowHighLow)
-            .putBoolean("homepage_weather_show_feels_like", next.homepageWeatherShowFeelsLike)
-            .putBoolean("homepage_weather_show_rain", next.homepageWeatherShowRain)
             .putString("toolbar_pos", next.toolbarPosition.name)
             .putBoolean("edge_to_edge_sites", next.edgeToEdgeWebsites)
             .putString(

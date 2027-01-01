@@ -497,26 +497,6 @@ fun StartPage(
         }
 
         if (!isPrivate && homepageSettings != null) {
-            HomepageWeatherPill(
-                settings = homepageSettings,
-                hazeState = hazeState,
-                glassEnabled = glassEnabled,
-                isPrivate = isPrivate,
-                onOpenCustomize = onShowCustomizeSheet,
-                onOpenCreditUrl = onOpenUrl,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .windowInsetsPadding(
-                        androidx.compose.foundation.layout.WindowInsets.displayCutout.only(
-                            androidx.compose.foundation.layout.WindowInsetsSides.Horizontal,
-                        ),
-                    )
-                    .padding(
-                        top = HomepageLayout.CUSTOMIZE_TOP - EtchedUiTokens.MediumTouchInset,
-                        start = 20.dp,
-                    ),
-            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

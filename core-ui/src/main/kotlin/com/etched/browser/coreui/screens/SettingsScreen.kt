@@ -1630,12 +1630,6 @@ internal fun HomepageSettingsContent(
             onClick = onClearClosedTabs,
         )
     }
-
-    HomepageWeatherSettingsSection(
-        settings = settings,
-        glassEnabled = glassEnabled,
-        onUpdateSettings = onUpdateSettings,
-    )
 }
 
 @Composable
