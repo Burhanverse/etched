@@ -460,7 +460,7 @@ fun Modifier.drawerCard(drawer: PanelsDrawerState, cornerRadius: Dp): Modifier {
             translationX = -drawer.travelPx * progress
             shape = if (moving) RoundedCornerShape(cornerRadius) else RectangleShape
             clip = moving
-            shadowElevation = if (moving) 8.dp.toPx() else 0f
+            shadowElevation = 0f
         }
         .drawWithContent {
             drawContent()

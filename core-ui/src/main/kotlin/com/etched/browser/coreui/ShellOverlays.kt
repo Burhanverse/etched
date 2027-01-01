@@ -595,6 +595,7 @@ internal fun ShellOverlayScreensLayer(
         ) {
             ExtensionsScreen(
                 extensions = securityState.extensions,
+                extensionIcons = securityState.extensionIcons,
                 glassEnabled = settings.glassEnabled,
                 initialExtensionId = ui.initialExtensionDetailId,
                 extensionProcessDisabled = securityState.extensionProcessDisabled,
@@ -970,6 +971,7 @@ internal fun ShellSettingsOverlay(
             }
         },
         onInstallUBlock = securityCallbacks.onInstallUBlock,
+        onInstallExtensionUrl = securityCallbacks.onInstallExtensionUrl,
         onSetSitePermission = securityCallbacks.onSetSitePermission,
         onClearData = navCallbacks.onClearData,
         onClearClosedTabs = navCallbacks.onClearClosedTabs,

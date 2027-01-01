@@ -160,6 +160,7 @@ fun SettingsScreen(
     onSetExtensionPrivate: (String, Boolean) -> Unit = { _, _ -> },
     onOpenExtensionOptions: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
+    onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
     onClearClosedTabs: () -> Unit = {},
@@ -310,6 +311,7 @@ fun SettingsScreen(
             extensions = extensions,
             onRefresh = onRefreshExtensions,
             onInstallUBlock = onInstallUBlock,
+            onInstallExtensionUrl = onInstallExtensionUrl,
             onBrowseAmo = { onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL) },
             onOpenEtchedXt = { navigateTo(SettingsDestination.ETCHED_XT) },
             onOpenExtensionsManager = onOpenExtensions,
@@ -2064,6 +2066,7 @@ private fun ExtensionsSettingsPage(
     extensions: List<ExtensionInfo>,
     onRefresh: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
+    onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
     onBrowseAmo: () -> Unit,
     onOpenEtchedXt: () -> Unit,
     onOpenExtensionsManager: () -> Unit,
@@ -2074,8 +2077,8 @@ private fun ExtensionsSettingsPage(
     val glass = settings.glassEnabled
     val userExtensions = remember(extensions) { BuiltInExtensions.filterUserExtensions(extensions) }
     val activeBuiltInCount = remember(extensions) { BuiltInExtensions.activeBuiltInCount(extensions) }
-    val ublockInstalled = userExtensions.any { it.id.contains("ublock", ignoreCase = true) }
     val privateCount = userExtensions.count { it.allowedInPrivate }
+    var installingKey by remember { mutableStateOf<String?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
 
     EtchedPage(title = "Extensions", glassEnabled = glass, onBack = onBack) {
@@ -2106,50 +2109,49 @@ private fun ExtensionsSettingsPage(
 
         SettingsCategoryLabel("Recommended")
         SettingsGroupedCard(glassEnabled = glass) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "uBlock Origin",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        "Wide-spectrum content blocker",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                if (ublockInstalled) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(scheme.tertiaryContainer)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            "Installed",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = scheme.onTertiaryContainer,
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            onInstallUBlock { res ->
-                                statusText = res.fold(
-                                    onSuccess = { "Installed ${it.name}" },
-                                    onFailure = { "Install failed: ${it.message}" },
-                                )
-                            }
-                        },
-                    ) {
-                        Text("Install")
-                    }
-                }
+            RECOMMENDED_EXTENSIONS.forEach { rec ->
+                val installed = rec.isInstalledIn(userExtensions)
+                val busy = installingKey == rec.idMatch
+                com.etched.browser.coreui.components.EtchedListRow(
+                    icon = rec.icon,
+                    title = rec.name,
+                    summary = rec.summary,
+                    trailing = {
+                        when {
+                            installed -> com.etched.browser.coreui.components.EtchedStatusChip(
+                                text = "Installed",
+                                tone = com.etched.browser.coreui.components.EtchedChipTone.POSITIVE,
+                            )
+                            busy -> Text(
+                                text = "Installing…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            else -> EtchedActionPill(
+                                label = "Install",
+                                tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                style = EtchedPillStyle.PRIMARY,
+                                enabled = installingKey == null,
+                                onClick = {
+                                    installingKey = rec.idMatch
+                                    statusText = null
+                                    val callback: (Result<ExtensionInfo>) -> Unit = { res ->
+                                        installingKey = null
+                                        statusText = res.fold(
+                                            onSuccess = { "Installed ${it.name}" },
+                                            onFailure = { "Install failed: ${it.message}" },
+                                        )
+                                    }
+                                    if (rec.isUBlock) {
+                                        onInstallUBlock(callback)
+                                    } else {
+                                        onInstallExtensionUrl(rec.xpiUrl, callback)
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
             }
             statusText?.let { msg ->
                 Spacer(Modifier.height(6.dp))
