@@ -301,12 +301,28 @@ interface SitePermissionsController {
     fun replacePermissions(entries: Map<String, List<SitePermissionRecord>>): Int = importPermissions(entries)
 }
 
+interface SiteCookiesController {
+    fun listForUrl(url: String, isPrivate: Boolean, onResult: (List<SiteCookie>?) -> Unit)
+
+    fun deleteCookie(url: String, cookie: SiteCookie, isPrivate: Boolean, onResult: (Boolean) -> Unit)
+
+    fun deleteAllForUrl(url: String, isPrivate: Boolean, onResult: (Int) -> Unit)
+}
+
+object NoOpSiteCookiesController : SiteCookiesController {
+    override fun listForUrl(url: String, isPrivate: Boolean, onResult: (List<SiteCookie>?) -> Unit) = onResult(null)
+    override fun deleteCookie(url: String, cookie: SiteCookie, isPrivate: Boolean, onResult: (Boolean) -> Unit) = onResult(false)
+    override fun deleteAllForUrl(url: String, isPrivate: Boolean, onResult: (Int) -> Unit) = onResult(0)
+}
+
 interface BrowserEngine {
     val isStarted: Boolean
     val extensions: ExtensionsController
     val storage: StorageClearController
     val settings: EngineSettingsController
     val sitePermissions: SitePermissionsController
+    val siteCookies: SiteCookiesController
+        get() = NoOpSiteCookiesController
     val blockedRequests: StateFlow<Map<String, List<BlockedRequestEvent>>>
     val permissionRadarLog: StateFlow<List<PermissionRadarEvent>>
     val media: MediaPlaybackController

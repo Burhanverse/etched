@@ -141,7 +141,135 @@ internal class GeckoBuiltInExtensionBridge(
 
     private var pipPlayRetryGeneration: Long = 0L
 
+    private val cookieReqSeq = java.util.concurrent.atomic.AtomicInteger(1)
+    private val pendingCookieCallbacks = ConcurrentHashMap<Int, (JSONObject?) -> Unit>()
+
+    private fun failAllPendingCookies() {
+        val entries = pendingCookieCallbacks.entries.toList()
+        entries.forEach { (id, cb) ->
+            if (pendingCookieCallbacks.remove(id) != null) {
+                mainHandler.post { cb(null) }
+            }
+        }
+    }
+
+    private fun sendCookieCommand(payload: JSONObject, onReply: (JSONObject?) -> Unit) {
+        val port = shieldPort
+        if (port == null) {
+            onReply(null)
+            return
+        }
+        val reqId = cookieReqSeq.getAndIncrement()
+        payload.put("requestId", reqId)
+        pendingCookieCallbacks[reqId] = onReply
+        mainHandler.postDelayed({
+            val cb = pendingCookieCallbacks.remove(reqId) ?: return@postDelayed
+            cb(null)
+        }, 4_000L)
+        try {
+            port.postMessage(payload)
+        } catch (_: Throwable) {
+            pendingCookieCallbacks.remove(reqId)?.let { cb -> mainHandler.post { cb(null) } }
+        }
+    }
+
+    fun listSiteCookies(
+        url: String,
+        isPrivate: Boolean,
+        isDefaultProfile: Boolean,
+        onResult: (List<com.etched.browser.engineapi.SiteCookie>?) -> Unit,
+    ) {
+        if (!com.etched.browser.engineapi.SiteCookiePolicy.isInspectableHttpUrl(url)) {
+            onResult(emptyList())
+            return
+        }
+        sendCookieCommand(
+            JSONObject().apply {
+                put("type", "cookies_list")
+                put("url", url)
+                put("isPrivate", isPrivate)
+                put("isDefaultProfile", isDefaultProfile)
+            },
+        ) { reply ->
+            if (reply == null || !reply.optBoolean("ok", false)) {
+                onResult(null)
+                return@sendCookieCommand
+            }
+            val arr = reply.optJSONArray("cookies") ?: JSONArray()
+            val out = ArrayList<com.etched.browser.engineapi.SiteCookie>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name")
+                if (name.isEmpty()) continue
+                out.add(
+                    com.etched.browser.engineapi.SiteCookie(
+                        name = name,
+                        value = o.optString("value"),
+                        domain = o.optString("domain"),
+                        path = o.optString("path", "/").ifEmpty { "/" },
+                        secure = o.optBoolean("secure", false),
+                        httpOnly = o.optBoolean("httpOnly", false),
+                        hostOnly = o.optBoolean("hostOnly", true),
+                        expiresEpochSec = o.optLong("exp", 0L).coerceAtLeast(0L),
+                        storeId = o.optString("storeId"),
+                    ),
+                )
+            }
+            onResult(out)
+        }
+    }
+
+    fun deleteSiteCookie(
+        url: String,
+        cookie: com.etched.browser.engineapi.SiteCookie,
+        isPrivate: Boolean,
+        isDefaultProfile: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) {
+        val rmUrl = com.etched.browser.engineapi.SiteCookiePolicy.removalUrl(url, cookie)
+        if (rmUrl == null) {
+            onResult(false)
+            return
+        }
+        sendCookieCommand(
+            JSONObject().apply {
+                put("type", "cookies_delete")
+                put("url", url)
+                put("removalUrl", rmUrl)
+                put("name", cookie.name)
+                put("storeId", cookie.storeId)
+                put("isPrivate", isPrivate)
+                put("isDefaultProfile", isDefaultProfile)
+            },
+        ) { reply ->
+            onResult(reply != null && reply.optBoolean("ok", false))
+        }
+    }
+
+    fun deleteAllSiteCookies(
+        url: String,
+        isPrivate: Boolean,
+        isDefaultProfile: Boolean,
+        onResult: (Int) -> Unit,
+    ) {
+        if (!com.etched.browser.engineapi.SiteCookiePolicy.isInspectableHttpUrl(url)) {
+            onResult(0)
+            return
+        }
+        sendCookieCommand(
+            JSONObject().apply {
+                put("type", "cookies_delete_all")
+                put("url", url)
+                put("isPrivate", isPrivate)
+                put("isDefaultProfile", isDefaultProfile)
+            },
+        ) { reply ->
+            onResult(reply?.optInt("deleted", 0) ?: 0)
+        }
+    }
+
     fun clearPorts() {
+        failAllPendingCookies()
         runCatching { shieldPort?.setDelegate(null) }
         runCatching { shieldPort?.disconnect() }
         shieldPort = null
@@ -625,6 +753,13 @@ internal class GeckoBuiltInExtensionBridge(
                                 }
                                 return
                             }
+                            if (msgType == "cookies_result") {
+                                val reqId = obj.optInt("requestId", -1)
+                                pendingCookieCallbacks.remove(reqId)?.let { cb ->
+                                    mainHandler.post { cb(obj) }
+                                }
+                                return
+                            }
                             if (msgType == "autoconsent_acted") {
                                 if (isDebug) {
                                     val method = obj.optString("method")
@@ -660,7 +795,10 @@ internal class GeckoBuiltInExtensionBridge(
                         }
 
                         override fun onDisconnect(p: WebExtension.Port) {
-                            if (shieldPort === p) shieldPort = null
+                            if (shieldPort === p) {
+                                shieldPort = null
+                                failAllPendingCookies()
+                            }
                         }
                     })
                     pendingFilterPayloads.forEach { payload ->

@@ -123,6 +123,91 @@ function notifyTabsCosmeticClear() {
   }).catch(() => {});
 }
 
+function resolveCookieStoreId(msg) {
+  if (msg.isPrivate) return Promise.resolve("firefox-private");
+  if (!browser.tabs || !browser.tabs.query) {
+    return Promise.resolve(msg.isDefaultProfile ? "firefox-default" : null);
+  }
+  return browser.tabs.query({ active: true }).then((tabs) => {
+    const exact = tabs.find((t) => t && !t.incognito && t.url === msg.url && t.cookieStoreId);
+    if (exact) return exact.cookieStoreId;
+    const activeNormal = tabs.find((t) => t && !t.incognito && t.active && t.cookieStoreId);
+    if (msg.isDefaultProfile) {
+      return (activeNormal && activeNormal.cookieStoreId === "firefox-default") ? "firefox-default" : "firefox-default";
+    }
+    if (activeNormal && activeNormal.cookieStoreId && activeNormal.cookieStoreId !== "firefox-default") {
+      return activeNormal.cookieStoreId;
+    }
+    return null;
+  }).catch(() => (msg.isDefaultProfile ? "firefox-default" : null));
+}
+
+function handleSiteCookieMessage(msg) {
+  const reqId = msg.requestId;
+  const reply = (payload) => {
+    if (!nativePort) return;
+    try {
+      nativePort.postMessage(Object.assign({ type: "cookies_result", requestId: reqId }, payload));
+    } catch (_) {}
+  };
+  const url = typeof msg.url === "string" ? msg.url : "";
+  if (!browser.cookies || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    reply({ ok: false, cookies: [] });
+    return;
+  }
+  resolveCookieStoreId(msg).then((storeId) => {
+    if (!storeId) {
+      reply({ ok: false, cookies: [] });
+      return;
+    }
+    if (msg.type === "cookies_list") {
+      return browser.cookies.getAll({ url: url, storeId: storeId }).then((list) => {
+        const out = (list || []).map((c) => ({
+          name: String(c.name || ""),
+          value: String(c.value || ""),
+          domain: String(c.domain || ""),
+          path: String(c.path || "/"),
+          secure: !!c.secure,
+          httpOnly: !!c.httpOnly,
+          hostOnly: !!c.hostOnly,
+          exp: typeof c.expirationDate === "number" ? Math.floor(c.expirationDate) : 0,
+          storeId: String(c.storeId || storeId),
+        }));
+        reply({ ok: true, cookies: out });
+      });
+    }
+    if (msg.type === "cookies_delete") {
+      const targetStore = (typeof msg.storeId === "string" && msg.storeId) ? msg.storeId : storeId;
+      if (targetStore !== storeId) {
+        reply({ ok: false, deleted: 0 });
+        return;
+      }
+      return browser.cookies.remove({
+        url: String(msg.removalUrl || url),
+        name: String(msg.name || ""),
+        storeId: storeId,
+      }).then((removed) => {
+        reply({ ok: !!removed, deleted: removed ? 1 : 0 });
+      });
+    }
+    if (msg.type === "cookies_delete_all") {
+      return browser.cookies.getAll({ url: url, storeId: storeId }).then((list) => {
+        const items = list || [];
+        return Promise.all(items.map((c) => {
+          const dom = String(c.domain || "").replace(/^\./, "");
+          const scheme = c.secure ? "https" : (url.startsWith("https://") ? "https" : "http");
+          const path = String(c.path || "/");
+          const rmUrl = dom ? `${scheme}://${dom}${path.startsWith("/") ? path : "/" + path}` : url;
+          return browser.cookies.remove({ url: rmUrl, name: String(c.name || ""), storeId: storeId }).catch(() => null);
+        })).then((res) => {
+          const deleted = res.filter(Boolean).length;
+          reply({ ok: true, deleted: deleted });
+        });
+      });
+    }
+  }).catch(() => reply({ ok: false, cookies: [], deleted: 0 }));
+}
+
 function connectNative() {
   try {
     nativePort = browser.runtime.connectNative("etched_shield");
@@ -135,6 +220,10 @@ function connectNative() {
         return;
       }
       if (!msg) return;
+      if (msg.type === "cookies_list" || msg.type === "cookies_delete" || msg.type === "cookies_delete_all") {
+        handleSiteCookieMessage(msg);
+        return;
+      }
       if (msg.type === "autoconsent_config") {
         if (typeof msg.mode === "string") {
           cookieBannerMode = (msg.mode === "accept" || msg.mode === "off") ? msg.mode : "decline";

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Etched Shield",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Local EasyList/EasyPrivacy, cosmetic hiding, cookie banner dismissal, custom rule enforcement, and reader view for Etched",
   "browser_specific_settings": {
     "gecko": {
@@ -12,6 +12,7 @@
     "webRequest",
     "webRequestBlocking",
     "tabs",
+    "cookies",
     "<all_urls>",
     "geckoViewAddons",
     "nativeMessaging"

@@ -214,6 +214,35 @@ data class SitePermissionPrompt(
     val onResult: (allow: Boolean) -> Unit,
 )
 
+data class SiteCookie(
+    val name: String,
+    val value: String,
+    val domain: String,
+    val path: String = "/",
+    val secure: Boolean = false,
+    val httpOnly: Boolean = false,
+    val hostOnly: Boolean = true,
+    val expiresEpochSec: Long = 0L,
+    val storeId: String = "",
+)
+
+object SiteCookiePolicy {
+    fun removalUrl(pageUrl: String, cookie: SiteCookie): String? {
+        val cleanDomain = cookie.domain.trim().removePrefix(".")
+        if (cleanDomain.isEmpty() || cleanDomain.any { it.isWhitespace() || it == '/' || it == '@' }) {
+            return null
+        }
+        val scheme = if (cookie.secure || pageUrl.startsWith("https://", ignoreCase = true)) "https" else "http"
+        val cleanPath = cookie.path.trim().ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
+        return "$scheme://$cleanDomain$cleanPath"
+    }
+
+    fun isInspectableHttpUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.startsWith("https://") || lower.startsWith("http://")
+    }
+}
+
 data class BookmarkRecord(
     val url: String,
     val title: String,

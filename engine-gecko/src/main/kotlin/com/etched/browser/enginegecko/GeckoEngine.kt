@@ -525,6 +525,38 @@ class GeckoEngine(
     override val sitePermissions: SitePermissionsController
         get() = sitePermissionsController
 
+    override val siteCookies: com.etched.browser.engineapi.SiteCookiesController by lazy {
+        object : com.etched.browser.engineapi.SiteCookiesController {
+            private fun isDefaultProfileNow(isPrivate: Boolean): Boolean {
+                if (isPrivate) return false
+                val ctx = activeSession?.contextId ?: sitePermissionsController.activeContextId
+                return com.etched.browser.engineapi.SessionContextPolicy
+                    .geckoSessionContextId(ctx, isPrivate = false) == null
+            }
+
+            override fun listForUrl(
+                url: String,
+                isPrivate: Boolean,
+                onResult: (List<com.etched.browser.engineapi.SiteCookie>?) -> Unit,
+            ) {
+                builtInExtensionBridge.listSiteCookies(url, isPrivate, isDefaultProfileNow(isPrivate), onResult)
+            }
+
+            override fun deleteCookie(
+                url: String,
+                cookie: com.etched.browser.engineapi.SiteCookie,
+                isPrivate: Boolean,
+                onResult: (Boolean) -> Unit,
+            ) {
+                builtInExtensionBridge.deleteSiteCookie(url, cookie, isPrivate, isDefaultProfileNow(isPrivate), onResult)
+            }
+
+            override fun deleteAllForUrl(url: String, isPrivate: Boolean, onResult: (Int) -> Unit) {
+                builtInExtensionBridge.deleteAllSiteCookies(url, isPrivate, isDefaultProfileNow(isPrivate), onResult)
+            }
+        }
+    }
+
     override val extensions: ExtensionsController
         get() = extensionsManager
 

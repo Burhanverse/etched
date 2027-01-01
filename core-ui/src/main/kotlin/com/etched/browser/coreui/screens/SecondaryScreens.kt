@@ -897,6 +897,9 @@ fun SitePanelSheet(
     onToggleCookieBannersForSite: (() -> Unit)? = null,
     glassEnabled: Boolean = true,
     onSetPermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
+    onListSiteCookies: (onResult: (List<com.etched.browser.engineapi.SiteCookie>?) -> Unit) -> Unit = { cb -> cb(null) },
+    onDeleteSiteCookie: (cookie: com.etched.browser.engineapi.SiteCookie, onResult: (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
+    onDeleteAllSiteCookies: (onResult: (Int) -> Unit) -> Unit = { cb -> cb(0) },
     onToggleAllowlist: (String) -> Unit = {},
     onBlockHostRule: (String) -> Unit = {},
     onAllowHostRule: (String) -> Unit = {},
@@ -917,13 +920,33 @@ fun SitePanelSheet(
         UrlParser.displayHost(displayUrl).ifBlank { "Current page" }
     }
     var section by remember(state.url) { mutableStateOf("shield") }
+    var cookies by remember(state.url, state.isPrivate) { mutableStateOf<List<com.etched.browser.engineapi.SiteCookie>?>(null) }
+    var cookiesLoading by remember(state.url, state.isPrivate) { mutableStateOf(false) }
+    var cookiesUnavailable by remember(state.url, state.isPrivate) { mutableStateOf(false) }
+    var expandedCookieKey by remember(state.url, state.isPrivate) { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(section, state.url, state.isPrivate) {
+        if (section == "cookies") {
+            cookiesLoading = true
+            cookiesUnavailable = false
+            onListSiteCookies { result ->
+                cookiesLoading = false
+                if (result == null) {
+                    cookies = emptyList()
+                    cookiesUnavailable = true
+                } else {
+                    cookies = result
+                    cookiesUnavailable = false
+                }
+            }
+        }
+    }
     EtchedPage(
         title = "Etched Shield",
         glassEnabled = glassEnabled,
         onBack = onBack,
     ) {
         EtchedSegmented(
-            options = listOf("shield" to "Shield", "permissions" to "Permissions"),
+            options = listOf("shield" to "Shield", "cookies" to "Cookies", "permissions" to "Permissions"),
             selected = section,
             onSelect = { section = it },
         )
@@ -1031,6 +1054,137 @@ fun SitePanelSheet(
                     color = MaterialTheme.colorScheme.error,
                     fontWeight = FontWeight.Bold,
                 )
+            }
+        } else if (section == "cookies") {
+            EtchedSection(title = "Cookies for $host", glassEnabled = glassEnabled) {
+                val list = cookies.orEmpty()
+                when {
+                    !com.etched.browser.engineapi.SiteCookiePolicy.isInspectableHttpUrl(state.url) -> {
+                        Text(
+                            text = "Cookies are only available on http:// and https:// pages.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    cookiesLoading -> {
+                        Text(
+                            text = "Loading cookies...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    cookiesUnavailable -> {
+                        Text(
+                            text = "Could not read cookies for this profile tab right now.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    list.isEmpty() -> {
+                        Text(
+                            text = "No cookies stored for this site.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${list.size} ${if (list.size == 1) "cookie" else "cookies"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Delete all",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.PillCornerRadius))
+                                    .etchedClickable(
+                                        androidx.compose.foundation.shape.RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.PillCornerRadius),
+                                        onClickLabel = "Delete all cookies",
+                                    ) {
+                                        onDeleteAllSiteCookies {
+                                            cookies = emptyList()
+                                            expandedCookieKey = null
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        list.forEach { cookie ->
+                            val rowKey = "${cookie.storeId}|${cookie.domain}|${cookie.path}|${cookie.name}"
+                            val expanded = expandedCookieKey == rowKey
+                            val flags = buildList {
+                                if (cookie.secure) add("Secure")
+                                if (cookie.httpOnly) add("HttpOnly")
+                            }.joinToString(" · ")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardRowCornerRadius))
+                                    .etchedClickable(
+                                        androidx.compose.foundation.shape.RoundedCornerShape(com.etched.browser.coreui.theme.EtchedUiTokens.CardRowCornerRadius),
+                                        onClickLabel = cookie.name,
+                                    ) {
+                                        expandedCookieKey = if (expanded) null else rowKey
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cookie.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = listOf(cookie.domain + cookie.path, flags).filter { it.isNotEmpty() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (expanded) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = cookie.value.ifEmpty { "(empty)" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                com.etched.browser.coreui.components.EtchedRoundButton(
+                                    icon = SolarIcons.TRASH,
+                                    contentDescription = "Delete cookie ${cookie.name}",
+                                    tier = com.etched.browser.coreui.theme.ControlTier.SMALL,
+                                    onClick = {
+                                        onDeleteSiteCookie(cookie) { ok ->
+                                            if (ok) {
+                                                cookies = cookies.orEmpty().filterNot {
+                                                    it.name == cookie.name &&
+                                                        it.domain == cookie.domain &&
+                                                        it.path == cookie.path &&
+                                                        it.storeId == cookie.storeId
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         } else {
             EtchedSection(title = "Permissions for $host", glassEnabled = glassEnabled) {

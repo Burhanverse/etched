@@ -425,6 +425,9 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     onSetSitePermission = { origin, type, allowed ->
         shieldViewModel.setSitePermission(origin, type, allowed)
     },
+    onListSiteCookies = { url, isPrivate, cb -> engine.siteCookies.listForUrl(url, isPrivate, cb) },
+    onDeleteSiteCookie = { url, cookie, isPrivate, cb -> engine.siteCookies.deleteCookie(url, cookie, isPrivate, cb) },
+    onDeleteAllSiteCookies = { url, isPrivate, cb -> engine.siteCookies.deleteAllForUrl(url, isPrivate, cb) },
     onUpdateFilterConfig = { transform -> shieldViewModel.updateFilterConfig(transform) },
     onTogglePrivateAllowlist = { site -> shieldViewModel.togglePrivateAllowlist(site) },
     onAddRemoteList = { url, name, onError -> shieldViewModel.addRemoteList(url, name, onError) },

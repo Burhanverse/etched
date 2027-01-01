@@ -1059,6 +1059,15 @@ internal fun ShellSitePanelOverlay(
         },
         glassEnabled = settings.glassEnabled,
         onSetPermission = securityCallbacks.onSetSitePermission,
+        onListSiteCookies = { onResult ->
+            securityCallbacks.onListSiteCookies(currentState.url, currentState.isPrivate, onResult)
+        },
+        onDeleteSiteCookie = { cookie, onResult ->
+            securityCallbacks.onDeleteSiteCookie(currentState.url, cookie, currentState.isPrivate, onResult)
+        },
+        onDeleteAllSiteCookies = { onResult ->
+            securityCallbacks.onDeleteAllSiteCookies(currentState.url, currentState.isPrivate, onResult)
+        },
         onToggleAllowlist = { siteHost ->
             val clean = siteHost.trim().lowercase().removePrefix("www.")
             if (clean.isNotEmpty() && clean != "current page") {
