@@ -272,7 +272,6 @@ fun SettingsScreen(
             websiteBlockerState = websiteBlockerState,
             activeProfileName = profilesState.activeProfile.name,
             activeProfileId = profilesState.activeProfileId,
-            onOpenDataStorage = { navigateTo(SettingsDestination.DATA_STORAGE) },
             onOpenSiteSettings = { navigateTo(SettingsDestination.SITE_SETTINGS) },
             onBack = navigateBack,
         )
@@ -673,6 +672,13 @@ private fun SettingsMainPage(
                 showChevron = true,
                 onClick = { onNavigate(SettingsDestination.PRIVACY) },
             )
+            SettingsGroupRow(
+                icon = SolarIcons.ARCHIVE,
+                title = "Data & storage",
+                summary = "Bookmarks import/export & clear browsing data",
+                showChevron = true,
+                onClick = { onNavigate(SettingsDestination.DATA_STORAGE) },
+            )
         }
 
         SettingsCategoryLabel("System")
@@ -1027,7 +1033,6 @@ private fun PrivacyPage(
         com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
     activeProfileName: String = "Default",
     activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
-    onOpenDataStorage: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1272,15 +1277,8 @@ private fun PrivacyPage(
             }
         }
 
-        SettingsCategoryLabel("Data & permissions")
+        SettingsCategoryLabel("Permissions")
         SettingsGroupedCard(glassEnabled = glass) {
-            SettingsGroupRow(
-                icon = SolarIcons.TRASH,
-                title = "Clear browsing data",
-                summary = "History, cache, cookies & site data",
-                showChevron = true,
-                onClick = onOpenDataStorage,
-            )
             SettingsGroupRow(
                 icon = SolarIcons.INFO,
                 title = "Site permissions",

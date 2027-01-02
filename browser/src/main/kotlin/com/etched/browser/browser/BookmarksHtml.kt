@@ -7,7 +7,7 @@ import com.etched.browser.engineapi.BookmarkRecord
 
 /**
  * Netscape bookmark file format (bookmarks.html), the format Firefox, Chrome and
- * Safari import and export. Folders are flat (one level), matching [BookmarkRecord.folder].
+ * Safari import and export. Nested folders use `/` paths matching `bookmark_folders`.
  */
 object BookmarksHtml {
 
@@ -36,54 +36,84 @@ object BookmarksHtml {
         append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
         append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
         bookmarks.groupBy { it.folder.trim() }.toSortedMap().forEach { (folder, items) ->
-            val indent = if (folder.isEmpty()) "    " else "        "
-            if (folder.isNotEmpty()) append("    <DT><H3>").append(escape(folder)).append("</H3>\n    <DL><p>\n")
+            val segments = folder.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            if (segments.isNotEmpty()) {
+                segments.forEachIndexed { idx, seg ->
+                    val pad = "    ".repeat(idx + 1)
+                    append(pad).append("<DT><H3>").append(escape(seg)).append("</H3>\n")
+                    append(pad).append("<DL><p>\n")
+                }
+            }
+            val itemIndent = "    ".repeat(segments.size + 1)
             items.forEach { b ->
-                append(indent).append("<DT><A HREF=\"").append(escape(b.url)).append("\" ADD_DATE=\"")
+                append(itemIndent).append("<DT><A HREF=\"").append(escape(b.url)).append("\" ADD_DATE=\"")
                     .append(b.createdAtEpochMs / 1000).append("\">").append(escape(b.title)).append("</A>\n")
             }
-            if (folder.isNotEmpty()) append("    </DL><p>\n")
+            if (segments.isNotEmpty()) {
+                for (idx in segments.lastIndex downTo 0) {
+                    val pad = "    ".repeat(idx + 1)
+                    append(pad).append("</DL><p>\n")
+                }
+            }
         }
         append("</DL><p>\n")
     }
 
     private val token = Regex(
-        "<H3[^>]*>(.*?)</H3>|<A\\s[^>]*?HREF=\"([^\"]*)\"([^>]*)>(.*?)</A>|</DL>",
+        "<H3[^>]*>(.*?)</H3>|<DL\\b[^>]*>|</DL>|<A\\s+([^>]*)>(.*?)</A>",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
-    private val addDate = Regex("ADD_DATE=\"(\\d+)\"", RegexOption.IGNORE_CASE)
+    private val hrefAttr = Regex("""\bHREF\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
+    private val addDateAttr = Regex("""\bADD_DATE\s*=\s*(?:"(\d+)"|'(\d+)')""", RegexOption.IGNORE_CASE)
+    private val htmlTagRegex = Regex("<[^>]+>")
 
     /**
-     * Parses http(s) links. Nested folders are flattened to their innermost name
-     * (top-level browser roots such as "Bookmarks bar" count as folders too).
+     * Parses http(s) links from Chrome/Firefox Netscape bookmark exports.
+     * Nested `<H3>` + `<DL>` folders are joined with `/` (capped at [MAX_FOLDER_LENGTH]).
      */
     fun parse(html: String): List<BookmarkRecord> {
-        val folders = ArrayDeque<String>()
+        val folderStack = ArrayDeque<String>()
+        var pendingFolder: String? = null
         val out = ArrayList<BookmarkRecord>()
         for (m in token.findAll(html)) {
             if (out.size >= MAX_BOOKMARKS) break
+            val raw = m.value
             when {
-                m.value.startsWith("<H3", ignoreCase = true) -> {
-                    val folderName = sanitizeText(unescape(m.groupValues[1]), MAX_FOLDER_LENGTH)
-                    folders.addLast(folderName)
+                raw.startsWith("<H3", ignoreCase = true) -> {
+                    pendingFolder = sanitizeText(unescape(m.groupValues[1]), MAX_FOLDER_LENGTH)
                 }
-                m.value.equals("</DL>", ignoreCase = true) -> folders.removeLastOrNull()
+                raw.startsWith("<DL", ignoreCase = true) -> {
+                    folderStack.addLast(pendingFolder.orEmpty())
+                    pendingFolder = null
+                }
+                raw.equals("</DL>", ignoreCase = true) -> {
+                    folderStack.removeLastOrNull()
+                    pendingFolder = null
+                }
                 else -> {
-                    val url = unescape(m.groupValues[2]).trim()
+                    val attrs = m.groupValues[2]
+                    val hrefMatch = hrefAttr.find(attrs) ?: continue
+                    val rawHref = hrefMatch.groupValues[1].ifEmpty { hrefMatch.groupValues[2] }
+                    val url = unescape(rawHref).trim()
                     if (url.length > MAX_URL_LENGTH || url.any { it < ' ' || it == '\u007F' }) continue
                     val lower = url.lowercase()
                     if (!lower.startsWith("http://") && !lower.startsWith("https://")) continue
-                    val secs = addDate.find(m.groupValues[3])?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    val dateMatch = addDateAttr.find(attrs)
+                    val secs = (dateMatch?.groupValues?.get(1)?.ifEmpty { dateMatch.groupValues[2] })?.toLongOrNull() ?: 0L
                     val title = sanitizeText(
-                        unescape(m.groupValues[4].replace(Regex("<[^>]+>"), "")),
+                        unescape(m.groupValues[3].replace(htmlTagRegex, "")),
                         MAX_TITLE_LENGTH,
                     ).ifEmpty { url.take(MAX_TITLE_LENGTH) }
+                    val folderPath = folderStack
+                        .filter { it.isNotEmpty() }
+                        .joinToString("/")
+                        .take(MAX_FOLDER_LENGTH)
                     out.add(
                         BookmarkRecord(
                             url = url,
                             title = title,
                             createdAtEpochMs = secs * 1000,
-                            folder = folders.lastOrNull().orEmpty(),
+                            folder = folderPath,
                         ),
                     )
                 }
@@ -105,5 +135,11 @@ object BookmarksHtml {
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun unescape(s: String) =
-        s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+        s.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&amp;", "&")
 }

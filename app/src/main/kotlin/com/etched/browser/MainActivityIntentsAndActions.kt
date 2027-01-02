@@ -120,23 +120,29 @@ import java.util.UUID
 // Extracted intent, SAF, download, and extension-routing helpers from MainActivity.
 
 internal fun MainActivity.exportBookmarksTo(uri: Uri) {
+    val pid = activeProfileIdNow()
     BgExecutors.io.execute {
-        val ok = runCatching {
-            val html = BookmarksHtml.export(
-                placesDb.listBookmarksForProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
-            )
+        val result = runCatching {
+            val bookmarks = placesDb.listBookmarksForProfile(pid)
+            val html = BookmarksHtml.export(bookmarks)
             val stream = contentResolver.openOutputStream(uri, "wt")
                 ?: throw java.io.IOException("Unable to open output stream")
-            stream.use { it.write(html.toByteArray()) }
-        }.isSuccess
+            stream.use { it.write(html.toByteArray(Charsets.UTF_8)) }
+            bookmarks.size
+        }
         runOnUiThread {
-            if (!ok) {
-                toastController.show(
-                    message = "Export failed",
-                    kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
-                    isError = true,
-                )
+            val count = result.getOrNull()
+            val failed = count == null
+            val msg = if (failed) {
+                "Export failed: ${result.exceptionOrNull()?.message ?: "unable to write file"}"
+            } else {
+                "Exported $count bookmark${if (count == 1) "" else "s"}"
             }
+            toastController.show(
+                message = msg,
+                kind = if (failed) com.etched.browser.coreui.overlays.GlassToastKind.ERROR else com.etched.browser.coreui.overlays.GlassToastKind.INFO,
+                isError = failed,
+            )
         }
     }
 }
@@ -144,16 +150,33 @@ internal fun MainActivity.exportBookmarksTo(uri: Uri) {
 internal fun MainActivity.importBookmarksFrom(uri: Uri) {
     val pid = activeProfileIdNow()
     BgExecutors.io.execute {
-        val added = runCatching {
+        val result = runCatching {
             val stream = contentResolver.openInputStream(uri)
                 ?: throw java.io.IOException("Unable to open input stream")
             val html = stream.use { BookmarksHtml.readBoundedUtf8(it) }
-            placesDb.importBookmarks(pid, BookmarksHtml.parse(html))
-        }.getOrNull()
+            val parsed = BookmarksHtml.parse(html)
+            if (parsed.isEmpty()) {
+                throw IllegalArgumentException("No valid bookmarks found in file")
+            }
+            val added = placesDb.importBookmarks(pid, parsed)
+            val skipped = (parsed.size - added).coerceAtLeast(0)
+            Triple(added, skipped, parsed.size)
+        }
         runOnUiThread {
             placesViewModel.refreshForProfile(pid)
-            val failed = added == null
-            val msg = if (failed) "Import failed" else "Imported $added bookmark${if (added == 1) "" else "s"}"
+            val summary = result.getOrNull()
+            val failed = summary == null
+            val msg = if (failed) {
+                result.exceptionOrNull()?.message ?: "Import failed"
+            } else {
+                val (added, skipped, total) = summary
+                when {
+                    added > 0 && skipped > 0 ->
+                        "Imported $added bookmark${if (added == 1) "" else "s"} ($skipped already saved)"
+                    added > 0 -> "Imported $added bookmark${if (added == 1) "" else "s"}"
+                    else -> "All $total bookmarks already exist"
+                }
+            }
             toastController.show(
                 message = msg,
                 kind = if (failed) com.etched.browser.coreui.overlays.GlassToastKind.ERROR else com.etched.browser.coreui.overlays.GlassToastKind.INFO,

@@ -241,6 +241,8 @@ internal fun PanelsDrawerContent(
                                 onDeleteBookmark = navCallbacks.onDeleteBookmark,
                                 onRenameBookmark = navCallbacks.onRenameBookmark,
                                 onSetBookmarkFolder = navCallbacks.onSetBookmarkFolder,
+                                onImportBookmarks = navCallbacks.onImportBookmarks,
+                                onExportBookmarks = navCallbacks.onExportBookmarks,
                                 onBack = { drawer.close() },
                             )
                             PanelsDrawerPage.SPACES -> PanelsSpacesPage(

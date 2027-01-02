@@ -55,6 +55,8 @@ import com.etched.browser.coreui.components.EtchedTonalField
 import com.etched.browser.coreui.components.etchedClickable
 import com.etched.browser.coreui.icons.SolarIcon
 import com.etched.browser.coreui.icons.SolarIcons
+import com.etched.browser.coreui.overlays.EtchedAnchoredMenu
+import com.etched.browser.coreui.overlays.EtchedMenuOption
 import com.etched.browser.coreui.theme.ControlTier
 import com.etched.browser.coreui.theme.EtchedUiTokens
 import com.etched.browser.engineapi.BookmarkRecord
@@ -90,6 +92,8 @@ fun BookmarksScreen(
     onDeleteBookmark: (String) -> Unit,
     onRenameBookmark: (String, String) -> Unit,
     onSetBookmarkFolder: (String, String) -> Unit,
+    onImportBookmarks: () -> Unit = {},
+    onExportBookmarks: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -99,6 +103,7 @@ fun BookmarksScreen(
     var editingBookmarkUrl by remember { mutableStateOf<String?>(null) }
     var editingBookmarkTitle by remember { mutableStateOf("") }
     var editingBookmarkFolder by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
 
     val folders = remember(bookmarks) { bookmarkFolders(bookmarks) }
     val filtered = remember(bookmarks, folderFilter, query) {
@@ -115,6 +120,28 @@ fun BookmarksScreen(
         horizontalContentPadding = 0.dp,
         applyImePadding = true,
         maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified,
+        trailingAction = {
+            Box {
+                EtchedRoundButton(
+                    icon = SolarIcons.OUTLINE_MENU_VERTICAL,
+                    contentDescription = "Bookmark options",
+                    tier = ControlTier.MEDIUM,
+                    onClick = { menuOpen = true },
+                )
+                EtchedAnchoredMenu(
+                    expanded = menuOpen,
+                    items = listOf(
+                        EtchedMenuOption("import", "Import bookmarks", SolarIcons.DOWNLOAD) {
+                            onImportBookmarks()
+                        },
+                        EtchedMenuOption("export", "Export bookmarks", SolarIcons.COPY) {
+                            onExportBookmarks()
+                        },
+                    ),
+                    onDismiss = { menuOpen = false },
+                )
+            }
+        },
         onBack = onBack,
     ) {
         EtchedTonalField(
