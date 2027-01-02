@@ -68,7 +68,7 @@ object BookmarksHtml {
     private val htmlTagRegex = Regex("<[^>]+>")
 
     /**
-     * Parses http(s) links from Chrome/Firefox Netscape bookmark exports.
+     * Parses http(s) links from standard Netscape bookmark HTML exports.
      * Nested `<H3>` + `<DL>` folders are joined with `/` (capped at [MAX_FOLDER_LENGTH]).
      */
     fun parse(html: String): List<BookmarkRecord> {
