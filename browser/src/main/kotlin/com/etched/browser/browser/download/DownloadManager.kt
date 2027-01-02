@@ -386,8 +386,9 @@ class DownloadManager(
             DuplicateAction.OPEN_EXISTING -> deleteDrained(prompt.request)
             DuplicateAction.CANCEL -> deleteDrained(prompt.request)
             DuplicateAction.DOWNLOAD_AGAIN -> {
+                val baseName = resolveFilename(prompt.request)
                 val deduped = DownloadFilenameResolver.deduplicate(
-                    prompt.request.filename,
+                    baseName,
                     storage.existingDisplayNames(),
                 )
                 proceedAfterDuplicateCheck(prompt.request, deduped)
@@ -586,10 +587,11 @@ class DownloadManager(
     fun rename(id: String, newName: String) {
         val current = item(id) ?: return
         val sanitized = DownloadFilenameResolver.sanitize(newName)
-        current.contentUri?.let { uriStr ->
+        val actualName = current.contentUri?.let { uriStr ->
             runCatching { Uri.parse(uriStr) }.getOrNull()?.let { storage.rename(it, sanitized) }
-        }
-        val renamed = current.copy(filename = sanitized)
+        } ?: sanitized
+        val resolvedMime = DownloadFilenameResolver.mimeTypeForFilename(actualName)
+        val renamed = current.copy(filename = actualName, mimeType = resolvedMime)
         update(renamed)
         checkpoint(renamed)
     }
@@ -968,11 +970,9 @@ class DownloadManager(
                     val count = input.read(buffer)
                     if (count > 0) buffer.copyOf(count) else ByteArray(0)
                 }
-                val sniffedExtension = DownloadFilenameResolver.sniffExtension(headerBytes)
-                val correctedMime = DownloadFilenameResolver.mimeTypeForExtension(sniffedExtension) ?: latest.mimeType
-                val correctedName = DownloadFilenameResolver.refineForMime(
+                val (correctedName, correctedMime) = DownloadFilenameResolver.resolveFinalFilenameAndMime(
                     latest.filename,
-                    correctedMime,
+                    latest.mimeType,
                     headerBytes,
                 )
                 if (correctedName != latest.filename || correctedMime != latest.mimeType) {
@@ -1089,10 +1089,11 @@ class DownloadManager(
                 val refined = DownloadFilenameResolver.resolve(
                     initial.url, probe.contentDisposition, probe.contentType ?: initial.mimeType,
                 )
-                if (refined != initial.filename) {
+                val resolvedMime = DownloadFilenameResolver.mimeTypeForFilename(refined)
+                if (refined != initial.filename || resolvedMime != initial.mimeType) {
                     val renamed = (item(id) ?: initial).copy(
                         filename = refined,
-                        mimeType = initial.mimeType ?: probe.contentType,
+                        mimeType = resolvedMime,
                     )
                     update(renamed)
                     checkpoint(renamed)
@@ -1155,11 +1156,17 @@ class DownloadManager(
         } else {
             if (existingUri != null) storage.delete(existingUri)
             val name = DownloadFilenameResolver.deduplicate(current.filename, storage.existingDisplayNames())
-            sinkUri = checkNotNull(storage.createPending(name, current.mimeType)) { "MediaStore create failed" }
+            val resolvedMime = DownloadFilenameResolver.mimeTypeForFilename(name)
+            sinkUri = checkNotNull(storage.createPending(name, resolvedMime)) { "MediaStore create failed" }
             trackPendingUri(id, sinkUri)
             sink = checkNotNull(storage.openSink(sinkUri)) { "MediaStore open failed" }
             effectiveOffset = 0L
-            current = current.copy(contentUri = sinkUri.toString(), filename = name)
+            val pendingName = storage.queryDisplayName(sinkUri) ?: name
+            current = current.copy(
+                contentUri = sinkUri.toString(),
+                filename = pendingName,
+                mimeType = DownloadFilenameResolver.mimeTypeForFilename(pendingName),
+            )
             update(current)
             checkpoint(current)
         }
@@ -1182,13 +1189,18 @@ class DownloadManager(
             )
             sink.close()
             if (storage.probeSeekable(sinkUri) || true) storage.publish(sinkUri)
-            val done = (item(id) ?: current).copy(
+            val latestItem = item(id) ?: current
+            val actualName = storage.queryDisplayName(sinkUri) ?: latestItem.filename
+            val finalMime = DownloadFilenameResolver.mimeTypeForFilename(actualName)
+            val done = latestItem.copy(
                 status = DownloadStatus.COMPLETE,
                 bytesDownloaded = outcome.bytesWritten + effectiveOffset,
                 totalBytes = if (total > 0L) total else outcome.bytesWritten + effectiveOffset,
                 etag = outcome.etag ?: validator ?: current.etag,
                 lastModified = outcome.lastModified ?: current.lastModified,
                 contentUri = sinkUri.toString(),
+                filename = actualName,
+                mimeType = finalMime,
                 completedAt = System.currentTimeMillis(),
                 speedBytesPerSec = 0L,
                 finalizingProgress = 100,
@@ -1271,8 +1283,9 @@ class DownloadManager(
             failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
             return
         }
+        val commitMime = DownloadFilenameResolver.mimeTypeForFilename(displayName)
         val uri = withContext(Dispatchers.IO) {
-            storage.commitPartFile(partFile, displayName, fin.mimeType) { pct ->
+            storage.commitPartFile(partFile, displayName, commitMime) { pct ->
                 val cur = item(id)
                 if (cur != null && generations.isCurrent(id, generation)) {
                     update(cur.copy(finalizingProgress = pct))
@@ -1281,11 +1294,14 @@ class DownloadManager(
         } ?: throw IOException("MediaStore commit failed")
         partFile.delete()
         activeParts.remove(id)
+        val actualName = storage.queryDisplayName(uri) ?: displayName
+        val finalMime = DownloadFilenameResolver.mimeTypeForFilename(actualName)
         val done = (item(id) ?: fin).copy(
             status = DownloadStatus.COMPLETE,
             bytesDownloaded = total,
             contentUri = uri.toString(),
-            filename = displayName,
+            filename = actualName,
+            mimeType = finalMime,
             completedAt = System.currentTimeMillis(),
             speedBytesPerSec = 0L,
             finalizingProgress = 100,
@@ -1305,8 +1321,9 @@ class DownloadManager(
             failTerminal(id, generation, DownloadFailure(FailureKind.DISK_FULL, null, "Not enough free storage"))
             return
         }
+        val commitMime = DownloadFilenameResolver.mimeTypeForFilename(displayName)
         val uri = withContext(Dispatchers.IO) {
-            storage.commitPartFile(file, displayName, current.mimeType) { pct ->
+            storage.commitPartFile(file, displayName, commitMime) { pct ->
                 val cur = item(id)
                 if (cur != null && generations.isCurrent(id, generation)) {
                     update(cur.copy(finalizingProgress = pct))
@@ -1318,13 +1335,16 @@ class DownloadManager(
             failTerminal(id, generation, DownloadFailure(FailureKind.TRANSIENT, null, "commit failed"))
             return
         }
+        val actualName = storage.queryDisplayName(uri) ?: displayName
+        val finalMime = DownloadFilenameResolver.mimeTypeForFilename(actualName)
         val done = (item(id) ?: current).copy(
             status = DownloadStatus.COMPLETE,
             bytesDownloaded = drainedLength,
             totalBytes = drainedLength,
             contentUri = uri.toString(),
             sourceTempPath = null,
-            filename = displayName,
+            filename = actualName,
+            mimeType = finalMime,
             completedAt = System.currentTimeMillis(),
             finalizingProgress = 100,
         )

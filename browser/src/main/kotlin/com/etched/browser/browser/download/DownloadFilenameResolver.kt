@@ -38,7 +38,74 @@ object DownloadFilenameResolver {
 
     private val MARKUP_EXTENSIONS = setOf("html", "htm", "xhtml")
 
-    private val ZIP_CONTAINER_EXTENSIONS = setOf("apk", "apks", "docx", "xlsx", "pptx", "epub")
+    private val ZIP_CONTAINER_EXTENSIONS = setOf(
+        "apk", "apks", "apkm", "xapk", "jar", "xpi", "docx", "xlsx", "pptx", "epub", "cbz",
+    )
+
+    private val COMPOUND_EXTENSIONS = listOf(".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")
+
+    private val KNOWN_EXTENSION_MIMES = mapOf(
+        "apk" to "application/vnd.android.package-archive",
+        "apks" to "application/octet-stream",
+        "apkm" to "application/octet-stream",
+        "xapk" to "application/octet-stream",
+        "jar" to "application/java-archive",
+        "xpi" to "application/x-xpinstall",
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "epub" to "application/epub+zip",
+        "cbz" to "application/vnd.comicbook+zip",
+        "tgz" to "application/octet-stream",
+        "gz" to "application/gzip",
+        "tar" to "application/x-tar",
+        "zip" to "application/zip",
+        "7z" to "application/x-7z-compressed",
+        "rar" to "application/vnd.rar",
+        "bz2" to "application/x-bzip2",
+        "xz" to "application/x-xz",
+        "zst" to "application/zstd",
+        "log" to "application/octet-stream",
+        "conf" to "application/octet-stream",
+        "pdf" to "application/pdf",
+        "txt" to "text/plain",
+        "html" to "text/html",
+        "htm" to "text/html",
+        "json" to "application/json",
+        "xml" to "application/xml",
+        "csv" to "text/csv",
+        "md" to "text/markdown",
+        "doc" to "application/msword",
+        "xls" to "application/vnd.ms-excel",
+        "ppt" to "application/vnd.ms-powerpoint",
+        "jpg" to "image/jpeg",
+        "jpeg" to "image/jpeg",
+        "png" to "image/png",
+        "gif" to "image/gif",
+        "webp" to "image/webp",
+        "avif" to "image/avif",
+        "heic" to "image/heic",
+        "bmp" to "image/bmp",
+        "svg" to "image/svg+xml",
+        "mp4" to "video/mp4",
+        "m4v" to "video/x-m4v",
+        "webm" to "video/webm",
+        "mkv" to "video/x-matroska",
+        "mov" to "video/quicktime",
+        "avi" to "video/x-msvideo",
+        "3gp" to "video/3gpp",
+        "mp3" to "audio/mpeg",
+        "m4a" to "audio/mp4",
+        "aac" to "audio/aac",
+        "ogg" to "audio/ogg",
+        "opus" to "audio/opus",
+        "flac" to "audio/flac",
+        "wav" to "audio/wav",
+        "ttf" to "font/ttf",
+        "woff" to "font/woff",
+        "woff2" to "font/woff2",
+        "torrent" to "application/x-bittorrent",
+    )
 
     private val TEXT_EXTENSIONS = setOf(
         "txt", "html", "htm", "xhtml", "xml", "json", "csv", "md", "markdown",
@@ -69,7 +136,10 @@ object DownloadFilenameResolver {
         "application/gzip" to "gz", "application/x-gzip" to "gz", "application/x-tar" to "tar",
         "application/x-bzip2" to "bz2", "application/x-xz" to "xz", "application/zstd" to "zst",
         "application/vnd.android.package-archive" to "apk", "application/vnd.android.apks" to "apks",
-        "application/x-apks" to "apks", "application/epub+zip" to "epub",
+        "application/x-apks" to "apks", "application/vnd.android.apkm" to "apkm",
+        "application/vnd.android.xapk" to "xapk", "application/java-archive" to "jar",
+        "application/x-xpinstall" to "xpi", "application/epub+zip" to "epub",
+        "application/vnd.comicbook+zip" to "cbz",
         "application/msword" to "doc",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
         "application/vnd.ms-excel" to "xls",
@@ -120,7 +190,40 @@ object DownloadFilenameResolver {
     }
 
     fun mimeTypeForExtension(extension: String?): String? =
-        extension?.let { ext -> MIME_TO_EXTENSION.entries.firstOrNull { it.value.equals(ext, ignoreCase = true) }?.key }
+        extension?.let { ext ->
+            val lower = ext.lowercase(Locale.ROOT)
+            KNOWN_EXTENSION_MIMES[lower]
+                ?: MIME_TO_EXTENSION.entries.firstOrNull { it.value.equals(lower, ignoreCase = true) }?.key
+        }
+
+    fun mimeTypeForFilename(
+        filename: String,
+        platformLookup: (String) -> String? = ::defaultPlatformMimeType,
+    ): String {
+        val ext = extractExtension(filename) ?: return DEFAULT_MIME_TYPE
+        KNOWN_EXTENSION_MIMES[ext]?.let { return it }
+        val platformMime = platformLookup(ext)?.let(::normalizeMime)
+        if (!platformMime.isNullOrBlank()) return platformMime
+        return DEFAULT_MIME_TYPE
+    }
+
+    fun resolveFinalFilenameAndMime(
+        filename: String,
+        declaredMime: String?,
+        headerBytes: ByteArray?,
+        platformLookup: (String) -> String? = ::defaultPlatformMimeType,
+    ): Pair<String, String> {
+        val finalName = refineForMime(filename, declaredMime, headerBytes)
+        val finalMime = mimeTypeForFilename(finalName, platformLookup)
+        return finalName to finalMime
+    }
+
+    fun hasExtension(filename: String): Boolean = extractExtension(filename) != null
+
+    private fun defaultPlatformMimeType(ext: String): String? =
+        runCatching { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) }.getOrNull()
+
+    private const val DEFAULT_MIME_TYPE = "application/octet-stream"
 
     fun refineForMime(name: String, mimeType: String?, headerBytes: ByteArray? = null): String =
         refine(sanitize(name), mimeType, headerBytes)
@@ -211,7 +314,9 @@ object DownloadFilenameResolver {
         val existingLower = existing.mapTo(HashSet(existing.size)) { it.lowercase(Locale.ROOT) }
         if (clean.lowercase(Locale.ROOT) !in existingLower) return clean
 
-        val dot = clean.lastIndexOf('.')
+        val cleanLower = clean.lowercase(Locale.ROOT)
+        val compound = COMPOUND_EXTENSIONS.firstOrNull { cleanLower.endsWith(it) && clean.length > it.length }
+        val dot = if (compound != null) clean.length - compound.length else clean.lastIndexOf('.')
         val hasExt = dot > 0 && dot < clean.lastIndex
         val base = if (hasExt) clean.substring(0, dot) else clean
         val ext = if (hasExt) clean.substring(dot) else ""

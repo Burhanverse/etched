@@ -178,7 +178,12 @@ class AndroidDownloadNotifications(context: Context) : DownloadNotificationSink 
         // Completion taps open the saved file; everything else opens the Downloads page in Etched.
         if (item.status == DownloadStatus.COMPLETE && !item.contentUri.isNullOrBlank()) {
             val uri = Uri.parse(item.contentUri)
-            val mime = item.mimeType ?: "*/*"
+            val resolvedMime = DownloadFilenameResolver.mimeTypeForFilename(item.filename)
+            val mime = if (!DownloadFilenameResolver.hasExtension(item.filename) && !item.mimeType.isNullOrBlank()) {
+                item.mimeType!!
+            } else {
+                resolvedMime
+            }
             val view = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

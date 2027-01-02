@@ -102,13 +102,46 @@ class MediaStoreDownloadStorage(context: Context) {
         return names
     }
 
-    fun createPending(displayName: String, mimeType: String?, relativePath: String = "Download"): Uri? {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, displayName)
-            mimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
+    internal fun resolvedPendingSpec(displayName: String): Pair<String, String> =
+        displayName to DownloadFilenameResolver.mimeTypeForFilename(displayName)
+
+    internal fun buildPendingValues(displayName: String, relativePath: String = "Download"): ContentValues {
+        val (name, resolvedMime) = resolvedPendingSpec(displayName)
+        return ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
             put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
+    }
+
+    internal fun buildRenameValues(displayName: String): ContentValues {
+        val (name, resolvedMime) = resolvedPendingSpec(displayName)
+        return ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
+        }
+    }
+
+    fun queryDisplayName(uri: Uri): String? = runCatching {
+        appContext.contentResolver.query(
+            uri,
+            arrayOf(MediaStore.Downloads.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
+    fun createPending(displayName: String, @Suppress("UNUSED_PARAMETER") mimeType: String?, relativePath: String = "Download"): Uri? {
+        val values = buildPendingValues(displayName, relativePath)
         return runCatching {
             appContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         }.getOrNull()
@@ -144,9 +177,10 @@ class MediaStoreDownloadStorage(context: Context) {
         }
     }
 
-    fun rename(uri: Uri, displayName: String) {
-        val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, displayName) }
+    fun rename(uri: Uri, displayName: String): String? {
+        val values = buildRenameValues(displayName)
         runCatching { appContext.contentResolver.update(uri, values, null, null) }
+        return queryDisplayName(uri)
     }
 
     fun publish(uri: Uri) {
@@ -174,11 +208,12 @@ class MediaStoreDownloadStorage(context: Context) {
     fun commitPartFile(
         part: File,
         displayName: String,
-        mimeType: String?,
+        @Suppress("UNUSED_PARAMETER") mimeType: String?,
         relativePath: String = "Download",
         onProgress: (Int) -> Unit = {},
     ): Uri? {
-        val uri = createPending(displayName, mimeType, relativePath) ?: return null
+        val resolvedMime = DownloadFilenameResolver.mimeTypeForFilename(displayName)
+        val uri = createPending(displayName, resolvedMime, relativePath) ?: return null
         val total = part.length()
         try {
             val out = appContext.contentResolver.openOutputStream(uri, "w") ?: run {

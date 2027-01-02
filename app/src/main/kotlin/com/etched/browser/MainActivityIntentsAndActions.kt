@@ -443,7 +443,12 @@ internal fun MainActivity.openDownloadItem(item: DownloadItem) {
     }
     val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
     if (!uri.scheme.equals("content", ignoreCase = true)) return
-    val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+    val resolvedMime = com.etched.browser.browser.download.DownloadFilenameResolver.mimeTypeForFilename(item.filename)
+    val mime = if (!com.etched.browser.browser.download.DownloadFilenameResolver.hasExtension(item.filename)) {
+        item.mimeType ?: contentResolver.getType(uri) ?: resolvedMime
+    } else {
+        resolvedMime
+    }
     if (com.etched.browser.browser.download.DownloadFilenameResolver.isApkDownload(item.filename, mime)) {
         downloadsViewModel.requestApkOpen(item, uri.toString())
         return
@@ -455,7 +460,12 @@ internal fun MainActivity.shareDownloadItem(item: DownloadItem) {
     if (item.status != DownloadStatus.COMPLETE) return
     val uri = item.contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
     if (!uri.scheme.equals("content", ignoreCase = true)) return
-    val mime = item.mimeType ?: contentResolver.getType(uri) ?: "*/*"
+    val resolvedMime = com.etched.browser.browser.download.DownloadFilenameResolver.mimeTypeForFilename(item.filename)
+    val mime = if (!com.etched.browser.browser.download.DownloadFilenameResolver.hasExtension(item.filename)) {
+        item.mimeType ?: contentResolver.getType(uri) ?: resolvedMime
+    } else {
+        resolvedMime
+    }
     val send = Intent(Intent.ACTION_SEND).apply {
         type = mime
         putExtra(Intent.EXTRA_STREAM, uri)
