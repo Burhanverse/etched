@@ -273,6 +273,10 @@ interface EngineSettingsController {
     fun setLinkCleaningEnabled(enabled: Boolean) {}
 
     fun setPopupBlockingEnabled(enabled: Boolean) {}
+
+    fun setRemoteDebuggingEnabled(enabled: Boolean) {}
+
+    fun setAboutConfigEnabled(enabled: Boolean) {}
 }
 
 interface MediaPlaybackController {
@@ -344,6 +348,9 @@ interface BrowserEngine {
 
     val translations: TranslationEngine
         get() = NoOpTranslationEngine
+
+    val devTools: DevToolsController
+        get() = NoOpDevToolsController
 
     /**
      * Anonymous transport for search suggestions (GeckoWebExecutor-backed on Gecko).

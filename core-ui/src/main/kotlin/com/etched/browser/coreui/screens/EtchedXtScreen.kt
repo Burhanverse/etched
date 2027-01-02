@@ -108,6 +108,7 @@ fun EtchedXtScreen(
             val icon = when (spec.iconKey) {
                 "shield" -> SolarIcons.SHIELD
                 "pip" -> SolarIcons.PIP
+                "devtools" -> SolarIcons.TUNING
                 else -> SolarIcons.EXTENSIONS
             }
             val displayName = ext?.name?.ifBlank { spec.displayName } ?: spec.displayName

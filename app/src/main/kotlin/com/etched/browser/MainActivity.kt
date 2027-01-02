@@ -1004,6 +1004,7 @@ class MainActivity : ComponentActivity() {
         )
         profileLockController.onLock = {
             runOnUiThread {
+                appContainer.devToolsStore.clearAll()
                 suggestionProvider?.clearCache()
                 exitSplitView()
                 clearInAppPipState()
@@ -1408,6 +1409,10 @@ class MainActivity : ComponentActivity() {
         engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
         engine.settings.setPopupBlockingEnabled(s.popupBlockingEnabled)
         engine.extensions.setLocalFileInstallEnabled(s.installExtensionsFromFileEnabled)
+        engine.settings.setRemoteDebuggingEnabled(s.remoteDebuggingEnabled)
+        engine.settings.setAboutConfigEnabled(s.aboutConfigEnabled)
+        engine.devTools.setEnabled(s.devToolsEnabled)
+        appContainer.devToolsStore.setEnabled(s.devToolsEnabled)
         profileLockController.syncLockedProfiles(s.lockedProfileIds)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
@@ -1891,6 +1896,7 @@ class MainActivity : ComponentActivity() {
     private fun performDeleteProfile(profileId: String) {
         val targetCtx = profilesViewModel.getActiveProfileContextId(profileId)
         tabManager.purgeProfileTabs(profileId)
+        appContainer.devToolsStore.clearForProfile(profileId)
         engine.storage.clearForContext(targetCtx)
         engine.sitePermissions.clearContext(targetCtx)
         faviconStore.clearProfile(profileId)

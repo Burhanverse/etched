@@ -193,6 +193,10 @@ data class BrowserSettings(
     val panelsDrawerLastPage: String = PanelsDrawerPage.SPACES.id,
     /** Local-only setting (never backed up or synced): allow importing .xpi/.zip extension files. */
     val installExtensionsFromFileEnabled: Boolean = false,
+    /** Local-only developer tools settings (never backed up or restored as on). */
+    val devToolsEnabled: Boolean = false,
+    val remoteDebuggingEnabled: Boolean = false,
+    val aboutConfigEnabled: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -530,6 +534,9 @@ class BrowserSettingsStore internal constructor(
         panelsDrawerLastPage = prefs.getString("panels_drawer_last_page", PanelsDrawerPage.SPACES.id)
             ?: PanelsDrawerPage.SPACES.id,
         installExtensionsFromFileEnabled = prefs.getBoolean("install_extensions_from_file", false),
+        devToolsEnabled = prefs.getBoolean("devtools_enabled", false),
+        remoteDebuggingEnabled = prefs.getBoolean("remote_debugging_enabled", false),
+        aboutConfigEnabled = prefs.getBoolean("about_config_enabled", false),
     )
 
     /**
@@ -984,6 +991,9 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("reverse_image_search_consent", next.reverseImageSearchConsentGiven)
             .putString("reverse_image_search_engine", next.reverseImageSearchEngine)
             .putBoolean("install_extensions_from_file", next.installExtensionsFromFileEnabled)
+            .putBoolean("devtools_enabled", next.devToolsEnabled)
+            .putBoolean("remote_debugging_enabled", next.remoteDebuggingEnabled)
+            .putBoolean("about_config_enabled", next.aboutConfigEnabled)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

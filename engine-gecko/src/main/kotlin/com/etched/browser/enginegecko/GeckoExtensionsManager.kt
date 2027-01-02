@@ -109,6 +109,7 @@ class GeckoExtensionsManager(
     @Volatile private var localFileInstallEnabled: Boolean = false
     private val activeLocalFileInstalls = AtomicInteger(0)
     @Volatile private var pendingLocalExpectedId: String? = null
+    @Volatile var devToolsEnabledProvider: () -> Boolean = { false }
 
     private fun persistExtensionPrefs() {
         prefs.edit()
@@ -135,6 +136,7 @@ class GeckoExtensionsManager(
             runCatching { ext.setMessageDelegate(null, "etched_shield") }
             runCatching { ext.setMessageDelegate(null, "etched_media") }
             runCatching { ext.setMessageDelegate(null, "etched_theme") }
+            runCatching { ext.setMessageDelegate(null, "etched_devtools") }
         }
         rawExtensions.clear()
         liveSessionMeta.clear()
@@ -729,7 +731,11 @@ class GeckoExtensionsManager(
     fun onBuiltInInstalled(spec: BuiltInExtensionSpec, ext: WebExtension) {
         builtInErrors.remove(spec.id)
         wireExtension(ext)
-        val wantEnabled = if (spec.id in disabledIds) false else spec.defaultEnabled
+        val wantEnabled = when {
+            spec.id == BuiltInExtensions.ETCHED_DEVTOOLS.id -> devToolsEnabledProvider()
+            spec.id in disabledIds -> false
+            else -> spec.defaultEnabled
+        }
         val rt = runtimeProvider()
         if (rt != null) {
             val ctrl = rt.webExtensionController

@@ -893,6 +893,13 @@ internal fun ShellMenuOverlay(
         onAddToHomeScreen = webAppsCallbacks.onRequestAddToHome,
         splitViewActive = tabState.splitViewState.isActive,
         onToggleSplitView = navCallbacks.onToggleSplitView,
+        devToolsEnabled = settings.devToolsEnabled,
+        onOpenDevTools = {
+            if (!isStartPage) {
+                navCallbacks.onCaptureOverlaySnapshot()
+                ui.devToolsOpen = true
+            }
+        },
         commandSheetLayoutJson = settings.commandSheetLayoutJson,
         onUpdateCommandSheetLayout = { json ->
             navCallbacks.onUpdateSettings { it.copy(commandSheetLayoutJson = json) }
@@ -1155,11 +1162,14 @@ internal fun ShellSitePanelOverlay(
 @Composable
 internal fun ShellFloatingSheetsLayer(
     settings: BrowserSettings,
+    tabState: ShellTabState,
     securityState: ShellSecurityState,
     visualState: ShellVisualState,
     mediaAndPromptsState: ShellMediaAndPromptsState,
     ui: ShellUiState,
     hideChrome: Boolean,
+    devToolsState: ShellDevToolsState,
+    devToolsCallbacks: ShellDevToolsCallbacks,
     navCallbacks: ShellNavigationCallbacks,
     downloadCallbacks: ShellDownloadCallbacks,
     securityCallbacks: ShellSecurityCallbacks,
@@ -1241,6 +1251,62 @@ internal fun ShellFloatingSheetsLayer(
         ) {
             popupContentSlot()
         }
+    }
+
+    val currentTab = tabState.currentState
+    if (settings.devToolsEnabled && ui.devToolsPicking) {
+        com.etched.browser.coreui.screens.DevToolsPickBanner(
+            glassEnabled = settings.glassEnabled,
+            onCancel = {
+                ui.devToolsPicking = false
+                devToolsCallbacks.onQueryDom(currentTab.tabId, currentTab.url, currentTab.isPrivate, "pickStop", emptyList(), null, null) {}
+                ui.devToolsOpen = true
+            },
+        )
+    }
+
+    if (settings.devToolsEnabled && ui.devToolsOpen) {
+        LaunchedEffect(currentTab.tabId, currentTab.url) {
+            devToolsCallbacks.onAttachToTab(currentTab.tabId, currentTab.url, currentTab.isPrivate)
+        }
+        com.etched.browser.coreui.screens.DevToolsPanel(
+            tabId = currentTab.tabId,
+            pageUrl = currentTab.url,
+            isPrivate = currentTab.isPrivate,
+            tabState = devToolsState.tabStates[currentTab.tabId],
+            initialPickedPath = ui.devToolsInitialPickedPath,
+            glassEnabled = settings.glassEnabled,
+            backdropState = visualState.pillBackdropState,
+            snapshotBitmap = visualState.backdropSnapshots.overlaySnapshot,
+            onClearPickedPath = { ui.devToolsInitialPickedPath = null },
+            onDismiss = {
+                ui.devToolsOpen = false
+                devToolsCallbacks.onQueryDom(currentTab.tabId, currentTab.url, currentTab.isPrivate, "unhighlight", emptyList(), null, null) {}
+            },
+            onSetPreserveLog = { preserve ->
+                devToolsCallbacks.onSetPreserveLog(currentTab.tabId, preserve, currentTab.isPrivate)
+            },
+            onClearConsole = { devToolsCallbacks.onClearConsole(currentTab.tabId) },
+            onClearNetwork = { devToolsCallbacks.onClearNetwork(currentTab.tabId) },
+            onEvalJs = { expr ->
+                devToolsCallbacks.onEvalJs(currentTab.tabId, currentTab.url, currentTab.isPrivate, expr)
+            },
+            onQueryDom = { op, path, name, value, onResult ->
+                devToolsCallbacks.onQueryDom(currentTab.tabId, currentTab.url, currentTab.isPrivate, op, path, name, value, onResult)
+            },
+            onStartElementPick = {
+                ui.devToolsOpen = false
+                ui.devToolsPicking = true
+                devToolsCallbacks.onQueryDom(currentTab.tabId, currentTab.url, currentTab.isPrivate, "pickStart", emptyList(), null, null) {}
+            },
+            onQueryStorage = { op, area, key, value, onResult ->
+                devToolsCallbacks.onQueryStorage(currentTab.tabId, currentTab.url, currentTab.isPrivate, op, area, key, value, onResult)
+            },
+            onQuerySource = { onResult ->
+                devToolsCallbacks.onQuerySource(currentTab.tabId, currentTab.url, currentTab.isPrivate, onResult)
+            },
+            onCopyText = devToolsCallbacks.onCopyText,
+        )
     }
 }
 

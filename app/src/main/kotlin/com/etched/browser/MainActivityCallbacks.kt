@@ -496,6 +496,55 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     onDismissLegacyLockNotice = {
         settingsStore.update { it.copy(legacyPrivateLockRemovedNoticePending = false) }
     },
+    devToolsCallbacks = com.etched.browser.coreui.ShellDevToolsCallbacks(
+        onAttachToTab = { tabId, url, isPrivate ->
+            val isDef = activeProfileIdNow() == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            engine.devTools.attachToTab(tabId, url, isPrivate, isDef)
+        },
+        onSetPreserveLog = { tabId, preserve, isPrivate ->
+            appContainer.devToolsStore.setPreserveLog(tabId, preserve, activeProfileIdNow(), isPrivate)
+        },
+        onClearConsole = { tabId ->
+            appContainer.devToolsStore.clearConsole(tabId)
+        },
+        onClearNetwork = { tabId ->
+            appContainer.devToolsStore.clearNetwork(tabId)
+        },
+        onEvalJs = { tabId, url, isPrivate, expr ->
+            val pid = activeProfileIdNow()
+            val isDef = pid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            appContainer.devToolsStore.addInputEntry(tabId, expr, pid, isPrivate)
+            engine.devTools.evalJs(tabId, url, isPrivate, isDef, expr) { ok, output ->
+                appContainer.devToolsStore.addEvalResult(tabId, ok, output, pid, isPrivate)
+            }
+        },
+        onQueryDom = { tabId, url, isPrivate, op, path, name, value, onResult ->
+            val isDef = activeProfileIdNow() == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            engine.devTools.queryDom(tabId, url, isPrivate, isDef, op, path, name, value, onResult)
+        },
+        onQueryStorage = { tabId, url, isPrivate, op, area, key, value, onResult ->
+            val isDef = activeProfileIdNow() == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            engine.devTools.queryStorage(tabId, url, isPrivate, isDef, op, area, key, value, onResult)
+        },
+        onQuerySource = { tabId, url, isPrivate, onResult ->
+            val isDef = activeProfileIdNow() == com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            engine.devTools.querySource(tabId, url, isPrivate, isDef, onResult)
+        },
+        onCopyText = { label, text ->
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = ClipData.newPlainText(label, text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                clip.description.extras = android.os.PersistableBundle().apply {
+                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            cm?.setPrimaryClip(clip)
+            toastController.show("$label copied")
+        },
+        onConsumePickedElement = {
+            appContainer.devToolsPickedElement.value = null
+        },
+    ),
 )
 
 internal fun MainActivity.buildMediaPromptsCallbacks(

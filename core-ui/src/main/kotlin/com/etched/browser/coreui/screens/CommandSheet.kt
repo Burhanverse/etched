@@ -189,6 +189,8 @@ fun CommandSheet(
     onAddToHomeScreen: () -> Unit = {},
     splitViewActive: Boolean = false,
     onToggleSplitView: () -> Unit = {},
+    devToolsEnabled: Boolean = false,
+    onOpenDevTools: () -> Unit = {},
     commandSheetLayoutJson: String = "",
     onUpdateCommandSheetLayout: (String) -> Unit = {},
     isStartPage: Boolean = false,
@@ -1093,6 +1095,25 @@ fun CommandSheet(
                         onUpdateCommandSheetLayout(com.etched.browser.browser.CommandSheetLayout.defaultLayout().encode())
                     },
                 )
+
+                if (devToolsEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(modifier = Modifier.padding(horizontal = EtchedUiTokens.ScreenMargin)) {
+                        EtchedNavRow(
+                            icon = SolarIcons.TUNING,
+                            title = "Developer tools",
+                            value = if (isWebPage) "Inspect" else "Web page required",
+                            hazeState = hazeState,
+                            glassEnabled = glassEnabled,
+                            onClick = {
+                                if (isWebPage) {
+                                    onDismiss()
+                                    onOpenDevTools()
+                                }
+                            },
+                        )
+                    }
+                }
 
                 Spacer(Modifier.height(14.dp))
 

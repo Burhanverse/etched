@@ -47,6 +47,7 @@ object OverlayRegistry {
         RegisteredOverlay("update_sheet", "UpdateSheet", "BottomSheet", "Browser", "screens/UpdateSheet.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("update_banner", "UpdateBanner", "Banner", "Browser", "screens/UpdateBanner.kt", BackdropLayerKind.BANNER),
         RegisteredOverlay("extension_popup_sheet", "ExtensionPopupSheet", "Sheet", "Extensions", "screens/ExtensionsScreen.kt", BackdropLayerKind.SHEET),
+        RegisteredOverlay("devtools_panel", "DevToolsPanel", "Panel", "Developer", "screens/DevToolsPanel.kt", BackdropLayerKind.SHEET),
         RegisteredOverlay("panels_drawer", "PanelsDrawerContent", "Drawer", "Shell", "screens/PanelsDrawerContent.kt", BackdropLayerKind.FULLSCREEN_SCREEN),
     )
 }

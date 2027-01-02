@@ -2328,6 +2328,8 @@ private fun AdvancedSettingsPage(
     val smallestWidthDp = context.resources?.configuration?.smallestScreenWidthDp ?: 0
     val effectiveDesktopDefault = settings.effectiveDesktopByDefault(smallestWidthDp)
     var showLocalExtWarning by remember { mutableStateOf(false) }
+    var showRemoteDebugWarning by remember { mutableStateOf(false) }
+    var showAboutConfigWarning by remember { mutableStateOf(false) }
     EtchedPage(title = "Advanced", glassEnabled = glass, onBack = onBack) {
         SettingsCategoryLabel("Display & media")
         SettingsGroupedCard(glassEnabled = glass) {
@@ -2424,6 +2426,57 @@ private fun AdvancedSettingsPage(
                 },
             )
         }
+
+        SettingsCategoryLabel("Developer")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.TUNING,
+                title = "Developer tools",
+                summary = if (settings.devToolsEnabled) {
+                    "On · Available from the page menu"
+                } else {
+                    "Off · Zero page injection or network capture"
+                },
+                checked = settings.devToolsEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { s -> s.copy(devToolsEnabled = enabled) }
+                },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.PHONE,
+                title = "USB remote debugging",
+                summary = if (settings.remoteDebuggingEnabled) {
+                    "On · Live over USB (reconnect ADB if needed)"
+                } else {
+                    "Off · Remote debugger disabled"
+                },
+                checked = settings.remoteDebuggingEnabled,
+                onCheckedChange = { wantEnable ->
+                    if (wantEnable) {
+                        showRemoteDebugWarning = true
+                    } else {
+                        onUpdateSettings { s -> s.copy(remoteDebuggingEnabled = false) }
+                    }
+                },
+            )
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.SETTINGS,
+                title = "about:config",
+                summary = if (settings.aboutConfigEnabled) {
+                    "On · Direct navigation to about:config enabled"
+                } else {
+                    "Off · Advanced Gecko preferences page blocked"
+                },
+                checked = settings.aboutConfigEnabled,
+                onCheckedChange = { wantEnable ->
+                    if (wantEnable) {
+                        showAboutConfigWarning = true
+                    } else {
+                        onUpdateSettings { s -> s.copy(aboutConfigEnabled = false) }
+                    }
+                },
+            )
+        }
     }
 
     if (showLocalExtWarning) {
@@ -2438,6 +2491,36 @@ private fun AdvancedSettingsPage(
                 onUpdateSettings { s -> s.copy(installExtensionsFromFileEnabled = true) }
             },
             onDismiss = { showLocalExtWarning = false },
+        )
+    }
+
+    if (showRemoteDebugWarning) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Enable USB remote debugging?",
+            message = "Any computer connected over USB with ADB authorized can inspect open tabs, cookies, storage, and run JavaScript in Etched.",
+            icon = SolarIcons.PHONE,
+            confirmLabel = "Turn on",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showRemoteDebugWarning = false
+                onUpdateSettings { s -> s.copy(remoteDebuggingEnabled = true) }
+            },
+            onDismiss = { showRemoteDebugWarning = false },
+        )
+    }
+
+    if (showAboutConfigWarning) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Enable about:config?",
+            message = "Changing advanced Gecko preferences in about:config can break websites, weaken privacy protections, or cause instability.",
+            icon = SolarIcons.SETTINGS,
+            confirmLabel = "Turn on",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showAboutConfigWarning = false
+                onUpdateSettings { s -> s.copy(aboutConfigEnabled = true) }
+            },
+            onDismiss = { showAboutConfigWarning = false },
         )
     }
 }

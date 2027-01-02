@@ -12,6 +12,12 @@ import com.etched.browser.engineapi.BuiltInExtensions
 import com.etched.browser.engineapi.CosmeticHostPayload
 import com.etched.browser.engineapi.CssColorNames
 import com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+import com.etched.browser.engineapi.DevToolsConsoleEvent
+import com.etched.browser.engineapi.DevToolsConsoleLevel
+import com.etched.browser.engineapi.DevToolsController
+import com.etched.browser.engineapi.DevToolsCookieEntry
+import com.etched.browser.engineapi.DevToolsNetworkEvent
+import com.etched.browser.engineapi.DevToolsStorageSnapshot
 import com.etched.browser.engineapi.DomThemeReport
 import com.etched.browser.engineapi.EngineSessionListener
 import com.etched.browser.engineapi.FaviconCandidate
@@ -71,6 +77,10 @@ internal class GeckoBuiltInExtensionBridge(
         private set
 
     @Volatile
+    var devToolsPort: WebExtension.Port? = null
+        private set
+
+    @Volatile
     private var bottomBarProbeEnabled: Boolean = true
 
     @Volatile
@@ -81,6 +91,9 @@ internal class GeckoBuiltInExtensionBridge(
 
     @Volatile
     private var wiredThemeExtension: WebExtension? = null
+
+    @Volatile
+    private var wiredDevToolsExtension: WebExtension? = null
 
     @Volatile
     var pendingFilterPayloads: List<JSONObject> = emptyList()
@@ -143,6 +156,234 @@ internal class GeckoBuiltInExtensionBridge(
 
     private val cookieReqSeq = java.util.concurrent.atomic.AtomicInteger(1)
     private val pendingCookieCallbacks = ConcurrentHashMap<Int, (JSONObject?) -> Unit>()
+
+    @Volatile
+    var devToolsEnabled: Boolean = false
+        private set
+
+    private val devToolsReqSeq = java.util.concurrent.atomic.AtomicInteger(1)
+    private val pendingDevToolsCallbacks = ConcurrentHashMap<Int, (JSONObject?) -> Unit>()
+
+    @Volatile
+    private var devToolsConsoleSink: ((DevToolsConsoleEvent) -> Unit)? = null
+
+    @Volatile
+    private var devToolsNetworkSink: ((DevToolsNetworkEvent) -> Unit)? = null
+
+    @Volatile
+    private var devToolsPickSink: ((String, List<Int>) -> Unit)? = null
+
+    private fun failAllPendingDevTools() {
+        val entries = pendingDevToolsCallbacks.entries.toList()
+        entries.forEach { (id, cb) ->
+            if (pendingDevToolsCallbacks.remove(id) != null) {
+                mainHandler.post { cb(null) }
+            }
+        }
+    }
+
+    private fun sendDevToolsCommand(payload: JSONObject, onReply: (JSONObject?) -> Unit) {
+        val port = devToolsPort
+        if (!devToolsEnabled || port == null) {
+            onReply(null)
+            return
+        }
+        val reqId = devToolsReqSeq.getAndIncrement()
+        payload.put("requestId", reqId)
+        pendingDevToolsCallbacks[reqId] = onReply
+        mainHandler.postDelayed({
+            val cb = pendingDevToolsCallbacks.remove(reqId) ?: return@postDelayed
+            cb(null)
+        }, 5_000L)
+        try {
+            port.postMessage(payload)
+        } catch (_: Throwable) {
+            pendingDevToolsCallbacks.remove(reqId)?.let { cb -> mainHandler.post { cb(null) } }
+        }
+    }
+
+    val devToolsController: DevToolsController = object : DevToolsController {
+        override fun setEnabled(enabled: Boolean) {
+            devToolsEnabled = enabled
+            extensionsManager.setEnabled(BuiltInExtensions.ETCHED_DEVTOOLS.id, enabled)
+            if (!enabled) failAllPendingDevTools()
+            val port = devToolsPort ?: return
+            runCatching {
+                port.postMessage(
+                    JSONObject().apply {
+                        put("type", "devtools_config")
+                        put("enabled", enabled)
+                    },
+                )
+            }
+        }
+
+        override fun setEventSink(
+            onConsole: (DevToolsConsoleEvent) -> Unit,
+            onNetwork: (DevToolsNetworkEvent) -> Unit,
+            onElementPicked: (tabId: String, path: List<Int>) -> Unit,
+        ) {
+            devToolsConsoleSink = onConsole
+            devToolsNetworkSink = onNetwork
+            devToolsPickSink = onElementPicked
+        }
+
+        override fun attachToTab(
+            tabId: String,
+            url: String,
+            isPrivate: Boolean,
+            isDefaultProfile: Boolean,
+        ) {
+            if (!devToolsEnabled) return
+            val port = devToolsPort ?: return
+            runCatching {
+                port.postMessage(
+                    JSONObject().apply {
+                        put("type", "devtools_attach")
+                        put("url", url)
+                        put("incognito", isPrivate)
+                        put("isDefaultProfile", isDefaultProfile)
+                    },
+                )
+            }
+        }
+
+        override fun evalJs(
+            tabId: String,
+            url: String,
+            isPrivate: Boolean,
+            isDefaultProfile: Boolean,
+            expression: String,
+            onResult: (ok: Boolean, output: String) -> Unit,
+        ) {
+            sendDevToolsCommand(
+                JSONObject().apply {
+                    put("type", "devtools_eval")
+                    put("url", url)
+                    put("incognito", isPrivate)
+                    put("isDefaultProfile", isDefaultProfile)
+                    put("expression", expression)
+                },
+            ) { reply ->
+                if (reply == null) {
+                    onResult(false, "Evaluation timed out")
+                } else {
+                    onResult(reply.optBoolean("ok", false), reply.optString("output"))
+                }
+            }
+        }
+
+        override fun queryDom(
+            tabId: String,
+            url: String,
+            isPrivate: Boolean,
+            isDefaultProfile: Boolean,
+            op: String,
+            path: List<Int>,
+            name: String?,
+            value: String?,
+            onResult: (json: String?) -> Unit,
+        ) {
+            sendDevToolsCommand(
+                JSONObject().apply {
+                    put("type", "devtools_dom")
+                    put("url", url)
+                    put("incognito", isPrivate)
+                    put("isDefaultProfile", isDefaultProfile)
+                    put("op", op)
+                    put("path", JSONArray(path))
+                    if (name != null) put("name", name)
+                    if (value != null) put("value", value)
+                },
+            ) { reply ->
+                val json = reply?.takeIf { it.optBoolean("ok", false) }?.optString("json")?.takeIf { it.isNotEmpty() }
+                onResult(json)
+            }
+        }
+
+        override fun queryStorage(
+            tabId: String,
+            url: String,
+            isPrivate: Boolean,
+            isDefaultProfile: Boolean,
+            op: String,
+            area: String,
+            key: String?,
+            value: String?,
+            onResult: (DevToolsStorageSnapshot?) -> Unit,
+        ) {
+            sendDevToolsCommand(
+                JSONObject().apply {
+                    put("type", "devtools_storage")
+                    put("url", url)
+                    put("incognito", isPrivate)
+                    put("isDefaultProfile", isDefaultProfile)
+                    put("op", op)
+                    put("area", area)
+                    if (key != null) put("key", key)
+                    if (value != null) put("value", value)
+                },
+            ) { reply ->
+                if (reply == null || !reply.optBoolean("ok", false)) {
+                    onResult(null)
+                    return@sendDevToolsCommand
+                }
+                val cookiesArr = reply.optJSONArray("cookies") ?: JSONArray()
+                val cookies = ArrayList<DevToolsCookieEntry>(cookiesArr.length())
+                for (i in 0 until cookiesArr.length()) {
+                    val o = cookiesArr.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    if (n.isEmpty()) continue
+                    cookies.add(
+                        DevToolsCookieEntry(
+                            name = n,
+                            value = o.optString("value"),
+                            domain = o.optString("domain"),
+                            path = o.optString("path", "/").ifEmpty { "/" },
+                            secure = o.optBoolean("secure", false),
+                            httpOnly = o.optBoolean("httpOnly", false),
+                        ),
+                    )
+                }
+                fun parsePairs(arr: JSONArray?): List<Pair<String, String>> {
+                    if (arr == null) return emptyList()
+                    val out = ArrayList<Pair<String, String>>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val pair = arr.optJSONArray(i) ?: continue
+                        out.add(pair.optString(0) to pair.optString(1))
+                    }
+                    return out
+                }
+                onResult(
+                    DevToolsStorageSnapshot(
+                        cookies = cookies,
+                        local = parsePairs(reply.optJSONArray("local")),
+                        session = parsePairs(reply.optJSONArray("session")),
+                    ),
+                )
+            }
+        }
+
+        override fun querySource(
+            tabId: String,
+            url: String,
+            isPrivate: Boolean,
+            isDefaultProfile: Boolean,
+            onResult: (String?) -> Unit,
+        ) {
+            sendDevToolsCommand(
+                JSONObject().apply {
+                    put("type", "devtools_source")
+                    put("url", url)
+                    put("incognito", isPrivate)
+                    put("isDefaultProfile", isDefaultProfile)
+                },
+            ) { reply ->
+                val src = reply?.takeIf { it.optBoolean("ok", false) }?.optString("source")
+                onResult(src)
+            }
+        }
+    }
 
     private fun failAllPendingCookies() {
         val entries = pendingCookieCallbacks.entries.toList()
@@ -270,6 +511,7 @@ internal class GeckoBuiltInExtensionBridge(
 
     fun clearPorts() {
         failAllPendingCookies()
+        failAllPendingDevTools()
         runCatching { shieldPort?.setDelegate(null) }
         runCatching { shieldPort?.disconnect() }
         shieldPort = null
@@ -279,6 +521,9 @@ internal class GeckoBuiltInExtensionBridge(
         runCatching { themePort?.setDelegate(null) }
         runCatching { themePort?.disconnect() }
         themePort = null
+        runCatching { devToolsPort?.setDelegate(null) }
+        runCatching { devToolsPort?.disconnect() }
+        devToolsPort = null
     }
 
     fun setBottomBarProbeEnabled(enabled: Boolean) {
@@ -840,6 +1085,112 @@ internal class GeckoBuiltInExtensionBridge(
                 }
             },
             "etched_shield",
+        )
+    }
+
+    fun attachDevToolsMessageDelegate(ext: WebExtension) {
+        if (wiredDevToolsExtension === ext) return
+        wiredDevToolsExtension = ext
+        ext.setMessageDelegate(
+            object : WebExtension.MessageDelegate {
+                override fun onConnect(port: WebExtension.Port) {
+                    devToolsPort = port
+                    port.setDelegate(object : WebExtension.PortDelegate {
+                        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                            val obj = message as? JSONObject ?: return
+                            val msgType = obj.optString("type")
+                            if (msgType == "devtools_eval_result" ||
+                                msgType == "devtools_dom_result" ||
+                                msgType == "devtools_storage_result" ||
+                                msgType == "devtools_source_result"
+                            ) {
+                                val reqId = obj.optInt("requestId", -1)
+                                pendingDevToolsCallbacks.remove(reqId)?.let { cb ->
+                                    mainHandler.post { cb(obj) }
+                                }
+                                return
+                            }
+                            if (!devToolsEnabled) return
+                            if (msgType == "devtools_console") {
+                                val pageUrl = obj.optString("pageUrl").trim()
+                                val incognito = obj.optBoolean("incognito", false)
+                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito) ?: return
+                                devToolsConsoleSink?.invoke(
+                                    DevToolsConsoleEvent(
+                                        tabId = matchedWrapper.tabId,
+                                        level = DevToolsConsoleLevel.fromPageKey(obj.optString("level")),
+                                        message = obj.optString("message"),
+                                        source = obj.optString("source"),
+                                        line = obj.optInt("line", 0),
+                                        timestampMs = System.currentTimeMillis(),
+                                    ),
+                                )
+                                return
+                            }
+                            if (msgType == "devtools_net") {
+                                val url = obj.optString("u")
+                                if (url.isEmpty()) return
+                                val pageUrl = obj.optString("pageUrl").trim()
+                                val incognito = obj.optBoolean("incognito", false)
+                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito) ?: return
+                                fun pairs(arr: JSONArray?): List<Pair<String, String>> {
+                                    if (arr == null) return emptyList()
+                                    val out = ArrayList<Pair<String, String>>(arr.length())
+                                    for (i in 0 until arr.length()) {
+                                        val p2 = arr.optJSONArray(i) ?: continue
+                                        out.add(p2.optString(0) to p2.optString(1))
+                                    }
+                                    return out
+                                }
+                                devToolsNetworkSink?.invoke(
+                                    DevToolsNetworkEvent(
+                                        tabId = matchedWrapper.tabId,
+                                        method = obj.optString("mt", "GET"),
+                                        url = url,
+                                        type = obj.optString("t", "other"),
+                                        status = obj.optInt("st", 0),
+                                        statusText = obj.optString("stx"),
+                                        durationMs = obj.optLong("ms", 0L),
+                                        sizeBytes = obj.optLong("sz", -1L),
+                                        fromCache = obj.optBoolean("cache", false),
+                                        error = obj.optString("err"),
+                                        requestHeaders = pairs(obj.optJSONArray("rq")),
+                                        responseHeaders = pairs(obj.optJSONArray("rs")),
+                                        isMainFrameNavigation = obj.optBoolean("nav", false),
+                                        timestampMs = System.currentTimeMillis(),
+                                    ),
+                                )
+                                return
+                            }
+                            if (msgType == "devtools_pick") {
+                                val pageUrl = obj.optString("pageUrl").trim()
+                                val incognito = obj.optBoolean("incognito", false)
+                                val matchedWrapper = findSessionForShieldEvent(pageUrl, incognito) ?: return
+                                val arr = obj.optJSONArray("path") ?: return
+                                val path = List(arr.length()) { arr.optInt(it) }
+                                devToolsPickSink?.invoke(matchedWrapper.tabId, path)
+                                return
+                            }
+                        }
+
+                        override fun onDisconnect(p: WebExtension.Port) {
+                            if (devToolsPort === p) {
+                                devToolsPort = null
+                                failAllPendingDevTools()
+                            }
+                        }
+                    })
+                    runCatching {
+                        port.postMessage(
+                            JSONObject().apply {
+                                put("type", "devtools_config")
+                                put("enabled", devToolsEnabled)
+                            },
+                        )
+                    }
+                }
+            },
+            "etched_devtools",
         )
     }
 }

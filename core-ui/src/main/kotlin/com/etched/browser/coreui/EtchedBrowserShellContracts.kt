@@ -94,6 +94,7 @@ data class ShellSecurityState(
         com.etched.browser.browser.ProfileLockState(),
     val websiteBlockerState: com.etched.browser.browser.blocker.WebsiteBlockerUiState =
         com.etched.browser.browser.blocker.WebsiteBlockerUiState(),
+    val devToolsState: ShellDevToolsState = ShellDevToolsState(),
 )
 
 /**
@@ -307,6 +308,7 @@ data class ShellSecurityCallbacks(
     val onSetProfileLocked: (profileId: String, locked: Boolean) -> Unit = { _, _ -> },
     val onSetAppLockEnabled: (Boolean) -> Unit = {},
     val onDismissLegacyLockNotice: () -> Unit = {},
+    val devToolsCallbacks: ShellDevToolsCallbacks = ShellDevToolsCallbacks(),
 )
 
 /** Media controls, PiP transitions, cast route selection, link peek, and web prompt callbacks. */
@@ -404,4 +406,26 @@ data class ShellUpdaterCallbacks(
     val onSetNotifyOnLaunch: (Boolean) -> Unit = {},
     val onMarkLaunchToastShown: () -> Unit = {},
     val onConsumeLaunchToast: (Boolean) -> Unit = {},
+)
+
+/** In-memory Developer Tools state for the active tab (cleared on lock/close). */
+@Stable
+data class ShellDevToolsState(
+    val tabStates: Map<String, com.etched.browser.browser.devtools.DevToolsTabState> = emptyMap(),
+    val pickedElementEvent: Pair<String, List<Int>>? = null,
+)
+
+/** Actions for the Developer Tools panel. */
+@Stable
+data class ShellDevToolsCallbacks(
+    val onAttachToTab: (tabId: String, url: String, isPrivate: Boolean) -> Unit = { _, _, _ -> },
+    val onSetPreserveLog: (tabId: String, preserve: Boolean, isPrivate: Boolean) -> Unit = { _, _, _ -> },
+    val onClearConsole: (tabId: String) -> Unit = {},
+    val onClearNetwork: (tabId: String) -> Unit = {},
+    val onEvalJs: (tabId: String, url: String, isPrivate: Boolean, expression: String) -> Unit = { _, _, _, _ -> },
+    val onQueryDom: (tabId: String, url: String, isPrivate: Boolean, op: String, path: List<Int>, name: String?, value: String?, onResult: (String?) -> Unit) -> Unit = { _, _, _, _, _, _, _, cb -> cb(null) },
+    val onQueryStorage: (tabId: String, url: String, isPrivate: Boolean, op: String, area: String, key: String?, value: String?, onResult: (com.etched.browser.engineapi.DevToolsStorageSnapshot?) -> Unit) -> Unit = { _, _, _, _, _, _, _, cb -> cb(null) },
+    val onQuerySource: (tabId: String, url: String, isPrivate: Boolean, onResult: (String?) -> Unit) -> Unit = { _, _, _, cb -> cb(null) },
+    val onCopyText: (label: String, text: String) -> Unit = { _, _ -> },
+    val onConsumePickedElement: () -> Unit = {},
 )

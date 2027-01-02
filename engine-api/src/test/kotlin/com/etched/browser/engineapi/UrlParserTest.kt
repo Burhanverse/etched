@@ -470,4 +470,32 @@ class UrlParserTest {
             ),
         )
     }
+
+    @Test
+    fun aboutConfigRequiresOptInAndDirectNavigation() {
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "about:config",
+                fromUserGesture = true,
+                isDirectNavigation = true,
+                allowAboutConfig = false,
+            ),
+        )
+        assertFalse(
+            UrlParser.isSafeNavigationUrl(
+                url = "about:config",
+                fromUserGesture = true,
+                isDirectNavigation = false,
+                allowAboutConfig = true,
+            ),
+        )
+        assertTrue(
+            UrlParser.isSafeNavigationUrl(
+                url = "about:config",
+                fromUserGesture = true,
+                isDirectNavigation = true,
+                allowAboutConfig = true,
+            ),
+        )
+    }
 }

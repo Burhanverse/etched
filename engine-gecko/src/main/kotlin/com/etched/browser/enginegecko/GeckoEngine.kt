@@ -98,6 +98,8 @@ class GeckoEngine(
     private val isDebug: Boolean,
     private val initialFissionEnabled: Boolean = false,
     private val initialFingerprintingProtection: Boolean = false,
+    private val initialRemoteDebuggingEnabled: Boolean = false,
+    private val initialAboutConfigEnabled: Boolean = false,
 ) : BrowserEngine {
 
     private var runtime: GeckoRuntime? = null
@@ -151,6 +153,7 @@ class GeckoEngine(
                 BuiltInExtensions.ETCHED_SHIELD.id -> builtInExtensionBridge.attachShieldMessageDelegate(ext)
                 BuiltInExtensions.ETCHED_MEDIA.id -> builtInExtensionBridge.attachMediaMessageDelegate(ext)
                 BuiltInExtensions.ETCHED_THEME.id -> builtInExtensionBridge.attachThemeMessageDelegate(ext)
+                BuiltInExtensions.ETCHED_DEVTOOLS.id -> builtInExtensionBridge.attachDevToolsMessageDelegate(ext)
             }
         },
         onCreateTabSession = { url, isPrivate, active, pinned, geckoSession, extensionOrigin ->
@@ -569,6 +572,12 @@ class GeckoEngine(
         GeckoStorageClearController(runtimeProvider = { runtime })
     }
 
+    override val devTools: com.etched.browser.engineapi.DevToolsController
+        get() = builtInExtensionBridge.devToolsController
+
+    @Volatile
+    private var aboutConfigEnabled: Boolean = initialAboutConfigEnabled
+
     override val settings: EngineSettingsController by lazy {
         GeckoEngineSettingsController(
             runtimeProvider = { runtime },
@@ -578,6 +587,7 @@ class GeckoEngine(
             setFingerprintingProtectionState = { fingerprintingProtectionEnabled = it },
             setWebRtcProtectionState = { webrtcProtectionEnabled = it },
             setStrictCertificatesState = { strictCertificatesEnabled = it },
+            setAboutConfigState = { aboutConfigEnabled = it },
             reconcileSessionTrackingProtection = { builtInExtensionBridge.reconcileSessionTrackingProtection() },
             setLinkCleaningState = { linkCleaningEnabled = it },
             setPopupBlockingState = { popupBlockingEnabled = it },
@@ -1697,8 +1707,8 @@ class GeckoEngine(
 
             val rtSettings = GeckoRuntimeSettings.Builder()
                 .consoleOutput(isDebug)
-                .remoteDebuggingEnabled(isDebug)
-                .aboutConfigEnabled(false)
+                .remoteDebuggingEnabled(initialRemoteDebuggingEnabled)
+                .aboutConfigEnabled(initialAboutConfigEnabled)
                 .fissionEnabled(initialFissionEnabled)
                 .globalPrivacyControlEnabled(false)
                 .locales(systemLocaleTags())
@@ -1725,6 +1735,7 @@ class GeckoEngine(
             extensionsManager.attachRuntime(created)
             onReady()
             val installedBuiltIns = AtomicBoolean(false)
+            extensionsManager.devToolsEnabledProvider = { builtInExtensionBridge.devToolsEnabled }
             val triggerLazyBuiltIns = {
                 if (installedBuiltIns.compareAndSet(false, true)) {
                     translationEngine.applyLazyRuntimePrefs()
@@ -1890,6 +1901,7 @@ class GeckoEngine(
                 popupBlockingEnabled && (host == null || !builtInExtensionBridge.isHostAllowlisted(host, resolvedContextId, isPrivate))
             },
             isStrictCertificatesEnabled = { strictCertificatesEnabled },
+            isAboutConfigAllowed = { aboutConfigEnabled },
             shouldAutoConfirmCookieBanner = { url ->
                 builtInExtensionBridge.cookieBannerClicks.answersConfirm(
                     builtInExtensionBridge.cookieBannerMode,

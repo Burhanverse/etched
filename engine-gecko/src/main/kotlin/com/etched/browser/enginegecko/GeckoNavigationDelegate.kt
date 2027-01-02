@@ -185,6 +185,7 @@ internal fun buildGeckoNavigationDelegate(
             triggerUri = request.triggerUri,
             currentPageUrl = host.effectivePageUrl(),
             extensionSessionOrigin = host.extensionSessionOrigin,
+            allowAboutConfig = host.isAboutConfigAllowed(),
         )
         if (host.isDebug && !allowed) {
             val scheme = request.uri.substringBefore(':').lowercase().take(24)

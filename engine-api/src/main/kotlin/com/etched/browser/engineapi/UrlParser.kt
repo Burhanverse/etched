@@ -274,11 +274,13 @@ object UrlParser {
         triggerUri: String? = null,
         currentPageUrl: String? = null,
         extensionSessionOrigin: String? = null,
+        allowAboutConfig: Boolean = false,
     ): Boolean {
         val compact = url.filterNot { it <= ' ' || it == '\u007F' }.lowercase()
         if (compact.isEmpty()) return false
         if (compact.startsWith("http://") || compact.startsWith("https://")) return true
         if (compact == "about:blank" || compact == "about:empty") return true
+        if (compact == "about:config") return allowAboutConfig && isDirectNavigation
         if (compact.startsWith("moz-extension://")) {
             if (isDirectNavigation) return true
             val targetOrigin = extensionOrigin(compact) ?: return false

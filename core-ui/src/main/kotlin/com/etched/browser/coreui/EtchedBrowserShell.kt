@@ -257,6 +257,9 @@ internal class ShellUiState(
     var editingShortcut by mutableStateOf<ShortcutRecord?>(null)
     var showClearDownloadsConfirm by mutableStateOf(false)
     var downloadOptionsItem by mutableStateOf<DownloadItem?>(null)
+    var devToolsOpen by mutableStateOf(false)
+    var devToolsPicking by mutableStateOf(false)
+    var devToolsInitialPickedPath by mutableStateOf<List<Int>?>(null)
 
     var pillHidden by mutableStateOf(false)
     var pillRevealNonce by mutableIntStateOf(0)
@@ -532,7 +535,7 @@ fun EtchedBrowserShell(
                 mediaAndPromptsCallbacks = mediaAndPromptsCallbacks,
             )
 
-            val hasBlockingOverlay = findOpen || isPillHideBlocked(
+            val hasBlockingOverlay = findOpen || ui.devToolsOpen || isPillHideBlocked(
                 hideChrome = false,
                 overlay = ui.overlay,
                 imeVisible = false,
@@ -541,6 +544,22 @@ fun EtchedBrowserShell(
                 mediaAndPromptsState = mediaAndPromptsState,
             )
             val isActiveProfileLocked = securityState.profileLockState.isLocked(profilesState.activeProfileId)
+            LaunchedEffect(settings.devToolsEnabled, isActiveProfileLocked, isStartPage) {
+                if (!settings.devToolsEnabled || isActiveProfileLocked || isStartPage) {
+                    ui.devToolsOpen = false
+                    ui.devToolsPicking = false
+                    ui.devToolsInitialPickedPath = null
+                }
+            }
+            LaunchedEffect(securityState.devToolsState.pickedElementEvent, tabState.selectedTabId) {
+                val ev = securityState.devToolsState.pickedElementEvent ?: return@LaunchedEffect
+                if (ui.devToolsPicking && ev.first == tabState.selectedTabId && settings.devToolsEnabled && !isActiveProfileLocked) {
+                    ui.devToolsPicking = false
+                    ui.devToolsInitialPickedPath = ev.second
+                    ui.devToolsOpen = true
+                }
+                securityCallbacks.devToolsCallbacks.onConsumePickedElement()
+            }
             var lastAutoPromptGen by remember(profilesState.activeProfileId) { mutableIntStateOf(-1) }
             LaunchedEffect(
                 isActiveProfileLocked,
@@ -931,11 +950,14 @@ fun EtchedBrowserShell(
                                     )
                                     ShellFloatingSheetsLayer(
                                         settings = settings,
+                                        tabState = tabState,
                                         securityState = securityState,
                                         visualState = visualState,
                                         mediaAndPromptsState = mediaAndPromptsState,
                                         ui = ui,
                                         hideChrome = hideChrome,
+                                        devToolsState = securityState.devToolsState,
+                                        devToolsCallbacks = securityCallbacks.devToolsCallbacks,
                                         navCallbacks = navCallbacks,
                                         downloadCallbacks = downloadCallbacks,
                                         securityCallbacks = securityCallbacks,

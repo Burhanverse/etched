@@ -58,7 +58,19 @@ object BuiltInExtensions {
         settingsRoute = null,
     )
 
-    val ALL: List<BuiltInExtensionSpec> = listOf(ETCHED_SHIELD, ETCHED_MEDIA, ETCHED_THEME)
+    val ETCHED_DEVTOOLS = BuiltInExtensionSpec(
+        id = "etched-devtools@etched.browser",
+        displayName = "Etched Developer Tools",
+        description = "On-demand console, DOM, network, storage, and source inspector",
+        iconKey = "devtools",
+        assetUri = "resource://android/assets/extensions/etched_devtools/",
+        version = "1.0.0",
+        defaultEnabled = false,
+        allowedInPrivateDefault = true,
+        settingsRoute = null,
+    )
+
+    val ALL: List<BuiltInExtensionSpec> = listOf(ETCHED_SHIELD, ETCHED_MEDIA, ETCHED_THEME, ETCHED_DEVTOOLS)
 
     val ALL_IDS: Set<String> = ALL.mapTo(LinkedHashSet()) { it.id }
 

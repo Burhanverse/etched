@@ -179,6 +179,8 @@ class EtchedAppContainer(private val app: Application) {
     }
 
     val settingsStore: BrowserSettingsStore by lazy { BrowserSettingsStore(appContext) }
+    val devToolsStore = com.etched.browser.browser.devtools.DevToolsSessionStore()
+    val devToolsPickedElement = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, List<Int>>?>(null)
     internal val splashTimingStore: StartupSplashTimingStore by lazy {
         StartupSplashTimingStore(appContext)
     }
@@ -189,7 +191,29 @@ class EtchedAppContainer(private val app: Application) {
             isDebug = BuildConfig.DEBUG,
             initialFissionEnabled = initialSettings.fissionEnabled,
             initialFingerprintingProtection = initialSettings.fingerprintingProtectionEnabled,
+            initialRemoteDebuggingEnabled = initialSettings.remoteDebuggingEnabled,
+            initialAboutConfigEnabled = initialSettings.aboutConfigEnabled,
         ).also { eng ->
+            eng.devTools.setEventSink(
+                onConsole = { ev ->
+                    if (!settingsStore.state.value.devToolsEnabled) return@setEventSink
+                    val tab = tabManager.tabs.value.firstOrNull { it.id == ev.tabId } ?: return@setEventSink
+                    val locked = profileLockController.state.value.isLocked(tab.profileId)
+                    devToolsStore.recordConsole(ev, tab.profileId, tab.isPrivate, locked)
+                },
+                onNetwork = { ev ->
+                    if (!settingsStore.state.value.devToolsEnabled) return@setEventSink
+                    val tab = tabManager.tabs.value.firstOrNull { it.id == ev.tabId } ?: return@setEventSink
+                    val locked = profileLockController.state.value.isLocked(tab.profileId)
+                    devToolsStore.recordNetwork(ev, tab.profileId, tab.isPrivate, locked)
+                },
+                onElementPicked = { tabId, path ->
+                    if (!settingsStore.state.value.devToolsEnabled) return@setEventSink
+                    val tab = tabManager.tabs.value.firstOrNull { it.id == tabId } ?: return@setEventSink
+                    if (profileLockController.state.value.isLocked(tab.profileId)) return@setEventSink
+                    devToolsPickedElement.value = tabId to path
+                },
+            )
             eng.onOpenExtensionOptionsPage = { extId, url ->
                 runOnMain { uiBridge?.onOpenExtensionOptions(extId, url) }
             }
@@ -400,6 +424,7 @@ class EtchedAppContainer(private val app: Application) {
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
                 appLinkHandler.clearTabSession(tabId)
+                devToolsStore.onTabClosed(tabId)
             },
             smallestScreenWidthDpProvider = {
                 appContext.resources?.configuration?.smallestScreenWidthDp ?: 0

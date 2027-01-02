@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Etched Developer Tools",
+  "version": "1.0.0",
+  "description": "On-demand console, DOM, network, storage, and source inspector for Etched",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "etched-devtools@etched.browser"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "tabs",
+    "cookies",
+    "<all_urls>",
+    "geckoViewAddons",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  }
+}

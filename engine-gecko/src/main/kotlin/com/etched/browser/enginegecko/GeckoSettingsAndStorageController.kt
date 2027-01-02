@@ -147,6 +147,7 @@ internal class GeckoEngineSettingsController(
     private val setFingerprintingProtectionState: (Boolean) -> Unit = {},
     private val setWebRtcProtectionState: (Boolean) -> Unit = {},
     private val setStrictCertificatesState: (Boolean) -> Unit = {},
+    private val setAboutConfigState: (Boolean) -> Unit = {},
     private val reconcileSessionTrackingProtection: () -> Unit,
     private val setLinkCleaningState: (Boolean) -> Unit,
     private val setPopupBlockingState: (Boolean) -> Unit,
@@ -266,6 +267,17 @@ internal class GeckoEngineSettingsController(
 
     override fun setPopupBlockingEnabled(enabled: Boolean) {
         setPopupBlockingState(enabled)
+    }
+
+    override fun setRemoteDebuggingEnabled(enabled: Boolean) {
+        val rt = runtimeProvider() ?: return
+        runCatching { rt.settings.setRemoteDebuggingEnabled(enabled) }
+    }
+
+    override fun setAboutConfigEnabled(enabled: Boolean) {
+        setAboutConfigState(enabled)
+        val rt = runtimeProvider() ?: return
+        runCatching { rt.settings.setAboutConfigEnabled(enabled) }
     }
 
     override fun setDarkThemePreference(dark: Boolean?) {

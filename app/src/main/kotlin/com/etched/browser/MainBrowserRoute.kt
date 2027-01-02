@@ -227,6 +227,8 @@ internal fun MainActivity.MainBrowserRoute() {
         val extensionProcessDisabled by extensionsViewModel.extensionProcessDisabled.collectAsStateWithLifecycle()
         val profileLockState by profileLockController.state.collectAsStateWithLifecycle()
         val isActiveProfileLocked = profileLockState.isLocked(settings.activeProfileId)
+        val devToolsTabStates by appContainer.devToolsStore.tabs.collectAsStateWithLifecycle()
+        val devToolsPicked by appContainer.devToolsPickedElement.collectAsStateWithLifecycle()
         val splitViewState by splitViewController.state.collectAsStateWithLifecycle()
         val spacesState by spacesStore.state.collectAsStateWithLifecycle()
         LaunchedEffect(extensionProcessDisabled) {
@@ -669,6 +671,8 @@ internal fun MainActivity.MainBrowserRoute() {
             extensionProcessDisabled,
             profileLockState,
             websiteBlockerState,
+            devToolsTabStates,
+            devToolsPicked,
         ) {
             if (isActiveProfileLocked) {
                 ShellSecurityState(
@@ -695,6 +699,10 @@ internal fun MainActivity.MainBrowserRoute() {
                     extensionProcessDisabled = extensionProcessDisabled,
                     profileLockState = profileLockState,
                     websiteBlockerState = websiteBlockerState,
+                    devToolsState = com.etched.browser.coreui.ShellDevToolsState(
+                        tabStates = devToolsTabStates,
+                        pickedElementEvent = devToolsPicked,
+                    ),
                 )
             }
         }
