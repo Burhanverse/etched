@@ -161,6 +161,7 @@ fun SettingsScreen(
     onOpenExtensionOptions: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
+    onInstallExtensionFromFile: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onSetSitePermission: (String, SitePermissionType, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (Set<ClearDataOption>, ClearTimeRange) -> Unit = { _, _ -> },
     onClearClosedTabs: () -> Unit = {},
@@ -296,6 +297,7 @@ fun SettingsScreen(
             onRefresh = onRefreshExtensions,
             onInstallUBlock = onInstallUBlock,
             onInstallExtensionUrl = onInstallExtensionUrl,
+            onInstallExtensionFromFile = onInstallExtensionFromFile,
             onBrowseAmo = { onOpenUrl(AmoOriginPolicy.AMO_ANDROID_URL) },
             onOpenEtchedXt = { navigateTo(SettingsDestination.ETCHED_XT) },
             onOpenExtensionsManager = onOpenExtensions,
@@ -1908,6 +1910,7 @@ private fun ExtensionsSettingsPage(
     onRefresh: () -> Unit,
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit = { _, _ -> },
+    onInstallExtensionFromFile: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onBrowseAmo: () -> Unit,
     onOpenEtchedXt: () -> Unit,
     onOpenExtensionsManager: () -> Unit,
@@ -1950,6 +1953,15 @@ private fun ExtensionsSettingsPage(
                 showChevron = true,
                 onClick = onOpenExtensionsManager,
             )
+            if (settings.installExtensionsFromFileEnabled) {
+                SettingsGroupRow(
+                    icon = SolarIcons.DOWNLOAD,
+                    title = "Install from file",
+                    summary = "Pick a local .xpi or .zip file",
+                    showChevron = true,
+                    onClick = { onInstallExtensionFromFile { } },
+                )
+            }
         }
 
         SettingsCategoryLabel("Built-in")
@@ -2315,6 +2327,7 @@ private fun AdvancedSettingsPage(
     val context = LocalContext.current
     val smallestWidthDp = context.resources?.configuration?.smallestScreenWidthDp ?: 0
     val effectiveDesktopDefault = settings.effectiveDesktopByDefault(smallestWidthDp)
+    var showLocalExtWarning by remember { mutableStateOf(false) }
     EtchedPage(title = "Advanced", glassEnabled = glass, onBack = onBack) {
         SettingsCategoryLabel("Display & media")
         SettingsGroupedCard(glassEnabled = glass) {
@@ -2390,6 +2403,42 @@ private fun AdvancedSettingsPage(
                 )
             }
         }
+
+        SettingsCategoryLabel("Extensions")
+        SettingsGroupedCard(glassEnabled = glass) {
+            SettingsGroupSwitchRow(
+                icon = SolarIcons.EXTENSIONS,
+                title = "Install extensions from file",
+                summary = if (settings.installExtensionsFromFileEnabled) {
+                    "On · Allows .xpi or .zip files; turning off disables unsigned add-ons"
+                } else {
+                    "Off · Only signed store add-ons can be installed"
+                },
+                checked = settings.installExtensionsFromFileEnabled,
+                onCheckedChange = { wantEnable ->
+                    if (wantEnable) {
+                        showLocalExtWarning = true
+                    } else {
+                        onUpdateSettings { s -> s.copy(installExtensionsFromFileEnabled = false) }
+                    }
+                },
+            )
+        }
+    }
+
+    if (showLocalExtWarning) {
+        com.etched.browser.coreui.overlays.EtchedDialog(
+            title = "Install extensions from file?",
+            message = "Local add-ons can read and change web pages you visit, including passwords and form data. Unsigned add-ons only stay active while this setting is on and will be disabled if you turn it off. Web installs still require Mozilla signatures.",
+            icon = SolarIcons.EXTENSIONS,
+            confirmLabel = "Turn on",
+            dismissLabel = "Cancel",
+            onConfirm = {
+                showLocalExtWarning = false
+                onUpdateSettings { s -> s.copy(installExtensionsFromFileEnabled = true) }
+            },
+            onDismiss = { showLocalExtWarning = false },
+        )
     }
 }
 

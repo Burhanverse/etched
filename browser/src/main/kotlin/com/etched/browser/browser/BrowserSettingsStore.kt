@@ -191,6 +191,8 @@ data class BrowserSettings(
     val panelsDrawerOrder: String = PanelsDrawerConfig.DEFAULT_ORDER,
     val panelsDrawerHidden: String = "",
     val panelsDrawerLastPage: String = PanelsDrawerPage.SPACES.id,
+    /** Local-only setting (never backed up or synced): allow importing .xpi/.zip extension files. */
+    val installExtensionsFromFileEnabled: Boolean = false,
 ) {
     /** Per-site edge-to-edge override for a normalized host, or null to follow the global setting. */
     fun edgeToEdgeOverrideFor(normalizedHost: String): Boolean? =
@@ -527,6 +529,7 @@ class BrowserSettingsStore internal constructor(
         panelsDrawerHidden = prefs.getString("panels_drawer_hidden", "") ?: "",
         panelsDrawerLastPage = prefs.getString("panels_drawer_last_page", PanelsDrawerPage.SPACES.id)
             ?: PanelsDrawerPage.SPACES.id,
+        installExtensionsFromFileEnabled = prefs.getBoolean("install_extensions_from_file", false),
     )
 
     /**
@@ -980,6 +983,7 @@ class BrowserSettingsStore internal constructor(
             .putBoolean("reverse_image_search_enabled", next.reverseImageSearchEnabled)
             .putBoolean("reverse_image_search_consent", next.reverseImageSearchConsentGiven)
             .putString("reverse_image_search_engine", next.reverseImageSearchEngine)
+            .putBoolean("install_extensions_from_file", next.installExtensionsFromFileEnabled)
             .apply()
         if (next.onboardingCompleted) {
             installMarkerFile?.let { marker ->

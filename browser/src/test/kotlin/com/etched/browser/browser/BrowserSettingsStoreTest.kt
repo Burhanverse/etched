@@ -173,6 +173,7 @@ class BrowserSettingsStoreTest {
             activeProfileId = "prof_work",
             lockedProfileIds = setOf("prof_work"),
             legacyPrivateLockRemovedNoticePending = true,
+            installExtensionsFromFileEnabled = true,
             reverseImageSearchEnabled = true,
             reverseImageSearchConsentGiven = true,
             reverseImageSearchEngine = "bing",

@@ -657,6 +657,11 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importBookmarksFrom(uri)
         }
+    internal var pendingLocalExtensionCallback: ((Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit)? = null
+    internal val pickLocalExtensionLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            handlePickedLocalExtensionUri(uri)
+        }
     internal val syncFolderLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
@@ -991,6 +996,9 @@ class MainActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
         appContainer.devicePrivacyGuard.install(application)
         appContainer.devicePrivacyGuard.consumeColdStartExitClearIfNeeded()
+        com.etched.browser.browser.LocalExtensionPackageValidator.cleanupStagingDir(
+            java.io.File(cacheDir, "local_xpi_staging"),
+        )
         applyWindowPrivacyFlags(
             profileLockController.state.value.isLocked(settingsStore.state.value.activeProfileId),
         )
@@ -1399,6 +1407,7 @@ class MainActivity : ComponentActivity() {
         engine.settings.setStrictCertificatesEnabled(s.strictCertificatesEnabled)
         engine.settings.setLinkCleaningEnabled(s.linkCleaningEnabled)
         engine.settings.setPopupBlockingEnabled(s.popupBlockingEnabled)
+        engine.extensions.setLocalFileInstallEnabled(s.installExtensionsFromFileEnabled)
         profileLockController.syncLockedProfiles(s.lockedProfileIds)
         engine.settings.setDarkThemePreference(
             if (s.forceDarkWeb) true
@@ -1513,6 +1522,10 @@ class MainActivity : ComponentActivity() {
             }
             wallpaperColorsListener = null
         }
+        pendingLocalExtensionCallback = null
+        com.etched.browser.browser.LocalExtensionPackageValidator.cleanupStagingDir(
+            java.io.File(cacheDir, "local_xpi_staging"),
+        )
         super.onDestroy()
         if (BuildConfig.DEBUG) {
             runCatching {

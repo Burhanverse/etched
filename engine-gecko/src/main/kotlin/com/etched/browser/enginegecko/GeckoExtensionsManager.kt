@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
@@ -95,6 +96,9 @@ class GeckoExtensionsManager(
     private val disabledIds = LinkedHashSet<String>().apply {
         addAll(prefs.getStringSet("disabled_ids", emptySet()) ?: emptySet())
     }
+    private val localIds = LinkedHashSet<String>().apply {
+        addAll(prefs.getStringSet("local_ids", emptySet()) ?: emptySet())
+    }
     private val builtInErrors = LinkedHashMap<String, String>()
     private val latestActions = HashMap<String, WebExtension.Action>()
     private val perTabActions = HashMap<String, HashMap<String, WebExtension.Action>>()
@@ -102,6 +106,9 @@ class GeckoExtensionsManager(
     private var popupSession: GeckoSession? = null
     private var pendingPopupTabPrivate: Boolean? = null
     private var pendingPopupTabContextId: String? = null
+    @Volatile private var localFileInstallEnabled: Boolean = false
+    private val activeLocalFileInstalls = AtomicInteger(0)
+    @Volatile private var pendingLocalExpectedId: String? = null
 
     private fun persistExtensionPrefs() {
         prefs.edit()
@@ -109,6 +116,7 @@ class GeckoExtensionsManager(
             .putStringSet("private_allowed_ids", HashSet(privateAllowedIds))
             .putStringSet("private_configured_ids", HashSet(privateConfiguredIds))
             .putStringSet("disabled_ids", HashSet(disabledIds))
+            .putStringSet("local_ids", HashSet(localIds))
             .apply()
     }
 
@@ -152,6 +160,22 @@ class GeckoExtensionsManager(
                 origins: Array<String>,
                 dataCollectionPermissions: Array<String>,
             ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                if (!isUnsignedInstallAllowed(
+                        localToggleEnabled = localFileInstallEnabled,
+                        localFileInstallInFlight = activeLocalFileInstalls.get() > 0,
+                        signedState = extension.metaData.signedState,
+                        extensionId = extension.id,
+                        expectedLocalId = pendingLocalExpectedId,
+                    )
+                ) {
+                    _installEvents.value = ExtensionInstallEvent.Failed(
+                        extensionName = extension.metaData.name ?: extension.id,
+                        message = "Unsigned add-ons can only be installed from local files",
+                    )
+                    return GeckoResult.fromValue(
+                        WebExtension.PermissionPromptResponse(false, false, false),
+                    )
+                }
                 val result = GeckoResult<WebExtension.PermissionPromptResponse>()
                 _pendingPrompt.value = ExtensionInstallPrompt(
                     extensionId = extension.id,
@@ -268,6 +292,9 @@ class GeckoExtensionsManager(
                 rawExtensions.remove(extension.id)
                 latestActions.remove(extension.id)
                 _extensionIcons.value = _extensionIcons.value - extension.id
+                if (localIds.remove(extension.id)) {
+                    persistExtensionPrefs()
+                }
                 publishSnapshot()
             }
 
@@ -276,27 +303,9 @@ class GeckoExtensionsManager(
                 exception: WebExtension.InstallException,
             ) {
                 if (exception.code == WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED) return
-                val message = when (exception.code) {
-                    WebExtension.InstallException.ErrorCodes.ERROR_BLOCKLISTED ->
-                        "Blocked for your security"
-                    WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE ->
-                        "Not compatible with this version of Etched"
-                    WebExtension.InstallException.ErrorCodes.ERROR_NETWORK_FAILURE ->
-                        "Network error while downloading add-on"
-                    WebExtension.InstallException.ErrorCodes.ERROR_CORRUPT_FILE,
-                    WebExtension.InstallException.ErrorCodes.ERROR_INCORRECT_HASH,
-                    -> "Add-on file is corrupted"
-                    WebExtension.InstallException.ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED ->
-                        "Add-on signature could not be verified"
-                    WebExtension.InstallException.ErrorCodes.ERROR_INVALID_DOMAIN ->
-                        "Installs are only allowed from addons.mozilla.org"
-                    WebExtension.InstallException.ErrorCodes.ERROR_SOFT_BLOCKED ->
-                        "Add-on is restricted"
-                    else -> "Could not install add-on (code ${exception.code})"
-                }
                 _installEvents.value = ExtensionInstallEvent.Failed(
                     extensionName = extension?.metaData?.name ?: exception.extensionName,
-                    message = message,
+                    message = formatInstallError(exception),
                 )
             }
         })
@@ -813,6 +822,9 @@ class GeckoExtensionsManager(
                 badgeBackgroundColor = action?.badgeBackgroundColor,
                 badgeTextColor = action?.badgeTextColor,
                 actionEnabled = action?.enabled != false,
+                isLocal = ext.id in localIds,
+                isUnsigned = !ext.isBuiltIn && !BuiltInExtensions.isBuiltInId(ext.id) && meta.signedState <= 0,
+                disabledBySignature = (meta.disabledFlags and WebExtension.DisabledFlags.SIGNATURE) != 0,
             )
         }
         val errorFallbacks = BuiltInExtensions.ALL.mapNotNull { spec ->
@@ -835,15 +847,43 @@ class GeckoExtensionsManager(
         _extensions.value = mapped + errorFallbacks
     }
 
+    override fun setLocalFileInstallEnabled(enabled: Boolean) {
+        val changed = localFileInstallEnabled != enabled
+        localFileInstallEnabled = enabled
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "xpinstall.signatures.required",
+                !enabled,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+        if (changed && runtimeProvider() != null) {
+            refresh()
+            if (!enabled) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ refresh() }, 250L)
+            }
+        }
+    }
+
     override fun installFromUrl(xpiUrl: String, onComplete: (Result<ExtensionInfo>) -> Unit) {
         val rt = runtimeProvider()
         if (rt == null) {
             onComplete(Result.failure(IllegalStateException("Engine not started")))
             return
         }
-        rt.webExtensionController.install(xpiUrl).accept(
+        val cleanUrl = xpiUrl.trim()
+        if (!cleanUrl.startsWith("https://", ignoreCase = true)) {
+            onComplete(Result.failure(IllegalArgumentException("Only HTTPS .xpi URLs are supported")))
+            return
+        }
+        rt.webExtensionController.install(cleanUrl).accept(
             { ext ->
                 if (ext != null) {
+                    if (!ext.isBuiltIn && !BuiltInExtensions.isBuiltInId(ext.id) && ext.metaData.signedState <= 0) {
+                        rt.webExtensionController.uninstall(ext).accept({ refresh() }, { })
+                        onComplete(Result.failure(SecurityException("Only signed Mozilla extensions can be installed from URLs")))
+                        return@accept
+                    }
                     wireExtension(ext)
                     publishSnapshot()
                     val info = _extensions.value.firstOrNull { it.id == ext.id }
@@ -853,7 +893,72 @@ class GeckoExtensionsManager(
                     onComplete(Result.failure(IllegalStateException("Install returned null")))
                 }
             },
-            { err -> onComplete(Result.failure(err ?: RuntimeException("Install failed"))) },
+            { err -> onComplete(Result.failure(IllegalStateException(formatInstallError(err), err))) },
+        )
+    }
+
+    override fun installFromFile(
+        fileUri: String,
+        expectedId: String?,
+        onComplete: (Result<ExtensionInfo>) -> Unit,
+    ) {
+        if (!localFileInstallEnabled) {
+            onComplete(
+                Result.failure(
+                    IllegalStateException("Enable 'Install extensions from file' in Advanced settings first."),
+                ),
+            )
+            return
+        }
+        if (!fileUri.startsWith("file://")) {
+            onComplete(Result.failure(IllegalArgumentException("Invalid local extension file URI")))
+            return
+        }
+        val rt = runtimeProvider()
+        if (rt == null) {
+            onComplete(Result.failure(IllegalStateException("Engine not started")))
+            return
+        }
+        runCatching {
+            GeckoPreferenceController.setGeckoPref(
+                "xpinstall.signatures.required",
+                false,
+                GeckoPreferenceController.PREF_BRANCH_USER,
+            )
+        }
+        activeLocalFileInstalls.incrementAndGet()
+        pendingLocalExpectedId = expectedId?.trim()?.takeIf { it.isNotEmpty() }
+        val finishInFlight = {
+            if (activeLocalFileInstalls.decrementAndGet() <= 0) {
+                activeLocalFileInstalls.set(0)
+                pendingLocalExpectedId = null
+            }
+        }
+        rt.webExtensionController.install(fileUri, WebExtensionController.INSTALLATION_METHOD_FROM_FILE).accept(
+            { ext ->
+                finishInFlight()
+                if (ext != null) {
+                    localIds.add(ext.id)
+                    persistExtensionPrefs()
+                    wireExtension(ext)
+                    publishSnapshot()
+                    val info = _extensions.value.firstOrNull { it.id == ext.id }
+                        ?: ExtensionInfo(
+                            id = ext.id,
+                            name = ext.metaData.name ?: ext.id,
+                            version = ext.metaData.version,
+                            isLocal = true,
+                            isUnsigned = ext.metaData.signedState <= 0,
+                        )
+                    onComplete(Result.success(info))
+                } else {
+                    onComplete(Result.failure(IllegalStateException("Install returned null")))
+                }
+            },
+            { err ->
+                finishInFlight()
+                onComplete(Result.failure(IllegalStateException(formatInstallError(err), err)))
+            },
         )
     }
 
@@ -967,6 +1072,52 @@ class GeckoExtensionsManager(
 
         fun isActionAllowedInTab(isPrivateTab: Boolean, allowedInPrivate: Boolean): Boolean =
             !isPrivateTab || allowedInPrivate
+
+        fun isUnsignedInstallAllowed(
+            localToggleEnabled: Boolean,
+            localFileInstallInFlight: Boolean,
+            signedState: Int,
+            extensionId: String?,
+            expectedLocalId: String?,
+        ): Boolean {
+            if (signedState > 0) return true
+            if (!localToggleEnabled || !localFileInstallInFlight) return false
+            return expectedLocalId.isNullOrBlank() || expectedLocalId == extensionId
+        }
+
+        fun formatInstallError(err: Throwable?): String {
+            val installEx = err as? WebExtension.InstallException
+            if (installEx != null) {
+                return when (installEx.code) {
+                    WebExtension.InstallException.ErrorCodes.ERROR_BLOCKLISTED ->
+                        "Blocked for your security"
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE ->
+                        "Not compatible with this version of Etched"
+                    WebExtension.InstallException.ErrorCodes.ERROR_NETWORK_FAILURE ->
+                        "Network error while downloading add-on"
+                    WebExtension.InstallException.ErrorCodes.ERROR_CORRUPT_FILE,
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCORRECT_HASH,
+                    -> "Add-on file is corrupted or unreadable"
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCORRECT_ID ->
+                        "Add-on is missing a valid extension ID"
+                    WebExtension.InstallException.ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED ->
+                        "Add-on is unsigned or its signature could not be verified"
+                    WebExtension.InstallException.ErrorCodes.ERROR_UNSUPPORTED_ADDON_TYPE,
+                    WebExtension.InstallException.ErrorCodes.ERROR_UNEXPECTED_ADDON_TYPE,
+                    -> "Unsupported add-on type"
+                    WebExtension.InstallException.ErrorCodes.ERROR_FILE_ACCESS ->
+                        "Could not read the add-on file"
+                    WebExtension.InstallException.ErrorCodes.ERROR_INVALID_DOMAIN ->
+                        "Installs are only allowed from addons.mozilla.org"
+                    WebExtension.InstallException.ErrorCodes.ERROR_SOFT_BLOCKED ->
+                        "Add-on is restricted"
+                    WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED ->
+                        "Installation cancelled"
+                    else -> "Could not install add-on (code ${installEx.code})"
+                }
+            }
+            return err?.message?.takeIf { it.isNotBlank() } ?: "Could not install add-on"
+        }
     }
 
     override fun dismissPopup() {

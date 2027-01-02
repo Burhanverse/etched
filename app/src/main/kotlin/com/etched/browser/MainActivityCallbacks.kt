@@ -474,6 +474,7 @@ internal fun MainActivity.buildSecurityCallbacks(): ShellSecurityCallbacks = She
     },
     onInstallUBlock = { cb -> extensionsViewModel.installUBlockOrigin(cb) },
     onInstallExtensionUrl = { url, cb -> extensionsViewModel.installFromUrl(url, cb) },
+    onPickLocalExtensionFile = { cb -> launchLocalExtensionPicker(cb) },
     onSetExtensionEnabled = { id, en -> extensionsViewModel.setEnabled(id, en) },
     onSetExtensionPrivate = { id, priv -> extensionsViewModel.setAllowedInPrivate(id, priv) },
     onSetExtensionPinned = { id, pin -> extensionsViewModel.setPinned(id, pin) },

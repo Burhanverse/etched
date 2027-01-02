@@ -31,6 +31,11 @@ class ExtensionsViewModel(
     fun restartExtensionProcess() = controller.restartExtensionProcess()
     fun installFromUrl(xpiUrl: String, onComplete: (Result<ExtensionInfo>) -> Unit) =
         controller.installFromUrl(xpiUrl, onComplete)
+    fun installFromFile(
+        fileUri: String,
+        expectedId: String? = null,
+        onComplete: (Result<ExtensionInfo>) -> Unit,
+    ) = controller.installFromFile(fileUri, expectedId, onComplete)
     fun installUBlockOrigin(onComplete: (Result<ExtensionInfo>) -> Unit) =
         controller.installUBlockOrigin(onComplete)
     fun setEnabled(id: String, enabled: Boolean) = controller.setEnabled(id, enabled)

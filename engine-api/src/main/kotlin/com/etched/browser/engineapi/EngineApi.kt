@@ -182,6 +182,16 @@ interface ExtensionsController {
 
     fun installFromUrl(xpiUrl: String, onComplete: (Result<ExtensionInfo>) -> Unit)
 
+    fun setLocalFileInstallEnabled(enabled: Boolean) {}
+
+    fun installFromFile(
+        fileUri: String,
+        expectedId: String? = null,
+        onComplete: (Result<ExtensionInfo>) -> Unit,
+    ) {
+        onComplete(Result.failure(UnsupportedOperationException("Local extension install unavailable")))
+    }
+
     fun installUBlockOrigin(onComplete: (Result<ExtensionInfo>) -> Unit)
 
     fun setEnabled(id: String, enabled: Boolean)

@@ -175,6 +175,9 @@ data class ExtensionInfo(
     val badgeTextColor: Int? = null,
     val actionEnabled: Boolean = true,
     val hasPageAction: Boolean = false,
+    val isLocal: Boolean = false,
+    val isUnsigned: Boolean = false,
+    val disabledBySignature: Boolean = false,
 )
 
 data class ExtensionInstallPrompt(

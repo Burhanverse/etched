@@ -302,6 +302,8 @@ fun ExtensionsScreen(
     onOpenUrl: (String) -> Unit = {},
     onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     onInstallUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
+    localFileInstallEnabled: Boolean = false,
+    onInstallFromFile: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     onSetEnabled: (String, Boolean) -> Unit,
     onSetAllowedInPrivate: (String, Boolean) -> Unit,
     onSetPinned: (String, Boolean) -> Unit,
@@ -449,6 +451,32 @@ fun ExtensionsScreen(
                         subPage = ExtensionsSubPage.INSTALL_XPI
                     },
                 )
+                if (localFileInstallEnabled) {
+                    EtchedRow(
+                        icon = SolarIcons.DOWNLOAD,
+                        title = "Install from file",
+                        summary = "Pick a local .xpi or .zip file",
+                        showChevron = true,
+                        onClick = {
+                            statusMsg = null
+                            onInstallFromFile { res ->
+                                statusMsg = res.fold(
+                                    onSuccess = { "Installed ${it.name}" },
+                                    onFailure = { "Install failed: ${it.message}" },
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+
+            statusMsg?.let { msg ->
+                Text(
+                    text = msg,
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
 
             EtchedSection(title = "Built-in", glassEnabled = glassEnabled) {
@@ -487,10 +515,20 @@ fun ExtensionsScreen(
                                 )
                             },
                             title = ext.name,
-                            summary = "v${ext.version}${if (ext.allowedInPrivate) " · Private allowed" else ""}",
-                            statusChip = (if (ext.enabled) "Active" else "Off") to (
-                                if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL
-                            ),
+                            summary = buildString {
+                                if (ext.isLocal) append("Local · ")
+                                append("v${ext.version}")
+                                if (ext.disabledBySignature) {
+                                    append(" · Unsigned (disabled)")
+                                } else if (ext.allowedInPrivate) {
+                                    append(" · Private allowed")
+                                }
+                            },
+                            statusChip = when {
+                                ext.disabledBySignature -> "Disabled" to EtchedChipTone.NEUTRAL
+                                ext.enabled -> "Active" to EtchedChipTone.POSITIVE
+                                else -> "Off" to EtchedChipTone.NEUTRAL
+                            },
                             showChevron = true,
                             onClick = { selectedExtensionId = ext.id },
                         )
@@ -636,6 +674,9 @@ private fun ExtensionDetailPage(
                         if (ext.version.isNotBlank()) {
                             EtchedStatusChip(text = "v${ext.version}", tone = EtchedChipTone.NEUTRAL)
                         }
+                        if (ext.isLocal) {
+                            EtchedStatusChip(text = "Local", tone = EtchedChipTone.NEUTRAL)
+                        }
                     }
                     if (ext.description.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
@@ -647,20 +688,30 @@ private fun ExtensionDetailPage(
                     }
                 }
                 EtchedStatusChip(
-                    text = if (ext.enabled) "Active" else "Off",
-                    tone = if (ext.enabled) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL,
+                    text = when {
+                        ext.disabledBySignature -> "Disabled"
+                        ext.enabled -> "Active"
+                        else -> "Off"
+                    },
+                    tone = if (ext.enabled && !ext.disabledBySignature) EtchedChipTone.POSITIVE else EtchedChipTone.NEUTRAL,
                 )
             }
         }
 
         EtchedCard(glassEnabled = glassEnabled) {
-            EtchedSwitchRow(
-                icon = SolarIcons.EXTENSIONS,
-                title = "Enabled",
-                summary = if (ext.enabled) "Active on browser sessions" else "Turned off",
-                checked = ext.enabled,
-                onCheckedChange = onSetEnabled,
-            )
+            Box(modifier = if (ext.disabledBySignature) Modifier.alpha(0.55f) else Modifier) {
+                EtchedSwitchRow(
+                    icon = SolarIcons.EXTENSIONS,
+                    title = "Enabled",
+                    summary = when {
+                        ext.disabledBySignature -> "Unsigned · Enable 'Install extensions from file' in Advanced settings"
+                        ext.enabled -> "Active on browser sessions"
+                        else -> "Turned off"
+                    },
+                    checked = ext.enabled && !ext.disabledBySignature,
+                    onCheckedChange = { if (!ext.disabledBySignature) onSetEnabled(it) },
+                )
+            }
             EtchedSwitchRow(
                 icon = SolarIcons.PRIVATE,
                 title = "Allow in private",

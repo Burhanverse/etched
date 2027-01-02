@@ -292,6 +292,7 @@ data class ShellSecurityCallbacks(
     val onRefreshBlockerLists: () -> Unit = {},
     val onInstallUBlock: ((Result<ExtensionInfo>) -> Unit) -> Unit,
     val onInstallExtensionUrl: (String, (Result<ExtensionInfo>) -> Unit) -> Unit,
+    val onPickLocalExtensionFile: ((Result<ExtensionInfo>) -> Unit) -> Unit = {},
     val onSetExtensionEnabled: (String, Boolean) -> Unit,
     val onSetExtensionPrivate: (String, Boolean) -> Unit,
     val onSetExtensionPinned: (String, Boolean) -> Unit,

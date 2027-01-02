@@ -37,6 +37,7 @@ object EngineIdentityRules {
         "media.peerconnection.ice.no_host",
         "privacy.globalprivacycontrol.enabled",
         "privacy.globalprivacycontrol.functionality.enabled",
+        "xpinstall.signatures.required",
     )
 
     const val DUPLICATE_LOAD_WINDOW_MS = 350L

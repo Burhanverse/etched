@@ -186,6 +186,119 @@ internal fun MainActivity.importBookmarksFrom(uri: Uri) {
     }
 }
 
+internal fun MainActivity.launchLocalExtensionPicker(
+    onComplete: (Result<com.etched.browser.engineapi.ExtensionInfo>) -> Unit,
+) {
+    if (!settingsStore.state.value.installExtensionsFromFileEnabled) {
+        val msg = "Enable 'Install extensions from file' in Advanced settings first."
+        toastController.show(
+            message = msg,
+            kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+            isError = true,
+        )
+        onComplete(Result.failure(IllegalStateException(msg)))
+        return
+    }
+    pendingLocalExtensionCallback = onComplete
+    pickLocalExtensionLauncher.launch(
+        arrayOf(
+            "application/x-xpinstall",
+            "application/x-mozilla-xpinstall",
+            "application/zip",
+            "application/octet-stream",
+            "*/*",
+        ),
+    )
+}
+
+internal fun MainActivity.handlePickedLocalExtensionUri(uri: Uri?) {
+    val callback = pendingLocalExtensionCallback
+    pendingLocalExtensionCallback = null
+    if (uri == null) return
+
+    if (!settingsStore.state.value.installExtensionsFromFileEnabled) {
+        val msg = "Enable 'Install extensions from file' in Advanced settings first."
+        toastController.show(
+            message = msg,
+            kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+            isError = true,
+        )
+        callback?.invoke(Result.failure(IllegalStateException(msg)))
+        return
+    }
+
+    val stagingDir = java.io.File(cacheDir, "local_xpi_staging")
+    val displayName = runCatching {
+        contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+        }
+    }.getOrNull()
+
+    BgExecutors.io.execute {
+        com.etched.browser.browser.LocalExtensionPackageValidator.cleanupStagingDir(stagingDir)
+        val validation = try {
+            val stream = contentResolver.openInputStream(uri)
+                ?: throw java.io.IOException("Unable to open selected file")
+            stream.use {
+                com.etched.browser.browser.LocalExtensionPackageValidator.stageAndValidate(
+                    input = it,
+                    stagingDir = stagingDir,
+                    displayName = displayName,
+                )
+            }
+        } catch (_: Throwable) {
+            com.etched.browser.browser.LocalExtensionPackageValidator.cleanupStagingDir(stagingDir)
+            com.etched.browser.browser.LocalExtensionValidationResult.Invalid(
+                com.etched.browser.browser.LocalExtensionErrorCode.IO_ERROR,
+                "Could not read the selected extension file.",
+            )
+        }
+        runOnUiThread {
+            if (isDestroyed || isFinishing) {
+                com.etched.browser.browser.LocalExtensionPackageValidator.cleanupStagingDir(stagingDir)
+                return@runOnUiThread
+            }
+            when (validation) {
+                is com.etched.browser.browser.LocalExtensionValidationResult.Invalid -> {
+                    toastController.show(
+                        message = validation.message,
+                        kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                        isError = true,
+                    )
+                    callback?.invoke(Result.failure(IllegalArgumentException(validation.message)))
+                }
+                is com.etched.browser.browser.LocalExtensionValidationResult.Valid -> {
+                    val staged = validation.stagedFile
+                    extensionsViewModel.installFromFile(
+                        fileUri = staged.toURI().toString(),
+                        expectedId = validation.declaredId,
+                    ) { result ->
+                        BgExecutors.io.execute {
+                            com.etched.browser.browser.LocalExtensionPackageValidator.deleteQuietly(staged)
+                        }
+                        result.onFailure { err ->
+                            val msg = err.message ?: "Could not install add-on"
+                            toastController.show(
+                                message = msg,
+                                kind = com.etched.browser.coreui.overlays.GlassToastKind.ERROR,
+                                isError = true,
+                            )
+                        }
+                        callback?.invoke(result)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Volatile internal var securityPromptActive: Boolean = false
 
 
