@@ -1,0 +1,7 @@
+- Adaptive layouts for tablets, landscape, and foldable screens
+- Swipeable panels drawer for spaces, essentials, and frequent sites
+- Built-in website blocker with category lists and custom rules
+- App lock, screen privacy guard, and automatic exit clearing
+- Per-site cookie viewer and three-way cookie banner controls
+- Recommended add-ons discovery and bookmark import and export menu
+- Strict profile isolation across open tabs and stored data

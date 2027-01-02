@@ -1,5 +1,26 @@
 # Etched Changelog
 
+## 0.7.1 (2027-01-02)
+
+### New
+- Adaptive layouts for tablets, landscape, and foldable screens.
+- Swipeable panels drawer for spaces, essentials, and frequent sites.
+- Built-in website blocker with category lists and custom rules.
+- App lock, screen privacy guard, and automatic exit clearing.
+- Per-site cookie viewer and three-way cookie banner controls.
+- Recommended add-ons discovery and bookmark import and export menu.
+
+### Improved
+- Animated onboarding setup with interactive previews and search logos.
+- Collapsible daily history cards and unified Etched Shield controls.
+- Faster startup and smoother animations across the app.
+- Enhanced tracking protection, private DNS, and connection security settings.
+
+### Fixed
+- Strict profile isolation across open tabs and stored data.
+- Swipe anywhere on the homepage to open panels.
+- Active profile cookie settings apply consistently to browsing.
+
 ## 0.7.0 (2026-12-31)
 
 ### New
@@ -60,27 +81,5 @@
 - Translation no longer triggers automatically on your own language.
 - More reliable download scheduling and crash-free app updates.
 - Safer state saving and cleaner lifecycle cleanup.
-
-## 0.6.0 (2026-12-25)
-
-### New
-- Encrypted sync across devices using folders or cloud servers.
-- Full browser backup and restore right from onboarding.
-- Separate browsing profiles with custom names and icons.
-- Install websites as standalone web apps and shortcuts.
-- Interactive extension popups, toolbar actions, and recovery pages.
-- Preview external links in a temporary private sheet.
-
-### Improved
-- Redesigned grouped Settings with a pure Black theme.
-- Editable paged command menu with customizable action tiles.
-- Perimeter loading ring on the floating address bar.
-- Smoother frosted glass rendering and lower memory usage.
-
-### Fixed
-- More reliable file downloads, including generated page files.
-- Safer tab saving and recovery across app restarts.
-- More accurate pull to refresh sensitivity and settling.
-- Consistent docked and floating bars across screen sizes.
 
 [Full commit history](https://github.com/Burhanverse/etched/commits)
