@@ -1,0 +1,5 @@
+Beta prerelease (0.7.2-beta.1):
+- Built-in developer tools panel (Console, Elements, Network, Storage, Source)
+- Install extensions from local files with validation
+- Fixed download file types when saving, opening, and sharing
+- Synced saved download display names with final filenames

@@ -134,7 +134,7 @@ class MarkdownParserTest {
         val dated = releases
         assertTrue("Keep only the latest 3-4 releases (found ${dated.size})", dated.size <= 4)
 
-        val dateRegex = Regex("""^\d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)$""")
+        val dateRegex = Regex("""^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)? \(\d{4}-\d{2}-\d{2}\)$""")
         val extRegex = Regex("""\.(kt|java|xml|txt|md|sh|py|json|gradle|kts|yml|yaml|png|jpg|webp|js|db|apk|aab)\b""", RegexOption.IGNORE_CASE)
         val identRegex = Regex("""\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Z][a-z]+[A-Z][A-Za-z0-9]*\b|\b[a-z0-9]+_[a-z0-9_]+\b""")
         val forbiddenWordRegex = Regex("""#\d+|\bPR\b|\bTODO\b|\bFIXME\b|\b(thread|cache|bitmap|refactor|refactored|refactoring|crash-log|stacktrace|logcat|adb|qa|docs|script|scripts|agent|agents|harness|roadmap|audit|matrix|test|tests|testing)\b""", RegexOption.IGNORE_CASE)
