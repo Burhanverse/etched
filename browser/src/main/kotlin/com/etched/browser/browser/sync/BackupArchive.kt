@@ -542,7 +542,7 @@ object BackupArchiveCodec {
                 val name = o.optString("name", "").take(SyncConstants.MAX_FOLDER_NAME_LEN).ifBlank { continue }
                 folders.add(
                     BackupBookmarkFolder(
-                        profileId = o.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        profileId = if (!o.has("profileId")) DEFAULT_PROFILE_ID else o.optString("profileId", "").take(64).trim(),
                         id = id,
                         name = name,
                         parentId = o.optString("parentId", "").take(64).ifBlank { null },
@@ -560,7 +560,7 @@ object BackupArchiveCodec {
                 if (!SyncIds.isAllowedSyncUrl(url)) continue
                 bookmarks.add(
                     BackupBookmark(
-                        profileId = o.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        profileId = if (!o.has("profileId")) DEFAULT_PROFILE_ID else o.optString("profileId", "").take(64).trim(),
                         url = url,
                         title = o.optString("title", "").take(SyncConstants.MAX_TITLE_LEN),
                         folder = o.optString("folder", "").take(256),
@@ -581,7 +581,7 @@ object BackupArchiveCodec {
                 val id = o.optString("id", "").take(64).ifBlank { continue }
                 shortcuts.add(
                     BackupShortcut(
-                        profileId = o.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        profileId = if (!o.has("profileId")) DEFAULT_PROFILE_ID else o.optString("profileId", "").take(64).trim(),
                         id = id,
                         url = url,
                         title = o.optString("title", "").take(SyncConstants.MAX_TITLE_LEN),
@@ -642,7 +642,7 @@ object BackupArchiveCodec {
             if (!SyncIds.isAllowedSyncUrl(url)) continue
             out.add(
                 BackupHistoryEntry(
-                    profileId = o.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                    profileId = if (!o.has("profileId")) DEFAULT_PROFILE_ID else o.optString("profileId", "").take(64).trim(),
                     url = url,
                     title = o.optString("title", "").take(SyncConstants.MAX_TITLE_LEN),
                     visitedAtMs = o.optLong("visitedAtMs", 0L).coerceAtLeast(0L),
@@ -730,7 +730,7 @@ class LocalPreRestoreSnapshotStore(
             if (!SyncIds.isAllowedSyncUrl(url)) continue
             hist.add(
                 BackupHistoryEntry(
-                    profileId = o.optString("profileId", DEFAULT_PROFILE_ID).ifBlank { DEFAULT_PROFILE_ID },
+                    profileId = if (!o.has("profileId")) DEFAULT_PROFILE_ID else o.optString("profileId", "").trim(),
                     url = url,
                     title = o.optString("title", ""),
                     visitedAtMs = o.optLong("visitedAtMs", 0L),
@@ -763,4 +763,5 @@ data class BackupPlacesApplyCounts(
     val shortcuts: Int = 0,
     val history: Int = 0,
     val webApps: Int = 0,
+    val skippedUnknownProfile: Int = 0,
 )

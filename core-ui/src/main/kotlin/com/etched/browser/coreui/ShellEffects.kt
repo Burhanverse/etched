@@ -922,29 +922,32 @@ internal fun ShellBackDispatchEffect(
                 navCallbacks.onBackDecision("web-history")
                 navCallbacks.onBack()
             }
-            tabState.tabs.size > 1 -> {
-                val target = tabState.tabs.filter { it.id != currentState.tabId }
-                    .maxByOrNull { it.lastActiveEpochMs }
-                navCallbacks.onBackDecision("owner-tab")
+            else -> {
+                val target = com.etched.browser.browser.ProfileTabRules.backNavigationTargetTab(
+                    tabs = tabState.tabs,
+                    currentTabId = currentState.tabId,
+                    activeProfileId = settings.activeProfileId,
+                    isPrivate = currentState.isPrivate,
+                )
                 if (target != null) {
+                    navCallbacks.onBackDecision("owner-tab")
                     navCallbacks.onSelectTab(target.id)
                     navCallbacks.onCloseTab(currentState.tabId)
-                }
-            }
-            else -> {
-                val busy = mediaAndPromptsState.isInPipMode || mediaState?.isActive == true ||
-                    tabState.downloads.any { it.status in DownloadStatus.RUNNING_OR_QUEUED }
-                val now = System.currentTimeMillis()
-                if (settings.exitOnBackAtHomepage && !busy && now - ui.lastExitBackMs in 1..2000) {
-                    navCallbacks.onBackDecision("exit-confirmed")
-                    navCallbacks.onFinishActivity()
                 } else {
-                    navCallbacks.onBackDecision("move-task-to-back")
-                    if (settings.exitOnBackAtHomepage && !busy) {
-                        ui.lastExitBackMs = now
-                        toastController.show("Press back again to exit")
+                    val busy = mediaAndPromptsState.isInPipMode || mediaState?.isActive == true ||
+                        tabState.downloads.any { it.status in DownloadStatus.RUNNING_OR_QUEUED }
+                    val now = System.currentTimeMillis()
+                    if (settings.exitOnBackAtHomepage && !busy && now - ui.lastExitBackMs in 1..2000) {
+                        navCallbacks.onBackDecision("exit-confirmed")
+                        navCallbacks.onFinishActivity()
+                    } else {
+                        navCallbacks.onBackDecision("move-task-to-back")
+                        if (settings.exitOnBackAtHomepage && !busy) {
+                            ui.lastExitBackMs = now
+                            toastController.show("Press back again to exit")
+                        }
+                        navCallbacks.onMoveTaskToBack()
                     }
-                    navCallbacks.onMoveTaskToBack()
                 }
             }
         }

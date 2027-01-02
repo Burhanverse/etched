@@ -270,12 +270,12 @@ internal fun MainActivity.handleExternalDownloadRequest(request: ExternalDownloa
             isClosableBlankPopupTab(it)
     }
     if (blankPopupTabId != null) {
-        val effectiveTabId = if (request.isPrivate) {
-            tabManager.popupParentTabId(blankPopupTabId).orEmpty()
-        } else {
-            ""
-        }
-        ensureDownloadManager().handleExternal(request.copy(tabId = effectiveTabId))
+        val parentTabId = tabManager.popupParentTabId(blankPopupTabId).orEmpty()
+        val effectiveTabId = if (request.isPrivate) parentTabId else ""
+        val effectiveProfileId = tabManager.tabs.value.firstOrNull { it.id == blankPopupTabId }?.profileId
+            ?: tabManager.tabs.value.firstOrNull { it.id == parentTabId }?.profileId
+            ?: activeProfileIdNow()
+        ensureDownloadManager().handleExternal(request.copy(tabId = effectiveTabId, profileId = effectiveProfileId))
         val capture = request.captureState
         if (capture == null || capture.isFinished) {
             if (isClosableBlankPopupTab(blankPopupTabId)) {
@@ -293,10 +293,15 @@ internal fun MainActivity.handleExternalDownloadRequest(request: ExternalDownloa
     }
     if (request.tabId.isBlank()) {
         val current = runCatching { tabManager.currentState() }.getOrNull()
-        val withTab = request.copy(tabId = current?.tabId.orEmpty())
+        val currentProfileId = current?.tabId?.let { id ->
+            tabManager.tabs.value.firstOrNull { it.id == id }?.profileId
+        } ?: activeProfileIdNow()
+        val withTab = request.copy(tabId = current?.tabId.orEmpty(), profileId = currentProfileId)
         ensureDownloadManager().handleExternal(withTab)
     } else {
-        ensureDownloadManager().handleExternal(request)
+        val tabProfileId = tabManager.tabs.value.firstOrNull { it.id == request.tabId }?.profileId
+            ?: activeProfileIdNow()
+        ensureDownloadManager().handleExternal(request.copy(profileId = tabProfileId))
     }
 }
 

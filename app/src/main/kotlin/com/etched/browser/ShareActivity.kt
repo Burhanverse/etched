@@ -84,17 +84,24 @@ class ShareActivity : ComponentActivity() {
 
         setContent {
             val currentSettings by appContainer.settingsStore.state.collectAsStateWithLifecycle()
+            val lockState by appContainer.profileLockController.state.collectAsStateWithLifecycle()
+            val activePid = currentSettings.activeProfileId.ifBlank { DEFAULT_PROFILE_ID }
+            val activeLocked = lockState.isLocked(activePid)
             val zenState = if (appContainer.isZenSyncConfigured) {
                 appContainer.zenSyncManager.state.collectAsStateWithLifecycle().value
             } else {
                 null
             }
-            val peer = if (zenState?.signedIn == true) zenState.sendTabDevices.firstOrNull() else null
+            val peer = if (!activeLocked && zenState?.signedIn == true) {
+                zenState.sendTabDevices.firstOrNull()
+            } else {
+                null
+            }
             ShareSheetScreen(
                 settings = currentSettings,
                 title = title,
                 targetUrl = targetUrl,
-                canSaveBookmark = parsed is ParsedSharePayload.WebUrl,
+                canSaveBookmark = !activeLocked && parsed is ParsedSharePayload.WebUrl,
                 peerDeviceName = peer?.name,
                 onOpenInEtched = {
                     launchInEtched(targetUrl, isPrivate = false)
@@ -105,9 +112,10 @@ class ShareActivity : ComponentActivity() {
                     finish()
                 },
                 onSaveBookmark = {
-                    val pid = currentSettings.activeProfileId.ifBlank { DEFAULT_PROFILE_ID }
-                    BgExecutors.io.execute {
-                        appContainer.placesDb.addBookmark(pid, targetUrl, title)
+                    if (!activeLocked) {
+                        BgExecutors.io.execute {
+                            appContainer.placesDb.addBookmark(activePid, targetUrl, title)
+                        }
                     }
                     finish()
                 },

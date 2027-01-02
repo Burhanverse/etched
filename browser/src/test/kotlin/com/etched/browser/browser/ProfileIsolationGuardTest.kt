@@ -145,10 +145,29 @@ class ProfileIsolationGuardTest {
         )
         val extIdx = tabMgrSrc.indexOf("override fun onExtensionNewTabSession(")
         assertTrue("Expected onExtensionNewTabSession in TabManager.kt", extIdx >= 0)
-        val extSlice = tabMgrSrc.substring(extIdx, (extIdx + 800).coerceAtMost(tabMgrSrc.length))
+        val extSlice = tabMgrSrc.substring(extIdx, (extIdx + 1200).coerceAtMost(tabMgrSrc.length))
         assertTrue(
             "onExtensionNewTabSession must assign profileId explicitly",
-            extSlice.contains("profileId = if (isPrivate)"),
+            extSlice.contains("profileId = sessionProfileId"),
+        )
+        assertFalse(
+            "restoreFullTabsSnapshotDetailed must never remap unknown profiles to DEFAULT_PROFILE_ID",
+            tabMgrSrc.contains("if (item.profileId in knownProfileIds) item.profileId else com.etched.browser.engineapi.DEFAULT_PROFILE_ID"),
+        )
+        val shellEffectsSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/ShellEffects.kt").readText()
+        assertTrue(
+            "ShellEffects back navigation must use ProfileTabRules.backNavigationTargetTab",
+            shellEffectsSrc.contains("ProfileTabRules.backNavigationTargetTab("),
+        )
+        val shellOverlaysSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/ShellOverlays.kt").readText()
+        assertTrue(
+            "ShellOverlays must scope openTabs to ProfileTabRules.visibleTabs",
+            shellOverlaysSrc.contains("ProfileTabRules.visibleTabs("),
+        )
+        val panelsDrawerSrc = File(root, "core-ui/src/main/kotlin/com/etched/browser/coreui/screens/PanelsDrawerContent.kt").readText()
+        assertTrue(
+            "PanelsDrawerContent space tab counts must use ProfileTabRules.visibleTabs",
+            panelsDrawerSrc.contains("ProfileTabRules"),
         )
 
         val engineGeckoFiles = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko")

@@ -85,9 +85,12 @@ data class DownloadItem(
     val partProgress: List<Float> = emptyList(),
     /** Owning tab (for cancel-on-close / eviction protection); not persisted for private items. */
     val tabId: String = "",
+    /** Owning profile ID (defaults to DEFAULT_PROFILE_ID for legacy DB rows). */
+    val profileId: String = DEFAULT_PROFILE_ID,
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }
+        require(profileId.isNotBlank()) { "profileId must not be blank" }
         require(bytesDownloaded >= 0L) { "bytesDownloaded must be >= 0" }
         require(retryAttempt >= 0) { "retryAttempt must be >= 0" }
         require(retryDelaySec >= 0L) { "retryDelaySec must be >= 0" }
@@ -132,6 +135,7 @@ data class ExternalDownloadRequest(
     val captureError: String? = null,
     val captureState: DownloadResponseCapture? = null,
     val source: ExternalDownloadSource = ExternalDownloadSource.HTTP_RESPONSE,
+    val profileId: String = DEFAULT_PROFILE_ID,
 ) {
     val isHttp: Boolean get() =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)

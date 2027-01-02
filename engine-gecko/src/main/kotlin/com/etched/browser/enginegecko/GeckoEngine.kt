@@ -163,6 +163,7 @@ class GeckoEngine(
                 existingSession = geckoSession,
                 initialUrl = url,
                 initialExtensionOrigin = extensionOrigin,
+                contextId = if (isPrivate) null else (geckoSession.settings.contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
             )
             listener.onExtensionNewTabSession(url, isPrivate, active, pinned, wrapper)
         },
@@ -1777,7 +1778,9 @@ class GeckoEngine(
         contextId: String? = null,
         openerPageUrl: String? = null,
     ): EngineTabSession {
-        activeListener = listener
+        if (listener.supportsNewTabSessions || activeListener == null) {
+            activeListener = listener
+        }
         val rt = checkNotNull(runtime) { "GeckoEngine.start() must run before createSession()" }
         val resolvedContextId = if (isPrivate) null else (contextId?.takeIf { it.isNotBlank() } ?: sitePermissionsController.activeContextId)
         val token = nextSessionToken++
@@ -1919,7 +1922,7 @@ class GeckoEngine(
                 } else {
                     MediaPlaybackState(
                         tabId = tabId,
-                        profileId = "regular",
+                        profileId = resolvedContextId ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                         sessionToken = wrapperSessionToken,
                         viewToken = mainViewToken,
                         navigationGeneration = wrapperNavGen,

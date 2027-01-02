@@ -206,7 +206,11 @@ internal fun ShellHomepageSheetsLayer(
             editing = ui.editingShortcut,
             bookmarks = tabState.bookmarks,
             history = tabState.history,
-            pickerTabs = tabState.tabs.filter { !it.isPrivate },
+            pickerTabs = com.etched.browser.browser.ProfileTabRules.visibleTabs(
+                tabState.tabs,
+                settings.activeProfileId,
+                isPrivate = false,
+            ),
             onDismiss = {
                 ui.showAddShortcutSheet = false
                 ui.editingShortcut = null
@@ -274,7 +278,15 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
                 ui.overlay = EtchedOverlay.NONE
             },
             bookmarks = tabState.bookmarks,
-            openTabs = tabState.tabs,
+            openTabs = if (isProfileLocked) {
+                emptyList()
+            } else {
+                com.etched.browser.browser.ProfileTabRules.visibleTabs(
+                    tabState.tabs,
+                    profilesState.activeProfileId,
+                    currentState.isPrivate,
+                )
+            },
             currentTabId = tabState.selectedTabId,
             isPrivateTab = currentState.isPrivate,
             suggestionSettings = com.etched.browser.engineapi.SuggestionSettings(
@@ -799,7 +811,9 @@ internal fun ShellMenuOverlay(
         extensions = securityState.extensions,
         trackingProtectionEnabled = settings.trackingProtection != com.etched.browser.engineapi.TrackingProtectionLevel.OFF,
         blockedCountOnTab = securityState.blockedRequests[currentState.tabId].orEmpty().size,
-        canReopenClosed = tabState.closedTabs.isNotEmpty(),
+        canReopenClosed = com.etched.browser.browser.ProfileTabRules
+            .visibleClosedTabs(tabState.closedTabs, settings.activeProfileId)
+            .isNotEmpty(),
         glassEnabled = settings.glassEnabled,
         glassIntensity = com.etched.browser.coreui.theme.DEFAULT_GLASS_INTENSITY,
         onDismiss = {
@@ -927,7 +941,9 @@ internal fun ShellSettingsOverlay(
         },
         syncingRemoteIds = securityState.syncingRemoteIds,
         permissionRadarLog = securityState.permissionRadarLog,
-        archivedCount = tabState.archivedTabs.size,
+        archivedCount = com.etched.browser.browser.ProfileTabRules
+            .visibleArchivedTabs(tabState.archivedTabs, profilesState.activeProfileId)
+            .size,
         aboutInfo = aboutInfo,
         initialPage = ui.settingsPageOverride,
         onUpdateSettings = navCallbacks.onUpdateSettings,

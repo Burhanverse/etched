@@ -94,4 +94,17 @@ object ProfileTabRules {
         archivedTabs: List<ArchivedTabRecord>,
         profileId: String,
     ): List<ArchivedTabRecord> = archivedTabs.filter { it.profileId == profileId }
+
+    /**
+     * Most recently active tab in the same [activeProfileId] + [isPrivate] scope when closing
+     * [currentTabId] via system Back, or `null` when no sibling exists in that scope.
+     */
+    fun backNavigationTargetTab(
+        tabs: List<TabRecord>,
+        currentTabId: String,
+        activeProfileId: String,
+        isPrivate: Boolean,
+    ): TabRecord? = visibleTabs(tabs, activeProfileId, isPrivate)
+        .filter { it.id != currentTabId }
+        .maxByOrNull { it.lastActiveEpochMs }
 }

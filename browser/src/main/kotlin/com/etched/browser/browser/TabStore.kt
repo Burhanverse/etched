@@ -26,6 +26,7 @@ class TabStore(private val filesDir: File) {
         val selectedTabId: String?,
         val closed: List<ClosedTabRecord>,
         val archived: List<ArchivedTabRecord>,
+        val skippedInvalidProfileCount: Int = 0,
     )
 
     private val tabsFile = File(filesDir, "tabs.json")
@@ -34,14 +35,20 @@ class TabStore(private val filesDir: File) {
     private val archiveFile = File(filesDir, "archive.json")
 
     fun readSnapshot(): Snapshot {
-        val (tabs, selectedId) = readTabsFile()
-        val closed = readClosedFile()
-        val archived = readArchiveFile()
-        return Snapshot(tabs, selectedId, closed, archived)
+        val (tabs, selectedId, skippedTabs) = readTabsFile()
+        val (closed, skippedClosed) = readClosedFile()
+        val (archived, skippedArchived) = readArchiveFile()
+        return Snapshot(
+            tabs = tabs,
+            selectedTabId = selectedId,
+            closed = closed,
+            archived = archived,
+            skippedInvalidProfileCount = skippedTabs + skippedClosed + skippedArchived,
+        )
     }
 
     fun writeTabs(tabs: List<TabRecord>, selectedTabId: String?) {
-        val nonPrivate = tabs.filter { !it.isPrivate }
+        val nonPrivate = tabs.filter { !it.isPrivate && it.profileId.isNotBlank() }
         val selected = selectedTabId?.takeIf { id -> nonPrivate.any { it.id == id } }
             ?: nonPrivate.firstOrNull()?.id
 
@@ -98,7 +105,7 @@ class TabStore(private val filesDir: File) {
         val capped = closed.takeLast(MAX_CLOSED)
         val arr = JSONArray()
         for (c in capped) {
-            if (c.record.isPrivate) continue
+            if (c.record.isPrivate || c.record.profileId.isBlank()) continue
             arr.put(
                 JSONObject().apply {
                     put("id", c.record.id)
@@ -122,6 +129,7 @@ class TabStore(private val filesDir: File) {
     fun writeArchive(archived: List<ArchivedTabRecord>) {
         val arr = JSONArray()
         for (a in archived) {
+            if (a.profileId.isBlank()) continue
             arr.put(
                 JSONObject().apply {
                     put("id", a.id)
@@ -135,22 +143,36 @@ class TabStore(private val filesDir: File) {
         writeAtomic(archiveFile, arr.toString())
     }
 
-    private fun readTabsFile(): Pair<List<TabRecord>, String?> {
-        readTabsFrom(tabsFile)?.let { return it }
-        val backup = File(filesDir, "${tabsFile.name}.bak")
-        return readTabsFrom(backup) ?: (emptyList<TabRecord>() to null)
+    private fun parseProfileId(o: JSONObject): String? {
+        if (!o.has("profileId")) return com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        if (o.isNull("profileId")) return null
+        val raw = o.optString("profileId").trim()
+        return if (raw.isEmpty() || raw == "null") null else raw
     }
 
-    private fun readTabsFrom(source: File): Pair<List<TabRecord>, String?>? {
+    private fun readTabsFile(): Triple<List<TabRecord>, String?, Int> {
+        readTabsFrom(tabsFile)?.let { return it }
+        val backup = File(filesDir, "${tabsFile.name}.bak")
+        return readTabsFrom(backup) ?: Triple(emptyList(), null, 0)
+    }
+
+    private fun readTabsFrom(source: File): Triple<List<TabRecord>, String?, Int>? {
         if (!source.isFile) return null
         return try {
             val root = JSONObject(source.readText(Charsets.UTF_8))
             val selectedId = root.optString("selectedId").takeIf { it.isNotEmpty() && it != "null" }
             val arr = root.optJSONArray("tabs") ?: JSONArray()
             val list = ArrayList<TabRecord>(arr.length())
+            var skipped = 0
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 try {
+                    val profileId = parseProfileId(o)
+                    if (profileId == null) {
+                        skipped++
+                        android.util.Log.w(TAG, "Skipping tab record at index $i with blank/null profileId")
+                        continue
+                    }
                     list.add(
                         TabRecord(
                             id = o.getString("id"),
@@ -161,8 +183,7 @@ class TabStore(private val filesDir: File) {
                             keepOpenFromArchive = o.optBoolean("keepOpen", false),
                             desktopMode = o.optBoolean("desktop", false),
                             isPrivate = false,
-                            profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                            profileId = profileId,
                             spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
                             folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                         ),
@@ -171,26 +192,33 @@ class TabStore(private val filesDir: File) {
                     android.util.Log.w(TAG, "Skipping malformed tab record at index $i", e)
                 }
             }
-            list to selectedId?.takeIf { id -> list.any { it.id == id } }
+            Triple(list, selectedId?.takeIf { id -> list.any { it.id == id } }, skipped)
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun readClosedFile(): List<ClosedTabRecord> {
+    private fun readClosedFile(): Pair<List<ClosedTabRecord>, Int> {
         readClosedFrom(closedFile)?.let { return it }
         val backup = File(filesDir, "${closedFile.name}.bak")
-        return readClosedFrom(backup) ?: emptyList()
+        return readClosedFrom(backup) ?: (emptyList<ClosedTabRecord>() to 0)
     }
 
-    private fun readClosedFrom(source: File): List<ClosedTabRecord>? {
+    private fun readClosedFrom(source: File): Pair<List<ClosedTabRecord>, Int>? {
         if (!source.isFile) return null
         return try {
             val arr = JSONArray(source.readText(Charsets.UTF_8))
             val list = ArrayList<ClosedTabRecord>(arr.length())
+            var skipped = 0
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 try {
+                    val profileId = parseProfileId(o)
+                    if (profileId == null) {
+                        skipped++
+                        android.util.Log.w(TAG, "Skipping closed-tab record at index $i with blank/null profileId")
+                        continue
+                    }
                     val rec = TabRecord(
                         id = o.getString("id"),
                         url = o.getString("url"),
@@ -200,8 +228,7 @@ class TabStore(private val filesDir: File) {
                         keepOpenFromArchive = o.optBoolean("keepOpen", false),
                         desktopMode = o.optBoolean("desktop", false),
                         isPrivate = false,
-                        profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                        profileId = profileId,
                         spaceId = o.optString("spaceId").takeIf { it.isNotBlank() && it != "null" },
                         folderId = o.optString("folderId").takeIf { it.isNotBlank() && it != "null" },
                     )
@@ -211,41 +238,47 @@ class TabStore(private val filesDir: File) {
                     android.util.Log.w(TAG, "Skipping malformed closed-tab record at index $i", e)
                 }
             }
-            list.takeLast(MAX_CLOSED)
+            list.takeLast(MAX_CLOSED) to skipped
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun readArchiveFile(): List<ArchivedTabRecord> {
+    private fun readArchiveFile(): Pair<List<ArchivedTabRecord>, Int> {
         readArchiveFrom(archiveFile)?.let { return it }
         val backup = File(filesDir, "${archiveFile.name}.bak")
-        return readArchiveFrom(backup) ?: emptyList()
+        return readArchiveFrom(backup) ?: (emptyList<ArchivedTabRecord>() to 0)
     }
 
-    private fun readArchiveFrom(source: File): List<ArchivedTabRecord>? {
+    private fun readArchiveFrom(source: File): Pair<List<ArchivedTabRecord>, Int>? {
         if (!source.isFile) return null
         return try {
             val arr = JSONArray(source.readText(Charsets.UTF_8))
             val list = ArrayList<ArchivedTabRecord>(arr.length())
+            var skipped = 0
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 try {
+                    val profileId = parseProfileId(o)
+                    if (profileId == null) {
+                        skipped++
+                        android.util.Log.w(TAG, "Skipping archived-tab record at index $i with blank/null profileId")
+                        continue
+                    }
                     list.add(
                         ArchivedTabRecord(
                             id = o.getString("id"),
                             url = o.getString("url"),
                             title = o.optString("title", "Archived Tab"),
                             archivedAtEpochMs = o.optLong("archivedAt", 0L),
-                            profileId = o.optString("profileId").takeIf { it.isNotBlank() && it != "null" }
-                                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+                            profileId = profileId,
                         ),
                     )
                 } catch (e: JSONException) {
                     android.util.Log.w(TAG, "Skipping malformed archived-tab record at index $i", e)
                 }
             }
-            list
+            list to skipped
         } catch (_: Exception) {
             null
         }

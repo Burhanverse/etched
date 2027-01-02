@@ -113,43 +113,59 @@ class FaviconStore(
     private var legacyCleaned = false
     private val privateGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
+    private fun scopedKey(originKey: String, profileId: String, isPrivate: Boolean): String =
+        if (isPrivate || profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID || profileId.isBlank()) {
+            originKey
+        } else {
+            "${profileId.trim()}|$originKey"
+        }
+
+    private fun diskDirFor(profileId: String): File =
+        if (profileId == com.etched.browser.engineapi.DEFAULT_PROFILE_ID || profileId.isBlank()) {
+            dir
+        } else {
+            File(dir, "p_${sha256(profileId.trim()).take(16)}")
+        }
+
     fun get(
         url: String,
         targetSizePx: Int = 72,
         isPrivate: Boolean = false,
         allowNetwork: Boolean = true,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     ): FaviconLoadState {
         val originKey = FaviconUrlPolicy.originKey(url) ?: return FaviconLoadState.None
+        val memKey = scopedKey(originKey, profileId, isPrivate)
         val lru = if (isPrivate) privateLru else regularLru
-        synchronized(lru) { lru.get(originKey) }?.let { return it }
+        synchronized(lru) { lru.get(memKey) }?.let { return it }
 
         val stateMap = if (isPrivate) _privateStates.value else _states.value
-        val existing = stateMap[originKey]
+        val existing = stateMap[memKey]
         if (existing is FaviconLoadState.Ready) return existing
 
         if (!allowNetwork) {
             // Cache-only mode (e.g. suggestions): check disk cache if regular, never hit network.
             if (!isPrivate && existing == null) {
-                scheduleDiskOnlyLoad(originKey)
+                scheduleDiskOnlyLoad(originKey, memKey, profileId)
             }
             return existing ?: FaviconLoadState.None
         }
 
-        if (isNegativelyCached(originKey, isPrivate)) return FaviconLoadState.None
+        if (isNegativelyCached(memKey, profileId, isPrivate)) return FaviconLoadState.None
         if (!canFetch()) return existing ?: FaviconLoadState.None
 
         val originHttps = FaviconUrlPolicy.fetchOriginHttps(url) ?: return FaviconLoadState.None
         val fallbackUrl = "$originHttps/favicon.ico"
         val privGen = if (isPrivate) privateGeneration.get() else 0L
         val inFlight = if (isPrivate) privateInFlight else regularInFlight
-        if (inFlight.add(originKey)) {
-            publishState(originKey, FaviconLoadState.Loading, isPrivate)
+        if (inFlight.add(memKey)) {
+            publishState(memKey, FaviconLoadState.Loading, isPrivate)
             ioExecutor.execute {
                 try {
                     if (isPrivate && privateGeneration.get() != privGen) return@execute
                     if (!isPrivate) {
-                        readFromDisk(originKey)?.let { diskReady ->
-                            putMemory(originKey, diskReady, isPrivate = false)
+                        readFromDisk(originKey, profileId)?.let { diskReady ->
+                            putMemory(memKey, diskReady, isPrivate = false)
                             return@execute
                         }
                     }
@@ -160,53 +176,60 @@ class FaviconStore(
                     )
                     if (isPrivate && privateGeneration.get() != privGen) return@execute
                     if (loaded != null) {
-                        putMemory(originKey, loaded, isPrivate)
+                        putMemory(memKey, loaded, isPrivate)
                         if (!isPrivate) {
-                            writeToDisk(originKey, loaded, sha256(fallbackUrl))
+                            writeToDisk(originKey, profileId, loaded, sha256(fallbackUrl))
                         }
                     } else {
-                        markNegative(originKey, isPrivate)
-                        publishState(originKey, FaviconLoadState.None, isPrivate)
+                        markNegative(memKey, profileId, isPrivate)
+                        publishState(memKey, FaviconLoadState.None, isPrivate)
                     }
                 } catch (_: Throwable) {
                     if (!isPrivate || privateGeneration.get() == privGen) {
-                        publishState(originKey, FaviconLoadState.None, isPrivate)
+                        publishState(memKey, FaviconLoadState.None, isPrivate)
                     }
                 } finally {
-                    inFlight.remove(originKey)
+                    inFlight.remove(memKey)
                 }
             }
         }
-        return stateMap[originKey] ?: FaviconLoadState.Loading
+        return stateMap[memKey] ?: FaviconLoadState.Loading
     }
 
     /** Strictly cache-only lookup for omnibox suggestions (never triggers a network fetch). */
-    fun cachedOnly(url: String, isPrivate: Boolean = false): FaviconLoadState =
-        get(url = url, isPrivate = isPrivate, allowNetwork = false)
+    fun cachedOnly(
+        url: String,
+        isPrivate: Boolean = false,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    ): FaviconLoadState =
+        get(url = url, isPrivate = isPrivate, allowNetwork = false, profileId = profileId)
 
     fun iconFor(
         url: String,
         isPrivate: Boolean = false,
         allowNetwork: Boolean = true,
-    ): Bitmap? = (get(url = url, isPrivate = isPrivate, allowNetwork = allowNetwork) as? FaviconLoadState.Ready)?.bitmap
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    ): Bitmap? = (get(url = url, isPrivate = isPrivate, allowNetwork = allowNetwork, profileId = profileId) as? FaviconLoadState.Ready)?.bitmap
 
     fun onCandidatesDiscovered(
         pageUrl: String,
         candidates: List<FaviconCandidate>,
         isPrivate: Boolean,
         targetSizePx: Int = 72,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
     ) {
         val originKey = FaviconUrlPolicy.originKey(pageUrl) ?: return
+        val memKey = scopedKey(originKey, profileId, isPrivate)
         val originHttps = FaviconUrlPolicy.fetchOriginHttps(pageUrl) ?: return
         val ranked = FaviconCandidateSelector.selectOrdered(candidates, pageUrl, targetSizePx)
         if (ranked.isEmpty() || !canFetch()) return
 
         val topHash = sha256(ranked.first())
         val topHashes = if (isPrivate) privateTopCandidateHash else regularTopCandidateHash
-        val prevTopHash = topHashes[originKey]
+        val prevTopHash = topHashes[memKey]
 
         val lru = if (isPrivate) privateLru else regularLru
-        val mem = synchronized(lru) { lru.get(originKey) }
+        val mem = synchronized(lru) { lru.get(memKey) }
         if (mem != null && prevTopHash == topHash && mem.rawWidth >= 32) {
             return
         }
@@ -216,22 +239,22 @@ class FaviconStore(
 
         val privGen = if (isPrivate) privateGeneration.get() else 0L
         val inFlight = if (isPrivate) privateInFlight else regularInFlight
-        if (!inFlight.add(originKey)) return
-        if (topHashes.size >= MAX_AUX_ENTRIES && !topHashes.containsKey(originKey)) {
+        if (!inFlight.add(memKey)) return
+        if (topHashes.size >= MAX_AUX_ENTRIES && !topHashes.containsKey(memKey)) {
             topHashes.clear()
         }
-        topHashes[originKey] = topHash
+        topHashes[memKey] = topHash
 
         if (mem == null) {
-            publishState(originKey, FaviconLoadState.Loading, isPrivate)
+            publishState(memKey, FaviconLoadState.Loading, isPrivate)
         }
         ioExecutor.execute {
             try {
                 if (isPrivate && privateGeneration.get() != privGen) return@execute
                 if (!isPrivate && mem == null) {
-                    val disk = readFromDisk(originKey)
+                    val disk = readFromDisk(originKey, profileId)
                     if (disk != null && disk.rawWidth >= 32) {
-                        putMemory(originKey, disk, isPrivate = false)
+                        putMemory(memKey, disk, isPrivate = false)
                         return@execute
                     }
                 }
@@ -242,21 +265,21 @@ class FaviconStore(
                 )
                 if (isPrivate && privateGeneration.get() != privGen) return@execute
                 if (loaded != null) {
-                    clearNegative(originKey, isPrivate)
-                    putMemory(originKey, loaded, isPrivate)
+                    clearNegative(memKey, profileId, isPrivate)
+                    putMemory(memKey, loaded, isPrivate)
                     if (!isPrivate) {
-                        writeToDisk(originKey, loaded, topHash)
+                        writeToDisk(originKey, profileId, loaded, topHash)
                     }
                 } else if (mem == null) {
-                    markNegative(originKey, isPrivate)
-                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                    markNegative(memKey, profileId, isPrivate)
+                    publishState(memKey, FaviconLoadState.None, isPrivate)
                 }
             } catch (_: Throwable) {
                 if (mem == null && (!isPrivate || privateGeneration.get() == privGen)) {
-                    publishState(originKey, FaviconLoadState.None, isPrivate)
+                    publishState(memKey, FaviconLoadState.None, isPrivate)
                 }
             } finally {
-                inFlight.remove(originKey)
+                inFlight.remove(memKey)
             }
         }
     }
@@ -289,6 +312,27 @@ class FaviconStore(
         _privateStates.value = emptyMap()
     }
 
+    fun clearProfile(profileId: String) {
+        val clean = profileId.trim()
+        if (clean.isEmpty() || clean == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
+        val prefix = "$clean|"
+        synchronized(regularLru) {
+            regularLru.snapshot()?.keys.orEmpty().filter { it.startsWith(prefix) }.forEach { regularLru.remove(it) }
+        }
+        regularNegativeCache.keys.filter { it.startsWith(prefix) }.forEach { regularNegativeCache.remove(it) }
+        regularInFlight.removeIf { it.startsWith(prefix) }
+        regularTopCandidateHash.keys.filter { it.startsWith(prefix) }.forEach { regularTopCandidateHash.remove(it) }
+        val snap = synchronized(regularLru) { regularLru.snapshot() } ?: emptyMap()
+        _states.value = snap
+        _legacyIcons.value = snap.mapValues { (_, ready) -> ready.bitmap }
+        val profileDir = diskDirFor(clean)
+        ioExecutor.execute {
+            runCatching {
+                if (profileDir != dir && profileDir.exists()) profileDir.deleteRecursively()
+            }
+        }
+    }
+
     fun clearAll() {
         synchronized(regularLru) { regularLru.evictAll() }
         synchronized(privateLru) { privateLru.evictAll() }
@@ -302,23 +346,23 @@ class FaviconStore(
         _privateStates.value = emptyMap()
         _legacyIcons.value = emptyMap()
         ioExecutor.execute {
-            runCatching { dir.listFiles()?.forEach { it.delete() } }
+            runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
             runCatching {
                 if (legacyDir.exists()) legacyDir.deleteRecursively()
             }
         }
     }
 
-    private fun scheduleDiskOnlyLoad(originKey: String) {
-        if (!regularInFlight.add(originKey)) return
+    private fun scheduleDiskOnlyLoad(originKey: String, memKey: String, profileId: String) {
+        if (!regularInFlight.add(memKey)) return
         ioExecutor.execute {
             try {
-                val disk = readFromDisk(originKey)
+                val disk = readFromDisk(originKey, profileId)
                 if (disk != null) {
-                    putMemory(originKey, disk, isPrivate = false)
+                    putMemory(memKey, disk, isPrivate = false)
                 }
             } finally {
-                regularInFlight.remove(originKey)
+                regularInFlight.remove(memKey)
             }
         }
     }
@@ -426,19 +470,19 @@ class FaviconStore(
         }
     }
 
-    private fun isNegativelyCached(originKey: String, isPrivate: Boolean): Boolean {
+    private fun isNegativelyCached(memKey: String, profileId: String, isPrivate: Boolean): Boolean {
         val now = clock()
         val map = if (isPrivate) privateNegativeCache else regularNegativeCache
-        val ts = map[originKey]
+        val ts = map[memKey]
         if (ts != null) {
             if (now - ts < NEGATIVE_TTL_MS) return true
-            map.remove(originKey)
+            map.remove(memKey)
         }
         if (!isPrivate) {
-            val negFile = File(dir, "${sha256(originKey)}.neg")
+            val negFile = File(diskDirFor(profileId), "${sha256(memKey)}.neg")
             if (negFile.isFile) {
                 if (now - negFile.lastModified() < NEGATIVE_TTL_MS) {
-                    map[originKey] = negFile.lastModified()
+                    map[memKey] = negFile.lastModified()
                     return true
                 }
                 runCatching { negFile.delete() }
@@ -447,44 +491,46 @@ class FaviconStore(
         return false
     }
 
-    private fun markNegative(originKey: String, isPrivate: Boolean) {
+    private fun markNegative(memKey: String, profileId: String, isPrivate: Boolean) {
         val now = clock()
         if (isPrivate) {
-            if (privateNegativeCache.size >= MAX_AUX_ENTRIES && !privateNegativeCache.containsKey(originKey)) {
+            if (privateNegativeCache.size >= MAX_AUX_ENTRIES && !privateNegativeCache.containsKey(memKey)) {
                 privateNegativeCache.clear()
             }
-            privateNegativeCache[originKey] = now
+            privateNegativeCache[memKey] = now
             return
         }
-        if (regularNegativeCache.size >= MAX_AUX_ENTRIES && !regularNegativeCache.containsKey(originKey)) {
+        if (regularNegativeCache.size >= MAX_AUX_ENTRIES && !regularNegativeCache.containsKey(memKey)) {
             regularNegativeCache.clear()
         }
-        regularNegativeCache[originKey] = now
+        regularNegativeCache[memKey] = now
         runCatching {
-            val negFile = File(dir, "${sha256(originKey)}.neg")
+            val targetDir = diskDirFor(profileId).apply { mkdirs() }
+            val negFile = File(targetDir, "${sha256(memKey)}.neg")
             FileOutputStream(negFile).use { }
             negFile.setLastModified(now)
         }
     }
 
-    private fun clearNegative(originKey: String, isPrivate: Boolean) {
+    private fun clearNegative(memKey: String, profileId: String, isPrivate: Boolean) {
         if (isPrivate) {
-            privateNegativeCache.remove(originKey)
+            privateNegativeCache.remove(memKey)
         } else {
-            regularNegativeCache.remove(originKey)
-            runCatching { File(dir, "${sha256(originKey)}.neg").delete() }
+            regularNegativeCache.remove(memKey)
+            runCatching { File(diskDirFor(profileId), "${sha256(memKey)}.neg").delete() }
         }
     }
 
-    private fun readFromDisk(originKey: String): FaviconLoadState.Ready? {
+    private fun readFromDisk(originKey: String, profileId: String): FaviconLoadState.Ready? {
         cleanupLegacyOnce()
+        val targetDir = diskDirFor(profileId)
         val hash = sha256(originKey)
-        val pngFile = File(dir, "$hash.png")
+        val pngFile = File(targetDir, "$hash.png")
         if (!pngFile.isFile || pngFile.length() <= 0L) return null
         if (clock() - pngFile.lastModified() > DISK_MAX_AGE_MS) {
             runCatching {
                 pngFile.delete()
-                File(dir, "$hash.meta").delete()
+                File(targetDir, "$hash.meta").delete()
             }
             return null
         }
@@ -493,7 +539,7 @@ class FaviconStore(
             if (!bmp.isRecycled) bmp.recycle()
             return null
         }
-        val metaFile = File(dir, "$hash.meta")
+        val metaFile = File(targetDir, "$hash.meta")
         var rawW = bmp.width
         var rawH = bmp.height
         if (metaFile.isFile) {
@@ -507,17 +553,23 @@ class FaviconStore(
         return FaviconLoadState.Ready(bmp, rawW, rawH, stats)
     }
 
-    private fun writeToDisk(originKey: String, ready: FaviconLoadState.Ready, sourceUrlHash: String) {
+    private fun writeToDisk(
+        originKey: String,
+        profileId: String,
+        ready: FaviconLoadState.Ready,
+        sourceUrlHash: String,
+    ) {
         cleanupLegacyOnce()
+        val targetDir = diskDirFor(profileId).apply { mkdirs() }
         val hash = sha256(originKey)
-        val pngFile = File(dir, "$hash.png")
-        val metaFile = File(dir, "$hash.meta")
+        val pngFile = File(targetDir, "$hash.png")
+        val metaFile = File(targetDir, "$hash.meta")
         runCatching {
             AtomicFiles.writeBytes(pngFile) { out ->
                 ready.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             AtomicFiles.writeUtf8(metaFile, "${ready.rawWidth}\n${ready.rawHeight}\n$sourceUrlHash")
-            pruneDiskCache()
+            pruneDiskCache(targetDir)
         }
     }
 
@@ -529,8 +581,8 @@ class FaviconStore(
         }
     }
 
-    private fun pruneDiskCache() {
-        val files = dir.listFiles()?.toList().orEmpty()
+    private fun pruneDiskCache(targetDir: File) {
+        val files = targetDir.listFiles()?.filter { it.isFile }.orEmpty()
         val now = clock()
         var totalBytes = 0L
         val valid = mutableListOf<File>()

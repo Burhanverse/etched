@@ -48,7 +48,11 @@ data class TabRecord(
     var spaceId: String? = null,
     /** Optional folder ID inside [spaceId]. */
     var folderId: String? = null,
-)
+) {
+    init {
+        require(profileId.isNotBlank()) { "TabRecord.profileId must not be blank" }
+    }
+}
 
 data class ClosedTabRecord(
     val record: TabRecord,
@@ -62,7 +66,11 @@ data class ArchivedTabRecord(
     val title: String,
     val archivedAtEpochMs: Long,
     val profileId: String = DEFAULT_PROFILE_ID,
-)
+) {
+    init {
+        require(profileId.isNotBlank()) { "ArchivedTabRecord.profileId must not be blank" }
+    }
+}
 
 enum class LoadProgressPhase {
     IDLE,

@@ -646,8 +646,10 @@ private fun PanelsSpacesPage(
 
             items(spacesState.spaces, key = { "space_${it.id}" }) { space ->
                 val active = space.id == spacesState.activeSpaceId
-                val spaceTabs = remember(tabState.tabs, space.id, defaultSpaceId) {
-                    tabState.tabs.count { !it.isPrivate && (it.spaceId ?: defaultSpaceId) == space.id }
+                val spaceTabs = remember(tabState.tabs, spacesState.profileId, space.id, defaultSpaceId) {
+                    com.etched.browser.browser.ProfileTabRules
+                        .visibleTabs(tabState.tabs, spacesState.profileId, isPrivate = false)
+                        .count { (it.spaceId ?: defaultSpaceId) == space.id }
                 }
                 EtchedCard(glassEnabled = glassEnabled) {
                     Row(

@@ -418,10 +418,14 @@ class DownloadManager(
     }
 
     /** Manual URL entry from the Downloads page (no owning tab; non-private). */
-    fun enqueueManualUrl(url: String) {
+    fun enqueueManualUrl(
+        url: String,
+        profileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
+    ) {
         ensureInitialized()
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return
+        val cleanPid = profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
         handleExternal(
             ExternalDownloadRequest(
                 requestId = UUID.randomUUID().toString(),
@@ -429,6 +433,7 @@ class DownloadManager(
                 url = trimmed,
                 filename = DownloadFilenameResolver.resolve(trimmed, null, null),
                 source = com.etched.browser.engineapi.ExternalDownloadSource.CONTEXT_MENU,
+                profileId = cleanPid,
             )
         )
     }
@@ -607,6 +612,30 @@ class DownloadManager(
         finishedIds.forEach { delete(it) }
     }
 
+    fun clearFinishedForProfile(profileId: String) {
+        val cleanPid = profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID }
+        val finishedIds = synchronized(itemsMutex) {
+            mutableItems.values
+                .filter {
+                    (it.status == DownloadStatus.COMPLETE || it.status == DownloadStatus.FAILED) &&
+                        (it.isPrivate || it.profileId == cleanPid)
+                }
+                .map { it.id }
+        }
+        finishedIds.forEach { delete(it) }
+    }
+
+    fun deleteForProfile(profileId: String) {
+        val cleanPid = profileId.trim()
+        if (cleanPid.isEmpty() || cleanPid == com.etched.browser.engineapi.DEFAULT_PROFILE_ID) return
+        val ids = synchronized(itemsMutex) {
+            mutableItems.values
+                .filter { !it.isPrivate && it.profileId == cleanPid }
+                .map { it.id }
+        }
+        ids.forEach { delete(it) }
+    }
+
     /** Explicit tab close cancels its transfers; private items become FAILED("interrupted"). */
     fun cancelTransfersForTab(tabId: String) {
         val affected = synchronized(itemsMutex) { mutableItems.values.filter { it.tabId == tabId } }
@@ -734,6 +763,7 @@ class DownloadManager(
             isPrivate = request.isPrivate,
             unmeteredOnly = settingsProvider().unmeteredOnly,
             tabId = request.tabId,
+            profileId = request.profileId.trim().ifBlank { com.etched.browser.engineapi.DEFAULT_PROFILE_ID },
             sourceTempPath = request.drainedTempPath,
             capturePending = request.captureState?.isFinished == false,
             generation = 0L,

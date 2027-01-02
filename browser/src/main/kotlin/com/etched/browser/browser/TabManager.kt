@@ -317,9 +317,17 @@ class TabManager(
     }
 
     @Volatile var onNonPrivateTabsChanged: (() -> Unit)? = null
-    @Volatile var activeProfileId: String = com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+    @Volatile var activeProfileId: String = settings.state.value.activeProfileId.trim().ifBlank {
+        com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+    }
     @Volatile var profileContextIdResolver: (String) -> String? = { it }
+    @Volatile var profileIdForContextIdResolver: (String?) -> String? = { ctx ->
+        ctx?.trim()?.takeIf { it.isNotEmpty() }
+    }
     private var lastNonPrivateTabsSignature: String = ""
+
+    private fun requireProfileId(profileId: String): String =
+        profileId.trim().also { require(it.isNotEmpty()) { "profileId must not be blank" } }
 
     private val _tabs = MutableStateFlow<List<TabRecord>>(emptyList())
     val tabs: StateFlow<List<TabRecord>> = _tabs.asStateFlow()
@@ -373,6 +381,7 @@ class TabManager(
             onSnapshotReady(current)
             return
         }
+        val targetProfileId = requireProfileId(activeProfileId)
         val t0 = android.os.SystemClock.elapsedRealtime()
         BgExecutors.io.execute {
             if (BuildConfig.DEBUG) {
@@ -387,14 +396,25 @@ class TabManager(
             if (BuildConfig.DEBUG) {
                 android.util.Log.d("etched.startup", "tabSnapshot.ioDone dt=${android.os.SystemClock.elapsedRealtime() - t0}ms tabs=${snap.tabs.size}")
             }
-            val tabs = if (!settings.state.value.restoreTabsOnLaunch || snap.tabs.isEmpty()) {
-                listOf(newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false))
+            val effectiveProfileId = activeProfileId.trim().ifBlank { targetProfileId }
+            val baseTabs = if (!settings.state.value.restoreTabsOnLaunch || snap.tabs.isEmpty()) {
+                listOf(newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false, profileId = effectiveProfileId))
             } else {
                 snap.tabs
             }
-            val selectedId = snap.selectedTabId?.takeIf { id -> tabs.any { it.id == id } }
-                ?: tabs.filter { it.profileId == activeProfileId }.maxByOrNull { it.lastActiveEpochMs }?.id
-                ?: tabs.first().id
+            val activeProfileTabs = baseTabs.filter { !it.isPrivate && it.profileId == effectiveProfileId }
+            val tabs = if (activeProfileTabs.isEmpty()) {
+                baseTabs + newRecord(defaultNewTabUrl(), "New Tab", isPrivate = false, profileId = effectiveProfileId)
+            } else {
+                baseTabs
+            }
+            val selectedId = snap.selectedTabId?.takeIf { id ->
+                tabs.any { it.id == id && !it.isPrivate && it.profileId == effectiveProfileId }
+            } ?: tabs
+                .filter { !it.isPrivate && it.profileId == effectiveProfileId }
+                .maxByOrNull { it.lastActiveEpochMs }
+                ?.id
+                ?: tabs.first { !it.isPrivate && it.profileId == effectiveProfileId }.id
             val selectedRec = tabs.firstOrNull { it.id == selectedId }
             var selectedDiskState: String? = null
             if (selectedRec != null && !com.etched.browser.engineapi.StartupStateResolver.isBlankStartUrl(selectedRec.url)) {
@@ -413,7 +433,7 @@ class TabManager(
                 }
             }
 
-            mainHandler.post {
+            runOnMain {
                 if (!_initialSnapshotLoaded.value) {
                     if (selectedDiskState != null) {
                         latestStates[selectedId] = selectedDiskState
@@ -450,11 +470,12 @@ class TabManager(
     }
 
     fun selectTab(tabId: String) {
+        val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (!rec.isPrivate && rec.profileId != activeProfileId) return
         cancelPendingSuspend(tabId)
         val prevId = _selectedTabId.value
         _selectedTabId.value = tabId
         engine.setSelectedTabForPrompts(tabId)
-        val rec = _tabs.value.firstOrNull { it.id == tabId } ?: return
         rec.lastActiveEpochMs = System.currentTimeMillis()
         onFrontTabChangedCallback(rec.id, rec.isPrivate)
         schedulePersistTabs()
@@ -501,7 +522,13 @@ class TabManager(
         url: String = defaultNewTabUrl(),
         isPrivate: Boolean = false,
         source: InputSource = InputSource.TYPED,
+        profileId: String = activeProfileId,
     ): String {
+        val resolvedProfileId = if (isPrivate) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            requireProfileId(profileId)
+        }
         val parsed = if (url == "about:blank" || url == "about:empty") {
             url
         } else {
@@ -516,7 +543,7 @@ class TabManager(
         }
         val openerId = _selectedTabId.value
         val title = if (parsed == "about:blank" || parsed == "about:empty") "New Tab" else UrlParser.displayHost(parsed)
-        val rec = newRecord(parsed, title, isPrivate)
+        val rec = newRecord(parsed, title, isPrivate, resolvedProfileId)
         freshTabIds.add(rec.id)
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
@@ -543,12 +570,19 @@ class TabManager(
         url: String,
         isPrivate: Boolean,
         reuseBlankCurrent: Boolean = false,
+        profileId: String = activeProfileId,
     ): String {
+        val resolvedProfileId = if (isPrivate) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            requireProfileId(profileId)
+        }
         if (reuseBlankCurrent) {
             val currentId = _selectedTabId.value
             val current = _tabs.value.firstOrNull { it.id == currentId }
             if (current != null &&
                 current.isPrivate == isPrivate &&
+                (isPrivate || current.profileId == resolvedProfileId) &&
                 (current.url == "about:blank" || current.url == "about:empty")
             ) {
                 loadUrlInTab(current.id, url)
@@ -557,7 +591,7 @@ class TabManager(
         }
         val openerId = _selectedTabId.value
         val title = if (url == "about:blank" || url == "about:empty") "New Tab" else UrlParser.displayHost(url)
-        val rec = newRecord(url, title, isPrivate)
+        val rec = newRecord(url, title, isPrivate, resolvedProfileId)
         freshTabIds.add(rec.id)
         _tabs.value = _tabs.value + rec
         _runtimeStates.value = _runtimeStates.value + (
@@ -681,10 +715,7 @@ class TabManager(
             if (next != null) {
                 selectTab(next.id)
             } else {
-                val prevProfile = activeProfileId
-                if (!rec.isPrivate) activeProfileId = rec.profileId
-                openNewTab("about:blank", rec.isPrivate)
-                if (!rec.isPrivate) activeProfileId = prevProfile
+                openNewTab("about:blank", rec.isPrivate, profileId = rec.profileId)
             }
         }
 
@@ -990,7 +1021,7 @@ class TabManager(
         val item = _archivedTabs.value.firstOrNull { it.id == archiveId && it.profileId == pid } ?: return
         _archivedTabs.value = _archivedTabs.value.filterNot { it.id == archiveId && it.profileId == pid }
         BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
-        openNewTab(item.url, isPrivate = false)
+        openNewTab(item.url, isPrivate = false, profileId = item.profileId)
     }
 
     fun clearArchivedTabs() {
@@ -1084,7 +1115,11 @@ class TabManager(
     }
 
     private fun openLiveSession(rec: TabRecord): EngineTabSession {
-        val ctxId = if (rec.isPrivate) null else profileContextIdResolver(rec.profileId)
+        val ctxId = if (rec.isPrivate) {
+            null
+        } else {
+            profileContextIdResolver(rec.profileId)?.trim()?.takeIf { it.isNotEmpty() } ?: rec.profileId
+        }
         val session = engine.createSession(rec.id, rec.isPrivate, this, ctxId)
         val defaultDesktop = settings.state.value.effectiveDesktopByDefault(smallestScreenWidthDpProvider())
         val wantDesktop = !UrlParser.isExtensionPage(rec.url) &&
@@ -1225,8 +1260,14 @@ class TabManager(
         parentTabId: String,
         session: EngineTabSession,
     ): Boolean {
-        val parentProfileId = _tabs.value.firstOrNull { it.id == parentTabId }?.profileId ?: activeProfileId
-        val profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else parentProfileId
+        val parentProfileId = _tabs.value.firstOrNull { it.id == parentTabId }?.profileId
+            ?: profileIdForContextIdResolver(session.contextId)
+            ?: activeProfileId
+        val profileId = if (isPrivate) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            requireProfileId(parentProfileId)
+        }
         val id = session.tabId
         val rec = TabRecord(
             id = id,
@@ -1250,12 +1291,16 @@ class TabManager(
         )
         if (Looper.getMainLooper() != null) {
             mainHandler.post {
-                if (_tabs.value.any { it.id == id }) {
+                val cur = _tabs.value.firstOrNull { it.id == id } ?: return@post
+                if (cur.isPrivate || cur.profileId == activeProfileId) {
                     selectTab(id)
                 }
             }
-        } else if (_tabs.value.any { it.id == id }) {
-            selectTab(id)
+        } else {
+            val cur = _tabs.value.firstOrNull { it.id == id }
+            if (cur != null && (cur.isPrivate || cur.profileId == activeProfileId)) {
+                selectTab(id)
+            }
         }
         schedulePersistTabs()
         return true
@@ -1332,6 +1377,12 @@ class TabManager(
         pinned: Boolean,
         session: EngineTabSession,
     ) {
+        val sessionProfileId = if (isPrivate) {
+            com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+        } else {
+            val fromCtx = session.contextId?.let { profileIdForContextIdResolver(it) }?.trim()?.takeIf { it.isNotEmpty() }
+            fromCtx ?: requireProfileId(activeProfileId)
+        }
         runOnMain {
             val id = session.tabId
             val cleanUrl = url.ifBlank { "about:blank" }
@@ -1343,7 +1394,7 @@ class TabManager(
                 lastActiveEpochMs = System.currentTimeMillis(),
                 pinned = pinned,
                 isPrivate = isPrivate,
-                profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeProfileId,
+                profileId = sessionProfileId,
             )
             liveSessions[id] = session
             _tabs.value = _tabs.value + rec
@@ -1355,15 +1406,19 @@ class TabManager(
                     isPrivate = isPrivate,
                 )
             )
-            if (active) {
+            if (active && (isPrivate || sessionProfileId == activeProfileId)) {
                 if (Looper.getMainLooper() != null) {
                     mainHandler.post {
-                        if (_tabs.value.any { it.id == id }) {
+                        val cur = _tabs.value.firstOrNull { it.id == id } ?: return@post
+                        if (cur.isPrivate || cur.profileId == activeProfileId) {
                             selectTab(id)
                         }
                     }
-                } else if (_tabs.value.any { it.id == id }) {
-                    selectTab(id)
+                } else {
+                    val cur = _tabs.value.firstOrNull { it.id == id }
+                    if (cur != null && (cur.isPrivate || cur.profileId == activeProfileId)) {
+                        selectTab(id)
+                    }
                 }
             }
             schedulePersistTabs()
@@ -1439,7 +1494,11 @@ class TabManager(
         val tab = _tabs.value.firstOrNull { it.id == tabId }
         when (event.kind) {
             com.etched.browser.engineapi.BlockedNavigationKind.POPUP -> {
-                openNewTab(event.url, isPrivate = tab?.isPrivate ?: false)
+                openNewTab(
+                    event.url,
+                    isPrivate = tab?.isPrivate ?: false,
+                    profileId = tab?.profileId ?: activeProfileId,
+                )
             }
             com.etched.browser.engineapi.BlockedNavigationKind.REDIRECT -> {
                 val session = liveSessions[tabId]
@@ -1482,6 +1541,7 @@ class TabManager(
             pageUrl = pageUrl,
             candidates = candidates,
             isPrivate = effectivePrivate,
+            profileId = rec?.profileId ?: activeProfileId,
         )
     }
 
@@ -1493,14 +1553,25 @@ class TabManager(
         NewTabBehavior.BLANK -> "about:empty"
     }
 
+    data class TabSnapshotRestoreResult(
+        val restoredCount: Int,
+        val skippedUnknownProfileCount: Int = 0,
+        val unknownProfileIds: Set<String> = emptySet(),
+    )
+
     /**
      * Reopens synced non-private tabs lazily (records only, no GeckoSession opened until tapped).
-     * Skips URLs already open or disallowed. Returns the number of tabs added.
+     * Requires an explicit [profileId] and scopes deduplication strictly to that profile.
+     * Returns the number of tabs added.
      */
-    fun restoreTabsLazily(tabsToRestore: List<com.etched.browser.browser.sync.SyncOpenTab>): Int {
+    fun restoreTabsLazily(
+        tabsToRestore: List<com.etched.browser.browser.sync.SyncOpenTab>,
+        profileId: String,
+    ): Int {
+        val targetProfileId = requireProfileId(profileId)
         if (tabsToRestore.isEmpty()) return 0
         val existingUrls = _tabs.value
-            .filter { !it.isPrivate }
+            .filter { !it.isPrivate && it.profileId == targetProfileId }
             .mapTo(HashSet()) { it.url }
         val newRecords = ArrayList<TabRecord>()
         val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
@@ -1514,6 +1585,7 @@ class TabManager(
                 lastActiveEpochMs = item.lastActiveMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
                 pinned = false,
                 isPrivate = false,
+                profileId = targetProfileId,
             )
             newRecords.add(rec)
             newRuntime[rec.id] = TabRuntimeState(
@@ -1544,6 +1616,7 @@ class TabManager(
         val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
         for (item in records.take(com.etched.browser.browser.sync.SyncConstants.MAX_OPEN_TABS)) {
             if (item.isPrivate) continue
+            if (item.profileId.isBlank()) continue
             if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
             val key = Triple(item.profileId, item.spaceId, item.url)
             if (!existingKeys.add(key)) continue
@@ -1579,8 +1652,20 @@ class TabManager(
         knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
         restoredActiveProfileId: String = activeProfileId,
         replaceMode: Boolean = false,
-    ): Int {
-        if (tabsToRestore.isEmpty() && !replaceMode) return 0
+    ): Int = restoreFullTabsSnapshotDetailed(
+        tabsToRestore = tabsToRestore,
+        knownProfileIds = knownProfileIds,
+        restoredActiveProfileId = restoredActiveProfileId,
+        replaceMode = replaceMode,
+    ).restoredCount
+
+    fun restoreFullTabsSnapshotDetailed(
+        tabsToRestore: List<com.etched.browser.browser.sync.BackupTabEntry>,
+        knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+        restoredActiveProfileId: String = activeProfileId,
+        replaceMode: Boolean = false,
+    ): TabSnapshotRestoreResult {
+        if (tabsToRestore.isEmpty() && !replaceMode) return TabSnapshotRestoreResult(0)
         val sorted = tabsToRestore
             .sortedBy { it.order }
             .filter {
@@ -1588,7 +1673,7 @@ class TabManager(
                     it.url == "about:blank"
             }
             .take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_TABS)
-        if (sorted.isEmpty() && !replaceMode) return 0
+        if (sorted.isEmpty() && !replaceMode) return TabSnapshotRestoreResult(0)
 
         val currentNonPrivate = _tabs.value.filter { !it.isPrivate }
         val isFreshLoneBlank = currentNonPrivate.size == 1 &&
@@ -1611,9 +1696,16 @@ class TabManager(
         val newRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
         var targetActiveId: String? = null
         var firstRestoredInActiveProfile: String? = null
+        var skippedUnknown = 0
+        val unknownIds = LinkedHashSet<String>()
 
         for (item in sorted) {
-            val pid = if (item.profileId in knownProfileIds) item.profileId else com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            val pid = item.profileId.trim()
+            if (pid.isEmpty() || pid !in knownProfileIds) {
+                skippedUnknown++
+                if (pid.isNotEmpty()) unknownIds.add(pid)
+                continue
+            }
             val key = "$pid|${item.url}"
             if (item.url != "about:blank" && !seenByProfile.add(key)) continue
             val rec = TabRecord(
@@ -1640,13 +1732,13 @@ class TabManager(
             )
             if (item.isActive && pid == restoredActiveProfileId && targetActiveId == null) {
                 targetActiveId = rec.id
-            } else if (item.isActive && targetActiveId == null) {
-                targetActiveId = rec.id
             }
             if (pid == restoredActiveProfileId && firstRestoredInActiveProfile == null) {
                 firstRestoredInActiveProfile = rec.id
             }
         }
+        val effectiveActivePid = restoredActiveProfileId.takeIf { it in knownProfileIds }
+            ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
         if (newRecords.isEmpty()) {
             if (replaceMode) {
                 val blank = TabRecord(
@@ -1655,28 +1747,43 @@ class TabManager(
                     title = "New Tab",
                     lastActiveEpochMs = System.currentTimeMillis(),
                     isPrivate = false,
-                    profileId = restoredActiveProfileId,
+                    profileId = effectiveActivePid,
                 )
                 val updatedRuntime = LinkedHashMap<String, TabRuntimeState>(_runtimeStates.value)
                 updatedRuntime[blank.id] = TabRuntimeState(tabId = blank.id, url = blank.url, title = blank.title, isPrivate = false)
                 _tabs.value = keptBase + blank
                 _runtimeStates.value = updatedRuntime
-                activeProfileId = restoredActiveProfileId
+                activeProfileId = effectiveActivePid
                 _selectedTabId.value = blank.id
                 lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
                 schedulePersistTabs()
             }
-            return 0
+            return TabSnapshotRestoreResult(0, skippedUnknown, unknownIds)
+        }
+
+        val existingInActiveProfile = keptBase.lastOrNull { !it.isPrivate && it.profileId == effectiveActivePid }?.id
+        var nextSelected = targetActiveId ?: firstRestoredInActiveProfile ?: existingInActiveProfile
+        if (nextSelected == null) {
+            val blank = TabRecord(
+                id = UUID.randomUUID().toString(),
+                url = "about:blank",
+                title = "New Tab",
+                lastActiveEpochMs = System.currentTimeMillis(),
+                isPrivate = false,
+                profileId = effectiveActivePid,
+            )
+            newRecords.add(blank)
+            newRuntime[blank.id] = TabRuntimeState(tabId = blank.id, url = blank.url, title = blank.title, isPrivate = false)
+            nextSelected = blank.id
         }
 
         _tabs.value = keptBase + newRecords
         _runtimeStates.value = newRuntime
-        activeProfileId = restoredActiveProfileId
-        val nextSelected = targetActiveId ?: firstRestoredInActiveProfile ?: newRecords.first().id
+        activeProfileId = effectiveActivePid
         _selectedTabId.value = nextSelected
         lastNonPrivateTabsSignature = computeNonPrivateTabsSignature(_tabs.value)
         schedulePersistTabs()
-        return newRecords.size
+        return TabSnapshotRestoreResult(newRecords.size, skippedUnknown, unknownIds)
     }
 
     /**
@@ -1686,12 +1793,22 @@ class TabManager(
         items: List<com.etched.browser.browser.sync.BackupClosedTabEntry>,
         knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
         replaceMode: Boolean = false,
-    ): Int {
+    ): Int = restoreClosedTabsSnapshotDetailed(
+        items = items,
+        knownProfileIds = knownProfileIds,
+        replaceMode = replaceMode,
+    ).restoredCount
+
+    fun restoreClosedTabsSnapshotDetailed(
+        items: List<com.etched.browser.browser.sync.BackupClosedTabEntry>,
+        knownProfileIds: Set<String> = setOf(com.etched.browser.engineapi.DEFAULT_PROFILE_ID),
+        replaceMode: Boolean = false,
+    ): TabSnapshotRestoreResult {
         if (items.isEmpty()) {
             if (replaceMode) {
                 _closedTabs.value = emptyList()
             }
-            return 0
+            return TabSnapshotRestoreResult(0)
         }
         val existingKeys = if (replaceMode) {
             HashSet()
@@ -1699,9 +1816,16 @@ class TabManager(
             _closedTabs.value.mapTo(HashSet()) { "${it.record.profileId}|${it.record.url}" }
         }
         val additions = ArrayList<ClosedTabRecord>()
+        var skippedUnknown = 0
+        val unknownIds = LinkedHashSet<String>()
         for (item in items.take(com.etched.browser.browser.sync.DeviceBackupSnapshot.MAX_CLOSED_TABS)) {
             if (!com.etched.browser.browser.sync.SyncIds.isAllowedSyncUrl(item.url)) continue
-            val pid = if (item.profileId in knownProfileIds) item.profileId else com.etched.browser.engineapi.DEFAULT_PROFILE_ID
+            val pid = item.profileId.trim()
+            if (pid.isEmpty() || pid !in knownProfileIds) {
+                skippedUnknown++
+                if (pid.isNotEmpty()) unknownIds.add(pid)
+                continue
+            }
             if (!existingKeys.add("$pid|${item.url}")) continue
             additions.add(
                 ClosedTabRecord(
@@ -1720,14 +1844,14 @@ class TabManager(
         }
         if (additions.isEmpty()) {
             if (replaceMode) _closedTabs.value = emptyList()
-            return 0
+            return TabSnapshotRestoreResult(0, skippedUnknown, unknownIds)
         }
         _closedTabs.value = if (replaceMode) {
             additions.take(100)
         } else {
             (additions + _closedTabs.value).take(100)
         }
-        return additions.size
+        return TabSnapshotRestoreResult(additions.size, skippedUnknown, unknownIds)
     }
 
     fun switchActiveProfile(profileId: String) {
@@ -1747,25 +1871,22 @@ class TabManager(
         val toCloseIds = toClose.map { it.id }.toSet()
         for (rec in toClose) {
             liveSessions.remove(rec.id)?.close()
-            latestStates.remove(rec.id)
-            store.deleteState(rec.id)
+            evictTabState(rec.id, deleteDiskState = true)
         }
         _tabs.value = _tabs.value.filterNot { it.id in toCloseIds }
-        _runtimeStates.value = _runtimeStates.value.filterKeys { it !in toCloseIds }
         val removedClosed = _closedTabs.value.filter { it.record.profileId == profileId }
         if (removedClosed.isNotEmpty()) {
             BgExecutors.io.execute { removedClosed.forEach { store.deleteState(it.record.id) } }
         }
         _closedTabs.value = _closedTabs.value.filterNot { it.record.profileId == profileId }
         _archivedTabs.value = _archivedTabs.value.filterNot { it.profileId == profileId }
-        _webAppManifests.value = _webAppManifests.value.filterKeys { it !in toCloseIds }
         if (_undoBannerTab.value?.profileId == profileId) _undoBannerTab.value = null
         BgExecutors.io.execute { store.writeArchive(_archivedTabs.value) }
         if (activeProfileId == profileId) {
             switchActiveProfile(com.etched.browser.engineapi.DEFAULT_PROFILE_ID)
         } else if (_selectedTabId.value in toCloseIds) {
-            val fallback = _tabs.value.lastOrNull { !it.isPrivate }
-            if (fallback != null) selectTab(fallback.id) else openNewTab(defaultNewTabUrl(), isPrivate = false)
+            val fallback = _tabs.value.lastOrNull { !it.isPrivate && it.profileId == activeProfileId }
+            if (fallback != null) selectTab(fallback.id) else openNewTab(defaultNewTabUrl(), isPrivate = false, profileId = activeProfileId)
         }
         schedulePersistTabs()
         persistClosedAsync()
@@ -1802,14 +1923,19 @@ class TabManager(
         BgExecutors.io.execute { store.writeClosed(snapshot) }
     }
 
-    private fun newRecord(url: String, title: String, isPrivate: Boolean): TabRecord = TabRecord(
+    private fun newRecord(
+        url: String,
+        title: String,
+        isPrivate: Boolean,
+        profileId: String,
+    ): TabRecord = TabRecord(
         id = UUID.randomUUID().toString(),
         url = url,
         title = title,
         lastActiveEpochMs = System.currentTimeMillis(),
         pinned = false,
         isPrivate = isPrivate,
-        profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else activeProfileId,
+        profileId = if (isPrivate) com.etched.browser.engineapi.DEFAULT_PROFILE_ID else requireProfileId(profileId),
     )
 
     companion object {

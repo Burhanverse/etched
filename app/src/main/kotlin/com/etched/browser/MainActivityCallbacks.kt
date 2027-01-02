@@ -158,36 +158,39 @@ internal fun MainActivity.buildNavCallbacks(
         }
     },
     // Reading faviconStates/privateFaviconStates subscribes the caller, so icons appear once loaded.
-    faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url) } },
+    faviconFor = { url -> faviconsMap.let { faviconStore.iconFor(url, profileId = activeProfileIdNow()) } },
     faviconForTab = { url, isPrivate ->
         if (isPrivate) {
             privateFaviconStates.let { faviconStore.iconFor(url, isPrivate = true) }
         } else {
-            faviconStates.let { faviconStore.iconFor(url, isPrivate = false) }
+            faviconStates.let { faviconStore.iconFor(url, isPrivate = false, profileId = activeProfileIdNow()) }
         }
     },
     faviconStateFor = { url, isPrivate ->
         if (isPrivate) {
             privateFaviconStates.let { faviconStore.get(url, isPrivate = true) }
         } else {
-            faviconStates.let { faviconStore.get(url, isPrivate = false) }
+            faviconStates.let { faviconStore.get(url, isPrivate = false, profileId = activeProfileIdNow()) }
         }
     },
     cachedFaviconStateFor = { url, isPrivate ->
         if (isPrivate) {
             privateFaviconStates.let { faviconStore.cachedOnly(url, isPrivate = true) }
         } else {
-            faviconStates.let { faviconStore.cachedOnly(url, isPrivate = false) }
+            faviconStates.let { faviconStore.cachedOnly(url, isPrivate = false, profileId = activeProfileIdNow()) }
         }
     },
     pageColorFor = { id -> resolvedThemes[id]?.statusBarColor },
     onCaptureOverlaySnapshot = {
         captureOverlayAndThumbnail()
-        thumbnailStore.preloadAsync(
-            tabManager.tabs.value
-                .filter { !it.isPrivate && it.url != "about:blank" && it.url != "about:empty" }
-                .map { it.id },
-        )
+        val activePid = activeProfileIdNow()
+        if (!profileLockController.state.value.isLocked(activePid)) {
+            thumbnailStore.preloadAsync(
+                tabManager.tabs.value
+                    .filter { !it.isPrivate && it.profileId == activePid && it.url != "about:blank" && it.url != "about:empty" }
+                    .map { it.id },
+            )
+        }
     },
     onSelectTab = { id ->
         captureCurrentThumbnail()
@@ -413,8 +416,8 @@ internal fun MainActivity.buildDownloadCallbacks(): ShellDownloadCallbacks = She
     onCancelDownload = { id -> downloadManagerInstance?.cancel(id) },
     onDeleteDownload = { id -> downloadManagerInstance?.delete(id) },
     onRenameDownload = { id, name -> downloadManagerInstance?.rename(id, name) },
-    onClearFinishedDownloads = { downloadManagerInstance?.clearFinished() },
-    onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url) },
+    onClearFinishedDownloads = { downloadManagerInstance?.clearFinishedForProfile(activeProfileIdNow()) },
+    onManualDownloadUrl = { url -> ensureDownloadManager().enqueueManualUrl(url, activeProfileIdNow()) },
     onSetDownloadSpeedLimit = { id, limit -> downloadManagerInstance?.setSpeedLimit(id, limit) },
     onSetDownloadParts = { id, parts -> downloadManagerInstance?.setParts(id, parts) },
     onDownloadsPageOpened = { ensureDownloadManager() },
@@ -500,7 +503,12 @@ internal fun MainActivity.buildMediaPromptsCallbacks(
 ): ShellMediaAndPromptsCallbacks = ShellMediaAndPromptsCallbacks(
     onVideoBoundsChanged = { pipController.onVideoBoundsChanged(it) },
     onMiniPlayerActiveChanged = { active, tabId -> engine.setMiniPlayerMode(active, tabId) },
-    onFocusMediaTab = { tabId -> tabManager.selectTab(tabId) },
+    onFocusMediaTab = { tabId ->
+        val tab = tabManager.tabs.value.firstOrNull { it.id == tabId }
+        if (tab != null && (tab.isPrivate || tab.profileId == activeProfileIdNow())) {
+            tabManager.selectTab(tabId)
+        }
+    },
     onMediaTogglePlayPause = {
         if (engine.media.state.value?.isPlaying == true) engine.media.pause() else engine.media.play()
     },

@@ -95,7 +95,7 @@ internal class GeckoSessionWrapper(
     val sessionToken: Long,
     internal val viewTokenProvider: () -> Long,
     val isPrivate: Boolean,
-    val contextId: String? = null,
+    override val contextId: String? = null,
     existingSession: GeckoSession? = null,
     initialUrl: String = "about:blank",
     initialExtensionOrigin: String? = null,

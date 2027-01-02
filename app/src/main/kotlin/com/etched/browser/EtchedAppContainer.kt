@@ -373,19 +373,29 @@ class EtchedAppContainer(private val app: Application) {
                 uiBridge?.onSchedulePillBackdropCapture(100L)
             },
             onDownload = { url, fileName, bytes ->
+                val activeTab = runCatching { tabManager.currentState() }.getOrNull()
+                val activePid = activeTab?.tabId?.let { id ->
+                    tabManager.tabs.value.firstOrNull { it.id == id }?.profileId
+                } ?: settingsStore.state.value.activeProfileId
                 uiBridge?.onExternalDownload(
                     ExternalDownloadRequest(
                         requestId = UUID.randomUUID().toString(),
-                        tabId = runCatching { tabManager.currentState()?.tabId }.getOrNull().orEmpty(),
+                        tabId = activeTab?.tabId.orEmpty(),
                         url = url,
                         filename = fileName,
                         totalBytes = bytes,
-                        isPrivate = runCatching { tabManager.currentState()?.isPrivate == true }.getOrDefault(false),
+                        isPrivate = activeTab?.isPrivate == true,
+                        profileId = activePid,
                     ),
                 )
             },
             onExternalDownloadCallback = { request ->
-                uiBridge?.onExternalDownload(request)
+                val resolvedPid = request.tabId
+                    .takeIf { it.isNotBlank() }
+                    ?.let { id -> tabManager.tabs.value.firstOrNull { it.id == id }?.profileId }
+                    ?: request.profileId.takeIf { it.isNotBlank() }
+                    ?: settingsStore.state.value.activeProfileId
+                uiBridge?.onExternalDownload(request.copy(profileId = resolvedPid))
             },
             onTabClosedForDownloads = { tabId ->
                 downloadManagerInstance?.cancelTransfersForTab(tabId)
@@ -1001,7 +1011,7 @@ class EtchedAppContainer(private val app: Application) {
             },
             onRestoreTabsLazily = { tabs ->
                 runOnMain {
-                    val count = tabManager.restoreTabsLazily(tabs)
+                    val count = tabManager.restoreTabsLazily(tabs, DEFAULT_PROFILE_ID)
                     if (count > 0) {
                         uiBridge?.onRestoreTabsToast(count)
                     }
@@ -1173,10 +1183,14 @@ class EtchedAppContainer(private val app: Application) {
                 val tabRestoreLatch = CountDownLatch(1)
                 var tabsRestoredCount = 0
                 var closedRestoredCount = 0
+                var skippedUnknownTabs = 0
                 runOnMain {
                     try {
                         tabManager.profileContextIdResolver = { pid ->
                             loadedProfiles.firstOrNull { it.id == pid }?.contextId ?: pid
+                        }
+                        tabManager.profileIdForContextIdResolver = { ctx ->
+                            loadedProfiles.firstOrNull { it.contextId == ctx }?.id ?: ctx
                         }
                         val activeCtx = loadedProfiles.firstOrNull { it.id == targetActiveProfile }?.contextId
                             ?: targetActiveProfile
@@ -1187,15 +1201,18 @@ class EtchedAppContainer(private val app: Application) {
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
                         uiBridge?.onSettingsUpdated()
-                        tabsRestoredCount = tabManager.restoreFullTabsSnapshot(
+                        val openRes = tabManager.restoreFullTabsSnapshotDetailed(
                             tabsToRestore = backup.openTabs,
                             knownProfileIds = knownProfileIds,
                             restoredActiveProfileId = targetActiveProfile,
                         )
-                        closedRestoredCount = tabManager.restoreClosedTabsSnapshot(
+                        val closedRes = tabManager.restoreClosedTabsSnapshotDetailed(
                             items = backup.closedTabs,
                             knownProfileIds = knownProfileIds,
                         )
+                        tabsRestoredCount = openRes.restoredCount
+                        closedRestoredCount = closedRes.restoredCount
+                        skippedUnknownTabs = openRes.skippedUnknownProfileCount + closedRes.skippedUnknownProfileCount
                         tabManager.attachSelectedIfReady()
                     } finally {
                         tabRestoreLatch.countDown()
@@ -1208,6 +1225,9 @@ class EtchedAppContainer(private val app: Application) {
                 }
                 if (closedRestoredCount > 0) {
                     restored.add("$closedRestoredCount recently closed ${if (closedRestoredCount == 1) "tab" else "tabs"}")
+                }
+                if (skippedUnknownTabs > 0) {
+                    skipped.add("$skippedUnknownTabs tab ${if (skippedUnknownTabs == 1) "item" else "items"} from unknown profiles")
                 }
                 if (backup.extensions.isNotEmpty()) {
                     skipped.add("${backup.extensions.size} AMO ${if (backup.extensions.size == 1) "extension" else "extensions"} (offered for reinstall with confirmation)")
@@ -1279,6 +1299,9 @@ class EtchedAppContainer(private val app: Application) {
                     restored.add("${placeCounts.webApps} web ${if (placeCounts.webApps == 1) "app" else "apps"} (metadata)")
                     skipped.add("Web app icons & home-screen shortcuts (re-pin from each app)")
                 }
+                if (placeCounts.skippedUnknownProfile > 0) {
+                    skipped.add("${placeCounts.skippedUnknownProfile} data items from unknown profiles")
+                }
 
                 if (isReplace || backup.spaces.isNotEmpty() || backup.spaceFolders.isNotEmpty() || backup.essentials.isNotEmpty()) {
                     val spacesRestored = if (isReplace) {
@@ -1309,10 +1332,14 @@ class EtchedAppContainer(private val app: Application) {
                 val tabRestoreLatch = CountDownLatch(1)
                 var tabsRestoredCount = 0
                 var closedRestoredCount = 0
+                var skippedUnknownTabs = 0
                 runOnMain {
                     try {
                         tabManager.profileContextIdResolver = { pid ->
                             loadedProfiles.firstOrNull { it.id == pid }?.contextId ?: pid
+                        }
+                        tabManager.profileIdForContextIdResolver = { ctx ->
+                            loadedProfiles.firstOrNull { it.contextId == ctx }?.id ?: ctx
                         }
                         val activeCtx = loadedProfiles.firstOrNull { it.id == targetActiveProfile }?.contextId
                             ?: targetActiveProfile
@@ -1323,17 +1350,20 @@ class EtchedAppContainer(private val app: Application) {
                         settingsStore.update { it.copy(activeProfileId = targetActiveProfile) }
                         uiBridge?.onProfilesAndPlacesRestored(loadedProfiles, targetActiveProfile, b, h, s)
                         uiBridge?.onSettingsUpdated()
-                        tabsRestoredCount = tabManager.restoreFullTabsSnapshot(
+                        val openRes = tabManager.restoreFullTabsSnapshotDetailed(
                             tabsToRestore = backup.openTabs,
                             knownProfileIds = knownProfileIds,
                             restoredActiveProfileId = targetActiveProfile,
                             replaceMode = isReplace,
                         )
-                        closedRestoredCount = tabManager.restoreClosedTabsSnapshot(
+                        val closedRes = tabManager.restoreClosedTabsSnapshotDetailed(
                             items = backup.closedTabs,
                             knownProfileIds = knownProfileIds,
                             replaceMode = isReplace,
                         )
+                        tabsRestoredCount = openRes.restoredCount
+                        closedRestoredCount = closedRes.restoredCount
+                        skippedUnknownTabs = openRes.skippedUnknownProfileCount + closedRes.skippedUnknownProfileCount
                         tabManager.attachSelectedIfReady()
                     } finally {
                         tabRestoreLatch.countDown()
@@ -1346,6 +1376,9 @@ class EtchedAppContainer(private val app: Application) {
                 }
                 if (closedRestoredCount > 0) {
                     restored.add("$closedRestoredCount recently closed ${if (closedRestoredCount == 1) "tab" else "tabs"}")
+                }
+                if (skippedUnknownTabs > 0) {
+                    skipped.add("$skippedUnknownTabs tab ${if (skippedUnknownTabs == 1) "item" else "items"} from unknown profiles")
                 }
                 if (backup.extensions.isNotEmpty()) {
                     skipped.add("${backup.extensions.size} AMO ${if (backup.extensions.size == 1) "extension" else "extensions"} (offered for reinstall with confirmation)")

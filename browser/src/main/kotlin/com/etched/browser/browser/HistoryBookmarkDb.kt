@@ -1543,6 +1543,7 @@ class HistoryBookmarkDb(
         var shortcutCount = 0
         var historyCount = 0
         var webAppCount = 0
+        var skippedUnknownProfile = 0
 
         db.beginTransaction()
         try {
@@ -1597,7 +1598,11 @@ class HistoryBookmarkDb(
             }
 
             for (f in places.folders) {
-                val pid = f.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (f.profileId.isBlank() || f.profileId !in knownProfileIds) {
+                    skippedUnknownProfile++
+                    continue
+                }
+                val pid = f.profileId
                 val cv = ContentValues().apply {
                     put("id", f.id)
                     put("profile_id", pid)
@@ -1618,7 +1623,11 @@ class HistoryBookmarkDb(
 
             for (bm in places.bookmarks) {
                 if (!SyncIds.isAllowedSyncUrl(bm.url)) continue
-                val pid = bm.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (bm.profileId.isBlank() || bm.profileId !in knownProfileIds) {
+                    skippedUnknownProfile++
+                    continue
+                }
+                val pid = bm.profileId
                 val cv = ContentValues().apply {
                     put("profile_id", pid)
                     put("url", bm.url)
@@ -1642,7 +1651,11 @@ class HistoryBookmarkDb(
 
             for (sc in places.shortcuts) {
                 if (!SyncIds.isAllowedSyncUrl(sc.url)) continue
-                val pid = sc.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (sc.profileId.isBlank() || sc.profileId !in knownProfileIds) {
+                    skippedUnknownProfile++
+                    continue
+                }
+                val pid = sc.profileId
                 val cv = ContentValues().apply {
                     put("id", sc.id)
                     put("profile_id", pid)
@@ -1667,7 +1680,11 @@ class HistoryBookmarkDb(
 
             for (h in places.history) {
                 if (!SyncIds.isAllowedSyncUrl(h.url)) continue
-                val pid = h.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (h.profileId.isBlank() || h.profileId !in knownProfileIds) {
+                    skippedUnknownProfile++
+                    continue
+                }
+                val pid = h.profileId
                 if (mode == RestoreMode.MERGE) {
                     var existingVisited = -1L
                     var existingCount = 0
@@ -1719,7 +1736,11 @@ class HistoryBookmarkDb(
             }
 
             for (wa in webApps) {
-                val pid = wa.profileId.takeIf { it in knownProfileIds } ?: PlacesSchema.DEFAULT_PROFILE_ID
+                if (wa.profileId.isBlank() || wa.profileId !in knownProfileIds) {
+                    skippedUnknownProfile++
+                    continue
+                }
+                val pid = wa.profileId
                 val cv = ContentValues().apply {
                     put("id", wa.id)
                     put("profile_id", pid)
@@ -1760,6 +1781,7 @@ class HistoryBookmarkDb(
             shortcuts = shortcutCount,
             history = historyCount,
             webApps = webAppCount,
+            skippedUnknownProfile = skippedUnknownProfile,
         )
     }
 }

@@ -637,7 +637,11 @@ internal fun MainActivity.MainBrowserRoute() {
                     bookmarks = placesUi.bookmarks,
                     isBookmarked = isBookmarked,
                     history = placesUi.history,
-                    downloads = downloadsUi.downloads,
+                    downloads = if (isActiveProfileLocked) {
+                        emptyList()
+                    } else {
+                        downloadsUi.downloads.filter { it.isPrivate || it.profileId == settings.activeProfileId }
+                    },
                     shortcuts = placesUi.shortcuts,
                     activeScrollYProvider = activeScrollYProvider,
                     quickSearchTrigger = quickSearchTrigger,

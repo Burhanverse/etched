@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface EngineTabSession {
     val tabId: String
 
+    val contextId: String?
+        get() = null
+
     fun load(url: String, allowDataUri: Boolean = false)
 
     fun loadReplacingHistory(url: String) = load(url)

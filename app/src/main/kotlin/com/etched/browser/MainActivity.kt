@@ -733,9 +733,17 @@ class MainActivity : ComponentActivity() {
     private fun preloadOtherTabThumbnailsOnce() {
         if (otherThumbsPreloaded) return
         otherThumbsPreloaded = true
+        val activePid = activeProfileIdNow()
+        if (profileLockController.state.value.isLocked(activePid)) return
         val selectedIdNow = tabManager.selectedTabId.value
         val otherTabIds = tabManager.tabs.value
-            .filter { !it.isPrivate && it.url != "about:blank" && it.url != "about:empty" && it.id != selectedIdNow }
+            .filter {
+                !it.isPrivate &&
+                    it.profileId == activePid &&
+                    it.url != "about:blank" &&
+                    it.url != "about:empty" &&
+                    it.id != selectedIdNow
+            }
             .map { it.id }
         if (otherTabIds.isNotEmpty()) {
             thumbnailStore.preloadAsync(otherTabIds)
@@ -1320,10 +1328,22 @@ class MainActivity : ComponentActivity() {
                 tabManager.profileContextIdResolver = { pid ->
                     profilesViewModel.getActiveProfileContextId(pid)
                 }
+                tabManager.profileIdForContextIdResolver = { ctx ->
+                    loadedProfiles.firstOrNull { it.contextId == ctx }?.id ?: ctx
+                }
+                val selectedTabNow = tabManager.selectedTabId.value?.let { sid ->
+                    tabManager.tabs.value.firstOrNull { it.id == sid }
+                }
+                val needsProfileAlign = tabManager.activeProfileId != resolvedPid ||
+                    (selectedTabNow != null && !selectedTabNow.isPrivate && selectedTabNow.profileId != resolvedPid)
                 tabManager.activeProfileId = resolvedPid
                 syncActiveProfileEngineContext(resolvedPid)
                 if (activeProfileIdNow() != resolvedPid) {
                     settingsStore.update { it.copy(activeProfileId = resolvedPid) }
+                }
+                if (needsProfileAlign) {
+                    tabManager.switchActiveProfile(resolvedPid)
+                    attachActiveTabsIfReady()
                 }
                 placesViewModel.onProfilesAndPlacesRestored(b, h, shortcuts)
                 val legacyItems = d.map { rec ->
@@ -1860,6 +1880,8 @@ class MainActivity : ComponentActivity() {
         tabManager.purgeProfileTabs(profileId)
         engine.storage.clearForContext(targetCtx)
         engine.sitePermissions.clearContext(targetCtx)
+        faviconStore.clearProfile(profileId)
+        downloadManagerInstance?.deleteForProfile(profileId)
         shieldViewModel.updateFilterConfig { it.withoutProfileAllowlist(profileId) }
         appLinkPreferenceStore.clearForProfile(profileId)
         spacesStore.deleteForProfile(profileId)
@@ -1902,6 +1924,7 @@ class MainActivity : ComponentActivity() {
         val secondaryId = candidate?.id ?: tabManager.openNewTab(
             url = tabManager.defaultNewTabUrl(),
             isPrivate = primary.isPrivate,
+            profileId = primary.profileId,
         ).also {
             tabManager.selectTab(primaryId)
         }

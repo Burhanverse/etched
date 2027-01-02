@@ -455,7 +455,11 @@ object DeviceBackupCodec {
         val vaultId = o.optString("vaultId", "").take(96).ifBlank { return null }
         val deviceId = o.optString("deviceId", "").take(96).ifBlank { return null }
         val backedUpAtMs = o.optLong("backedUpAtMs", 0L).coerceAtLeast(0L)
-        val activeProfileId = o.optString("activeProfileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID }
+        val activeProfileId = if (!o.has("activeProfileId")) {
+            DEFAULT_PROFILE_ID
+        } else {
+            o.optString("activeProfileId", "").take(64).trim()
+        }
 
         val profiles = ArrayList<ProfileInfo>()
         o.optJSONArray("profiles")?.let { arr ->
@@ -490,7 +494,7 @@ object DeviceBackupCodec {
                     BackupTabEntry(
                         url = url,
                         title = t.optString("title", "").take(512),
-                        profileId = t.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        profileId = if (!t.has("profileId")) DEFAULT_PROFILE_ID else t.optString("profileId", "").take(64).trim(),
                         order = t.optInt("order", i),
                         pinned = t.optBoolean("pinned", false),
                         desktopMode = t.optBoolean("desktopMode", false),
@@ -515,7 +519,7 @@ object DeviceBackupCodec {
                         id = id,
                         url = url,
                         title = c.optString("title", "").take(512),
-                        profileId = c.optString("profileId", DEFAULT_PROFILE_ID).take(64).ifBlank { DEFAULT_PROFILE_ID },
+                        profileId = if (!c.has("profileId")) DEFAULT_PROFILE_ID else c.optString("profileId", "").take(64).trim(),
                         closedAtMs = c.optLong("closedAtMs", 0L).coerceAtLeast(0L),
                     ),
                 )

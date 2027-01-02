@@ -562,6 +562,13 @@ class SpacesStore(
         }
     }
 
+    private fun parseProfileId(o: JSONObject): String? {
+        if (!o.has("profileId")) return DEFAULT_PROFILE_ID
+        if (o.isNull("profileId")) return null
+        val raw = o.optString("profileId").trim()
+        return if (raw.isEmpty() || raw == "null") null else raw
+    }
+
     private fun parseSpacesFileLocked(source: File): Boolean = runCatching {
         val root = JSONObject(source.readText(Charsets.UTF_8))
         val parsedSpaces = ArrayList<SpaceRecord>()
@@ -573,7 +580,7 @@ class SpacesStore(
         for (i in 0 until spArr.length()) {
             val o = spArr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            val pid = parseProfileId(o) ?: continue
             parsedSpaces.add(
                 SpaceRecord(
                     id = id,
@@ -591,7 +598,7 @@ class SpacesStore(
         for (i in 0 until fldArr.length()) {
             val o = fldArr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            val pid = parseProfileId(o) ?: continue
             val sid = o.optString("spaceId").takeIf { it.isNotBlank() } ?: continue
             parsedFolders.add(
                 TabFolderRecord(
@@ -611,7 +618,7 @@ class SpacesStore(
         for (i in 0 until essArr.length()) {
             val o = essArr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val pid = o.optString("profileId").ifBlank { DEFAULT_PROFILE_ID }
+            val pid = parseProfileId(o) ?: continue
             val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
             parsedEssentials.add(
                 EssentialRecord(

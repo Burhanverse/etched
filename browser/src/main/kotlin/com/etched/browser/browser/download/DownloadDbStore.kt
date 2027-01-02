@@ -27,7 +27,7 @@ object DownloadRowMapper {
         "host", "created_at",
         "completed_at", "referer", "user_agent", "is_private", "resumable", "retry_enabled",
         "unmetered_only", "retry_attempt", "retry_delay_sec", "speed_limit", "split_parts",
-        "multi_parts", "tab_id",
+        "multi_parts", "tab_id", "profile_id",
     )
 
     fun toRow(item: DownloadItem): Map<String, Any?> = mapOf(
@@ -65,6 +65,7 @@ object DownloadRowMapper {
         "split_parts" to item.splitParts,
         "multi_parts" to item.multithreadingParts,
         "tab_id" to item.tabId,
+        "profile_id" to item.profileId,
     )
 
     fun fromRow(row: Map<String, Any?>): DownloadItem {
@@ -114,6 +115,8 @@ object DownloadRowMapper {
             splitParts = i("split_parts"),
             multithreadingParts = i("multi_parts"),
             tabId = s("tab_id").orEmpty(),
+            profileId = s("profile_id")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
         )
     }
 }
@@ -143,7 +146,8 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
                     retry_enabled INTEGER NOT NULL, unmetered_only INTEGER NOT NULL,
                     retry_attempt INTEGER NOT NULL, retry_delay_sec INTEGER NOT NULL,
                     speed_limit INTEGER NOT NULL, split_parts INTEGER NOT NULL,
-                    multi_parts INTEGER NOT NULL, tab_id TEXT
+                    multi_parts INTEGER NOT NULL, tab_id TEXT,
+                    profile_id TEXT NOT NULL DEFAULT 'default'
                 )"""
             )
         }
@@ -154,6 +158,9 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
             }
             if (oldVersion < 3) {
                 db.execSQL("ALTER TABLE downloads ADD COLUMN capture_pending INTEGER NOT NULL DEFAULT 0")
+            }
+            if (oldVersion < 4) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'default'")
             }
         }
     }
@@ -222,6 +229,6 @@ class DownloadDbStore(context: Context) : DownloadItemStore {
 
     companion object {
         const val DB_NAME = "etched_downloads.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 }

@@ -59,7 +59,7 @@ internal fun buildGeckoMediaSessionDelegate(
         host.onMediaEvent(host.sessionToken, gen, mediaSession) {
             it.copy(
                 tabId = host.tabId,
-                profileId = "regular",
+                profileId = host.contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                 sessionToken = host.sessionToken,
                 viewToken = host.viewTokenProvider(),
                 navigationGeneration = gen,
@@ -83,7 +83,7 @@ internal fun buildGeckoMediaSessionDelegate(
         host.onMediaEvent(host.sessionToken, gen, mediaSession) {
             it.copy(
                 tabId = host.tabId,
-                profileId = "regular",
+                profileId = host.contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                 sessionToken = host.sessionToken,
                 viewToken = host.viewTokenProvider(),
                 navigationGeneration = gen,
@@ -163,7 +163,7 @@ internal fun buildGeckoMediaSessionDelegate(
         host.onMediaEvent(host.sessionToken, gen, mediaSession) {
             it.copy(
                 tabId = host.tabId,
-                profileId = "regular",
+                profileId = host.contextId?.takeIf { it.isNotBlank() } ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID,
                 sessionToken = host.sessionToken,
                 viewToken = host.viewTokenProvider(),
                 navigationGeneration = gen,

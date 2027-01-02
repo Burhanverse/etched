@@ -23,7 +23,7 @@ class ProfileAndSessionIsolationTest {
         val container = File(repoRoot(), "app/src/main/kotlin/com/etched/browser/EtchedAppContainer.kt").readText()
         assertTrue(container.contains("appLinkHandler.clearTabSession(tabId)"))
         assertTrue(container.contains("appLinkHandler.clearAllTabSessions()"))
-        assertTrue(container.contains("engine.settings.setActiveAllowlistContext(activeCtx)"))
+        assertTrue(container.contains("engine.settings.setActiveAllowlistContext(ctx)"))
         assertTrue(container.contains("spacesStore.loadForProfile(targetActiveProfile)"))
     }
 
@@ -32,8 +32,10 @@ class ProfileAndSessionIsolationTest {
         val root = repoRoot()
         val mainActivity = File(root, "app/src/main/kotlin/com/etched/browser/MainActivity.kt").readText()
         val webAppActivity = File(root, "app/src/main/kotlin/com/etched/browser/WebAppActivity.kt").readText()
-        assertTrue(mainActivity.contains("engine.settings.setActiveAllowlistContext(ctx)"))
+        val geckoEngine = File(root, "engine-gecko/src/main/kotlin/com/etched/browser/enginegecko/GeckoEngine.kt").readText()
+        assertTrue(mainActivity.contains("appContainer.syncShieldForActiveProfile("))
         assertTrue(mainActivity.contains("syncActiveProfileEngineContext()"))
         assertTrue(webAppActivity.contains("rawActivePrompt?.takeIf { it.tabId == sessionTabId }"))
+        assertTrue(geckoEngine.contains("if (listener.supportsNewTabSessions || activeListener == null)"))
     }
 }
