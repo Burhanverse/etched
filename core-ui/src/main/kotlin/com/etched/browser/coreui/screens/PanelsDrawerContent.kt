@@ -270,7 +270,17 @@ internal fun PanelsDrawerContent(
                                     drawer.close()
                                     onOpenUrl(url)
                                 },
+                                onOpenUrlInNewTab = { url ->
+                                    drawer.close()
+                                    navCallbacks.onOpenUrlInNewTab(url)
+                                },
                                 onDeleteHistory = navCallbacks.onDeleteHistory,
+                                onClearHistory = {
+                                    navCallbacks.onClearData(
+                                        setOf(com.etched.browser.engineapi.ClearDataOption.HISTORY),
+                                        com.etched.browser.browser.ClearTimeRange.ALL_TIME,
+                                    )
+                                },
                                 onBack = { drawer.close() },
                             )
                             PanelsDrawerPage.DOWNLOADS -> DownloadsScreen(

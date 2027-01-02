@@ -560,7 +560,17 @@ internal fun ShellOverlayScreensLayer(
                     ui.overlay = EtchedOverlay.NONE
                     navCallbacks.onNavigate(url)
                 },
+                onOpenUrlInNewTab = { url ->
+                    ui.overlay = EtchedOverlay.NONE
+                    navCallbacks.onOpenUrlInNewTab(url)
+                },
                 onDeleteHistory = navCallbacks.onDeleteHistory,
+                onClearHistory = {
+                    navCallbacks.onClearData(
+                        setOf(com.etched.browser.engineapi.ClearDataOption.HISTORY),
+                        com.etched.browser.browser.ClearTimeRange.ALL_TIME,
+                    )
+                },
                 onBack = { ui.overlay = EtchedOverlay.NONE },
             )
         }

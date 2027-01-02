@@ -763,7 +763,7 @@ class HistoryBookmarkDb(
         notifyDefaultProfileChanged(profileId)
     }
 
-    fun listHistory(profileId: String, limit: Int = 50): List<HistoryRecord> {
+    fun listHistory(profileId: String, limit: Int = 2_000): List<HistoryRecord> {
         val out = ArrayList<HistoryRecord>()
         readableDatabase.query(
             "history", arrayOf("url", "title", "visited_at", "visit_count"),

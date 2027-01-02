@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 
 interface PlacesRepositoryPort {
     fun listBookmarksForProfile(profileId: String): List<BookmarkRecord>
-    fun listHistory(profileId: String, limit: Int = 50): List<HistoryRecord>
+    fun listHistory(profileId: String, limit: Int = 2_000): List<HistoryRecord>
     fun listShortcuts(profileId: String): List<ShortcutRecord>
     fun addBookmark(profileId: String, url: String, title: String)
     fun removeBookmark(profileId: String, url: String)
@@ -84,7 +84,7 @@ class PlacesViewModel(
     }
 
     private fun refreshHistory(profileId: String) {
-        val updated = repository.listHistory(profileId, 50)
+        val updated = repository.listHistory(profileId, 2_000)
         if (isActive(profileId)) _state.value = _state.value.copy(history = updated)
     }
 
@@ -156,7 +156,7 @@ class PlacesViewModel(
     fun refreshForProfile(profileId: String) {
         io {
             val b = repository.listBookmarksForProfile(profileId)
-            val h = repository.listHistory(profileId, 50)
+            val h = repository.listHistory(profileId, 2_000)
             val s = repository.listShortcuts(profileId)
             if (isActive(profileId)) {
                 _state.value = _state.value.copy(bookmarks = b, history = h, shortcuts = s)

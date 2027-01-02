@@ -1291,7 +1291,7 @@ class MainActivity : ComponentActivity() {
                 .takeIf { id -> loadedProfiles.any { it.id == id } }
                 ?: com.etched.browser.engineapi.DEFAULT_PROFILE_ID
             val b = placesDb.listBookmarksForProfile(resolvedPid)
-            val h = placesDb.listHistory(resolvedPid, 50)
+            val h = placesDb.listHistory(resolvedPid, 2_000)
             // One-time migration: legacy pinned shortcuts seed the Default profile only.
             val pinnedSeed = settingsStore.state.value.pinnedShortcuts
             if (pinnedSeed.isNotEmpty()) {

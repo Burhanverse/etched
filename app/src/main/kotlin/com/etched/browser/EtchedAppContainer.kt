@@ -368,7 +368,7 @@ class EtchedAppContainer(private val app: Application) {
             },
             onVisitRecorded = { visitProfileId, url, title ->
                 placesDb.recordVisit(visitProfileId, url, title)
-                val updatedHistory = placesDb.listHistory(visitProfileId, 50)
+                val updatedHistory = placesDb.listHistory(visitProfileId, 2_000)
                 runOnMain { uiBridge?.onHistoryUpdated(visitProfileId, updatedHistory) }
                 uiBridge?.onSchedulePillBackdropCapture(100L)
             },
@@ -936,7 +936,7 @@ class EtchedAppContainer(private val app: Application) {
                 val defaultPid = DEFAULT_PROFILE_ID
                 BgExecutors.io.execute {
                     val b = placesDb.listBookmarksForProfile(defaultPid)
-                    val h = placesDb.listHistory(defaultPid, 50)
+                    val h = placesDb.listHistory(defaultPid, 2_000)
                     val s = placesDb.listShortcuts(defaultPid)
                     runOnMain { uiBridge?.onPlacesUpdated(defaultPid, b, h, s) }
                 }
@@ -1168,7 +1168,7 @@ class EtchedAppContainer(private val app: Application) {
                     }
                 }
                 val b = placesDb.listBookmarksForProfile(targetActiveProfile)
-                val h = placesDb.listHistory(targetActiveProfile, 50)
+                val h = placesDb.listHistory(targetActiveProfile, 2_000)
                 val s = placesDb.listShortcuts(targetActiveProfile)
                 val tabRestoreLatch = CountDownLatch(1)
                 var tabsRestoredCount = 0
@@ -1304,7 +1304,7 @@ class EtchedAppContainer(private val app: Application) {
                 }
 
                 val b = placesDb.listBookmarksForProfile(targetActiveProfile)
-                val h = placesDb.listHistory(targetActiveProfile, 50)
+                val h = placesDb.listHistory(targetActiveProfile, 2_000)
                 val s = placesDb.listShortcuts(targetActiveProfile)
                 val tabRestoreLatch = CountDownLatch(1)
                 var tabsRestoredCount = 0
