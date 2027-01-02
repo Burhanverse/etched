@@ -179,8 +179,6 @@ class BrowserSettingsStoreTest {
             panelsDrawerOrder = "history,downloads,bookmarks,spaces",
             panelsDrawerHidden = "history",
             panelsDrawerLastPage = "downloads",
-            searchEssentialsEnabled = false,
-            searchEssentialsSource = "custom",
         )
 
         // Ensure every single declared field in BrowserSettings is exercised with a non-default value.
@@ -470,6 +468,8 @@ class BrowserSettingsStoreTest {
                 "homepageWeatherLon" to "-0.13",
                 "homepageWeatherUnits" to "FAHRENHEIT",
                 "homepageWeatherStyle" to "LARGE",
+                "searchEssentialsEnabled" to "false",
+                "searchEssentialsSource" to "custom",
             ),
             replaceMode = true,
         )

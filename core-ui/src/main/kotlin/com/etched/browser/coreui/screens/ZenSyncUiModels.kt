@@ -81,6 +81,7 @@ data class ZenSyncUiState(
     val autoSync: Boolean = true,
     val webDavBookmarkConflict: Boolean = false,
     val webDavTabConflict: Boolean = false,
+    val sharedEssentials: List<ZenPreviewTabUi> = emptyList(),
     val spaces: List<ZenPreviewSpaceUi> = emptyList(),
     val bookmarks: List<ZenPreviewBookmarkUi> = emptyList(),
     val bookmarksWritable: Boolean = false,

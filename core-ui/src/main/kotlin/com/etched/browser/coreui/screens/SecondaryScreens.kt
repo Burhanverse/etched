@@ -168,10 +168,23 @@ fun StartPage(
             com.etched.browser.engineapi.ShortcutRules.dedupe(shortcuts),
         )
     }
-    val displayShortcuts = remember(sortedShortcuts, history, fillMostVisited, capacity) {
+    val hiddenHosts = remember(homepageSettings?.hiddenShortcutHosts) {
+        homepageSettings?.hiddenShortcutHosts
+            ?.map { it.trim().lowercase().removePrefix("www.") }
+            ?.toSet()
+            .orEmpty()
+    }
+    val displayShortcuts = remember(sortedShortcuts, history, fillMostVisited, capacity, hiddenHosts) {
         if (fillMostVisited) {
+            val visibleHistoryUrls = history
+                .asSequence()
+                .filter { entry ->
+                    com.etched.browser.browser.FrequentSitesRules.hostKeyOf(entry.url) !in hiddenHosts
+                }
+                .map { it.url }
+                .toList()
             com.etched.browser.engineapi.ShortcutRules.fillWithMostVisited(
-                sortedShortcuts, history.map { it.url }, capacity,
+                sortedShortcuts, visibleHistoryUrls, capacity,
             )
         } else {
             sortedShortcuts.take(capacity)

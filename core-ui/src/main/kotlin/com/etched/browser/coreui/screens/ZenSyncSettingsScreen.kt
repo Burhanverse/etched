@@ -323,6 +323,15 @@ fun ZenSyncSettingsScreen(
             }
         }
 
+        if (state.sharedEssentials.isNotEmpty()) {
+            SettingsCategoryLabel("Shared essentials (${state.sharedEssentials.size})")
+            SettingsGlassCard(glassEnabled = glassEnabled) {
+                state.sharedEssentials.forEach { t ->
+                    PreviewTabRow(t, state.writesEnabled && !state.writesPausedAfterRestore, onOpenUrlInNewTab, callbacks.onDeleteSyncedTab)
+                }
+            }
+        }
+
         SettingsCategoryLabel("Spaces preview (${state.spaces.size})")
         if (state.spaces.isEmpty()) {
             SettingsGlassCard(glassEnabled = glassEnabled) {
@@ -359,8 +368,9 @@ fun ZenSyncSettingsScreen(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurface,
                             )
+                            val essPrefix = if (space.essentials.isNotEmpty()) "${space.essentials.size} essentials · " else ""
                             Text(
-                                text = "${space.essentials.size} essentials · ${space.pinnedTabs.size} pinned · ${space.normalTabs.size} tabs · ${space.folders.size} folders · ${space.splits.size} splits",
+                                text = "$essPrefix${space.pinnedTabs.size} pinned · ${space.normalTabs.size} tabs · ${space.folders.size} folders · ${space.splits.size} splits",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )

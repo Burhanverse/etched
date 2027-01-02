@@ -703,7 +703,7 @@ private fun PanelsSpacesPage(
                 }
             }
 
-            if (zenState.signedIn && zenState.spaces.isNotEmpty()) {
+            if (zenState.signedIn && (zenState.sharedEssentials.isNotEmpty() || zenState.spaces.isNotEmpty())) {
                 item(key = "zen_spaces_header") {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -711,6 +711,53 @@ private fun PanelsSpacesPage(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurfaceVariant,
                     )
+                }
+                if (zenState.sharedEssentials.isNotEmpty()) {
+                    item(key = "zen_shared_essentials") {
+                        EtchedCard(glassEnabled = glassEnabled) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Shared essentials",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.onSurface,
+                                )
+                                zenState.sharedEssentials.take(12).forEach { tab ->
+                                    val url = tab.url
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = EtchedUiTokens.TouchTargetSize)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .etchedClickable(RoundedCornerShape(12.dp), onClickLabel = tab.title) {
+                                                onOpenUrl(url)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        FaviconImage(
+                                            state = navCallbacks.faviconStateFor(url, isPrivate),
+                                            size = 20.dp,
+                                            fallback = {
+                                                Text(
+                                                    text = tab.title.ifBlank { url }.take(1).uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                )
+                                            },
+                                        )
+                                        Text(
+                                            text = tab.title.ifBlank { url },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 items(zenState.spaces, key = { "zen_${it.id}" }) { syncedSpace ->
                     val syncedTabs = remember(syncedSpace) {

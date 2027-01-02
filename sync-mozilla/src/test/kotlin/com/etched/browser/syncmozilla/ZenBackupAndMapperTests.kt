@@ -159,4 +159,47 @@ class ZenBackupAndMapperTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun multipleZenSpacesSharingEssentialsDoNotDuplicate() {
+        val dir = java.nio.file.Files.createTempDirectory("zen-ess-dedupe").toFile()
+        try {
+            val spacesStore = SpacesStore(File(dir, "spaces.json"))
+            spacesStore.loadForProfile(DEFAULT_PROFILE_ID)
+            val s1 = ZenSpaces.ZenSpace(
+                id = "sp-1",
+                name = "Main",
+                icon = null,
+                containerGuid = null,
+                theme = null,
+                pinned = emptyList(),
+                tabs = emptyList(),
+            )
+            val s2 = ZenSpaces.ZenSpace(
+                id = "sp-2",
+                name = "Work",
+                icon = null,
+                containerGuid = null,
+                theme = null,
+                pinned = emptyList(),
+                tabs = emptyList(),
+            )
+            val sharedEss = listOf(
+                ZenSpaces.ZenTab("e1", "https://github.com/", "GitHub"),
+                ZenSpaces.ZenTab("e2", "https://kotlinlang.org/", "Kotlin"),
+            )
+            val snapshot = ZenSpaces.ZenSnapshot(
+                spaces = listOf(s1, s2),
+                essentials = mapOf("default" to sharedEss),
+                fetchedAtMillis = 1234L,
+                separateEssentialsPref = false,
+            )
+
+            val summary = ZenEtchedMapper.mergeNonDestructive(snapshot, spacesStore, emptyList(), DEFAULT_PROFILE_ID)
+            assertEquals(2, summary.essentialsAdded)
+            assertEquals(2, spacesStore.essentialsForProfile(DEFAULT_PROFILE_ID).size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -79,7 +79,7 @@ class SpacesStore(
 
     fun essentialsForProfile(profileId: String): List<EssentialRecord> = synchronized(lock) {
         ensureLoadedLocked()
-        allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder }
+        dedupeEssentials(allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder })
     }
 
     fun loadForProfile(profileId: String) {
@@ -258,7 +258,13 @@ class SpacesStore(
         var added = false
         val rec = synchronized(lock) {
             ensureLoadedLocked()
-            val existing = allEssentials.firstOrNull { it.profileId == profileId && it.url == cleanUrl }
+            val targetKey = SearchEssentialsRules.matchKey(cleanUrl)
+            val existing = allEssentials.firstOrNull {
+                it.profileId == profileId && (
+                    SearchEssentialsRules.matchKey(it.url) == targetKey ||
+                        (!zenTabId.isNullOrBlank() && it.zenTabId == zenTabId)
+                    )
+            }
             if (existing != null) return@synchronized existing
             val nextOrder = (allEssentials.filter { it.profileId == profileId }.maxOfOrNull { it.sortOrder } ?: -1) + 1
             val created = EssentialRecord(
@@ -392,7 +398,15 @@ class SpacesStore(
             }
             for (e in essentials) {
                 if (e.profileId !in knownProfileIds) continue
-                if (allEssentials.none { it.profileId == e.profileId && (it.id == e.id || it.url == e.url) }) {
+                val key = SearchEssentialsRules.matchKey(e.url)
+                if (allEssentials.none {
+                        it.profileId == e.profileId && (
+                            it.id == e.id ||
+                                SearchEssentialsRules.matchKey(it.url) == key ||
+                                (!e.zenTabId.isNullOrBlank() && it.zenTabId == e.zenTabId)
+                            )
+                    }
+                ) {
                     allEssentials.add(e)
                     added++
                 }
@@ -517,7 +531,9 @@ class SpacesStore(
             ?: spaces.firstOrNull()?.id.orEmpty()
         val folders = allFolders.filter { it.profileId == profileId && it.spaceId == activeId }
             .sortedBy { it.sortOrder }
-        val essentials = allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder }
+        val essentials = dedupeEssentials(
+            allEssentials.filter { it.profileId == profileId }.sortedBy { it.sortOrder },
+        )
         _state.value = SpacesUiState(
             profileId = profileId,
             spaces = spaces,
@@ -714,9 +730,27 @@ class SpacesStore(
         }
     }
 
-    private companion object {
-        const val TAG = "SpacesStore"
-        fun defaultWriteExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executor { task ->
+    companion object {
+        private const val TAG = "SpacesStore"
+
+        /**
+         * Deduplicates essentials by normalized URL and non-blank Zen tab ID without
+         * deleting any stored records on disk.
+         */
+        fun dedupeEssentials(items: List<EssentialRecord>): List<EssentialRecord> {
+            if (items.size <= 1) return items
+            val seenUrls = HashSet<String>(items.size)
+            val seenZenIds = HashSet<String>(items.size)
+            return items.filter { item ->
+                val urlKey = SearchEssentialsRules.matchKey(item.url)
+                val zenId = item.zenTabId?.takeIf { it.isNotBlank() }
+                val newUrl = seenUrls.add(urlKey)
+                val newZen = zenId == null || seenZenIds.add(zenId)
+                newUrl && newZen
+            }
+        }
+
+        private fun defaultWriteExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executor { task ->
             val onMain = runCatching {
                 android.os.Looper.getMainLooper()?.thread === Thread.currentThread()
             }.getOrDefault(false)

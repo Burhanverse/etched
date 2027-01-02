@@ -311,36 +311,25 @@ internal fun ShellOmniboxAndTabSwitcherLayer(
             },
             faviconStateFor = navCallbacks.faviconStateFor,
             cachedFaviconStateFor = navCallbacks.cachedFaviconStateFor,
-            searchEssentialsEnabled = settings.searchEssentialsEnabled,
-            isProfileLocked = isProfileLocked,
-            searchEssentials = remember(
-                settings.searchEssentialsEnabled,
-                settings.searchEssentialsSource,
-                syncCallbacks.zenSyncState.signedIn,
-                syncCallbacks.zenSyncState.spaces,
-                tabState.spacesState.essentials,
+            frequentSites = remember(
+                tabState.history,
+                settings.hiddenShortcutHosts,
                 currentState.isPrivate,
                 isProfileLocked,
             ) {
-                val custom = tabState.spacesState.essentials.map {
-                    com.etched.browser.browser.SearchEssentialItem.ofCustom(it)
-                }
-                val zen = syncCallbacks.zenSyncState.spaces
-                    .flatMap { it.essentials }
-                    .map { com.etched.browser.browser.SearchEssentialItem.ofZen(it.id, it.url, it.title) }
-                com.etched.browser.browser.SearchEssentialsRules.resolveItems(
-                    enabled = settings.searchEssentialsEnabled,
-                    storedSource = com.etched.browser.browser.SearchEssentialsSource.fromStorage(settings.searchEssentialsSource),
-                    signedIn = syncCallbacks.zenSyncState.signedIn,
+                com.etched.browser.browser.FrequentSitesRules.rankFrequentSites(
+                    history = tabState.history,
+                    hiddenHosts = settings.hiddenShortcutHosts,
                     isPrivateTab = currentState.isPrivate,
                     isProfileLocked = isProfileLocked,
-                    customItems = custom,
-                    zenItems = zen,
                 )
             },
-            onRenameSearchEssential = navCallbacks.onRenameEssential,
-            onMoveSearchEssential = navCallbacks.onMoveEssential,
-            onRemoveSearchEssential = navCallbacks.onRemoveEssential,
+            isProfileLocked = isProfileLocked,
+            onHideFrequentSite = { hostKey ->
+                navCallbacks.onUpdateSettings { s ->
+                    s.copy(hiddenShortcutHosts = s.hiddenShortcutHosts + hostKey)
+                }
+            },
         )
         }
     }
@@ -941,18 +930,6 @@ internal fun ShellSettingsOverlay(
         archivedCount = tabState.archivedTabs.size,
         aboutInfo = aboutInfo,
         initialPage = ui.settingsPageOverride,
-        searchEssentialsCustom = tabState.spacesState.essentials,
-        searchEssentialsZen = remember(syncCallbacks.zenSyncState.spaces) {
-            syncCallbacks.zenSyncState.spaces.flatMap { it.essentials }.map {
-                com.etched.browser.browser.SearchEssentialItem.ofZen(it.id, it.url, it.title)
-            }
-        },
-        zenSignedIn = syncCallbacks.zenSyncState.signedIn,
-        searchEssentialsFaviconStateFor = { url -> navCallbacks.cachedFaviconStateFor(url, false) },
-        onAddSearchEssential = navCallbacks.onAddEssential,
-        onRenameSearchEssential = navCallbacks.onRenameEssential,
-        onMoveSearchEssential = navCallbacks.onMoveEssential,
-        onRemoveSearchEssential = navCallbacks.onRemoveEssential,
         onUpdateSettings = navCallbacks.onUpdateSettings,
         onSetAppLockEnabled = securityCallbacks.onSetAppLockEnabled,
         onUpdateFilterConfig = securityCallbacks.onUpdateFilterConfig,

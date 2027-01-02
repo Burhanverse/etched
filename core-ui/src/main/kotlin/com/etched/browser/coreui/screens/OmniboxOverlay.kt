@@ -218,12 +218,9 @@ fun OmniboxOverlay(
     onManageEngines: () -> Unit = {},
     faviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
     cachedFaviconStateFor: (url: String, isPrivate: Boolean) -> FaviconLoadState = { _, _ -> FaviconLoadState.None },
-    searchEssentialsEnabled: Boolean = false,
-    searchEssentials: List<com.etched.browser.browser.SearchEssentialItem> = emptyList(),
+    frequentSites: List<com.etched.browser.browser.FrequentSiteItem> = emptyList(),
     isProfileLocked: Boolean = false,
-    onRenameSearchEssential: ((String, String) -> Unit)? = null,
-    onMoveSearchEssential: ((String, Int) -> Unit)? = null,
-    onRemoveSearchEssential: ((String) -> Unit)? = null,
+    onHideFrequentSite: (String) -> Unit = {},
 ) {
     val resolvedBackdrop = com.etched.browser.coreui.overlays.resolveOverlayBackdrop(
         layerId = "screen_OMNIBOX",
@@ -485,16 +482,14 @@ fun OmniboxOverlay(
                     ),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                val showEssentials = com.etched.browser.browser.SearchEssentialsRules.shouldShowInOmnibox(
-                    enabled = searchEssentialsEnabled,
+                val showFrequentSites = com.etched.browser.browser.FrequentSitesRules.shouldShowInOmnibox(
                     isPrivateTab = isPrivateTab,
                     isProfileLocked = isProfileLocked,
                     addressTrimmed = typedText,
                     initialAddressTrimmed = initialText.trim(),
-                    itemCount = searchEssentials.size,
+                    itemCount = frequentSites.size,
                 )
-                if (showEssentials) {
-                    var renamingEssential by remember { mutableStateOf<com.etched.browser.browser.SearchEssentialItem?>(null) }
+                if (showFrequentSites) {
                     GlassSurface(
                         hazeState = hazeState,
                         glassEnabled = glassEnabled,
@@ -513,40 +508,15 @@ fun OmniboxOverlay(
                                 bottom = if (windowInfo.isShortHeight) 6.dp else 12.dp,
                             ),
                     ) {
-                        com.etched.browser.coreui.components.SearchEssentialsGrid(
-                            essentials = searchEssentials,
+                        com.etched.browser.coreui.components.FrequentSitesGrid(
+                            sites = frequentSites,
                             faviconStateFor = { url -> cachedFaviconStateFor(url, false) },
                             onOpen = { item -> submitText(item.url) },
-                            onRename = onRenameSearchEssential?.let { { item -> renamingEssential = item } },
-                            onMove = onMoveSearchEssential?.let { move ->
-                                { item, offset -> item.customId?.let { id -> move(id, offset) } }
-                            },
-                            onRemove = onRemoveSearchEssential?.let { remove ->
-                                { item -> item.customId?.let { id -> remove(id) } }
-                            },
+                            onRemove = { item -> onHideFrequentSite(item.hostKey) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
                         )
-                    }
-                    renamingEssential?.let { item ->
-                        var draft by remember(item.id) { mutableStateOf(item.title) }
-                        com.etched.browser.coreui.overlays.EtchedDialog(
-                            title = "Rename essential",
-                            confirmLabel = "Save",
-                            dismissLabel = "Cancel",
-                            onConfirm = {
-                                item.customId?.let { id -> onRenameSearchEssential?.invoke(id, draft) }
-                                renamingEssential = null
-                            },
-                            onDismiss = { renamingEssential = null },
-                        ) {
-                            com.etched.browser.coreui.components.EtchedTonalField(
-                                value = draft,
-                                onValueChange = { draft = it },
-                                placeholder = "Name",
-                            )
-                        }
                     }
                 } else if (rows.isNotEmpty() || showPasteAndGo) {
                     val totalGroupCount = rows.size + (if (showPasteAndGo) 1 else 0)

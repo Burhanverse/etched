@@ -421,13 +421,27 @@ internal fun ZenSyncState.toZenSyncUiState(
     autoSync = autoSync,
     webDavBookmarkConflict = webDavBookmarkConflict,
     webDavTabConflict = webDavTabConflict,
+    sharedEssentials = snapshot?.let { snap ->
+        if (snap.isContainerSpecific) emptyList()
+        else snap.spaces.firstOrNull()?.let { firstSpace ->
+            snap.essentialsFor(firstSpace)
+                .distinctBy { com.etched.browser.browser.SearchEssentialsRules.matchKey(it.url) }
+                .map { it.toZenPreviewTabUi(pinned = true) }
+        }.orEmpty()
+    }.orEmpty(),
     spaces = snapshot?.let { snap ->
         snap.spaces.map { sp ->
             ZenPreviewSpaceUi(
                 id = sp.id,
                 name = sp.name,
                 colorHex = sp.themeColors.firstOrNull(),
-                essentials = snap.essentialsFor(sp).map { it.toZenPreviewTabUi(pinned = true) },
+                essentials = if (snap.isContainerSpecific) {
+                    snap.essentialsFor(sp)
+                        .distinctBy { com.etched.browser.browser.SearchEssentialsRules.matchKey(it.url) }
+                        .map { it.toZenPreviewTabUi(pinned = true) }
+                } else {
+                    emptyList()
+                },
                 pinnedTabs = sp.pinned.filterIsInstance<ZenSpaces.ZenItem.Tab>().map { it.tab.toZenPreviewTabUi(pinned = true) },
                 normalTabs = sp.tabs.filterIsInstance<ZenSpaces.ZenItem.Tab>().map { it.tab.toZenPreviewTabUi(pinned = false) },
                 folders = (sp.pinned + sp.tabs).filterIsInstance<ZenSpaces.ZenItem.Folder>().map { it.folder.toZenPreviewFolderUi() },

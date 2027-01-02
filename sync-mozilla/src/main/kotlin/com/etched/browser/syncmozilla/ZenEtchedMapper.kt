@@ -46,6 +46,7 @@ object ZenEtchedMapper {
         var skippedSplits = 0
         var liveFoldersPreserved = 0
         val tabsToOpen = mutableListOf<ZenImportTabPlan>()
+        val seenEssentialKeys = mutableSetOf<String>()
 
         // Merge spaces by zenUuid; existing local spaces and active space/profile are never changed.
         for (zSpace in snapshot.spaces) {
@@ -60,9 +61,11 @@ object ZenEtchedMapper {
                     selectAfterCreate = false,
                 ).also { spacesAdded++ }
 
-            // Essentials resolved per SPEC §7.4
+            // Essentials resolved per SPEC §7.4; deduped across multiple spaces.
             for (ess in snapshot.essentialsFor(zSpace)) {
                 if (ZenSpaces.isLocalUrl(ess.url)) continue
+                val key = com.etched.browser.browser.SearchEssentialsRules.matchKey(ess.url)
+                if (!seenEssentialKeys.add(key)) continue
                 val beforeCount = spacesStore.essentialsForProfile(profileId).size
                 spacesStore.addEssential(
                     profileId = profileId,

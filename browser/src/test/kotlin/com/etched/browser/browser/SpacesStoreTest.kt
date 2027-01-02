@@ -170,4 +170,37 @@ class SpacesStoreTest {
         assertTrue(exported.folders.any { it.id == "fld_1" })
         assertTrue(exported.essentials.any { it.url == "https://example.com" })
     }
+
+    @Test
+    fun essentialsDedupeWithMultipleSpacesWithoutDeletingStoredData() {
+        val dir = tempFolder.newFolder("spaces-ess-dedupe")
+        val store = SpacesStore(dir)
+        store.loadForProfile("default")
+        store.createSpace("default", "Work")
+        store.createSpace("default", "Personal")
+
+        // Simulate duplicate records already persisted on disk from multi-space imports/variants.
+        val duplicated = listOf(
+            com.etched.browser.engineapi.EssentialRecord("e1", "default", "https://github.com/", "GitHub", sortOrder = 0, zenTabId = "z1"),
+            com.etched.browser.engineapi.EssentialRecord("e2", "default", "https://www.github.com", "GitHub Dup", sortOrder = 1, zenTabId = "z1"),
+            com.etched.browser.engineapi.EssentialRecord("e3", "default", "https://news.ycombinator.com", "HN", sortOrder = 2, zenTabId = "z2"),
+        )
+        store.replaceRestoredSpaces(
+            spaces = emptyList(),
+            folders = emptyList(),
+            essentials = duplicated,
+            activeByProfile = emptyMap(),
+            knownProfileIds = setOf("default"),
+        )
+
+        // Adding another URL variant does not create a duplicate.
+        store.addEssential("default", "http://github.com/#top", "GitHub Top")
+
+        val visible = store.essentialsForProfile("default")
+        assertEquals(2, visible.size)
+        assertEquals(listOf("https://github.com/", "https://news.ycombinator.com"), visible.map { it.url })
+        assertEquals(2, store.state.value.essentials.size)
+        // Stored user records on disk remain intact.
+        assertEquals(3, store.exportAllForBackup().essentials.size)
+    }
 }
